@@ -89,7 +89,8 @@
     "nimi": "Kaikissa huoneissa (moottori 0.6.2+): käyttäjäkohtaiset skriptit, ks. kayttajat/kayttajat.json",
     "skriptit": [
       "kayttajat/kayttajaskriptit.js",
-      "huoneet/temp-tavara-esto.js"
+      "huoneet/temp-tavara-esto.js",
+      "yv-piilota.js"
     ]
   }
 }
