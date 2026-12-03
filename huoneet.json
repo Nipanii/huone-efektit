@@ -90,7 +90,6 @@
     "skriptit": [
       "kayttajat/kayttajaskriptit.js",
       "huoneet/temp-tavara-esto.js",
-      "yv-piilota.js",
       "messenger-fix.js"
     ]
   }
