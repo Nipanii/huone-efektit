@@ -115,6 +115,18 @@
           "globaali": "__kuplaReplyTabi"
         }
       ]
+    },
+    {
+      "nimi": "yv-kuittaus",
+      "kayttajat": [
+        130
+      ],
+      "skriptit": [
+        {
+          "polku": "yv-kuittaus.js",
+          "globaali": "yvKuittaus"
+        }
+      ]
     }
   ]
 }
