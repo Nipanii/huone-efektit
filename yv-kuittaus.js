@@ -1,7 +1,7 @@
-// @version      0.2.1
+// @version      0.2.2
 (() => {
   'use strict';
-  const VERSIO = '0.2.1';
+  const VERSIO = '0.2.2';
   const ASENNUS = { relayHuone: "k3d67d373b305aef12799", salaisuus: "0990d2d0fce752febc8ce40a7ca1c501" };
   const PAKETTI_SAAPUVA_YV = 1587;
   const PAKETTI_LAHETA_YV = 3567;
@@ -115,7 +115,7 @@
     const cfg = Object.assign({}, OLETUS, asetukset);
     const conn = etsiYhteys();
     if (!conn || typeof conn.handleMessages !== 'function') return false;
-    if (koukkuYhteys === conn) return true;
+    if (koukkuYhteys === conn && conn.handleMessages === koukkuOma) return true;
     const alkup = conn.handleMessages;
     const nahtyIdt = new Set();
     const oma = function (...viestit) {
@@ -205,11 +205,39 @@
       poistaElinkaariKuuntelijat = null;
     }
   };
-  const kytkeElinkaariKuuntelijat = () => {
+  const kytkeElinkaariKuuntelijat = (cfg = OLETUS) => {
     puraElinkaariKuuntelijat();
+    const lahetaRelay = (obj) => {
+      if (!relayWs || relayWs.readyState !== 1 || !lukittuAjoId || !aktiivinenSalaisuus) return;
+      try {
+        relayWs.send(JSON.stringify(Object.assign({}, obj, {
+          ajoId: lukittuAjoId,
+          salaisuus: aktiivinenSalaisuus,
+        })));
+      } catch (e) {}
+    };
     const onVisibility = () => {
-      if (typeof document !== 'undefined' && document.hidden && tila.vaimennusPaalla) {
-        puraKoukku(false, 'visibilitychange');
+      if (typeof document === 'undefined') return;
+      if (document.hidden && tila.vaimennusPaalla) {
+        logi('Välilehti piilossa — lähetetään vaimennus-tauko (koukku pidetään kiinni).');
+        lahetaRelay({ tyyppi: 'vaimennus-tauko', syy: 'hidden' });
+      } else if (!document.hidden && lukittuAjoId) {
+        const nykyYhteys = etsiYhteys();
+        const koukkuKiinni = Boolean(koukkuYhteys && nykyYhteys === koukkuYhteys && koukkuYhteys.handleMessages === koukkuOma);
+        let koukkuKunnossa = koukkuKiinni;
+        let uudelleenKiinnitetty = false;
+        if (!koukkuKiinni) {
+          const ok = kytkeKoukku(cfg);
+          koukkuKunnossa = Boolean(ok);
+          uudelleenKiinnitetty = Boolean(ok);
+        }
+        lahetaRelay({ tyyppi: 'vaimennus-jatka', koukkuKunnossa, uudelleenKiinnitetty });
+        if (koukkuKunnossa) {
+          logi('Välilehti esillä — lähetetty vaimennus-jatka' + (uudelleenKiinnitetty ? ' (koukku uudelleenkiinnitetty)' : '') + '.');
+        } else {
+          logi('Välilehti esillä — koukun uudelleenkiinnitys epäonnistui, pysäytetään vaimennus.');
+          puraKoukku(false, 'visibilitychange-koukku-katosi');
+        }
       }
     };
     const onPageHide = () => {
@@ -259,7 +287,7 @@
       tila.vaimennusPaalla = ok;
       if (ok) {
         katkeamisIlmoitettu = false;
-        kytkeElinkaariKuuntelijat();
+        kytkeElinkaariKuuntelijat(cfg);
       }
       logi(ok ? 'Vaimennus PÄÄLLÄ (niellyt tähän asti: ' + tila.nieltyMaara + ')' : 'Vaimennuskoukku epäonnistui (SocketConnection puuttuu)');
       return { ok, dryRun: false, vaimennusPaalla: tila.vaimennusPaalla };
