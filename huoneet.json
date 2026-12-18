@@ -83,6 +83,12 @@
         "huoneet/811.js",
         "huoneet/zombit-jaettu.js"
       ]
+    },
+    "1177": {
+      "nimi": "Frostfront (tower defense)",
+      "skriptit": [
+        "huoneet/1177.js"
+      ]
     }
   },
   "kaikki": {
