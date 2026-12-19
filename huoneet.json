@@ -89,6 +89,12 @@
       "skriptit": [
         "huoneet/1177.js"
       ]
+    },
+    "1180": {
+      "nimi": "shorp-snake (latauspiste)",
+      "skriptit": [
+        "huoneet/1180.js"
+      ]
     }
   },
   "kaikki": {
