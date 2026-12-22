@@ -17,6 +17,8 @@ const VALONLAHTEET = {
   runway_umbrellalight: { ymparys: 4.2, keila: 5.5, kulma: 60 },   // Varjovalaisin
 };
 const HUONE = 1161;
+// Clientissä aktiivinen kangas on -1, kunnes hiiri on käynyt huoneen päällä (puhelimella ei koskaan ennen napautusta); DarkUI:n huonekangas on 1.
+const kangasId = () => e._activeRoomActiveCanvas >= 0 ? e._activeRoomActiveCanvas : 1;
 
 // OHUET SEINÄKALUSTEET: korkeuskartta näyttää niiden kohdalla nollaa (furniture_size_z 0.000001), joten niiden mitat ovat tässä.
 // Mitattu 22.12. huoneen 1161 kuvasta (musta seinä suunnassa 180, verho suunnassa 0). u = seinän suunta, v = paksuus
@@ -35,7 +37,7 @@ if (!e || huone !== HUONE) { console.warn('valot1161: toimii vain huoneessa ' + 
 const tila = window.valot1161 = { versio: '1161 valot 2', huone, valot: VALONLAHTEET, tummuus: 0.68, estoKorkeus: 1, seinaKorkeus: 2.4,
   verhoTasoitus: 12, askel: 0.1, sateet: 220, resoluutio: 3, pehmeys: 56, keilaVoima: 0.6,
   heijastus: 0.22, heijastusSade: 2.4,
-  spottiSade: 1.5, spottiVoima: 0.9, spottiHohde: 0.34, spottiVarjo: 0.28, spottiHaivytys: 400, kupoli: 2.2, lahteet: [], piirrot: 0, loki: [] };
+  spottiSade: 1.15, spottiVoima: 0.9, spottiHohde: 0.3, spottiVarjo: 0, spottiVari: '255,250,240', esineKeila: 0.15, spottiHaivytys: 400, kupoli: 2.2, lahteet: [], piirrot: 0, loki: [] };
 // keilaVoima 0.6: 684:ssä 0.35 käsilyhdylle; studiolamppu on pääasiallinen valo -> kp säätää elävänä.
 
 const dv = (o, k) => { const d = o && Object.getOwnPropertyDescriptor(o, k); return d && !d.get ? d.value : undefined; };
@@ -209,7 +211,7 @@ const valonlahteet = () => { const out = [];
   for (const o of e.getRoomObjects(huone, 10) || []) {
     if (!o || o.id < 0 || !Object.prototype.hasOwnProperty.call(tila.valot, o.type) || !(o.getState(0) > 0)) continue;
     const L = o.getLocation(); let b = null;
-    try { b = e.getRoomObjectBoundingRectangle(huone, o.id, 10, e._activeRoomActiveCanvas); } catch (x) {}
+    try { b = e.getRoomObjectBoundingRectangle(huone, o.id, 10, kangasId()); } catch (x) {}
     out.push({ id: o.id, tyyppi: o.type, x: L.x, y: L.y, z: L.z, suunta: o.getDirection().x, v: tila.valot[o.type],
       b: b && { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) } });
   }
@@ -221,6 +223,17 @@ const nahdytVirheet = new Set();   // sama virhe kirjataan vain kerran, ei joka 
 // Catwalk: varsi ja poikki. Takahuoneen lava (y 2-5) ei kuulu, ettei asunvaihto näy.
 const CATWALK = [{ x: [10, 11], y: [6, 13] }, { x: [7, 14], y: [14, 15] }];
 const catwalkilla = L => CATWALK.some(c => { const x = Math.round(L.x), y = Math.round(L.y); return x >= c.x[0] && x <= c.x[1] && y >= c.y[0] && y <= c.y[1]; });
+// Spotti-esineen kuvassa on oma keltainen valokeila (kerros jonka sekoitus on 'add'), joka piirtyy hahmon päälle: kolme keilaa päällekkäin peitti asun
+// (Klankku 22.12. 07:01, ruutu 10,9). Skripti laskee valon itse, joten esineen keila himmennetään katsojan näkymässä (tila.esineKeila) ja palautetaan siivouksessa.
+const keilat = new Map();
+const paivitaKeila = (vis, kerroinK) => { for (let l = 0; l < vis.layerCount; l++) { const sp = vis.getSprite(l), a = sp && vis._spriteAlphas && vis._spriteAlphas[l];
+  if (sp && sp.blendMode === 'add' && a !== undefined) sp.alpha = a * kerroinK; } };
+const himmennaKeilat = () => { for (const o of e.getRoomObjects(huone, 10) || []) { const vis = o && o.type === 'spotlight' && o.visualization;
+  if (!vis || keilat.has(vis) || typeof vis.getLayerAlpha !== 'function' || typeof vis.getLayerBlendMode !== 'function') continue;
+  const oma = vis.getLayerAlpha; keilat.set(vis, true);
+  vis.getLayerAlpha = function (skaala, suunta, l) { const a = oma.call(this, skaala, suunta, l); return this.getLayerBlendMode(skaala, suunta, l) === 'add' ? a * tila.esineKeila : a; };
+  paivitaKeila(vis, tila.esineKeila); } };
+const palautaKeilat = () => { for (const vis of keilat.keys()) { try { delete vis.getLayerAlpha; paivitaKeila(vis, 1); } catch (x) {} } keilat.clear(); };
 const pohja = document.createElement('canvas'), px = pohja.getContext('2d');   // verho ilman spotteja: kävely ei laske lamppuja uudelleen
 const spotit = new Map(); let spottiAika = 0, spottiAvain = '';
 const YDIN = [[0, 1], [0.45, 0.9], [0.7, 0.55], [0.85, 0.2], [1, 0]], KEHA = [[0, 0], [0.42, 0], [0.66, 1], [1, 0]];
@@ -235,7 +248,7 @@ const piirraSpotti = s => { const r = tila.spottiSade, lattia = ruudulle(s.x, s.
   if (!lattia || !runko || !reuna) return;
   const rx = Math.abs(reuna.x - lattia.x), a = s.a * s.a * (3 - 2 * s.a);
   cx.globalCompositeOperation = 'source-over'; soikio(lattia, rx * 2, rx, '0,0,0', tila.spottiVarjo * a, KEHA);
-  for (const [tapa, vari, voima] of [['destination-out', '0,0,0', tila.spottiVoima], ['source-over', '255,205,90', tila.spottiHohde]]) {
+  for (const [tapa, vari, voima] of [['destination-out', '0,0,0', tila.spottiVoima], ['source-over', tila.spottiVari, tila.spottiHohde]]) {
     cx.globalCompositeOperation = tapa; soikio(lattia, rx, rx / 2, vari, voima * a); }
   cx.globalCompositeOperation = 'destination-out'; soikio(runko, rx * 0.7, rx * 0.9, '0,0,0', tila.spottiVoima * a);
 };
@@ -250,7 +263,7 @@ const paivitaSpotit = (verhoPiirretty, t) => {
     if (!s && sisalla) spotit.set(o.id, s = { a: 0 });
     if (s) { s.x = L.x; s.y = L.y; s.z = L.z; if (sisalla) paalla.add(o.id); } }
   for (const [id, s] of spotit) { s.a = Math.max(0, Math.min(1, s.a + (paalla.has(id) ? dt : -dt) / tila.spottiHaivytys)); if (!paalla.has(id) && s.a === 0) spotit.delete(id); }
-  const avain = JSON.stringify([...spotit.values()].map(s => [s.x, s.y, s.z, s.a]).concat([[tila.spottiSade, tila.spottiVoima, tila.spottiHohde, tila.spottiVarjo]]));
+  const avain = JSON.stringify([...spotit.values()].map(s => [s.x, s.y, s.z, s.a]).concat([[tila.spottiSade, tila.spottiVoima, tila.spottiHohde, tila.spottiVarjo, tila.spottiVari]]));
   if (!verhoPiirretty && avain === spottiAvain) return;
   spottiAvain = avain;
   if (!verhoPiirretty) { cx.globalCompositeOperation = 'source-over'; cx.clearRect(0, 0, verho.width, verho.height); cx.drawImage(pohja, 0, 0); }
@@ -275,8 +288,8 @@ const piirra = () => {
     if (a !== ala) { ala = a; Object.assign(kerros.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); }
     if (!virheessa) kerros.style.display = '';   // virheen jälkeen verho pysyy piilossa kunnes piirto onnistuu
     const t = performance.now();
-    if (!kartta || t - kartanAika > 500) { kartta = rakennaKartta(); kartanAika = t; karttaAvain = kartta ? kartta.pinta.join() + '|' + kartta.lattiaa.join('') : ''; }
-    const c = e._activeRoomActiveCanvas; geo = e.getRoomInstanceGeometry(huone, c); rc = e.getRoomInstanceRenderingCanvas(huone, c);
+    if (!kartta || t - kartanAika > 500) { himmennaKeilat(); kartta = rakennaKartta(); kartanAika = t; karttaAvain = kartta ? kartta.pinta.join() + '|' + kartta.lattiaa.join('') : ''; }
+    const c = kangasId(); geo = e.getRoomInstanceGeometry(huone, c); rc = e.getRoomInstanceRenderingCanvas(huone, c);
     if (rc) kerroin = { x: r.width / (rc.width / rc.scale), y: r.height / (rc.height / rc.scale) };
     const lahteet = kartta && geo && rc ? valonlahteet() : [];
     laatikot = kartta && geo && rc ? seinat() : [];
@@ -334,12 +347,13 @@ function pois() {
     if (e.updateObjectRoomColor === variKoukku) { if (omaVari) e.updateObjectRoomColor = alkupVari; else delete e.updateObjectRoomColor; }
   }
   aktiivinen = false;   // jos joku muu on kietonut koukun päälle, se läpäisee tästä eteenpäin
+  palautaKeilat();
   kerros.remove(); if (window.valot1161 === tila) delete window.valot1161;
 }
 tila.pois = pois;
 tila.paalla = p => { if (p === undefined) return paalla; paalla = !!p; viimeAvain = '';
   if (paalla) { neutraloi = true; asetaVari({ color: 0xFFFFFF, light: 0xFF, bgOnly: false }); }
-  else { palautaVari(); kerros.style.display = 'none'; }
+  else { palautaVari(); palautaKeilat(); kerros.style.display = 'none'; }
   return paalla; };
 
 raf = requestAnimationFrame(piirra);
