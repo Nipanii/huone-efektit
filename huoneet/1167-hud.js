@@ -55,7 +55,8 @@ silmaNappi.addEventListener('click', ev => { ev.stopPropagation(); if (silmaNapp
 const palkit = luo('div', 'palkit', 'width:100%', ala);
 const rivi = luo('div', 'elamarivi', 'display:flex;justify-content:space-between;margin-bottom:3px', palkit);
 // Ikkunan ollessa auki sydämet ja nälkä siirretään näytön yläreunaan ikkunan päälle.
-const ylhaalla = luo('div', 'ylhaalla', 'position:fixed;left:50%;top:4px;transform:translateX(-50%);width:' + LEVEYS + ';z-index:4;pointer-events:none', juuri);
+const YLA = 4;   // ylärivin etäisyys ikkunan yläreunasta
+const ylhaalla = luo('div', 'ylhaalla', 'position:fixed;left:50%;top:' + YLA + 'px;transform:translateX(-50%);width:' + LEVEYS + ';z-index:4;pointer-events:none', juuri);
 const puoli = 'display:flex;justify-content:space-between;width:49%';   // ulkonäköarvo
 const sydanRivi = luo('div', null, puoli, rivi);
 const nalkaRivi = luo('div', null, puoli + ';flex-direction:row-reverse', rivi);   // Minecraft: nälkäpalkki tyhjenee vasemmalta
@@ -197,6 +198,15 @@ const seuraaArkkua = () => {
 };
 
 let kuoli = false, menetetyt = [];   // viimeisin oma kuolema: ruutu näkyvissä ja mitä katosi
+// Kuolemaruudun ajaksi clientin oma liikkumisesto. sendWalkUpdate-kääre (alempana) ei riitä: KuplaFixin WASD-kävely
+//   (main-live DarkUI moveAvatar.ts:50) lähettää RoomUnitWalkComposerin suoraan, mutta rivillä 41 se kysyy moveBlockedia, samoin
+//   lattiaklikkaus ja walkToTile (Nitro_Render_V3 RoomObjectEventHandler.ts 1280, 1844, 2042). Palautetaan vain oma esto.
+let esto = null;   // null = emme estä; muuten arvo ennen estoa
+const estaKavely = paalle => {
+  if (paalle) { if (esto === null) esto = !!e.moveBlocked; e.moveBlocked = true; }
+  else if (esto !== null) { e.moveBlocked = esto; esto = null; }
+};
+siivoukset.push(() => estaKavely(false));
 respawn.addEventListener('click', () => { kuoli = false; if (oma().kuollut) mc5.laheta({ laji: 'nouse' }); paivita(); });
 const nimeksi = t => String(t).split('_').map(s => s.charAt(0).toUpperCase() + s.slice(1)).join(' ');
 const paivita = () => {
@@ -213,6 +223,7 @@ const paivita = () => {
   nalkaRivi.style.filter = V.includes('nalka') ? 'hue-rotate(60deg)' : '';
   const kuollut = mukana && !!o.kuollut, maassa = kuollut && !o.nousu;   // maassa = odottaa auttajaa
   nayta(kuolema, mukana && (kuollut || kuoli));
+  estaKavely(mukana && (kuollut || kuoli));
   nayta(respawn, !maassa, 'inline-block');
   menetys.textContent = menetetyt.length ? 'You lost: ' + menetetyt.map(nimeksi).join(', ') : '';
   alaOtsikko.textContent = maassa ? 'You are down. A friend with cooked food can revive you.' : '';
@@ -268,6 +279,8 @@ const valahdaElain = kaluste => {
 let valahdysNro = 0;
 const tapahtuma = q => {
   if (!q) return;
+  // noussut (nappi, kaveri tai aamu): ruutu pois ja kävely auki. 'herasi' tulee ilman pelaaja-kenttää, joten ennen sen tarkistusta.
+  if (q.e === 'herasi') { if (q.id === mc5.omaId()) { kuoli = false; paivita(); } return; }
   if (!q.pelaaja) { const m = q.e === 'osuma' && /^e(\d+)$/.exec(q.id); if (m) valahdaElain(Number(m[1])); return; }   // eläimen id = 'e' + kalusteen id
   if (q.e === 'osuma') {
     valahdaHahmo(q.id);
@@ -275,8 +288,6 @@ const tapahtuma = q => {
   } else if (q.e === 'kuoli' && q.id === mc5.omaId()) {   // maassa olevalla näkymä tulee oma.kuollut-tilasta
     // ruudun ollessa jo auki (vanha palvelin nostaa heti ja hahmo voi kuolla uudelleen) lista säilyy
     menetetyt = kuoli ? [...new Set([...menetetyt, ...(q.menetti || [])])] : q.menetti || []; kuoli = !q.maassa; paivita();
-  } else if (q.e === 'herasi' && q.id === mc5.omaId()) {   // noussut (nappi, kaveri tai aamu): ruutu pois
-    kuoli = false; paivita();
   }
 };
 
@@ -349,7 +360,15 @@ tarjoaja('mc5-elain', 40, ev => {
   return kaukana ? mc5.liianKaukana(kaukana, 'lyonti') : null;
 });
 
-siivoukset.push(mc5.on('ikkuna', auki => { if (auki) ylhaalla.appendChild(rivi); else palkit.insertBefore(rivi, pikapalkki); }));
+// Kapeassa ikkunassa ylärivi jäisi hotellin rahalaskurin alle: silloin se siirtyy laskurin alapuolelle, muuten paikka on YLA.
+const vaistaRaha = () => {
+  ylhaalla.style.top = YLA + 'px';
+  const laskuri = document.querySelector('.nitro-purse-container'); if (!laskuri || rivi.parentNode !== ylhaalla) return;
+  const a = laskuri.getBoundingClientRect(), b = rivi.getBoundingClientRect();
+  if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top) ylhaalla.style.top = (a.bottom + YLA) + 'px';
+};
+siivoukset.push(mc5.on('ikkuna', auki => { if (auki) ylhaalla.appendChild(rivi); else palkit.insertBefore(rivi, pikapalkki); vaistaRaha(); }));
+kuuntele('resize', () => requestAnimationFrame(vaistaRaha));   // hotelli asettelee laskurin uudestaan vasta resizen jälkeen
 for (const n of ['oma', 'tila', 'muutos', 'kamera', '3d']) siivoukset.push(mc5.on(n, paivita));
 siivoukset.push(mc5.on('tapahtuma', tapahtuma));
 siivoukset.push(mc5.on('kehys', () => { asennot(); paivita(); }));
