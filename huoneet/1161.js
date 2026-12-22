@@ -34,7 +34,8 @@ if (!e || huone !== HUONE) { console.warn('valot1161: toimii vain huoneessa ' + 
 
 const tila = window.valot1161 = { versio: '1161 valot 2', huone, valot: VALONLAHTEET, tummuus: 0.68, estoKorkeus: 1, seinaKorkeus: 2.4,
   verhoTasoitus: 12, askel: 0.1, sateet: 220, resoluutio: 3, pehmeys: 56, keilaVoima: 0.6,
-  heijastus: 0.22, heijastusSade: 2.4, kupoli: 2.2, lahteet: [], piirrot: 0, loki: [] };
+  heijastus: 0.22, heijastusSade: 2.4,
+  spottiSade: 1.5, spottiVoima: 0.9, spottiHohde: 0.34, spottiVarjo: 0.28, spottiHaivytys: 400, kupoli: 2.2, lahteet: [], piirrot: 0, loki: [] };
 // keilaVoima 0.6: 684:ssä 0.35 käsilyhdylle; studiolamppu on pääasiallinen valo -> kp säätää elävänä.
 
 const dv = (o, k) => { const d = o && Object.getOwnPropertyDescriptor(o, k); return d && !d.get ? d.value : undefined; };
@@ -216,6 +217,45 @@ const valonlahteet = () => { const out = [];
 
 let raf = 0, paalla = true, viimeAvain = '', ala = '', virheessa = false, edellinenAvain = '';
 const nahdytVirheet = new Set();   // sama virhe kirjataan vain kerran, ei joka ruudulla
+// ---- Seurantaspotti: jokaiselle catwalkilla olevalle hahmolle oma pehmeä pyöreä valo (kp 22.12. 06:25).
+// Catwalk: varsi ja poikki. Takahuoneen lava (y 2-5) ei kuulu, ettei asunvaihto näy.
+const CATWALK = [{ x: [10, 11], y: [6, 13] }, { x: [7, 14], y: [14, 15] }];
+const catwalkilla = L => CATWALK.some(c => { const x = Math.round(L.x), y = Math.round(L.y); return x >= c.x[0] && x <= c.x[1] && y >= c.y[0] && y <= c.y[1]; });
+const pohja = document.createElement('canvas'), px = pohja.getContext('2d');   // verho ilman spotteja: kävely ei laske lamppuja uudelleen
+const spotit = new Map(); let spottiAika = 0, spottiAvain = '';
+const YDIN = [[0, 1], [0.45, 0.9], [0.7, 0.55], [0.85, 0.2], [1, 0]], KEHA = [[0, 0], [0.42, 0], [0.66, 1], [1, 0]];
+const soikio = (p, rx, ry, vari, a, pysakit = YDIN) => { if (!(rx > 0 && ry > 0)) return;
+  cx.save(); try { cx.translate(p.x, p.y); cx.scale(1, ry / rx); const gr = cx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    for (const [k, m] of pysakit) gr.addColorStop(k, 'rgba(' + vari + ',' + (a * m).toFixed(3) + ')');
+    cx.fillStyle = gr; cx.fillRect(-rx, -rx, rx * 2, rx * 2); } finally { cx.restore(); } };
+// Lavalla on jo täysi valo, joten spotti erottuu lämpimällä sävyllä ja himmeällä kehällä ympärillään (teatterin seurantaspotti).
+// Järjestys: kehä, pimeys pois keskeltä, lämmin hohde lattiaympyrään (2:1) ja hahmon korkuiseen pyöreään valoon.
+const piirraSpotti = s => { const r = tila.spottiSade, lattia = ruudulle(s.x, s.y, s.z), runko = ruudulle(s.x, s.y, s.z + 1.3), reuna = ruudulle(s.x + r * Math.SQRT1_2, s.y - r * Math.SQRT1_2, s.z);
+  if (!lattia || !runko || !reuna) return;
+  const rx = Math.abs(reuna.x - lattia.x), a = s.a * s.a * (3 - 2 * s.a);
+  cx.globalCompositeOperation = 'source-over'; soikio(lattia, rx * 2, rx, '0,0,0', tila.spottiVarjo * a, KEHA);
+  for (const [tapa, vari, voima] of [['destination-out', '0,0,0', tila.spottiVoima], ['source-over', '255,205,90', tila.spottiHohde]]) {
+    cx.globalCompositeOperation = tapa; soikio(lattia, rx, rx / 2, vari, voima * a); soikio(runko, rx * 0.6, rx * 0.75, vari, voima * a); }
+};
+// Joka ruudulla: hahmojen elävä sijainti (myös askelten välissä) ja pehmeä syttyminen/sammuminen.
+const paivitaSpotit = (verhoPiirretty, t) => {
+  if (verhoPiirretty) { if (pohja.width !== verho.width || pohja.height !== verho.height) { pohja.width = verho.width; pohja.height = verho.height; }
+    px.clearRect(0, 0, pohja.width, pohja.height); px.drawImage(verho, 0, 0); }
+  const dt = spottiAika ? Math.max(0, t - spottiAika) : 0; spottiAika = t;
+  const paalla = new Set();
+  for (const o of e.getRoomObjects(huone, 100) || []) { const L = o && o.getLocation(); if (!L) continue;
+    let s = spotit.get(o.id); const sisalla = catwalkilla(L);
+    if (!s && sisalla) spotit.set(o.id, s = { a: 0 });
+    if (s) { s.x = L.x; s.y = L.y; s.z = L.z; if (sisalla) paalla.add(o.id); } }
+  for (const [id, s] of spotit) { s.a = Math.max(0, Math.min(1, s.a + (paalla.has(id) ? dt : -dt) / tila.spottiHaivytys)); if (!paalla.has(id) && s.a === 0) spotit.delete(id); }
+  const avain = JSON.stringify([...spotit.values()].map(s => [s.x, s.y, s.z, s.a]).concat([[tila.spottiSade, tila.spottiVoima, tila.spottiHohde, tila.spottiVarjo]]));
+  if (!verhoPiirretty && avain === spottiAvain) return;
+  spottiAvain = avain;
+  if (!verhoPiirretty) { cx.globalCompositeOperation = 'source-over'; cx.clearRect(0, 0, verho.width, verho.height); cx.drawImage(pohja, 0, 0); }
+  for (const s of spotit.values()) if (s.a > 0) piirraSpotti(s);
+  tila.spotit = spotit.size;
+};
+
 const piirra = () => {
   if (!aktiivinen) return;
   raf = requestAnimationFrame(piirra);
@@ -245,7 +285,7 @@ const piirra = () => {
       tila.pehmeys, tila.keilaVoima, tila.kupoli, tila.estoKorkeus, tila.seinaKorkeus, tila.sateet, tila.heijastus, tila.heijastusSade, laatikot]) + karttaAvain;
     const pysahtynyt = avain === edellinenAvain; edellinenAvain = avain;   // sama näkymä kahdella peräkkäisellä ruudulla
     // Piirtovirheen jälkeen (viimeAvain = kaatunut näkymä) uusi yritys vasta kun näkymä on pysähtynyt ja eri kuin kaatunut.
-    if (avain === viimeAvain || (virheessa && viimeAvain && !pysahtynyt)) return;
+    if (avain === viimeAvain || (virheessa && viimeAvain && !pysahtynyt)) { if (!virheessa) paivitaSpotit(false, t); return; }
     viimeAvain = avain; tila.lahteet = lahteet; tila.piirrot++;
     if (verho.width !== W || verho.height !== H) { verho.width = W; verho.height = H; }
     if (valokartta.width !== W || valokartta.height !== H) { valokartta.width = W; valokartta.height = H; }
@@ -271,6 +311,7 @@ const piirra = () => {
     cx.globalCompositeOperation = 'destination-out'; cx.drawImage(valokartta, 0, 0);
     // Hehku: seinän takana olevan lampun hehku ei puhkaise seinää.
     for (const g of ryhmat.values()) for (const l of g.lamput) if (l.b) { cx.save(); try { rajaaPois(cx, g.edessa, W, H); hehku(l.b); } finally { cx.restore(); } }
+    paivitaSpotit(true, t);
     if (!neutraloi) { neutraloi = true; asetaVari({ color: 0xFFFFFF, light: 0xFF, bgOnly: false }); }   // toivuttu virheestä
     virheessa = false; kerros.style.display = '';
   } catch (x) {   // virheessä pimeys piiloon ja himmennin takaisin (ei jäätynyttä mustaa ruutua)
