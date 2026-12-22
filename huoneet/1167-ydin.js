@@ -40,6 +40,7 @@ const LUOKAT = {
   arkku: ['nest_dragon'], sanky: ['bed_budget_one'], uuni: ['bc_lavarock'], hamahakki: ['hp_spider'], soihtu: ['Yvess5_Mine_Torche'],
   elain: ['easter_c17_chickens', 'hween13_sheep', 'kasja_sghibli_pig', 'bsstonino_furni1002'],   // viimeinen = lehmät 903486, 903487 (robo 22.12. 08:58)
   puu: ['woodblock_color'],
+  aita: ['habbox_breana_barriere2'],   // hirviöt eivät pääse yli (1167-sim-maailma.js)
 };
 const MALMIT = { 5656: 'coal', 5652: 'iron', 5658: 'gold', 5661: 'redstone', 5654: 'lapis', 5655: 'diamond', 5664: 'emerald', 5653: 'amethyst' };
 const MUKULAKIVI = 5657;
@@ -450,21 +451,52 @@ const vierella = (p, ruudut) => ruudut.some(r => Math.max(Math.abs(r.x - p.x), M
 // Yltääkö pelaaja palikkaan tai olioon: sama mitta kuin palvelimella (MC5SIM.etaisyys, matkat MC5SIM.YLTYY).
 const yltaa = (p, k, matka) => { const S = window.MC5SIM; return !!S && S.etaisyys(p, { x: k.x, y: k.y, z: k.z, sx: k.sx, sy: k.sy }) <= S.YLTYY[matka]; };
 // Klikkaus peliesineeseen liian kaukaa (robon pelitesti 22.12.): viesti "Too far away", ja hahmo kävelee ruutuun, josta yltää: ensisijaisesti
-//   kohteen viereen, niistä lähimpään. Jos sellaista ei ole, hahmo pysyy paikallaan. Kävely on sama sendWalkUpdate kuin pelaajan omalla klikkauksella.
-let maailmaMuisti = null;   // { tiiviste, M } pelialueen kyselyyn
-const pelimaailma = () => {
-  const k = karttaMuisti, S = window.MC5SIM; if (!k || !S || !S.maailma) return null;
-  if (!maailmaMuisti || maailmaMuisti.kartta !== k) maailmaMuisti = { kartta: k, M: S.maailma(k) };
-  return maailmaMuisti.M;
+//   kohteen viereen, niistä lähimpään. Vain ruutu, johon hotelli päästää nykyisestä ruudusta (robo 22.12. 14.41: aitauksen sisäruutu ei käy);
+//   jos sellaista ei ole, hahmo pysyy paikallaan. Kävely on sama sendWalkUpdate kuin pelaajan omalla klikkauksella.
+// Hotellin kävelysäännöt (Habbo-Daybreak 63afa375): leveyshaku pelaajan ruudusta.
+const ASKEL = 1.1;      // PluginManager.java:105 pathfinder.step.maximum.height (ylös; alas saa pudota: pathfinder.step.allow.falling = 1)
+const SULJETTU = 40;    // RoomObjectEventHandler.ts SURFACE_BLOCKED_HEIGHT: pinoamisen estävä ruutu saapuu korkeutena 64
+const kavelykartta = () => {
+  const hm = e.getFurnitureStackingHeightMap(huone), wg = e.getLegacyWallGeometry(huone), h = e.objectEventHandler; if (!hm || !wg) return null;
+  // ei käveltävät kalusteet (palvelimen allow_walk, mm. aita, eläin, sänky, arkku): ruutu on kiinni, jos sellainen ylettyy pinnan tasolle
+  const esteet = new Map();
+  for (const k of kaikkiKalusteet()) {
+    if (mallista(k.o, 'furniture_allow_walk') !== 0) continue;
+    const L = k.o.getLocation(), ylin = L.z + (Number(mallista(k.o, 'furniture_server_height')) || 0);
+    for (const r of k.ruudut) { const a = r.x + ',' + r.y; if (!(esteet.get(a) >= ylin)) esteet.set(a, ylin); }
+  }
+  const muisti = new Map();
+  return (x, y) => {   // ruudun pinnan korkeus, tai null kun ruutuun ei voi kävellä
+    const a = x + ',' + y; let z = muisti.get(a); if (z !== undefined) return z;
+    z = null;
+    if (x >= 0 && y >= 0 && x < hm.width && y < hm.height && wg.isRoomTile(x, y) && !hm.isStackingBlocked(x, y)) {
+      const k = Number(hm.getTileHeight(x, y)) || 0;
+      if (k < SULJETTU && !(esteet.get(a) >= k - 1 / 256) && !(h && typeof h.isSurfaceTileOpen === 'function' && h.isSurfaceTileOpen(huone, x, y) === false)) z = k;   // 1/256: korkeuskartan tarkkuus (HeightMapMessageComposer)
+    }
+    muisti.set(a, z); return z;
+  };
 };
-const seisontaZ = (x, y) => { const hm = e.getFurnitureStackingHeightMap(huone), wg = e.getLegacyWallGeometry(huone); return hm && wg && wg.isRoomTile(x, y) ? Math.floor((Number(hm.getTileHeight(x, y)) || 0) + 0.01) : null; };
+// Kaikki ruudut, joihin ruudusta p pääsee: [x, y, z]. Vinoon vain, jos toinen sivuruuduista on auki (AdjacentTileFinder.isBlockedDiagonal).
+const tavoitettavat = (p, avoin) => {
+  const jono = [[p.x, p.y, p.z]], nahty = new Set([p.x + ',' + p.y]);
+  for (let n = 0; n < jono.length; n++) {
+    const [x, y, z] = jono[n];
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const i = x + dx, j = y + dy, a = i + ',' + j; if (nahty.has(a)) continue;
+      const k = avoin(i, j); if (k === null || k - z > ASKEL) continue;
+      if (dx && dy && avoin(i, y) === null && avoin(x, j) === null) continue;
+      nahty.add(a); jono.push([i, j, k]);
+    }
+  }
+  return jono;
+};
 const kavelyRuutu = (k, matka) => {
-  const S = window.MC5SIM, p = oma(); if (!S || !p) return null;
-  const M = pelimaailma(), r = Math.ceil(S.YLTYY[matka]), sx = k.sx || 1, sy = k.sy || 1; let paras = null;
-  for (let x = Math.floor(k.x) - r; x < k.x + sx + r; x++) for (let y = Math.floor(k.y) - r; y < k.y + sy + r; y++) {
-    const vieri = Math.max(k.x - x - 0.5, x + 0.5 - (k.x + sx), k.y - y - 0.5, y + 0.5 - (k.y + sy));
-    if (vieri <= 0) continue;   // kohteen oma ruutu
-    const z = seisontaZ(x, y); if (z === null || S.etaisyys({ x, y, z }, k) > S.YLTYY[matka] || (M && !M.pelialue(x, y, z))) continue;
+  const S = window.MC5SIM, p = oma(), avoin = S && p && kavelykartta(); if (!avoin) return null;
+  const sx = k.sx || 1, sy = k.sy || 1, varatut = new Set(); let paras = null;
+  for (const o of e.getRoomObjects(huone, 100) || []) { const L = o && o.id !== p.i && o.getLocation && o.getLocation(); if (L) varatut.add(Math.round(L.x) + ',' + Math.round(L.y)); }   // toisen hahmon ruutuun ei pääse
+  for (const [x, y] of tavoitettavat(p, avoin)) {
+    const z = avoin(x, y), vieri = Math.max(k.x - x - 0.5, x + 0.5 - (k.x + sx), k.y - y - 0.5, y + 0.5 - (k.y + sy));
+    if (z === null || vieri <= 0 || varatut.has(x + ',' + y) || S.etaisyys({ x, y, z }, k) > S.YLTYY[matka]) continue;   // vieri <= 0: kohteen oma ruutu
     const q = { x, y, vieri: Math.ceil(vieri), oma: Math.hypot(x - p.x, y - p.y) };
     if (!paras || q.vieri < paras.vieri || (q.vieri === paras.vieri && q.oma < paras.oma)) paras = q;
   }

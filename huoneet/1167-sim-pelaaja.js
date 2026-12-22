@@ -1,7 +1,7 @@
 // Huone 1167, peli v5: pelaajan sääntö-osa (hp, nälkä, lyönti ja jousi, vahinko, kuolema ja herätys, sängyt ja aamu, tulostaulu).
 // Isomorfinen (node require / huoneskripti). Omistaja: työ 5. Suunnitelma: re-lab tmp/minecraft/v5-suunnitelma.md (P4-P6, 3.1).
 // Julkinen tila: elama = [[id, 1, hp, kuollut 0|1]] (vain liittyneet paikalla; rungon muoto), tulostaulu = null | { n, kaadot: [[id, nimi, n]], alku }.
-// Oma tila: liittynyt, hp, nalka, kylla, kuollut.
+// Oma tila: liittynyt, hp, nalka, kylla, kuollut, nousu (kuollut saa nousta Respawn-napilla: teko 'nouse').
 // Tapahtumat: { e:'osuma', id, pelaaja:true, maara, hp, syy } · { e:'kuoli', id, pelaaja:true, maassa, syy } · { e:'herasi', id, syy } ·
 //   { e:'tulostaulu', n, kaadot }.
 // ctx.pelaaja: kohteet, vahinko, elossa, liittynyt, paranna, ruoki, liita, kaato(id) (työ 3 kutsuu, kun pelaaja kaataa mobin), tietue.
@@ -26,6 +26,7 @@
     uupumusIsku: 0.1,        // Food.wiki uupumustaulukko: "Attacking an entity" 0,1 per osuma
     uupumusVahinko: 0.1,     // Food.wiki uupumustaulukko: vahinko 0,1 per kerta
     suojaMs: 500,            // Damage.wiki "Invulnerability timer": 10 tikkiä
+    syntymaMs: 3000,         // Damage.wiki rivi 1138: 3 s suoja heti respawnin jälkeen (Java 1.21.1 = projektin jar; Player.wiki rivi 876: poistettu 1.21.4)
     tikkiMs: 50,             // Tick.wiki: 20 tikkiä/s
     // Java-vahingot: <Ase>.wiki attackdamage (ensimmäinen arvo); muu tai tyhjä käsi 1 (Damage.wiki rivi 217 ja 226)
     vahinko: {
@@ -67,7 +68,7 @@
     const kaadot = new Map();     // id -> { nimi, n } edellisen aamun jälkeen
     let taulu = null, nukkuuAlkaen = 0;
 
-    const uusi = () => ({ liittynyt: false, hp: A.hp, nalka: A.nalka, kylla: A.kylla, uupumus: 0, kuollut: false,
+    const uusi = () => ({ liittynyt: false, hp: A.hp, nalka: A.nalka, kylla: A.kylla, uupumus: 0, kuollut: false, maassa: false, syntymaAsti: 0,
       ajastin: 0, edellinen: null, lyontiAt: null, ase: undefined, suojaAsti: 0, suojaMaara: 0 });
     const t = id => { let r = tietueet.get(id); if (!r) tietueet.set(id, r = uusi()); return r; };
     const liittynyt = id => !!(tietueet.get(id) && tietueet.get(id).liittynyt);
@@ -80,7 +81,7 @@
     const talous = () => ctx.talous;
     const kasi = id => (talous() && talous().kasi(id)) || null;
 
-    const heraa = r => Object.assign(r, { vuode: null, kuollut: false, hp: A.hp, nalka: A.nalka, kylla: A.kylla, uupumus: 0, ajastin: 0, suojaAsti: 0, suojaMaara: 0, vaikutukset: null });
+    const heraa = r => Object.assign(r, { vuode: null, kuollut: false, maassa: false, syntymaAsti: 0, hp: A.hp, nalka: A.nalka, kylla: A.kylla, uupumus: 0, ajastin: 0, suojaAsti: 0, suojaMaara: 0, vaikutukset: null });
     const irrota = id => { if (ctx.mobit && ctx.mobit.irrota) ctx.mobit.irrota(id, ctx.pelaajat.get(id)); };
     const nouse = (id, syy) => { heraa(t(id)); if (syy !== 'kaveri') irrota(id); ctx.tapahtuma({ e: 'herasi', id, syy }); ctx.merkitse(); };
 
@@ -114,14 +115,14 @@
       for (const a of Object.keys(A.vahinko)) if (a.endsWith('_sword')) { const n = T.maara(id, a); if (n > 0) { T.ota(id, a, n); menetetyt.push(a); } }
       return menetetyt;
     };
-    // Päivällä kuollut nousee heti (myös luolassa), kuten v4 1167.js kuolemaTick: dawn ja day -> nouse (orkku 22.12.).
+    // Päivällä ei jäädä auttajaa odottamaan (dawn ja day, myös luolassa), vaan ruudulle tulee heti Respawn (orkku 22.12.).
     const paivalla = () => { const n = ctx.vaihe().nimi; return n === 'day' || n === 'dawn'; };
     const kuole = (id, syy) => {
       const r = t(id), maassa = auttajia(id) && !paivalla();
       const menetti = pudotaMiekat(id);
-      r.hp = 0; r.kuollut = true;
+      r.hp = 0; r.kuollut = true; r.maassa = maassa; r.vuode = null;
       ctx.tapahtuma({ e: 'kuoli', id, pelaaja: true, maassa, syy, menetti });
-      if (!maassa) { heraa(r); irrota(id); }
+      if (!maassa) irrota(id);   // häntä jahdanneet hirviöt katoavat; kuollut pysyy kuolleena, kunnes painaa Respawn
     };
     const osuma = (id, maara, syy) => {
       const r = t(id);
@@ -132,6 +133,7 @@
     const vahinko = (id, maara, syy) => {
       if (!elossa(id) || !(maara > 0)) return false;
       const r = t(id);
+      if (ctx.nyt < r.syntymaAsti) return false;
       let d = maara;
       if (ctx.nyt < r.suojaAsti) {   // suojan aikana vain suuremman vahingon erotus (Damage.wiki "Invulnerability timer")
         if (maara <= r.suojaMaara) return false;
@@ -223,6 +225,16 @@
         const r = t(p.id); r.vuode = { id: s.id, x: p.x, y: p.y }; r.heratty = false; r.unessa = true; ctx.merkitse();
         return { ok: true };
       },
+      // Respawn-nappi: vain kuolleelle, joka ei odota auttajaa.
+      nouse: (c, p) => {
+        if (!liittynyt(p.id)) return { ok: false, syy: 'ei_liittynyt' };
+        const r = t(p.id);
+        if (!r.kuollut) return { ok: false, syy: 'ei_kuollut' };
+        if (r.maassa && auttajia(p.id) && !paivalla()) return { ok: false, syy: 'odottaa_auttajaa' };
+        nouse(p.id, 'nouse');
+        r.syntymaAsti = ctx.nyt + A.syntymaMs;
+        return { ok: true };
+      },
       herata: (c, p, teko) => {
         const este = voiToimia(p); if (este) return este;
         const id = Number(teko.kohde), q = ctx.pelaajat.get(id);
@@ -290,7 +302,10 @@
         const r = tietueet.get(p.id); if (!r || !r.liittynyt) continue;
         if (!p.yhteys) { r.edellinen = null; continue; }   // poissa ollessa vaikutukset ja ajastimet eivät etene
         const dt = r.edellinen == null ? 0 : ctx.nyt - r.edellinen; r.edellinen = ctx.nyt;
-        if (r.kuollut) { if (paivalla()) nouse(p.id, 'aamu'); else if (!auttajia(p.id)) nouse(p.id, 'ei muita'); continue; }
+        if (r.kuollut) {   // auttajaa odottava: aamu nostaa; jos auttaja lähtee tai kaatuu, hän saa Respawn-napin. Muut odottavat painallusta.
+          if (r.maassa) { if (paivalla()) nouse(p.id, 'aamu'); else if (!auttajia(p.id)) { r.maassa = false; ctx.merkitse(); } }
+          continue;
+        }
         seuraaAsetta(p.id, r);
         vaikutusTikki(p.id, r, dt);
         ruokaTikki(p.id, r, dt);
@@ -300,7 +315,7 @@
     };
 
     const aamu = () => {
-      for (const [id, r] of tietueet) { r.vuode = null; if (r.kuollut) nouse(id, 'aamu'); }
+      for (const [id, r] of tietueet) { r.vuode = null; if (r.kuollut && r.maassa) nouse(id, 'aamu'); }
       const lista = [...kaadot].map(([id, k]) => [id, k.nimi, k.n]).sort((a, b) => b[2] - a[2]);
       kaadot.clear();
       taulu = { n: ctx.aika().n, kaadot: lista, alku: ctx.nyt };
@@ -345,17 +360,17 @@
       },
       oma: (c, id) => {
         const r = tietueet.get(id);
-        return r && r.liittynyt ? Object.assign({ liittynyt: true, hp: r.hp, nalka: r.nalka, kylla: r.kylla, kuollut: r.kuollut, nukkuu: !!r.vuode },
+        return r && r.liittynyt ? Object.assign({ liittynyt: true, hp: r.hp, nalka: r.nalka, kylla: r.kylla, kuollut: r.kuollut, nousu: r.kuollut && !r.maassa, nukkuu: !!r.vuode },
             r.vaikutukset ? { vaikutukset: Object.keys(r.vaikutukset) } : null)
-          : { liittynyt: false, hp: r ? r.hp : A.hp, nalka: r ? r.nalka : A.nalka, kylla: r ? r.kylla : A.kylla, kuollut: false, nukkuu: false };
+          : { liittynyt: false, hp: r ? r.hp : A.hp, nalka: r ? r.nalka : A.nalka, kylla: r ? r.kylla : A.kylla, kuollut: false, nousu: false, nukkuu: false };
       },
       tallenne: () => ({
-        p: [...tietueet].map(([id, r]) => [id, r.hp, r.nalka, r.kylla, r.uupumus, r.liittynyt ? 1 : 0, r.kuollut ? 1 : 0, r.vaikutukset ? JSON.parse(JSON.stringify(r.vaikutukset)) : null]),
+        p: [...tietueet].map(([id, r]) => [id, r.hp, r.nalka, r.kylla, r.uupumus, r.liittynyt ? 1 : 0, r.kuollut ? 1 : 0, r.vaikutukset ? JSON.parse(JSON.stringify(r.vaikutukset)) : null, r.maassa ? 1 : 0]),
         k: [...kaadot].map(([id, k]) => [id, k.nimi, k.n]),
       }),
       palauta: (c, d) => {
-        // maassa makaava palautuu makaavana (ei koskaan 0 hp:llä elossa)
-        for (const [id, hp, nalka, kylla, uupumus, l, k, v] of (d && d.p) || []) Object.assign(t(id), { hp, nalka, kylla, uupumus, liittynyt: !!l, kuollut: !!k || !(hp > 0), vaikutukset: v ? JSON.parse(JSON.stringify(v)) : null });
+        // kuollut palautuu kuolleena (ei koskaan 0 hp:llä elossa). Vanhassa tallenteessa ei ole maassa-kenttää: silloin kuollut odotti aina auttajaa.
+        for (const [id, hp, nalka, kylla, uupumus, l, k, v, m] of (d && d.p) || []) Object.assign(t(id), { hp, nalka, kylla, uupumus, liittynyt: !!l, kuollut: !!k || !(hp > 0), maassa: (!!k || !(hp > 0)) && m !== 0, vaikutukset: v ? JSON.parse(JSON.stringify(v)) : null });
         for (const [id, nimi, n] of (d && d.k) || []) kaadot.set(id, { nimi, n });
       },
     };

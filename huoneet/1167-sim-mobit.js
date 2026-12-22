@@ -450,7 +450,8 @@
         if ((x === a.x && y === a.y) || (x === t.x && y === t.y)) continue;
         let z = a.z; if (W.aine(x, y, z) === 1) z++; else while (z > 0 && W.aine(x, y, z - 1) !== 1) z--;
         const n = { x, y, z };
-        if (!W.seisoo(x, y, z, A.lajit[m.laji].korkeus) || varattu(m, m.laji, n) || !vapaa(W, { x: a.x, y: a.y, z: a.z + 1 }, { x, y, z: z + 1 })) continue;
+        if (!W.seisoo(x, y, z, A.lajit[m.laji].korkeus) || varattu(m, m.laji, n) || !vapaa(W, { x: a.x, y: a.y, z: a.z + 1 }, { x, y, z: z + 1 })
+          || !vapaa({ aine: (i, j, l) => (W.aita && W.aita(i, j, l) ? 1 : 0) }, { x: a.x, y: a.y, z: a.z + 1 }, { x, y, z: z + 1 })) continue;   // aidan yli ei hypätä
         m.x = a.x; m.y = a.y; m.z = a.z; m.tx = x; m.ty = y; m.tz = z; m.alku = ctx.nyt; m.askelMs = m.kesto = L.tikit * 50; m.hyppy = true; m.polku = null;
         m.suunta = suuntaan(x - a.x, y - a.y, m.suunta);
         return true;

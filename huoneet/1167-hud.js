@@ -33,13 +33,17 @@ const kuolema = luo('div', 'kuolema', 'position:fixed;left:0;top:0;width:100vw;h
 const otsikko = luo('div', null, 'margin-top:30vh;font-size:40px;font-weight:bold', kuolema); otsikko.textContent = 'YOU DIED';
 const alaOtsikko = luo('div', null, 'margin:12px auto 0;padding:0 16px;max-width:360px;font-size:15px', kuolema);
 const menetys = luo('div', 'menetys', 'margin:8px auto 0;padding:0 16px;max-width:360px;font-size:15px', kuolema);
-// Heti nouseva: ruutu pysyy, kunnes painaa Respawn (Minecraftin kuolinruutu).
+// Minecraftin kuolinruutu: kuollut pysyy kuolleena, kunnes painaa Respawn (teko 'nouse'). Nappi näkyy, kun palvelin sallii nousun (oma.nousu).
 const respawn = luo('button', 'respawn', 'margin-top:18px;padding:8px 22px;pointer-events:auto;cursor:pointer;font:bold 15px monospace;color:#fff;background:#6f6f6f;border:2px solid #000', kuolema); respawn.textContent = 'Respawn';
 const taulu = luo('div', 'taulu', 'position:fixed;left:50%;top:26%;transform:translateX(-50%);pointer-events:none;white-space:pre;text-align:center;max-width:calc(100vw - 16px);overflow:hidden;padding:10px 20px;background:rgba(0,0,0,.75);color:#fff;font:bold 14px monospace;border-radius:8px', juuri);
 const ala = luo('div', 'ala', 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);width:' + LEVEYS + ';pointer-events:none', juuri);   // bottom 64 px = v4 tavararivi
 // Vihje on lähimmän miekka-arkun kohdalla; jos arkku ei ole näytöllä, se on alhaalla keskellä (asetaVihje, asemoi).
 const vihje = luo('div', 'vihje', 'position:fixed;width:max-content;max-width:calc(100vw - 8px);padding:5px 12px;pointer-events:none;background:rgba(0,0,0,.65);color:#fff;font:13px sans-serif;border-radius:6px', juuri);
 vihje.textContent = 'Click the chest to play';
+// Kameralukon nappi (tila 1167-kamera.js:stä, window.mc5kamera); näkyy kaikille, myös peliin liittymättömille.
+const kameraNappi = luo('button', 'kamera', 'position:fixed;box-sizing:border-box;padding:4px;pointer-events:auto;cursor:pointer;touch-action:manipulation;border:2px solid #000;border-radius:6px;display:none', juuri);   // ulkonäköarvot
+const KUVA = '<svg viewBox="0 0 24 24" width="100%" height="100%" aria-hidden="true" style="display:block;pointer-events:none" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>';   // ulkonäköarvot
+kameraNappi.addEventListener('click', () => { const k = window.mc5kamera; if (k) k.vaihda(); if (kameraNappi.blur) kameraNappi.blur(); });
 const palkit = luo('div', 'palkit', 'width:100%', ala);
 const rivi = luo('div', 'elamarivi', 'display:flex;justify-content:space-between;margin-bottom:3px', palkit);
 // Ikkunan ollessa auki sydämet ja nälkä siirretään näytön yläreunaan ikkunan päälle.
@@ -106,20 +110,50 @@ const asetaVihje = () => {
   if (vihjeKohdalla) { s.left = x + 'px'; s.top = b.y + 'px'; s.bottom = 'auto'; s.transform = 'translate(-50%,-100%)'; }
   else { s.left = '50%'; s.top = 'auto'; s.bottom = pohja + 'px'; s.transform = 'translateX(-50%)'; }
 };
-const asemoi = () => {
-  const r = (oma().liittynyt || vihjeKohdalla ? ala : vihje).getBoundingClientRect(); if (!(r.height > 0)) return;
-  const H = window.innerHeight, esteet = [...document.querySelectorAll(ESTEET)].map(d => d.getBoundingClientRect()).filter(q => q.width > 0 && q.height > 0 && q.left < r.right && q.right > r.left);
-  let b = POHJA;
+// Pohja, jolla suorakulmio [vasen, oikea] x korkeus ei leikkaa esteitä, alkaen arvosta b.
+const vapaaPohja = (vasen, oikea, korkeus, b) => {
+  const H = window.innerHeight, esteet = [...document.querySelectorAll(ESTEET)].map(d => d.getBoundingClientRect()).filter(q => q.width > 0 && q.height > 0 && q.left < oikea && q.right > vasen);
   for (;;) {   // jokainen kierros nousee yhden esteen yli, joten kierroksia on enintään esteiden verran
-    const osuvat = esteet.filter(q => q.top < H - b && q.bottom > H - b - r.height);
-    if (!osuvat.length) break;
+    const osuvat = esteet.filter(q => q.top < H - b && q.bottom > H - b - korkeus);
+    if (!osuvat.length) return b;
     b = H - Math.min(...osuvat.map(q => q.top)) + VALI;
   }
-  if (b === pohja) return;
-  pohja = b; ala.style.bottom = b + 'px';
-  const s = mc5.ui() && mc5.ui().style; if (s && s.setProperty) s.setProperty('--mc5-nousu', (b - POHJA) + 'px');   // repun viestit ja napit nousevat mukana
 };
-kuuntele('resize', asemoi);
+// Kameranappi: pikapalkin oikealle puolelle; jos se ei mahdu (puhelin), palkin yläpuolelle oikeaan reunaan. Paikka lasketaan palkin
+//   mitoista (ei sen näkymästä), joten liittymättömällä nappi on täsmälleen samassa kohdassa.
+const sijoitaKamera = () => {
+  const W = window.innerWidth, L = Math.min(364, W - 8), koko = L / 9, palkinVasen = (W - L) / 2;   // sama kuin LEVEYS ja pikapalkin 9:1
+  const palkinKorkeus = koko + Math.min(18, L * 0.049) + 3;   // pikapalkki + sydänrivi (kuvake 10 % puolikkaasta 49 %, enintään 18 px, 3 px väli)
+  const viereen = palkinVasen + L + VALI + koko <= W - VALI;
+  const x = viereen ? palkinVasen + L + VALI : palkinVasen + L - koko;
+  const palkinPohja = vapaaPohja(palkinVasen, palkinVasen + L, palkinKorkeus, POHJA);
+  const y = vapaaPohja(x, x + koko, koko, viereen ? palkinPohja : palkinPohja + palkinKorkeus + VALI);
+  const s = kameraNappi.style;
+  s.left = x + 'px'; s.bottom = y + 'px'; s.width = koko + 'px'; s.height = koko + 'px';
+  return viereen ? 0 : koko + VALI;   // palkin yläpuolella oleva nappi: repun viestit ja napit väistävät tämän verran
+};
+const paivitaKamera = () => {
+  const k = window.mc5kamera;
+  nayta(kameraNappi, !!k);
+  const paalla = !!k && k.paalla(), tila = paalla ? 'true' : 'false';
+  if (kameraNappi.getAttribute('aria-pressed') !== tila) {
+    kameraNappi.setAttribute('aria-pressed', tila);
+    kameraNappi.innerHTML = KUVA + (paalla ? '' : '<path d="M3 3l18 18" stroke="#ff6b6b" stroke-width="3"/>') + '</svg>';
+    kameraNappi.title = 'Camera follows you: ' + (paalla ? 'on' : 'off') + ' (Alt+K)';
+    kameraNappi.setAttribute('aria-label', 'Camera lock');
+    kameraNappi.style.background = paalla ? '#3f7f2f' : '#5a5a5a';
+    kameraNappi.style.boxShadow = paalla ? '0 0 0 2px #fff' : 'none';
+  }
+  const yla = k ? sijoitaKamera() : 0;
+  const u = mc5.ui() && mc5.ui().style;   // repun viestit ja napit nousevat esteiden ja kameranapin verran
+  if (u && u.setProperty) u.setProperty('--mc5-nousu', (pohja - POHJA + (oma().liittynyt ? yla : 0)) + 'px');
+};
+const asemoi = () => {
+  const r = (oma().liittynyt || vihjeKohdalla ? ala : vihje).getBoundingClientRect(); if (!(r.height > 0)) return;
+  const b = vapaaPohja(r.left, r.right, r.height, POHJA);
+  if (b !== pohja) { pohja = b; ala.style.bottom = b + 'px'; }
+};
+kuuntele('resize', () => { asemoi(); paivitaKamera(); });
 
 // ---- tila
 const oma = () => mc5.oma() || {};
@@ -135,7 +169,7 @@ const seuraaArkkua = () => {
 };
 
 let kuoli = false, menetetyt = [];   // viimeisin oma kuolema: ruutu näkyvissä ja mitä katosi
-respawn.addEventListener('click', () => { kuoli = false; paivita(); });
+respawn.addEventListener('click', () => { kuoli = false; if (oma().kuollut) mc5.laheta({ laji: 'nouse' }); paivita(); });
 const nimeksi = t => String(t).split('_').map(s => s.charAt(0).toUpperCase() + s.slice(1)).join(' ');
 const paivita = () => {
   if (suljettu) return;
@@ -149,8 +183,8 @@ const paivita = () => {
   const V = o.vaikutukset || [];
   sydanRivi.style.filter = V.includes('myrkky') ? 'hue-rotate(50deg) brightness(.8)' : '';
   nalkaRivi.style.filter = V.includes('nalka') ? 'hue-rotate(60deg)' : '';
-  const maassa = mukana && !!o.kuollut;
-  nayta(kuolema, mukana && (maassa || kuoli));
+  const kuollut = mukana && !!o.kuollut, maassa = kuollut && !o.nousu;   // maassa = odottaa auttajaa
+  nayta(kuolema, mukana && (kuollut || kuoli));
   nayta(respawn, !maassa, 'inline-block');
   menetys.textContent = menetetyt.length ? 'You lost: ' + menetetyt.map(nimeksi).join(', ') : '';
   alaOtsikko.textContent = maassa ? 'You are down. A friend with cooked food can revive you.' : '';
@@ -161,6 +195,7 @@ const paivita = () => {
     if (taulu.textContent !== teksti) taulu.textContent = teksti;
   }
   asemoi();
+  paivitaKamera();
 };
 
 // ---- asennot: kuollut makaa omassa näkymässä kaikilla (v4 kuolemaTick)
@@ -210,7 +245,10 @@ const tapahtuma = q => {
     valahdaHahmo(q.id);
     if (q.id === mc5.omaId()) { const n = ++valahdysNro; nayta(valahdys, true); myohemmin(() => { if (n === valahdysNro) nayta(valahdys, false); }, VALAHDYS_MS); }
   } else if (q.e === 'kuoli' && q.id === mc5.omaId()) {   // maassa olevalla näkymä tulee oma.kuollut-tilasta
-    menetetyt = q.menetti || []; kuoli = !q.maassa; paivita();
+    // ruudun ollessa jo auki (vanha palvelin nostaa heti ja hahmo voi kuolla uudelleen) lista säilyy
+    menetetyt = kuoli ? [...new Set([...menetetyt, ...(q.menetti || [])])] : q.menetti || []; kuoli = !q.maassa; paivita();
+  } else if (q.e === 'herasi' && q.id === mc5.omaId()) {   // noussut (nappi, kaveri tai aamu): ruutu pois
+    kuoli = false; paivita();
   }
 };
 
@@ -284,7 +322,7 @@ tarjoaja('mc5-elain', 40, ev => {
 });
 
 siivoukset.push(mc5.on('ikkuna', auki => { if (auki) ylhaalla.appendChild(rivi); else palkit.insertBefore(rivi, pikapalkki); }));
-for (const n of ['oma', 'tila', 'muutos']) siivoukset.push(mc5.on(n, paivita));
+for (const n of ['oma', 'tila', 'muutos', 'kamera']) siivoukset.push(mc5.on(n, paivita));
 siivoukset.push(mc5.on('tapahtuma', tapahtuma));
 siivoukset.push(mc5.on('kehys', () => { asennot(); paivita(); }));
 paivita(); asennot();
