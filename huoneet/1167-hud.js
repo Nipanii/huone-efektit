@@ -134,7 +134,8 @@ const asennot = () => {
 };
 
 // ---- välähdys osumasta: kaikilla hahmo punaiseksi, itsellä myös näkymä
-const vareissa = new Map();   // sprite -> alkuperäinen väri (1167-taivas.js sävyttää hahmoja, joten valkoista ei palauteta)
+const vareissa = new Map();   // sprite -> väri ilman valaistusta (1167-taivas.js sävyttää hahmoja: valkoista tai sävytettyä väriä ei palauteta)
+const pohjavari = s => { const T = window.taivas1167; return T && T.pohjavari ? T.pohjavari(s) : s.color; };
 const vari = (s, v) => { s.color = v; if (s.increaseUpdateCounter) s.increaseUpdateCounter(); };
 const palautaVarit = () => { for (const [s, v] of vareissa) vari(s, v); vareissa.clear(); };
 const valahdaHahmo = id => {
@@ -143,7 +144,7 @@ const valahdaHahmo = id => {
     const o = e.getRoomObject(huone, q.i, 100);
     for (const s of (o && o.visualization && o.visualization.sprites) || []) {
       if (s.alpha !== 255 || s.blendMode === 'add' || vareissa.has(s)) continue;
-      vareissa.set(s, s.color); vari(s, PUNA);
+      vareissa.set(s, pohjavari(s)); vari(s, PUNA);
     }
   } catch (x) {}
   myohemmin(palautaVarit, VALAHDYS_MS);
