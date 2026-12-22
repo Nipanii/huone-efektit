@@ -348,7 +348,7 @@ const piirra = () => {
 const OMA_VIESTI = { 'lisätty': 'Asusi on rosterissa ja tulee lavalle kohta.', 'poistettu': 'Asu poistettu.', 'sama': 'Tämä asu on jo listalla.',
   'täynnä': 'Listalla ei ole enää tilaa. Poista ensin yksi.', 'ei-asua': 'Asuasi ei saatu luettua. Kokeile hetken päästä uudestaan.',
   'ei-huoneessa': 'Näytös ei näe sinua huoneessa. Kokeile hetken päästä uudestaan.', 'väärä-numero': 'Sitä asua ei enää ole listalla.',
-  'ei-omia': 'Sinulla ei ole asuja listalla.', 'lista': '', 'suljettu': '', 'ei-tunnusta': 'Tämän asun voi poistaa, kun Klankku on paikalla.', 'virhe': 'Jokin meni pieleen. Kokeile uudestaan.' };
+  'ei-omia': 'Sinulla ei ole asuja listalla.', 'lista': '', 'suljettu': '', 'ei-tunnusta': 'Tämän asun voi poistaa vain siitä selaimesta, josta se lähetettiin.', 'virhe': 'Jokin meni pieleen. Kokeile uudestaan.' };
 const piirraOma = () => {
   const taynna = !!omat && omat.length >= omaMax;
   osa.omaOtsikko.textContent = omat ? 'Omat asusi ' + omat.length + '/' + omaMax : 'Omat asusi';
