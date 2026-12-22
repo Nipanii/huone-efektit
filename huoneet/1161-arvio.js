@@ -6,7 +6,9 @@
 // Palvelin: re-lab vps/kupla-arvio.js. Sinne lähtee vain oma käyttäjä-id ja arvosana. Ei paketteja hotellin palvelimelle.
 // Toimii moottorissa (new Function('kupla', koodi)(api)): palauttaa siivousfunktion. Konsolissa: arvio1161.pois()
 
-const HUONE = 1161, PALVELIN = 'https://49-12-45-218.sslip.io/arvio/1161';
+const HUONE = 1161;
+// Sama palvelin kahdella nimellä: jotkut DNS-estolistat estävät ||sslip.io^ (mustapekka 22.12. 12:29), silloin kokeillaan toista.
+const OSOITTEET = ['https://49-12-45-218.sslip.io/arvio/1161', 'https://static.218.45.12.49.clients.your-server.de/arvio/1161'];
 const MALLI = 'Klankku';          // näytöksen mannekiini, jonka hahmo näytetään paneelissa
 const ASKEL_MS = 1000;            // ulkoasu: hahmo pyörii hitaasti, yksi kahdeksasta suunnasta kerrallaan (Res 22.12. 12:27)
 const CHAT = 'darkui-chat-input';   // hotellin chattikentän id (client DarkUI ChatInputView.tsx:928, sama työpöydällä ja puhelimella)
@@ -23,6 +25,7 @@ const omaId = e._sessionDataManager && e._sessionDataManager.userId;
 
 let paalla = true, suljettu = false, ohitettu = null, listaAuki = false, data = null, tulokset = [], virta = null, uusinta = 0, raf = 0, haku = 0, arvioitu = null, syoty = null;
 let figure = '', suunta = 2, askelAika = 0;
+let osoite = 0, toimi = false, yhteysvirhe = false;   // toimi = virrasta on tullut viesti; sen jälkeen osoite ei enää vaihdu
 let avattu = null, jarjestys = null;   // top-listan auki oleva rivi ja sen aikana lukittu järjestys
 
 const tyyli = document.createElement('style');
@@ -55,6 +58,8 @@ tyyli.textContent = `
 #arvio1161 .a-ala{display:flex;align-items:center;gap:calc(8px*var(--a-koko));margin-top:calc(6px*var(--a-koko));font-size:calc(12px*var(--a-koko));color:#9db8ad}
 #arvio1161 .a-ala span{flex:1;min-width:0}
 #arvio1161 .a-nappi{padding:calc(3px*var(--a-koko)) calc(9px*var(--a-koko));border:1px solid #4d8a6c;border-radius:calc(4px*var(--a-koko));color:#a5f0c6;font-size:calc(12px*var(--a-koko))}
+#arvio1161 .a-virhe p{margin:calc(6px*var(--a-koko)) 0;color:#ffcb78;overflow-wrap:anywhere}
+#arvio1161 .a-virhe div{display:flex;gap:calc(8px*var(--a-koko));flex-wrap:wrap}
 #arvio1161 .a-huomio{margin-top:calc(5px*var(--a-koko));font-size:calc(12px*var(--a-koko));color:#ffcb78}
 #arvio1161 .a-otsikko{margin-top:calc(8px*var(--a-koko));font-weight:700;color:#6ff0a6}
 #arvio1161 ol{margin:calc(4px*var(--a-koko)) 0 0;padding:0;list-style:none;max-height:calc(220px*var(--a-koko));min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#4d8a6c transparent}
@@ -91,6 +96,8 @@ juuri.id = 'arvio1161';
 juuri.style.display = 'none';
 juuri.innerHTML = `
 <div class="a-ylä"><b>CATWALK-ARVIO</b><span data-o="nro"></span><button type="button" class="a-x" data-o="x" title="Sulje tältä huonekäynniltä">×</button></div>
+<div class="a-virhe" data-o="virhe" hidden><p>Arviointi ei saa yhteyttä palvelimeen. Mainoksenesto tai selaimen suojaus voi estää osoitteen ${new URL(OSOITTEET[0]).host}.</p>
+  <div><button type="button" class="a-nappi" data-o="salli">Salli tästä</button><button type="button" class="a-nappi" data-o="uudestaan">Kokeile uudestaan</button></div></div>
 <div data-o="kysely">
   <div class="a-kysymys"><b>Miten hyvä asu tämä on?</b><button type="button" class="a-ohita" data-o="ohita" title="Ohita tämä asu"><span class="a-näppäin">0</span>OHITA</button></div>
   <div class="a-asu"><div class="a-hahmo" data-o="hahmo" hidden></div>
@@ -100,7 +107,7 @@ juuri.innerHTML = `
     </div>
   </div>
 </div>
-<div class="a-ala"><span data-o="edellinen"></span><button type="button" class="a-nappi" data-o="listaNappi">Top-lista</button></div>
+<div class="a-ala" data-o="ala"><span data-o="edellinen"></span><button type="button" class="a-nappi" data-o="listaNappi">Top-lista</button></div>
 <div class="a-huomio" data-o="huomio" hidden></div>
 <div data-o="lista" hidden><div class="a-otsikko" data-o="listaOtsikko"></div><ol data-o="rivit"></ol></div>`;
 const osa = {};
@@ -143,9 +150,12 @@ const pyorita = t => {
 const piirra = () => {
   if (!paalla) return;
   const nyt = data && data.nyt;
-  const nakyy = !suljettu && !!data && (nyt ? ohitettu !== nyt.nimi : tulokset.length > 0);
+  const nakyy = !suljettu && (yhteysvirhe || (!!data && (nyt ? ohitettu !== nyt.nimi : tulokset.length > 0)));
   juuri.style.display = nakyy ? '' : 'none';
   if (!nakyy) return;
+  osa.virhe.hidden = !yhteysvirhe;
+  if (yhteysvirhe) { for (const k of ['kysely', 'ala', 'lista', 'huomio']) osa[k].hidden = true; osa.nro.textContent = ''; return; }
+  osa.ala.hidden = false;
   osa.kysely.hidden = !nyt;
   osa.nro.textContent = nyt ? 'ASU ' + nyt.nro + ' / ' + nyt.yht : 'NÄYTÖS PÄÄTTYI';
   if (nyt) {
@@ -230,7 +240,7 @@ const avaaRivi = nimi => {
 const haeTulokset = async () => {
   const oma = ++haku;
   try {
-    const r = await fetch(PALVELIN + '/tulokset' + (omaId ? '?id=' + omaId : ''));
+    const r = await fetch(OSOITTEET[osoite] + '/tulokset' + (omaId ? '?id=' + omaId : ''));
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const t = await r.json();
     if (paalla && oma === haku) { tulokset = t; piirra(); }
@@ -247,11 +257,17 @@ const ota = uusi => {
 
 const yhdista = () => {
   if (!paalla || suljettu) return;
-  virta = new EventSource(PALVELIN + '/virta' + (omaId ? '?id=' + omaId : ''));
-  virta.onmessage = ev => { let d; try { d = JSON.parse(ev.data); } catch (x) { return; } huomio(''); ota(d); };
-  virta.onerror = () => {
+  const oma = virta = new EventSource(OSOITTEET[osoite] + '/virta' + (omaId ? '?id=' + omaId : ''));
+  oma.onmessage = ev => { if (oma !== virta) return; let d; try { d = JSON.parse(ev.data); } catch (x) { return; } toimi = true; yhteysvirhe = false; huomio(''); ota(d); };
+  oma.onerror = () => {
+    if (oma !== virta) return;
+    if (!toimi) {   // ensimmäinen yhteys: seuraava osoite heti; jos kumpikaan ei vastaa, kerrotaan syy ja yritetään taas
+      oma.close(); osoite = (osoite + 1) % OSOITTEET.length;
+      if (osoite) return yhdista();
+      yhteysvirhe = true; piirra(); clearTimeout(uusinta); uusinta = setTimeout(yhdista, UUSINTA_MS); return;
+    }
     huomio('Yhteys katkesi, yhdistetään…');
-    if (virta.readyState === 2) { clearTimeout(uusinta); uusinta = setTimeout(yhdista, UUSINTA_MS); }   // selain ei enää yritä itse
+    if (oma.readyState === 2) { clearTimeout(uusinta); uusinta = setTimeout(yhdista, UUSINTA_MS); }   // selain ei enää yritä itse
   };
 };
 
@@ -261,7 +277,7 @@ const aanesta = async (arvo, nimi = data && data.nyt && data.nyt.nimi) => {
   huomio('');
   if (data.nyt && data.nyt.nimi === nimi) arvioitu = arvo ? nimi : null;   // heti, ettei seuraava numero (esim. "10") jää paneelille ennen palvelimen vastausta
   try {
-    const r = await fetch(PALVELIN + '/aani', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, arvo, nimi }) });
+    const r = await fetch(OSOITTEET[osoite] + '/aani', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, arvo, nimi }) });
     if (r.status === 409) { arvioitu = null; return; }   // asu ehti vaihtua, virta tuo uuden
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
@@ -282,6 +298,8 @@ juuri.addEventListener('click', ev => {
   else if (b.dataset.asu !== undefined) avaaRivi(b.dataset.asu);
   else if (b === osa.ohita) ohita();
   else if (b === osa.x) sulje();
+  else if (b === osa.salli) window.open(OSOITTEET[0] + '/', '_blank', 'noopener');
+  else if (b === osa.uudestaan) { clearTimeout(uusinta); if (virta) virta.close(); osoite = 0; yhdista(); }
   else if (b === osa.listaNappi) { listaAuki = !listaAuki; avattu = jarjestys = null; piirra(); if (listaAuki) haeTulokset(); }
 });
 // Klikkaus paneeliin ei mene huoneeseen eikä vie fokusta chat-kentästä.
