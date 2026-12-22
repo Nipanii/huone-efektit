@@ -260,6 +260,7 @@ const PILVET = ASETUS.pilvet = {
   peitto: 0.16,        // pilvien osuus kentästä, ulkonäköarvo
   alpha: 0.6,          // läpikuultavuus päivällä (Wiki "Clouds": läpikuultava), ulkonäköarvo
   yoAlpha: 0.75,       // yöllä alpha kerrotaan tällä (Wiki "Clouds": yöllä läpikuultavampia), ulkonäköarvo
+  reuna: 0.12,         // vain huonechat-sivulla: häivytys kankaan reunaa kohti, osuus kankaan lyhyemmästä sivusta (0 = pois), ulkonäköarvo
   sivut: [0xC8CFDC, 0xE2E7F0],     // +x-kylki (oikea) ja +y-kylki (vasen); yläpinta valkoinen, ulkonäköarvo
   yoVari: 0x2C3148, iltaVari: 0xFFB48A, aamuVari: 0xFFC3A8,   // sävyt, ulkonäköarvo
 };
@@ -287,11 +288,47 @@ const pilviKentta = (N, peitto) => {
   return pilvet;
 };
 
-let pilvi = null;   // { kerros, avain, muodot, tekstuurit, spritet, kanta, viime }
+let pilvi = null;   // { kerros, avain, muodot, tekstuurit, spritet, viime, maski }
+const puraMaski = p => {
+  const m = p.maski; if (!m) return;
+  p.maski = null;
+  if (!p.kerros.destroyed) p.kerros.mask = null;
+  if (m.sprite.parent) m.sprite.parent.removeChild(m.sprite);
+  if (!m.sprite.destroyed) m.sprite.destroy();
+  m.tex.destroy(false);   // lähdettä EI tuhota: PIXI kierrättää maskisuodattimia ja tuhottu lähde kaataisi piirron (mitattu puhelinsivulla)
+};
+// Huonechat-sivulla kangas on huoneen kokoinen ja taivas jatkuu sen yli: pilvet häipyvät reunaa kohti alfamaskilla. Pelissä kankaan
+// reuna on ikkunan reuna, joten maskia ei ole.
+const haivyta = (p, W, H) => {
+  const r = sivunPohja() ? Math.min(W, H) * PILVET.reuna : 0;
+  if (pilvi.maski && (!(r > 0) || pilvi.maski.sprite.destroyed)) puraMaski(pilvi);
+  if (!(r > 0)) return;
+  if (!pilvi.maski) {   // yksi kiinteän kokoinen maskikuva venytettynä kankaalle; koon muuttuessa sama kuva piirretään uudestaan
+    const kanvas = kanvasKuva(512, 512, () => {}), t = tex(kanvas), sprite = new osat.Sprite(t);
+    t.source.scaleMode = 'linear'; sprite.eventMode = 'none';
+    pilvi.maski = { avain: '', kanvas, tex: t, sprite };
+  }
+  const q = pilvi.maski, m = q.sprite, avain = [W, H, r].join();
+  if (q.avain !== avain) {
+    q.avain = avain;
+    const g = q.kanvas.getContext('2d');
+    g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, 512, 512); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 512, 512);
+    g.globalCompositeOperation = 'destination-in';
+    for (const [x, y, pit] of [[512, 0, W], [0, 512, H]]) {
+      const gr = g.createLinearGradient(0, 0, x, y), a = Math.min(0.5, r / pit);
+      for (const [k, v] of [[0, 0], [a, 1], [1 - a, 1], [1, 0]]) gr.addColorStop(k, 'rgba(255,255,255,' + v + ')');
+      g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
+    }
+    if (q.tex.source.update) q.tex.source.update();
+  }
+  if (m.parent !== p.master) { p.master.addChild(m); pilvi.kerros.mask = m; }
+  if (m.width !== W || m.height !== H) { m.width = W; m.height = H; }
+};
 const puraPilvet = () => {
   if (!pilvi) return;
   const p = pilvi; pilvi = null;
   try {
+    puraMaski(p);
     if (p.kerros.parent) p.kerros.parent.removeChild(p.kerros);
     if (!p.kerros.destroyed) p.kerros.destroy({ children: true });
     for (const t of p.tekstuurit) t.destroy(true);
@@ -354,6 +391,7 @@ const piirraPilvet = () => {
     if (kerrosP.parent) kerrosP.parent.removeChild(kerrosP);
     p.master.addChildAt(kerrosP, p.master.getChildIndex(p.display) + 1);
   }
+  haivyta(p, W, H);
   const dx = p.display.x || 0, dy = p.display.y || 0, ds = (p.display.scale && p.display.scale.x) || 1;
   // kuljettu matka palikoina yhteisestä kellosta; askel = yksi ruutupikseli, sitä pienempää liikettä ei piirretä
   const P = PILVET.jakso * PILVET.ruutu, [sx, sy] = PILVET.suunta, pit = Math.hypot(sx, sy) || 1;
