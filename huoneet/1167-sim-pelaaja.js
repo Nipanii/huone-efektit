@@ -186,7 +186,7 @@
         if (ctx.maailma && typeof ctx.maailma.aine === 'function' && ![0.5, 1.5].some(h => nakyy(ctx.maailma, { x: p.x, y: p.y, z: p.z + SILMA }, { x: m.x, y: m.y, z: m.z + h }))) return { ok: false, syy: 'ei_nakyvissa' };   // mobin ala- tai yläruutu
         const r = t(p.id), dmg = lyontiVahinko(r, seuraaAsetta(p.id, r));
         r.lyontiAt = ctx.nyt;
-        if (ctx.mobit.vahinko(m.id, dmg, p.id)) {
+        if (ctx.mobit.vahinko(m.id, dmg, p.id, { x: p.x, y: p.y })) {   // neljäs: lyöjän paikka työntöä varten
           uuvuta(r, A.uupumusIsku);
           // Osuma mobiin tai eläimeen: miekka 1 käyttö, hakku 2 (Durability.wiki rivit 123 ja 138).
           const ase = r.ase || '';

@@ -56,15 +56,19 @@ const KULMAVARIT = {
 };
 const PALA = `precision highp sampler3D;
 uniform sampler2D map; uniform sampler3D valo; uniform vec3 valoKoko; uniform float paiva; uniform float alfa; uniform vec3 yoVari; uniform vec3 lamppuVari; uniform vec3 pohja; uniform float kirkkaus;
+uniform int kaista;
 in vec2 vUv; in vec3 vP; in float vS; out vec4 ulos;
 float kayra(float f){ float v=f/(4.0-3.0*f); return v+(1.0-pow(1.0-v,4.0)-v)*kirkkaus; }
-void main(){ vec4 c=texture(map,vUv); if(c.a<0.08) discard; vec3 l=vec3(1.0);
+// kaista: 0 = tavallinen, 1 = puoliläpinäkyvän kalusteen peittävät pikselit, 2 = sen läpinäkyvät pikselit, 3 = lisäävä kerros
+void main(){ vec4 c=texture(map,vUv); if(c.a<(kaista<2?0.08:0.004) || (kaista==1&&c.a<0.996) || (kaista==2&&c.a>=0.996)) discard; vec3 l=vec3(1.0);
   if(vS>=0.0){ vec2 v=texture(valo,vP/valoKoko).rg; vec3 t=(yoVari+(1.0-yoVari)*paiva)*kayra(v.g); vec3 b=lamppuVari*kayra(v.r); l=(pohja+(1.0-pohja)*(1.0-(1.0-t)*(1.0-b)))*vS; }
   ulos=vec4(c.rgb*l, c.a*alfa); }`;
 const materiaali = (tapa, tex, lisa = {}) => new T.ShaderMaterial(Object.assign({
   glslVersion: T.GLSL3, vertexShader: 'out vec2 vUv; out vec3 vP; out float vS; ' + KULMAVARIT[tapa], fragmentShader: PALA,
-  uniforms: Object.assign({ map: { value: tex }, alfa: { value: 1 }, omaVarjo: { value: 0.95 } }, U),
+  uniforms: Object.assign({ map: { value: tex }, alfa: { value: 1 }, omaVarjo: { value: 0.95 }, kaista: { value: 0 } }, U),
 }, lisa));
+// Puoliläpinäkyvät (sumu, lasimaiset kerrokset) ja lisäävät (ink ADD: hehkut, valot) kalustekerrokset: ei syvyyskirjoitusta, piirto veden ja lasin jälkeen.
+const LAPI = { transparent: true, depthWrite: false }, LISA = { transparent: true, depthWrite: false, blending: T.AdditiveBlending };
 const tekstuuri = (c, mip) => { const t = new T.CanvasTexture(c); t.flipY = false; t.magFilter = T.NearestFilter; t.minFilter = mip ? T.NearestMipmapLinearFilter : T.NearestFilter; t.generateMipmaps = !!mip; return t; };
 
 // ---- clientin kuvat muistista ------------------------------------------------------------------------------------------------
@@ -106,6 +110,12 @@ const rajaa = c => {   // näkyvä alue pois: { c, x, y } (x, y = leikkauksen si
   const ulos = uusiKanvas(x1 - x0 + 1, y1 - y0 + 1); ulos.getContext('2d', { willReadFrequently: true }).drawImage(c, -x0, -y0);
   return { c: ulos, x: x0, y: y0 };
 };
+// Tavallinen ja lisäävä kerros samaan kuvaan (maan tasoon piirrettävät ja palikan tahkot).
+const yhdista = k => {
+  if (!k.lisa) return k.c;
+  const c = uusiKanvas(k.c.width, k.c.height), g = c.getContext('2d'); g.drawImage(k.c, 0, 0); g.globalCompositeOperation = 'lighter'; g.drawImage(k.lisa, 0, 0);
+  return c;
+};
 // Olion näkyvät spritet yhdeksi kuvaksi: { c, l, t } = kuva ja sen vasen ylänurkka olion ankkuriin nähden (64 px:n mittakaavassa).
 const vanhaAvain = new WeakMap();
 const koosteet = new Map(), idNro = new WeakMap(); let seuraavaId = 0;
@@ -136,12 +146,26 @@ const kooste = (vis, muistiin = true) => {   // muistiin = false: animaatiokuvat
   const x0 = Math.min(...osat.map(q => q.x)), y0 = Math.min(...osat.map(q => q.y)), x1 = Math.max(...osat.map(q => q.x + q.c.width)), y1 = Math.max(...osat.map(q => q.y + q.c.height));
   const z = 64 / mittakaava, ulos = uusiKanvas(Math.round((x1 - x0) * z), Math.round((y1 - y0) * z)), g = ulos.getContext('2d', { willReadFrequently: true });
   g.imageSmoothingEnabled = false; g.scale(z, z);
+  // Lisäävät kerrokset (kalusteen datan ink ADD -> spriten blendMode) omaan kuvaansa; niiden päällä oleva tavallinen kerros peittää ne.
+  let lisa = null, lg = null;
   for (const q of osat) {
-    g.save(); g.globalAlpha = Math.min(1, q.s.alpha / 255); if (q.s.blendMode === 'add' || q.s.blendMode === 'screen') g.globalCompositeOperation = 'lighter';
-    g.translate(q.x - x0 + (q.s.flipH ? q.c.width : 0), q.y - y0 + (q.s.flipV ? q.c.height : 0)); g.scale(q.s.flipH ? -1 : 1, q.s.flipV ? -1 : 1); g.drawImage(q.c, 0, 0); g.restore();
+    const lisaava = q.s.blendMode === 'add' || q.s.blendMode === 'screen';
+    if (lisaava && !lisa) { lisa = uusiKanvas(ulos.width, ulos.height); lg = lisa.getContext('2d'); lg.imageSmoothingEnabled = false; lg.scale(z, z); }
+    for (const [h, tapa] of lisaava ? [[lg, 'lighter']] : [[g, 'source-over'], [lg, 'destination-out']]) {
+      if (!h) continue;
+      h.save(); h.globalAlpha = Math.min(1, q.s.alpha / 255); h.globalCompositeOperation = tapa;
+      h.translate(q.x - x0 + (q.s.flipH ? q.c.width : 0), q.y - y0 + (q.s.flipV ? q.c.height : 0)); h.scale(q.s.flipH ? -1 : 1, q.s.flipV ? -1 : 1); h.drawImage(q.c, 0, 0); h.restore();
+    }
   }
-  const r = rajaa(ulos);
-  k = r ? { c: r.c, l: Math.round(x0 * z) + r.x, t: Math.round(y0 * z) + r.y, avain } : null;
+  const r = rajaa(lisa ? yhdista({ c: ulos, lisa }) : ulos);
+  k = null;
+  if (r) {
+    const leikkaa = c => { const o = uusiKanvas(r.c.width, r.c.height); o.getContext('2d').drawImage(c, -r.x, -r.y); return o; };
+    const c = lisa ? leikkaa(ulos) : r.c, d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+    let lapi = false;   // puoliläpinäkyviä pikseleitä (näkyvyysraja 0.08 kuten shaderissa)
+    for (let i = 3; i < d.length && !lapi; i += 4) lapi = d[i] >= 0.08 * 255 && d[i] < 0.996 * 255;
+    k = { c, lisa: lisa ? leikkaa(lisa) : null, lapi, l: Math.round(x0 * z) + r.x, t: Math.round(y0 * z) + r.y, avain };
+  }
   if (muistiin) koosteet.set(avain, k); else vanhaAvain.set(vis, avain);
   mittaus.kuvia++;
   return k;
@@ -156,8 +180,8 @@ const peilit = new WeakMap(); // kooste -> peilikuva
 const peilaa = k => {
   let q = peilit.get(k);
   if (!q) {
-    const c = uusiKanvas(k.c.width, k.c.height), g = c.getContext('2d'); g.translate(c.width, 0); g.scale(-1, 1); g.drawImage(k.c, 0, 0);
-    peilit.set(k, q = { c, l: -(k.l + k.c.width), t: k.t, avain: k.avain + 'p' });
+    const kaanna = l => { const c = uusiKanvas(l.width, l.height), g = c.getContext('2d'); g.translate(c.width, 0); g.scale(-1, 1); g.drawImage(l, 0, 0); return c; };
+    peilit.set(k, q = { c: kaanna(k.c), lisa: k.lisa ? kaanna(k.lisa) : null, lapi: k.lapi, l: -(k.l + k.c.width), t: k.t, avain: k.avain + 'p' });
   }
   return q;
 };
@@ -203,6 +227,9 @@ let atlasKoko = 2048, atlasC = uusiKanvas(atlasKoko, atlasKoko), atlasG = atlasC
 const atlasRuudut = new Map();   // avain -> { c, r: [x, y, w, h] | null }
 const atlasMats = { kiintea: materiaali('palikka', atlasTex), vesi: materiaali('palikka', atlasTex, { transparent: true, depthWrite: false }),
   lasi: materiaali('palikka', atlasTex, { transparent: true, depthWrite: false }), taso: materiaali('palikka', atlasTex, { side: T.DoubleSide }), levyt: materiaali('levyt', atlasTex, { side: T.DoubleSide }) };
+atlasMats.levytKiintea = materiaali('levyt', atlasTex, { side: T.DoubleSide }); atlasMats.levytKiintea.uniforms.kaista = { value: 1 };
+atlasMats.levytLapi = materiaali('levyt', atlasTex, Object.assign({ side: T.DoubleSide }, LAPI)); atlasMats.levytLapi.uniforms.kaista = { value: 2 };
+atlasMats.levytLisa = materiaali('levyt', atlasTex, Object.assign({ side: T.DoubleSide }, LISA)); atlasMats.levytLisa.uniforms.kaista = { value: 3 };
 atlasMats.vesi.uniforms.alfa = { value: 0.82 }; atlasMats.lasi.uniforms.alfa = { value: 0.6 };   // demo.js
 const piirraAtlasiin = q => {
   const [x, y, w, h] = q.r, p = 4, c = q.c, g = atlasG;   // 4 px reunan toisto = demo build.py put()
@@ -316,7 +343,7 @@ const lue = () => {
     if (r.laji === 'kuutio') {
       r.tyyppi = r.typeId + '|' + r.tila + '|' + o.type;
       let ty = tyypit.get(r.tyyppi); if (!ty) tyypit.set(r.tyyppi, ty = { nimi: r.nimi, kind: kindi(r.nimi), tahkot: null, raaka: null });
-      if (!ty.tahkot && !ty.raaka) { const k = kooste(o.visualization); if (k && k.c.width >= 48) ty.raaka = teeTahkot(k); }   // 64 px:n palikka; kapeampi = vajaa kuva
+      if (!ty.tahkot && !ty.raaka) { const k = kooste(o.visualization); if (k && k.c.width >= 48) ty.raaka = teeTahkot({ c: yhdista(k) }); }   // 64 px:n palikka; kapeampi = vajaa kuva
       kuutiotVanhat = true;
     } else {
       r.kuva = kooste(o.visualization) || (vanha && vanha.kuva) || null;
@@ -395,25 +422,25 @@ const rakennaKuutiot = () => {
 const lattiaKuva = r => {   // ruudun tason käänteisprojektio (demo build.py FLAT)
   const k = r.kuva, c = uusiKanvas(r.sx * 32, r.sy * 32), g = c.getContext('2d'); g.imageSmoothingEnabled = false;
   const cx = -k.l, cy = -16 - k.t;
-  g.setTransform(0.5, -0.5, 1, 1, -(0.5 * cx + cy), 0.5 * cx - cy); g.drawImage(k.c, 0, 0);
+  g.setTransform(0.5, -0.5, 1, 1, -(0.5 * cx + cy), 0.5 * cx - cy); g.drawImage(yhdista(k), 0, 0);
   return c;
 };
-const aitaKuva = k => {   // aidan sarakkeet maan tasoon (demo build.py FENCE)
+const aitaKuva = k => { const lahde = yhdista(k);   // aidan sarakkeet maan tasoon (demo build.py FENCE)
   const w = k.c.width, a = k.l > -32 ? 0.5 : -0.5, hs = [];
   for (let i = 0; i < w; i++) hs.push(a * (k.l + i) - 16 - k.t);
   const h = Math.max(1, Math.floor(Math.max(...hs)) + 1), c = uusiKanvas(w, h), g = c.getContext('2d');
-  for (let i = 0; i < w; i++) g.drawImage(k.c, i, 0, 1, k.c.height, i, Math.round(h - 1 - hs[i]), 1, k.c.height);
+  for (let i = 0; i < w; i++) g.drawImage(lahde, i, 0, 1, k.c.height, i, Math.round(h - 1 - hs[i]), 1, k.c.height);
   return c;
 };
 const elaimet = () => (window.mc5 && window.mc5.luokat && window.mc5.luokat.elain) || [];
 let levyOsumat = [];   // atlaksen levyt säteen osumaa varten: { id, p, w, h, nosto, c, ruutu }
 const rakennaMuut = () => {
   muutVanhat = false; levyOsumat = [];
-  const tasot = tyhja(), levyt = tyhja(), el = elaimet();
-  const levy = (p, uv, w, h, nosto, s, sivu = 0) => {
-    const [u0, v0, u1, v1] = uv, base = levyt.p.length / 3;
-    for (const [dx, dy, u, v] of [[-w / 2, nosto + h, u0, v0], [w / 2, nosto + h, u1, v0], [w / 2, nosto, u1, v1], [-w / 2, nosto, u0, v1]]) { levyt.p.push(...p); levyt.k.push(dx + sivu, dy); levyt.u.push(u, v); levyt.s.push(s); }
-    levyt.i.push(base, base + 2, base + 1, base, base + 3, base + 2);
+  const tasot = tyhja(), levyt = tyhja(), osin = tyhja(), lisat = tyhja(), el = elaimet();
+  const levy = (p, uv, w, h, nosto, s, sivu = 0, b = levyt) => {
+    const [u0, v0, u1, v1] = uv, base = b.p.length / 3;
+    for (const [dx, dy, u, v] of [[-w / 2, nosto + h, u0, v0], [w / 2, nosto + h, u1, v0], [w / 2, nosto, u1, v1], [-w / 2, nosto, u0, v1]]) { b.p.push(...p); b.k.push(dx + sivu, dy); b.u.push(u, v); b.s.push(s); }
+    b.i.push(base, base + 2, base + 1, base, base + 3, base + 2);
   };
   for (const r of kalusteet.values()) {
     const k = r.kuva; if (r.laji === 'kuutio' || !k || r.elava || el.includes(r.nimi)) continue;
@@ -432,14 +459,18 @@ const rakennaMuut = () => {
       katso(r, false);
       const { k: n, ox } = r.nakyma, uv = atlas('b:' + n.avain, () => n.c);
       const p = [r.x + r.sx / 2, r.z, r.y + r.sy / 2], nosto = Math.max(0, -(n.t + n.c.height)) * SC;
-      levy(p, uv, n.c.width * SC, n.c.height * SC, nosto, /torch|lava/i.test(r.nimi) ? -1 : 0.95, ox * SC);
+      const valo = /torch|lava/i.test(r.nimi) ? -1 : 0.95;
+      levy(p, uv, n.c.width * SC, n.c.height * SC, nosto, valo, ox * SC, n.lapi ? osin : levyt);
+      if (n.lisa) levy(p, atlas('bl:' + n.avain, () => n.lisa), n.c.width * SC, n.c.height * SC, nosto, valo, ox * SC, lisat);
       levyOsumat.push({ p, sivu: ox * SC, w: n.c.width * SC, h: n.c.height * SC, nosto, c: n.c, kohde: { kaluste: r.id, ruutu: { x: Math.round(r.x), y: Math.round(r.y), z: r.z } } });
     }
   }
   if (atlasKasvoi) { muutVanhat = kuutiotVanhat = true; }
   tyhjenna(muuRyhma);
   verkko(muuRyhma, tasot, atlasMats.taso);
-  const m = verkko(muuRyhma, levyt, atlasMats.levyt, true); if (m) m.renderOrder = 1;
+  for (const [b, mat, jarjestys] of [[levyt, atlasMats.levyt, 1], [osin, atlasMats.levytKiintea, 1], [osin, atlasMats.levytLapi, 4], [lisat, atlasMats.levytLisa, 5]]) {
+    const m = verkko(muuRyhma, b, mat, true); if (m) m.renderOrder = jarjestys;
+  }
 };
 
 // ---- valo ---------------------------------------------------------------------------------------------------------------------
@@ -486,28 +517,35 @@ siivoukset.push(() => { if (valoTex) valoTex.dispose(); });
 const levyGeo = new T.BufferGeometry();
 levyGeo.setAttribute('position', new T.Float32BufferAttribute([-0.5, 1, 0, 0.5, 1, 0, 0.5, 0, 0, -0.5, 0, 0], 3));
 levyGeo.setAttribute('uv', new T.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); levyGeo.setIndex([0, 2, 1, 0, 3, 2]);
-const kuvaMats = new Map();   // kanvas -> materiaali
-const kuvaMat = (c, itse) => {
-  let m = kuvaMats.get(c);
-  if (!m) { m = materiaali('yksi', tekstuuri(c, false), { side: T.DoubleSide }); m.uniforms.omaVarjo = { value: itse ? -1 : 0.95 }; kuvaMats.set(c, m); }
+const kuvaMats = new Map();   // kanvas -> { tex, m: [materiaali kaistaa kohti] }
+const kuvaMat = (c, itse, kaista = 0) => {
+  let q = kuvaMats.get(c);
+  if (!q) kuvaMats.set(c, q = { tex: tekstuuri(c, false), m: [] });
+  let m = q.m[kaista];
+  if (!m) {
+    m = q.m[kaista] = materiaali('yksi', q.tex, Object.assign({ side: T.DoubleSide }, kaista === 2 ? LAPI : kaista === 3 ? LISA : {}));
+    m.uniforms.omaVarjo = { value: itse ? -1 : 0.95 }; m.uniforms.kaista = { value: kaista };
+  }
   return m;
 };
 const spritet = new Map();   // avain -> mesh
 let nahdyt = new Set();
 // kuva = { c, ox (keskikohdan siirto pikseleinä oikealle), nosto (pikseleinä maasta) }
-const sprite = (avain, x, y, z, kuva, itse, k = 1, kohde = null) => {
+const sprite = (avain, x, y, z, kuva, itse, k = 1, kohde = null, kaista = kuva && kuva.lapi ? 1 : 0) => {
   if (!kuva) return null;
   let m = spritet.get(avain);
-  if (!m) { m = new T.Mesh(levyGeo, kuvaMat(kuva.c, itse)); m.frustumCulled = false; spritet.set(avain, m); world.add(m); }
-  m.material = kuvaMat(kuva.c, itse);
+  if (!m) { m = new T.Mesh(levyGeo, kuvaMat(kuva.c, itse, kaista)); m.frustumCulled = false; spritet.set(avain, m); world.add(m); }
+  m.material = kuvaMat(kuva.c, itse, kaista); m.renderOrder = kaista === 2 ? 4 : kaista === 3 ? 5 : 0;
   const ox = (kuva.ox || 0) * SC * k;
   m.position.set(x + 0.5 + U.oikea.value.x * ox, z + (kuva.nosto || 0) * SC * k, y + 0.5 + U.oikea.value.z * ox);
   m.scale.set(kuva.c.width * SC * k, kuva.c.height * SC * k, 1);
   m.visible = true; nahdyt.add(avain);
   m.userData.kohde = kohde; m.userData.c = kuva.c;
+  if (kaista === 1) sprite(avain + '|lapi', x, y, z, kuva, itse, k, null, 2);
+  if (kaista < 2 && kuva.lisa) sprite(avain + '|lisa', x, y, z, Object.assign({}, kuva, { c: kuva.lisa }), itse, k, null, 3);
   return m;
 };
-siivoukset.push(() => { for (const m of kuvaMats.values()) { m.uniforms.map.value.dispose(); m.dispose(); } levyGeo.dispose(); for (const m of Object.values(atlasMats)) m.dispose(); atlasTex.dispose(); tyhjenna(kuutioRyhma); tyhjenna(muuRyhma); });
+siivoukset.push(() => { for (const q of kuvaMats.values()) { q.tex.dispose(); for (const m of q.m) if (m) m.dispose(); } levyGeo.dispose(); for (const m of Object.values(atlasMats)) m.dispose(); atlasTex.dispose(); tyhjenna(kuutioRyhma); tyhjenna(muuRyhma); });
 
 // -- avatarit: pelin oma renderöijä (huoneet/1161-arvio.js piirraSuunta). Piirto uusitaan, kunnes kaksi peräkkäistä on samat. ----
 const hahmoKuvat = new Map(), jono = new Set();
@@ -626,24 +664,24 @@ const paivitaElaimet = (cx, cy) => {
 };
 
 // -- animoituvat kalusteet (soihdut, savu, sumu): oma kanvas per kaluste, joka piirretään päälle; ei kartu atlakseen ----
-const omaKanvas = (id, k) => {
+const omaKanvas = (id, k, lahde = k.c) => {
   let q = elavat.get(id);
-  if (q && q.k === k) return q.c;
-  if (!q || q.c.width !== k.c.width || q.c.height !== k.c.height) {
+  if (q && q.k === lahde) return q.c;
+  if (!q || q.c.width !== lahde.width || q.c.height !== lahde.height) {
     if (q) vapautaKuva(q.c);
-    elavat.set(id, q = { c: uusiKanvas(k.c.width, k.c.height) });
+    elavat.set(id, q = { c: uusiKanvas(lahde.width, lahde.height) });
   }
-  const g = q.c.getContext('2d'); g.clearRect(0, 0, q.c.width, q.c.height); g.drawImage(k.c, 0, 0); q.k = k;
-  const m = kuvaMats.get(q.c); if (m) m.uniforms.map.value.needsUpdate = true;
+  const g = q.c.getContext('2d'); g.clearRect(0, 0, q.c.width, q.c.height); g.drawImage(lahde, 0, 0); q.k = lahde;
+  const m = kuvaMats.get(q.c); if (m) m.tex.needsUpdate = true;
   return q.c;
 };
-const vapautaKuva = c => { const m = kuvaMats.get(c); if (m) { m.uniforms.map.value.dispose(); m.dispose(); kuvaMats.delete(c); } };
+const vapautaKuva = c => { const q = kuvaMats.get(c); if (q) { q.tex.dispose(); for (const m of q.m) if (m) m.dispose(); kuvaMats.delete(c); } };
 const paivitaElavat = () => {
   const el = elaimet();
   for (const [id, r] of kalusteet) {
     if (!r.elava || !r.nakyma || el.includes(r.nimi)) continue;
     const { k, ox } = r.nakyma;
-    sprite('f:' + id, r.x + (r.sx - 1) / 2, r.y + (r.sy - 1) / 2, r.z, { c: omaKanvas(id, k), ox, nosto: Math.max(0, -(k.t + k.c.height)) }, /torch|lava/i.test(r.nimi), 1, { kaluste: id, ruutu: ruutu(r.x, r.y, r.z) });
+    sprite('f:' + id, r.x + (r.sx - 1) / 2, r.y + (r.sy - 1) / 2, r.z, { c: omaKanvas(id, k), lisa: k.lisa ? omaKanvas(id + ':lisa', k, k.lisa) : null, lapi: k.lapi, ox, nosto: Math.max(0, -(k.t + k.c.height)) }, /torch|lava/i.test(r.nimi), 1, { kaluste: id, ruutu: ruutu(r.x, r.y, r.z) });
   }
 };
 

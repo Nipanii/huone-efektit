@@ -51,6 +51,7 @@
     immuuniMs: 500,      // Damage.wiki "Invulnerability timer": 10 tikkiä
     lyontiMs: 1000,      // Melee_attack.wiki rivi 413: "Most mobs perform one melee attack per second"
     lyontiEtaisyys: 1,   // viereinen ruutu, kuten v4 1167.js ASETUS.viereen
+    tyonto: 1.552,       // lyönnin perustyöntö palikkoina ilman lumousta: minecraft.wiki "Knockback (enchantment)"
     jousi: { jannitysMs: 1000, valiMs: 3000, kantama: 15, nopeus: 1.6 },
     //       Bow.wiki rivi 13: täysi veto 1 s · Skeleton.wiki rivi 95: 15 palikkaa, 3 s välein · nopeus 1,6 palikkaa/tikki: Java AbstractSkeleton
     //       performRangedAttack shoot(..., 1.6F, ...) (orkku 22.12.; Arrow.wiki rivi 87:n 3 on pelaajan täysi veto)
@@ -200,16 +201,32 @@
         for (const [tavara, a, b] of A.lajit[m.laji].pudotus) pudota(p, tappaja, tavara, valilta(a, b));
       }
     };
-    const vahinko = (mobId, maara, lahdeId) => {
+    // Työntö lyöjästä poispäin lähimpään kahdeksasta suunnasta: lähin ruutumäärä 1,552 palikkaan (suoraan 2, viistoon 1). Seinä, aita,
+    //   nousu tai toinen mobi pysäyttää; reunalta pudotaan kuten askeleessa. Kesto = osuman suoja-aika (Knockback.wiki rivi 19), ei askelta.
+    const tyonna = (m, lyoja) => {
+      const a = paikka(m), x = a.x - lyoja.x, y = a.y - lyoja.y;
+      const [sx, sy] = x || y ? (s => [Math.round(Math.cos(s)), Math.round(Math.sin(s))])(Math.round(Math.atan2(y, x) / (Math.PI / 4)) * (Math.PI / 4)) : [0, 0];
+      let p = a;
+      for (let i = Math.round(A.tyonto / (Math.hypot(sx, sy) || Infinity)); i > 0; i--) {
+        const n = M().naapurit(p, { korkeus: A.lajit[m.laji].korkeus }).find(q => q.x === p.x + sx && q.y === p.y + sy && q.z <= p.z);
+        if (!n || varattu(m, m.laji, n)) break;
+        p = n;
+      }
+      m.x = a.x; m.y = a.y; m.z = a.z; m.tx = p.x; m.ty = p.y; m.tz = p.z; m.alku = ctx.nyt; m.askelMs = m.kesto = A.immuuniMs;
+      m.tyonto = liikkuu(m); m.hyppy = false; m.jumi = null; m.seur = null; m.polku = null;
+      if (m.tyonto) { m.tila = 'kavelee'; m.syntyi = Math.min(m.syntyi, ctx.nyt - A.nousuMs); }
+    };
+    const vahinko = (mobId, maara, lahdeId, lyoja) => {
       if (!(maara > 0)) return false;
       const m = mobit.get(mobId);
       if (m) {
         if (m.kuoli !== null) return false;
+        const suojassa = ctx.nyt < m.immuuniAsti;   // suoja-aikana ei työntöä (Knockback.wiki rivi 19)
         const d = immuuni(m, maara); if (!d) return false;
         m.hp -= d;
         if (lahdeId != null) m.provosoitu = lahdeId;   // Spider.wiki rivi 65: hyökkää valoisassakin, jos sitä lyödään
         ctx.tapahtuma({ e: 'osuma', id: m.id, maara: d });
-        if (m.hp <= 0) kuole(m, lahdeId);
+        if (m.hp <= 0) kuole(m, lahdeId); else if (lyoja && !suojassa) tyonna(m, lyoja);
         ctx.merkitse(); return true;
       }
       if (typeof mobId !== 'string' || mobId[0] !== 'e') return false;
@@ -485,12 +502,13 @@
       let liikkeessa = false;
       if (liikkuu(m)) {
         if (osa(m, nyt) < 1) {
+          if (m.tyonto) return 'kavelee';   // lennossa ei lyödä, hypätä eikä ammuta
           if (m.hyppy) return 'hyppaa';
           // hämähäkki voi hypätä kesken askeleen; luuranko ampuu myös liikkuessaan
           if (m.laji === 'hamahakki' && m.kohde !== null) { const q = lista.find(u => u.id === m.kohde); if (q && nakee(paikka(m), L.korkeus, q) && hyppaa(m, q)) return 'hyppaa'; }
           if (m.laji !== 'luuranko' || m.kohde === null) return 'kavelee';
           liikkeessa = true;
-        } else { m.x = m.tx; m.y = m.ty; m.z = m.tz; m.hyppy = false; }
+        } else { m.x = m.tx; m.y = m.ty; m.z = m.tz; m.hyppy = false; m.tyonto = false; }
       }
       const p = liikkeessa ? paikka(m) : { x: m.x, y: m.y, z: m.z };
       const t = valitseKohde(m, lista, k); m.kohde = t ? t.id : null;
@@ -503,6 +521,7 @@
         if (m.sihinaAlku !== null && (d > C.peru || !nakyy)) m.sihinaAlku = null;
         if (m.sihinaAlku === null && d <= C.sade && nakyy) { m.sihinaAlku = nyt; m.alku = nyt; m.kesto = C.sytytysMs; ctx.tapahtuma({ e: 'sihina', id: m.id }); }
         if (m.sihinaAlku !== null) {
+          m.alku = m.sihinaAlku; m.kesto = C.sytytysMs;   // työntö kirjoitti liikkeen ajat: sytytysanimaatio jatkuu omasta alustaan
           m.suunta = suuntaan(t.x - m.x, t.y - m.y, m.suunta);
           if (nyt - m.sihinaAlku >= C.sytytysMs) { rajahda(m); return null; }
           return 'sihisee';
