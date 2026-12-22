@@ -44,6 +44,14 @@ vihje.textContent = 'Click the chest to play';
 const kameraNappi = luo('button', 'kamera', 'position:fixed;box-sizing:border-box;padding:4px;pointer-events:auto;cursor:pointer;touch-action:manipulation;border:2px solid #000;border-radius:6px;display:none', juuri);   // ulkonäköarvot
 const KUVA = '<svg viewBox="0 0 24 24" width="100%" height="100%" aria-hidden="true" style="display:block;pointer-events:none" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.5"/>';   // ulkonäköarvot
 kameraNappi.addEventListener('click', () => { const k = window.mc5kamera; if (k) k.vaihda(); if (kameraNappi.blur) kameraNappi.blur(); });
+// 3D-näkymän nappi (1167-3d.js, window.mc3d) kameranapin vieressä samassa tyylissä ja koossa; näkyy kaikille.
+const kolmeDNappi = luo('button', null, 'position:fixed;box-sizing:border-box;padding:0;pointer-events:auto;cursor:pointer;touch-action:manipulation;border:2px solid #000;border-radius:6px;display:none;color:#fff;font:bold 15px monospace', juuri);
+kolmeDNappi.setAttribute('data-mc3d', 'nappi'); kolmeDNappi.title = '3D view'; kolmeDNappi.setAttribute('aria-label', '3D view');
+kolmeDNappi.addEventListener('click', ev => { ev.stopPropagation(); if (kolmeDNappi.blur) kolmeDNappi.blur(); const k = window.mc3d; if (k) { if (k.nakyma) k.sulje(); else k.avaa(); } });
+// Silmätilan nappi 3D-napin vieressä; näkyy vain, kun 3D on päällä.
+const silmaNappi = luo('button', null, 'position:fixed;box-sizing:border-box;padding:0;pointer-events:auto;cursor:pointer;touch-action:manipulation;border:2px solid #000;border-radius:6px;display:none;color:#fff;background:#5a5a5a;font:bold 11px monospace', juuri);
+silmaNappi.setAttribute('data-mc3d', 'silmat'); silmaNappi.title = 'Camera: through your eyes or behind you';
+silmaNappi.addEventListener('click', ev => { ev.stopPropagation(); if (silmaNappi.blur) silmaNappi.blur(); const n = window.mc3d && window.mc3d.nakyma; if (n) n.vaihdaSilmat(ev); paivitaKamera(); });
 const palkit = luo('div', 'palkit', 'width:100%', ala);
 const rivi = luo('div', 'elamarivi', 'display:flex;justify-content:space-between;margin-bottom:3px', palkit);
 // Ikkunan ollessa auki sydämet ja nälkä siirretään näytön yläreunaan ikkunan päälle.
@@ -128,13 +136,33 @@ const sijoitaKamera = () => {
   const x = viereen ? palkinVasen + L + VALI : palkinVasen + L - koko;
   const palkinPohja = vapaaPohja(palkinVasen, palkinVasen + L, palkinKorkeus, POHJA);
   const y = vapaaPohja(x, x + koko, koko, viereen ? palkinPohja : palkinPohja + palkinKorkeus + VALI);
-  const s = kameraNappi.style;
-  s.left = x + 'px'; s.bottom = y + 'px'; s.width = koko + 'px'; s.height = koko + 'px';
+  const aseta = (d, x0, y0) => { const s = d.style; s.left = x0 + 'px'; s.bottom = y0 + 'px'; s.width = koko + 'px'; s.height = koko + 'px'; };
+  aseta(kameraNappi, x, y);
+  // 3D- ja Eyes-napit samaan riviin: edellisen oikealle puolelle, jos mahtuu; palkin yläpuolisessa rivissä vasemmalle;
+  //   muuten (leveä palkki, kapea reuna) edellisen päälle.
+  if (window.mc3d) {
+    const rivinPohja = viereen ? palkinPohja : palkinPohja + palkinKorkeus + VALI;
+    let px = x, py = y, varattu = !!window.mc5kamera;
+    for (const d of window.mc3d.nakyma ? [kolmeDNappi, silmaNappi] : [kolmeDNappi]) {
+      if (!varattu) { aseta(d, px, py); varattu = true; continue; }
+      if (viereen && px + 2 * koko + VALI <= W - VALI) { px += koko + VALI; py = vapaaPohja(px, px + koko, koko, rivinPohja); }
+      else if (!viereen) { px -= koko + VALI; py = vapaaPohja(px, px + koko, koko, rivinPohja); }
+      else py += koko + VALI;
+      aseta(d, px, py);
+    }
+  }
   return viereen ? 0 : koko + VALI;   // palkin yläpuolella oleva nappi: repun viestit ja napit väistävät tämän verran
 };
 const paivitaKamera = () => {
-  const k = window.mc5kamera;
+  const k = window.mc5kamera, kd = window.mc3d;
   nayta(kameraNappi, !!k);
+  nayta(kolmeDNappi, !!kd);
+  nayta(silmaNappi, !!(kd && kd.nakyma));
+  if (kd && kd.nakyma) { const s = kd.nakyma.cam.silmat ? 'Behind' : 'Eyes'; if (silmaNappi.textContent !== s) silmaNappi.textContent = s; }
+  if (kd) {
+    const teksti = kd.haetaan ? '...' : kd.nakyma ? '2D' : '3D';
+    if (kolmeDNappi.textContent !== teksti) { kolmeDNappi.textContent = teksti; kolmeDNappi.style.background = kd.nakyma ? '#3f7f2f' : '#5a5a5a'; kolmeDNappi.setAttribute('aria-pressed', kd.nakyma ? 'true' : 'false'); }
+  }
   const paalla = !!k && k.paalla(), tila = paalla ? 'true' : 'false';
   if (kameraNappi.getAttribute('aria-pressed') !== tila) {
     kameraNappi.setAttribute('aria-pressed', tila);
@@ -144,7 +172,7 @@ const paivitaKamera = () => {
     kameraNappi.style.background = paalla ? '#3f7f2f' : '#5a5a5a';
     kameraNappi.style.boxShadow = paalla ? '0 0 0 2px #fff' : 'none';
   }
-  const yla = k ? sijoitaKamera() : 0;
+  const yla = k || kd ? sijoitaKamera() : 0;
   const u = mc5.ui() && mc5.ui().style;   // repun viestit ja napit nousevat esteiden ja kameranapin verran
   if (u && u.setProperty) u.setProperty('--mc5-nousu', (pohja - POHJA + (oma().liittynyt ? yla : 0)) + 'px');
 };
@@ -273,7 +301,7 @@ tarjoaja('mc5-herata', 5, ev => {   // ennen lyöntiä: mobi voi seistä kaatune
   const K = kaatuneet(), mina = mc5.pelaajat().find(p => p.id === mc5.omaId()); if (!mina) return null;
   for (const q of mc5.pelaajat()) {
     if (q.id === mina.id || !K.has(q.id) || !mc5.osuu(ev, q.i, 100)) continue;
-    return mc5.yltaa(mina, q, 'lyonti') ? { niele: true, teko: () => mc5.laheta({ laji: 'herata', kohde: q.id }) } : mc5.liianKaukana(q, 'lyonti');
+    return mc5.yltaa(mina, q, 'lyonti') ? { niele: true, tapa: 'kaytto', teko: () => mc5.laheta({ laji: 'herata', kohde: q.id }) } : mc5.liianKaukana(q, 'lyonti');
   }
   return null;
 });
@@ -289,18 +317,18 @@ const kaukanaOlevaMobi = id => {
   if (Math.min(d(r[2], r[3], r[4]), d(r[5], r[6], r[7])) <= S.YLTYY.lyonti) return null;   // askeleen lähtö tai kohde
   return S.mobit.hitbox(r[1], r[5], r[6], r[7]);
 };
-const jousiveto = kohde => ({
+const jousiveto = (kohde, suora) => ({   // suora = 3D: hotellin kameran raahauslippu ei koske sitä
   niele: true,
   alas: () => { veto = Date.now(); },
-  ylos: () => { if (veto === null) return; const ms = Date.now() - veto; veto = null; if (!e._activeRoomWasDragged) mc5.laheta(Object.assign({ laji: 'ammu' }, kohde, { vetoMs: ms })); },
+  ylos: () => { if (veto === null) return; const ms = Date.now() - veto; veto = null; if (suora || !e._activeRoomWasDragged) mc5.laheta(Object.assign({ laji: 'ammu' }, kohde, { vetoMs: ms })); },
   peru: () => { veto = null; },
 });
 tarjoaja('mc5-mobi', 10, ev => {
   if (!toimii()) return null;
   const P = window.mc5piirto, m = P && P.mobiPisteessa && P.mobiPisteessa(ev); if (!m) return null;
-  if (kadessa() === 'bow') return jousiveto({ kohde: m.id });
+  if (kadessa() === 'bow') return jousiveto({ kohde: m.id }, !!ev.kohde3d);
   const kaukana = kaukanaOlevaMobi(m.id); if (kaukana) return mc5.liianKaukana(kaukana, 'lyonti');
-  return { niele: true, teko: () => mc5.laheta({ laji: 'lyo', kohde: m.id }) };
+  return { niele: true, tapa: 'isku', teko: () => mc5.laheta({ laji: 'lyo', kohde: m.id }) };
 });
 
 // eläimet ovat kalusteita (työ 3: ctx.mobit.elain)
@@ -309,20 +337,20 @@ tarjoaja('mc5-elain', 40, ev => {
   const osuvat = mc5.klikatut(ev, 'elain', new Set((mc5.tila() || {}).piilotetutElaimet || []));
   if (kadessa() === 'bow') {   // nuoli lentää: ei kantamarajaa
     const k = osuvat[0];
-    return k ? jousiveto({ elain: k.id }) : null;
+    return k ? jousiveto({ elain: k.id }, !!ev.kohde3d) : null;
   }
   const p = mc5.pelaajat().find(q => q.id === mc5.omaId()); if (!p) return null;
   const S = window.MC5SIM; let kaukana = null;
   for (const k of osuvat) {
     const laatikko = S.mobit.hitbox(k.luokka, k.x, k.y, k.z);
-    if (S.etaisyys(p, laatikko) <= S.YLTYY.lyonti) return { niele: true, teko: () => mc5.laheta({ laji: 'lyo', elain: k.id }) };   // ei kalustekorttia lyönnin päälle
+    if (S.etaisyys(p, laatikko) <= S.YLTYY.lyonti) return { niele: true, tapa: 'isku', teko: () => mc5.laheta({ laji: 'lyo', elain: k.id }) };   // ei kalustekorttia lyönnin päälle
     kaukana = kaukana || laatikko;
   }
   return kaukana ? mc5.liianKaukana(kaukana, 'lyonti') : null;
 });
 
 siivoukset.push(mc5.on('ikkuna', auki => { if (auki) ylhaalla.appendChild(rivi); else palkit.insertBefore(rivi, pikapalkki); }));
-for (const n of ['oma', 'tila', 'muutos', 'kamera']) siivoukset.push(mc5.on(n, paivita));
+for (const n of ['oma', 'tila', 'muutos', 'kamera', '3d']) siivoukset.push(mc5.on(n, paivita));
 siivoukset.push(mc5.on('tapahtuma', tapahtuma));
 siivoukset.push(mc5.on('kehys', () => { asennot(); paivita(); }));
 paivita(); asennot();

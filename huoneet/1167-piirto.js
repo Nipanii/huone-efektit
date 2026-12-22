@@ -317,30 +317,43 @@ const avatar = id => {   // käyttäjä-id -> huoneen avatar (peilissä tätä y
   for (const o of e.getRoomObjects(HUONE, 100) || []) { if (o.id < 0) continue; const u = ud.getUserDataByIndex(o.id); if (u && u.webID === id) return o; }
   return null;
 };
-const paivita = () => {
-  const t = nyt(), halutut = new Set(), valot = new Map();
-  const nayta = (avain, p, piirra, varjo) => { halutut.add(avain); olio(avain, p, piirra, varjo); };
-  for (const m of mobit.values()) nayta('m:' + m.id, paikka(m, t), m.piirra || (m.piirra = mobiKuva(m)), true);
+// Nuolet, räjähdykset ja kohot juuri nyt: { avain, p, kuva(scale) }. Sama lista 2D-piirrolle ja 3D-näkymälle (1167-3d-nakyma.js).
+const efektit = t => {
+  const out = [], lisaa = (avain, p, kuva) => out.push({ avain, p, kuva });
   for (const [a, n] of nuolet) {
     const p = n.kesto > 0 ? (t - n.alku) / n.kesto : 1;
     if (p >= 1) { nuolet.delete(a); continue; }
     const q = Math.max(0, p);
-    nayta(a, { x: n.a.x + (n.b.x - n.a.x) * q, y: n.a.y + (n.b.y - n.a.y) * q, z: n.a.z + (n.b.z - n.a.z) * q }, sc => pieniKuva('nuoli_' + n.suunta, sc, -32));   // puolen palikan korkeudella (ulkonäköarvo)
+    lisaa(a, { x: n.a.x + (n.b.x - n.a.x) * q, y: n.a.y + (n.b.y - n.a.y) * q, z: n.a.z + (n.b.z - n.a.z) * q, suunta: n.suunta }, (sc, suunta = n.suunta) => pieniKuva('nuoli_' + suunta, sc, -32));   // puolen palikan korkeudella (ulkonäköarvo)
   }
   for (const [a, r] of rajahdykset) {
     const kesto = t - r.alku, i = Math.floor(kesto / ASETUS.rajahdysRuutuMs);
     const j = Math.floor((kesto - 6 * ASETUS.rajahdysRuutuMs) / ASETUS.savuRuutuMs);   // 6 räjähdysruutua, sitten 4 savuruutua (1167-pienet.json)
     if (j >= 4) { rajahdykset.delete(a); continue; }
     const nimi = i < 6 ? 'rajahdys_' + i : 'savu_' + j;
-    nayta(a, r, sc => pieniKuva(nimi, i < 6 ? sc : sc * 2, i < 6 ? -16 : -8));   // savu 2x (ulkonäköarvo)
+    lisaa(a, r, sc => pieniKuva(nimi, i < 6 ? sc : sc * 2, i < 6 ? -16 : -8));   // savu 2x (ulkonäköarvo)
   }
+  for (const [id, k] of kohot) lisaa('k:' + id, k, sc => pieniKuva('koho', sc, t < k.nykaysAsti ? ASETUS.nykaysPx : 0));
+  return out;
+};
+// Mobin sävy juuri nyt (osuman välähdys, palaminen) tai null. Sama järjestys kuin mobiKuva-funktiossa.
+const mobiVari = id => {
+  const m = mobit.get(id), t = nyt(); if (!m) return null;
+  if (t < m.osumaAsti) return ASETUS.osumaVari;
+  return m.tila === 'palaa' ? ASETUS.liekki[Math.floor(t / ASETUS.liekkiMs) % 2] : null;
+};
+
+const paivita = () => {
+  const t = nyt(), halutut = new Set(), valot = new Map();
+  const nayta = (avain, p, piirra, varjo) => { halutut.add(avain); olio(avain, p, piirra, varjo); };
+  for (const m of mobit.values()) nayta('m:' + m.id, paikka(m, t), m.piirra || (m.piirra = mobiKuva(m)), true);
+  for (const q of efektit(t)) nayta(q.avain, q.p, sc => q.kuva(sc));
   for (const [kaluste, vaihe] of halkeamat) {
     if (piilotetut.includes(kaluste)) { halkeamat.delete(kaluste); continue; }   // palikka jo louhittu
     const o = e.getRoomObject(HUONE, kaluste, 10); if (!o) continue;
     const L = o.getLocation(), h = Number(o.model && o.model.getValue('furniture_size_z')) || 1;
     nayta('h:' + kaluste, { x: L.x, y: L.y, z: (Number(L.z) || 0) + h }, sc => pieniKuva('halkeama_' + vaihe, sc));
   }
-  for (const [id, k] of kohot) nayta('k:' + id, k, sc => pieniKuva('koho', sc, nyt() < k.nykaysAsti ? ASETUS.nykaysPx : 0));
   for (const q of soihdut) {
     const a = 's:' + q.x + ',' + q.y + ',' + q.z;
     nayta(a, q, sc => soihtuKuva(sc, 0, 8)); valot.set('mc5:' + a, q);
@@ -379,6 +392,7 @@ const kehys = () => {
 // ---- klikkauksen osumatesti (työt 5 ja 6 käyttävät)
 const kanvas = () => { for (const c of document.querySelectorAll('.roomView-background > canvas')) return c; return document.querySelector('canvas'); };
 const mobiPisteessa = ev => {
+  if (ev && ev.kohde3d) { const m = mobit.get(ev.kohde3d.mob); return m && m.tila !== 'kuolee' ? { id: m.id, laji: m.laji } : null; }   // suora kohde (3D)
   const cv = kanvas(), rc = e.getRoomInstanceRenderingCanvas(HUONE, 1); if (!cv || !rc || !ev) return null;
   const r = cv.getBoundingClientRect(), k = r.width / (rc.width || r.width), x = (ev.clientX - r.left) / k, y = (ev.clientY - r.top) / k;   // zoom alle 1 = CSS-skaala (v4)
   let paras = null, syvyys = -Infinity;
@@ -445,6 +459,7 @@ const api = window.mc5piirto = {
   siirra: (avain, p) => { const q = ulkoiset.get(avain); if (q) q.p = { x: p.x, y: p.y, z: p.z }; },
   poista: avain => { ulkoiset.delete(avain); },
   mobiPisteessa, kuvake, tilasto, pois,
+  efektit: () => efektit(nyt()), halkeamat: () => halkeamat, mobiVari, pieniKuva,   // 3D-näkymä
 };
 if (mc5 && mc5.siivous) mc5.siivous(pois);
 kehys();

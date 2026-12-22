@@ -1,5 +1,5 @@
-// Huone 1167: nappi "3D" (kp 22.12.2026 15:28 "ui juma makee, jatketaan sitä eteenpäin"). Vain katsojan oma näkymä.
-//   Tässä tiedostossa on vain nappi: näkymä (1167-3d-nakyma.js), laskenta (1167-3d-laskenta.js) ja three.js (1167-3d-three.js, MIT)
+// Huone 1167: 3D-näkymän avaus (kp 22.12.2026 15:28 "ui juma makee, jatketaan sitä eteenpäin"). Vain katsojan oma näkymä.
+//   Nappi on pelin nappirivissä (1167-hud.js, window.mc3d). Tässä tiedostossa on vain lataus: näkymä (1167-3d-nakyma.js), laskenta (1167-3d-laskenta.js) ja three.js (1167-3d-three.js, MIT)
 //   haetaan vasta napista, eikä niitä ole huoneet.json:ssa. Konsoli: mc3d.avaa() · mc3d.sulje() · mc3d.nakyma.tila()
 const HUONE = 1167;
 const POHJA = window.__mc3dPohja || 'https://nipanii.github.io/huone-efektit/';   // moottori.js POHJA (testisivu vaihtaa paikalliseksi)
@@ -9,10 +9,7 @@ if (!e || huone !== HUONE) return () => {};
 if (window.mc3d) window.mc3d.pois();
 
 let suljettu = false, lataus = null, kirjasto = null;
-const nappi = document.createElement('button');
-nappi.type = 'button'; nappi.textContent = '3D'; nappi.title = '3D view'; nappi.setAttribute('data-mc3d', 'nappi');
-nappi.style.cssText = 'position:fixed;right:8px;top:40%;z-index:10000;padding:8px 12px;cursor:pointer;font:bold 15px monospace;color:#fff;background:#3a6fb0;border:2px solid #000;border-radius:6px';   // ulkonäköarvot
-document.body.appendChild(nappi);
+const muuttui = () => { const m = window.mc5; if (m && m.emit) m.emit('3d'); };   // HUDin nappi päivittyy heti
 
 const hae = async polku => { const v = await fetch(POHJA + 'huoneet/' + polku, { cache: 'no-cache' }); if (!v.ok) throw new Error('HTTP ' + v.status + ' ' + polku); return v.text(); };
 const lataa = () => lataus || (lataus = (async () => {
@@ -22,24 +19,24 @@ const lataa = () => lataus || (lataus = (async () => {
 })().catch(x => { lataus = null; throw x; }));
 
 const api = window.mc3d = {
-  nakyma: null, virhe: null,
+  nakyma: null, virhe: null, haetaan: false,
   async avaa() {
     if (suljettu || api.nakyma || kirjasto === 'haetaan') return api.nakyma;
-    kirjasto = 'haetaan'; nappi.textContent = '...';
+    kirjasto = 'haetaan'; api.haetaan = true; muuttui();
     try {
       const k = await lataa();
-      if (!suljettu) api.nakyma = k.tee(k.THREE, k.L, { e, HUONE, suljettu: () => { api.nakyma = null; nappi.textContent = '3D'; } });
-      nappi.textContent = api.nakyma ? '2D' : '3D';
-    } catch (x) { api.virhe = String(x && x.stack || x); console.error('mc3d', x); nappi.textContent = '3D'; }
-    kirjasto = null;
+      if (!suljettu) api.nakyma = k.tee(k.THREE, k.L, { e, HUONE, suljettu: () => { api.nakyma = null; muuttui(); } });
+    } catch (x) { api.virhe = String(x && x.stack || x); console.error('mc3d', x); }
+    kirjasto = null; api.haetaan = false; muuttui();
     return api.nakyma;
   },
   sulje() { if (api.nakyma) api.nakyma.sulje(); },
   pois() {
     if (suljettu) return;
-    api.sulje(); suljettu = true; nappi.remove();
+    api.sulje(); suljettu = true;
     if (window.mc3d === api) delete window.mc3d;
+    muuttui();
   },
 };
-nappi.addEventListener('click', ev => { ev.stopPropagation(); nappi.blur(); if (api.nakyma) api.sulje(); else api.avaa(); });
+muuttui();
 return () => api.pois();

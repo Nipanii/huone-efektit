@@ -1,9 +1,10 @@
-// Huone 1167: 3D-näkymä elävästä huoneesta (vaihe 1). Vain katsojan oma ruutu. Ladataan napista (1167-3d.js), ajetaan
+// Huone 1167: 3D-näkymä elävästä huoneesta. Vain katsojan oma ruutu. Ladataan napista (1167-3d.js), ajetaan
 //   new Function('THREE', 'L', 'ymparisto', koodi); palauttaa näkymäolion { sulje(), tila() }.
 //   Huone: roomEnginen oliot ja niiden spritet (clientin omat kuvat muistista, ei valmista kopiota). Valo: 1167-taivas.js (mcValo1167),
 //   vuorokaudenaika taivas1167/mc1167. Peli: window.mc5 (tila, mobit, soihdut, asetetut, piilotetut). Liikkuminen: hotellin oma
 //   walkToTile (sama kuin lattian klikkaus, main-live RoomObjectEventHandler.ts; client rajoittaa 100 ms väleihin). Ei omia paketteja.
-//   Vaihe 2 (lyönti, louhinta): poimi() palauttaa jo säteen osuman (solu + tahko) ja solujen kalusteet ovat solut-Mapissa.
+//   Pelaaminen (lyönti, louhinta, käyttö): säteen lähin osuma annetaan suorana kohteena pelin omille klikkaustarjoajille
+//   (mc5.klikki.kohde, 1167-ydin.js), joten säännöt ja palvelinviestit ovat samat kuin 2D:ssä. Efektit 1167-piirto.js:n tilasta.
 'use strict';
 const T = THREE, { e, HUONE, suljettu: ilmoitaSuljettu } = ymparisto;
 
@@ -37,9 +38,7 @@ const renderer = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-p
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));   // demo.js
 renderer.domElement.style.cssText = 'display:block;width:100%;height:100%;touch-action:none';
 const kuplaKerros = document.createElement('div'); kuplaKerros.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:hidden';
-const silmaNappi = document.createElement('button'); silmaNappi.type = 'button'; silmaNappi.textContent = 'Eyes';
-silmaNappi.style.cssText = 'position:fixed;right:8px;top:calc(40% + 46px);z-index:10000;padding:6px 10px;cursor:pointer;font:bold 13px monospace;color:#fff;background:#555;border:2px solid #000;border-radius:6px';
-kerros.append(renderer.domElement, kuplaKerros, silmaNappi);
+kerros.append(renderer.domElement, kuplaKerros);
 hotelliKanvas.parentNode.insertBefore(kerros, hotelliKanvas.nextSibling);
 siivoukset.push(() => { kerros.remove(); renderer.dispose(); renderer.forceContextLoss(); });
 
@@ -183,6 +182,7 @@ const kasvataAtlas = () => {
     if (ok) break;
   }
   atlasTex.dispose(); atlasTex = tekstuuri(atlasC, true); for (const m of Object.values(atlasMats)) m.uniforms.map.value = atlasTex;
+  lattiaMuisti = null;
   atlasVanha = true; atlasKasvoi = true;   // vanhat uv:t eivät päde: kaikki geometria uudestaan
 };
 
@@ -254,6 +254,7 @@ const lue = () => {
   const m = L.muutokset(tunnisteet, uudet), uudestaan = atlasKasvoi || kuvaSaapui; atlasKasvoi = false; kuvaSaapui = false;
   tunnisteet = uudet;
   if (!m.n && !uudestaan) return eka && muutVanhat;
+  lattiaMuisti = null;
   for (const id of m.poistettu) { if ((kalusteet.get(id) || {}).laji === 'kuutio') kuutiotVanhat = true; else muutVanhat = true; kalusteet.delete(id); }
   const kasiteltavat = uudestaan ? [...oliot.keys()] : [...m.lisatty, ...m.muuttunut];
   for (const id of kasiteltavat) {
@@ -353,8 +354,9 @@ const aitaKuva = k => {   // aidan sarakkeet maan tasoon (demo build.py FENCE)
   return c;
 };
 const elaimet = () => (window.mc5 && window.mc5.luokat && window.mc5.luokat.elain) || [];
+let levyOsumat = [];   // atlaksen levyt säteen osumaa varten: { id, p, w, h, nosto, c, ruutu }
 const rakennaMuut = () => {
-  muutVanhat = false;
+  muutVanhat = false; levyOsumat = [];
   const tasot = tyhja(), levyt = tyhja(), el = elaimet();
   const levy = (p, uv, w, h, nosto, s) => {
     const [u0, v0, u1, v1] = uv, base = levyt.p.length / 3;
@@ -376,7 +378,9 @@ const rakennaMuut = () => {
       for (let i = 0; i < r.sx * 3; i++) for (let j = 0; j < r.sy * 3; j++) levy([r.x + (i + 0.5) / 3, r.z, r.y + (j + 0.5) / 3], osa, 32 * SC, 50 * SC, 0, 0.95);
     } else {
       const uv = atlas('b:' + k.avain, () => k.c);
-      levy([r.x + r.sx / 2, r.z, r.y + r.sy / 2], uv, k.c.width * SC, k.c.height * SC, Math.max(0, -(k.t + k.c.height)) * SC, /torch|lava/i.test(r.nimi) ? -1 : 0.95);
+      const p = [r.x + r.sx / 2, r.z, r.y + r.sy / 2], nosto = Math.max(0, -(k.t + k.c.height)) * SC;
+      levy(p, uv, k.c.width * SC, k.c.height * SC, nosto, /torch|lava/i.test(r.nimi) ? -1 : 0.95);
+      levyOsumat.push({ p, w: k.c.width * SC, h: k.c.height * SC, nosto, c: k.c, kohde: { kaluste: r.id, ruutu: { x: Math.round(r.x), y: Math.round(r.y), z: r.z } } });
     }
   }
   if (atlasKasvoi) { muutVanhat = kuutiotVanhat = true; }
@@ -438,7 +442,7 @@ const kuvaMat = (c, itse) => {
 const spritet = new Map();   // avain -> mesh
 let nahdyt = new Set();
 // kuva = { c, ox (keskikohdan siirto pikseleinä oikealle), nosto (pikseleinä maasta) }
-const sprite = (avain, x, y, z, kuva, itse, k = 1) => {
+const sprite = (avain, x, y, z, kuva, itse, k = 1, kohde = null) => {
   if (!kuva) return null;
   let m = spritet.get(avain);
   if (!m) { m = new T.Mesh(levyGeo, kuvaMat(kuva.c, itse)); m.frustumCulled = false; spritet.set(avain, m); world.add(m); }
@@ -447,6 +451,7 @@ const sprite = (avain, x, y, z, kuva, itse, k = 1) => {
   m.position.set(x + 0.5 + U.oikea.value.x * ox, z + (kuva.nosto || 0) * SC * k, y + 0.5 + U.oikea.value.z * ox);
   m.scale.set(kuva.c.width * SC * k, kuva.c.height * SC * k, 1);
   m.visible = true; nahdyt.add(avain);
+  m.userData.kohde = kohde; m.userData.c = kuva.c;
   return m;
 };
 siivoukset.push(() => { for (const m of kuvaMats.values()) { m.uniforms.map.value.dispose(); m.dispose(); } levyGeo.dispose(); for (const m of Object.values(atlasMats)) m.dispose(); atlasTex.dispose(); tyhjenna(kuutioRyhma); tyhjenna(muuRyhma); });
@@ -500,6 +505,7 @@ const istunto = () => { const sm = dv(e, '_roomSessionManager'); return sm && sm
 const omaId = () => { const s = dv(e, '_sessionDataManager'); return Number((s && (dv(s, '_userId') || s.userId)) || 0); };
 const lemmikit = new WeakMap();
 let oma = null, hahmot = new Map();   // hahmot: roomIndex -> { x, y, z, korkeus, tyyppi }
+const ruutu = (x, y, z) => ({ x: Math.round(x), y: Math.round(y), z });   // spriten ruutu suoraa kohdetta varten
 const paivitaHahmot = (cx, cy, t) => {
   const s = istunto(), ud = s && s.userDataManager, id = omaId(), uudet = new Map(); oma = null;
   for (const o of e.getRoomObjects(HUONE, 100) || []) {
@@ -523,7 +529,10 @@ const paivitaHahmot = (cx, cy, t) => {
       if (!kuva) for (let d = 0; d < 8 && !kuva; d++) { const v = hahmoKuvat.get([u.figure, u.sex || 'M', 'std', d, 0].join('|')); if (v) kuva = v.kuva; }
     }
     if (kuva) h.korkeus = kuva.c.height * SC;
-    if (!(omako && (cam.silmat || lahella))) sprite('h:' + o.id, l.x, l.y, l.z, kuva);
+    const pid = Number(u.webID);
+    if (kuva && punainen('p' + pid)) kuva = savytetty(kuva, PUNA);
+    // oma hahmo ei ole kohde; botit ja lemmikit eivät ole pelin kohteita
+    if (!(omako && (cam.silmat || lahella))) sprite('h:' + o.id, l.x, l.y, l.z, kuva, false, 1, !omako && tyyppi === 1 && pid ? { pelaaja: pid, ruutu: ruutu(l.x, l.y, l.z) } : null);
   }
   hahmot = uudet;
 };
@@ -557,8 +566,9 @@ const paivitaElaimet = (cx, cy) => {
     if (!el.includes(r.nimi)) continue;
     const q = pyydaElain(r), d = L.kuvanSuunta((Math.round(r.d / 45) % 8 + 8) % 8, cx, cy, r.x, r.y);
     const c = q[(Math.round(d / 2) % 4) * 2], k = r.kuva, nosto = k ? Math.max(0, -(k.t + k.c.height)) : 0;
-    const kuva = c ? { c, nosto } : k ? { c: omaKanvas(r.id, k), nosto } : null;
-    sprite('e:' + r.id, r.x + (r.sx - 1) / 2, r.y + (r.sy - 1) / 2, r.z, kuva);
+    let kuva = c ? { c, nosto } : k ? { c: omaKanvas(r.id, k), nosto } : null;
+    if (kuva && punainen('e' + r.id)) kuva = savytetty(kuva, PUNA);
+    sprite('e:' + r.id, r.x + (r.sx - 1) / 2, r.y + (r.sy - 1) / 2, r.z, kuva, false, 1, { kaluste: r.id, ruutu: ruutu(r.x, r.y, r.z) });
   }
 };
 
@@ -580,7 +590,7 @@ const paivitaElavat = () => {
   for (const [id, r] of kalusteet) {
     if (!r.elava || !r.kuva || el.includes(r.nimi)) continue;
     const k = r.kuva;
-    sprite('f:' + id, r.x + (r.sx - 1) / 2, r.y + (r.sy - 1) / 2, r.z, { c: omaKanvas(id, k), ox: k.l + k.c.width / 2, nosto: Math.max(0, -(k.t + k.c.height)) }, /torch|lava/i.test(r.nimi));
+    sprite('f:' + id, r.x + (r.sx - 1) / 2, r.y + (r.sy - 1) / 2, r.z, { c: omaKanvas(id, k), ox: k.l + k.c.width / 2, nosto: Math.max(0, -(k.t + k.c.height)) }, /torch|lava/i.test(r.nimi), 1, { kaluste: id, ruutu: ruutu(r.x, r.y, r.z) });
   }
 };
 
@@ -607,7 +617,10 @@ const paivitaMobit = (cx, cy) => {
     else if (tila === 'lyo' || tila === 'jannittaa' || tila === 'sihisee') sarake = 5;
     else if (liikkuu && !paikallaan) sarake = 1 + Math.min(3, Math.max(0, Math.floor((t - alku) / kesto * 4)));
     const d = L.kuvanSuunta(((suunta | 0) % 8 + 8) % 8, cx, cy, mx, my);
-    sprite('m:' + id, mx, my, mz, ruutuKuva(arkki, d, sarake), false, vauva ? 0.98 / 1.95 : 1);
+    let kuva = ruutuKuva(arkki, d, sarake);
+    const P = window.mc5piirto, vari = P && P.mobiVari ? P.mobiVari(id) : null;
+    if (kuva && vari !== null) kuva = savytetty(kuva, vari);
+    sprite('m:' + id, mx, my, mz, kuva, false, vauva ? 0.98 / 1.95 : 1, tila === 'kuolee' ? null : { mob: id, ruutu: ruutu(mx, my, mz) });
   }
 };
 
@@ -618,7 +631,7 @@ const soihtuKanvas = [0, 1].map(v => { const c = uusiKanvas(12, 30), g = c.getCo
 const asetetutOliot = new Map(), kuutioGeo = new T.BoxGeometry(1, 1, 1);
 const paivitaPeliesineet = () => {
   const t = peli(), v = Math.floor(nyt() / 250) % 2;   // liekin välke (1167-piirto.js)
-  for (const q of t.soihdut || []) sprite('s:' + q.x + ',' + q.y + ',' + q.z, q.x, q.y, q.z, { c: soihtuKanvas[v] }, true);
+  for (const q of t.soihdut || []) sprite('s:' + q.x + ',' + q.y + ',' + q.z, q.x, q.y, q.z, { c: soihtuKanvas[v] }, true, 1, { ruutu: { x: q.x, y: q.y, z: q.z } });
   for (const p of t.pelaajat || []) {
     if (p.kasi !== 'torch') continue;
     const s = istunto(), ud = s && s.userDataManager;
@@ -636,6 +649,96 @@ const paivitaPeliesineet = () => {
   for (const [avain, m] of asetetutOliot) if (!nyky.has(avain)) { world.remove(m); m.material.map.dispose(); m.material.dispose(); asetetutOliot.delete(avain); }
 };
 siivoukset.push(() => { kuutioGeo.dispose(); for (const m of asetetutOliot.values()) { m.material.map.dispose(); m.material.dispose(); } });
+
+// ---- näkyvä palaute: samat tapahtumat ja tila kuin 2D-piirrolla (1167-piirto.js) ----------------------------------------------
+const PUNA = 0xff5050, VALAHDYS_MS = 250;   // 1167-hud.js PUNA ja VALAHDYS_MS (= 1167-piirto.js osumaVari, osumaMs)
+const savyt = new WeakMap();   // kanvas -> Map(väri -> sävytetty kanvas)
+const savytetty = (kuva, vari) => {
+  let m = savyt.get(kuva.c); if (!m) savyt.set(kuva.c, m = new Map());
+  let c = m.get(vari);
+  if (!c) {
+    m.set(vari, c = uusiKanvas(kuva.c.width, kuva.c.height));
+    const g = c.getContext('2d'); g.drawImage(kuva.c, 0, 0);
+    g.globalCompositeOperation = 'multiply'; g.fillStyle = '#' + vari.toString(16).padStart(6, '0'); g.fillRect(0, 0, c.width, c.height);
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(kuva.c, 0, 0);
+  }
+  return Object.assign({}, kuva, { c });
+};
+const punaiset = new Map();   // 'p' + käyttäjä-id tai 'e' + kaluste-id -> välähdyksen loppu
+const punainen = avain => { const t = punaiset.get(avain); if (t === undefined) return false; if (nyt() < t) return true; punaiset.delete(avain); return false; };
+let kytketty = null, kytkennat = [];
+const irrotaPeli = () => { for (const f of kytkennat) f(); kytkennat = []; kytketty = null; };
+siivoukset.push(irrotaPeli);
+function kytkePeli() {
+  const m = window.mc5; if (m === kytketty) return;
+  irrotaPeli(); if (!m || typeof m.on !== 'function') return;
+  kytketty = m;
+  kytkennat.push(
+    m.on('tapahtuma', q => { if (!q || q.e !== 'osuma') return; const el = !q.pelaaja && /^e(\d+)$/.exec(q.id); if (q.pelaaja) punaiset.set('p' + q.id, nyt() + VALAHDYS_MS); else if (el) punaiset.set('e' + el[1], nyt() + VALAHDYS_MS); }),
+    m.on('ikkuna', auki => { ikkunaAuki = !!auki; if (auki) vapauta(); }),   // reppu tai uuni auki: hiiri vapaaksi
+    m.on('oma', () => { if ((m.oma() || {}).kuollut) { peruTeko(); vapauta(); } }),   // Respawn-nappia pitää voida painaa
+  );
+}
+const efektiKuvat = new Map();   // 1167-piirto.js kuvan avain -> { c, ox, nosto }
+const efektiKuva = k => {
+  if (!k) return null;
+  let q = efektiKuvat.get(k.avain);
+  if (!q) { const c = uusiKanvas(k.w, k.h), g = c.getContext('2d'); g.imageSmoothingEnabled = false; k.piirra(g); efektiKuvat.set(k.avain, q = { c, ox: k.ox + k.w / 2, nosto: -(k.oy + k.h) }); }
+  return q;
+};
+// halkeamat palikan tahkoille: 1167-pienet.png:n halkeama on kuution kuva, joten se puretaan tahkoiksi kuten palikan kuva
+const halkeamaMeshit = new Map();   // kaluste-id -> { avain, m }
+atlasMats.halkeama = materiaali('palikka', atlasTex, { transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+const halkeamaTahkot = new Map();   // vaihe -> [ylä, vasen, oikea]
+const paivitaHalkeamat = P => {
+  const nahty = new Set();
+  for (const [id, vaihe] of (P && P.halkeamat ? P.halkeamat() : [])) {
+    const r = kalusteet.get(id), a = r ? null : (peli().asetetut || []).find(q => q.id === id);
+    const s = r && r.laji === 'kuutio' ? [Math.round(r.x), r.z, Math.round(r.y)] : a ? [a.x, a.z, a.y] : null; if (!s) continue;
+    let th = halkeamaTahkot.get(vaihe);
+    if (!th) { const k = efektiKuva(P.pieniKuva('halkeama_' + vaihe, 64)); if (!k) continue; halkeamaTahkot.set(vaihe, th = teeTahkot(k)); }
+    nahty.add(id);
+    const avain = vaihe + ':' + s + ':' + atlasKoko; let q = halkeamaMeshit.get(id);
+    if (q && q.avain === avain) continue;
+    const uv = th.map((c, i) => atlas('x:' + vaihe + ':' + i, () => c)), b = tyhja();
+    for (const f of TAHKOT) nelio(b, f.c.map(c => [s[0] + c[0], s[1] + c[1], s[2] + c[2]]), uv[f.t], f.n, -1);
+    if (q) { world.remove(q.m); q.m.geometry.dispose(); halkeamaMeshit.delete(id); }
+    const m = verkko(world, b, atlasMats.halkeama); m.renderOrder = 2; halkeamaMeshit.set(id, { avain, m });
+    atlasTex.needsUpdate = true;
+  }
+  for (const [id, q] of halkeamaMeshit) if (!nahty.has(id)) { world.remove(q.m); q.m.geometry.dispose(); halkeamaMeshit.delete(id); }
+};
+const paivitaEfektit = (cx, cy) => {
+  const P = window.mc5piirto;
+  for (const q of (P && P.efektit ? P.efektit() : [])) {
+    const p = q.p, nuoli = p.suunta !== undefined && q.avain[0] === 'n';
+    sprite(q.avain, p.x, p.y, p.z, efektiKuva(q.kuva(64, nuoli ? L.kuvanSuunta(p.suunta, cx, cy, p.x, p.y) : undefined)), !/^[nk]:/.test(q.avain));   // räjähdys ja savu omaa valoaan
+  }
+  paivitaHalkeamat(P);
+};
+
+// -- tähtäin keskellä ja kohdepalikan ääriviiva ----
+const tahtain = document.createElement('div'); tahtain.setAttribute('data-mc3d', 'tahtain');
+tahtain.style.cssText = 'position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%);pointer-events:none;display:none;background:linear-gradient(#fff,#fff) center/100% 2px no-repeat,linear-gradient(#fff,#fff) center/2px 100% no-repeat;mix-blend-mode:difference';   // ulkonäköarvot
+kuplaKerros.appendChild(tahtain);
+const reunaGeo = new T.EdgesGeometry(kuutioGeo), reunaMat = new T.LineBasicMaterial({ color: 0x000000 }), reuna = new T.LineSegments(reunaGeo, reunaMat);
+reuna.scale.setScalar(1.004); reuna.visible = false; world.add(reuna);   // 1.004: viiva palikan pinnan ulkopuolella (ulkonäköarvo)
+siivoukset.push(() => { reunaGeo.dispose(); reunaMat.dispose(); for (const q of halkeamaMeshit.values()) q.m.geometry.dispose(); });
+const paivitaTahtain = () => {
+  const lukko = lukossa(), nayta = cam.silmat ? 'block' : 'none';
+  if (tahtain.style.display !== nayta) tahtain.style.display = nayta;
+  const q = [...teot.values()].find(t => t.pidossa);
+  let o = null;
+  if (cam.silmat && (lukko || !q)) o = kohdista(...keskikohta());
+  else if (q) o = kohdista(q.x, q.y);
+  if (q && o && kytketty) {   // louhinta loppuu, kun kohde vaihtuu (sama kuin osoittimen siirto pois 2D:ssä)
+    const avain = kohdeAvain(o.kohde);
+    if (q.avain !== avain) kytketty.emit('kohde3d', o.kohde);
+    q.avain = avain;
+  }
+  reuna.visible = !!(o && o.laatikko);
+  if (reuna.visible) reuna.position.set(o.laatikko[0] + 0.5, o.laatikko[1] + 0.5, o.laatikko[2] + 0.5);
+};
 
 // ---- taivas ja vuorokaudenaika (1167-taivas.js; ilman sitä mc1167.phase) -------------------------------------------------------
 const taivasU = { yla: { value: new T.Color() }, ala: { value: new T.Color() } };
@@ -708,8 +811,9 @@ const sijoitaKamera = () => {
   }
   U.oikea.value.set(Math.sin(cam.kulma), 0, -Math.cos(cam.kulma));
 };
-const silmatila = v => { cam.silmat = v; silmaNappi.textContent = v ? 'Behind' : 'Eyes'; };
-kuuntele(silmaNappi, 'click', () => { silmatila(!cam.silmat); silmaNappi.blur(); });
+const silmatila = v => { cam.silmat = v; if (!v) { peruTeko(); vapauta(); } if (window.mc5 && window.mc5.emit) window.mc5.emit('3d'); };
+// Eyes-nappi on HUDin nappirivissä (1167-hud.js); klikkauksen pitää kutsua tätä suoraan, koska hiiren lukitus vaatii käyttäjän eleen.
+const vaihdaSilmat = ev => { silmatila(!cam.silmat); lukkoEi = false; if (cam.silmat && !(ev && ev.pointerType === 'touch')) lukitse(); };
 
 // ---- liikkuminen: hotellin oma kävely ----------------------------------------------------------------------------------------
 const kavely = { lahetetty: null, loki: [], suunta: null };
@@ -721,22 +825,11 @@ const kavele = (x, y) => {
   kavely.loki.push({ x, y, t: Math.round(nyt()) }); if (kavely.loki.length > 200) kavely.loki.shift();   // 200 = 1167-ydin.js loki
   return true;
 };
-// Sama sääntö kuin 1167-ydin.js kavelykartta (ydin ei vie sitä ulos): pinnan korkeus tai null.
+// Kävelysääntö on ytimen (mc5.kavelykartta); tässä vain lisäksi muiden hahmojen ruudut kiinni (kuten ytimen kavelyRuutu).
 const kavelykartta = () => {
-  const hm = e.getFurnitureStackingHeightMap(HUONE), wg = e.getLegacyWallGeometry(HUONE), h = e.objectEventHandler; if (!hm || !wg) return null;
-  const esteet = new Map();
-  for (const r of kalusteet.values()) {
-    if (mallista(r.o, 'furniture_allow_walk') !== 0) continue;
-    const ylin = r.z + (Number(mallista(r.o, 'furniture_server_height')) || 0);
-    for (let i = 0; i < r.sx; i++) for (let j = 0; j < r.sy; j++) { const a = Math.round(r.x + i) + ',' + Math.round(r.y + j); if (!(esteet.get(a) >= ylin)) esteet.set(a, ylin); }
-  }
+  const m = window.mc5, avoin = m && m.kavelykartta && m.kavelykartta(); if (!avoin) return null;
   const varatut = new Set(); for (const q of hahmot.values()) if (q !== oma) varatut.add(Math.round(q.x) + ',' + Math.round(q.y));
-  return (x, y) => {
-    if (!(x >= 0 && y >= 0 && x < hm.width && y < hm.height) || !wg.isRoomTile(x, y) || hm.isStackingBlocked(x, y) || varatut.has(x + ',' + y)) return null;
-    const k = Number(hm.getTileHeight(x, y)) || 0;
-    if (k >= 40 || esteet.get(x + ',' + y) >= k - 1 / 256 || (h && typeof h.isSurfaceTileOpen === 'function' && h.isSurfaceTileOpen(HUONE, x, y) === false)) return null;   // 40: RoomObjectEventHandler.ts SURFACE_BLOCKED_HEIGHT
-    return k;
-  };
+  return (x, y) => (varatut.has(x + ',' + y) ? null : avoin(x, y));
 };
 const nappaimet = new Set();
 let kavelyLuettu = 0;
@@ -768,47 +861,134 @@ const OHJAUS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLe
 kuuntele(window, 'keydown', ev => {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (kirjoittaa()) { if (ev.code === 'Escape') { document.activeElement.blur(); ev.stopImmediatePropagation(); } return; }
-  if (ev.code === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); sulje(); return; }
+  if (ev.code === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); if (lukossa()) vapauta(); else sulje(); return; }
   if (!OHJAUS.includes(ev.code)) return;
   ev.preventDefault(); ev.stopImmediatePropagation(); nappaimet.add(ev.code); liiku(nyt());
 }, true);
 kuuntele(window, 'keyup', ev => { if (nappaimet.delete(ev.code)) { ev.stopImmediatePropagation(); liiku(nyt()); } }, true);
-kuuntele(window, 'blur', () => { nappaimet.clear(); liiku(nyt()); });
+kuuntele(window, 'blur', () => { nappaimet.clear(); peruTeko(); liiku(nyt()); });
 
 const sadeRuudulta = (cx, cy) => {
   const r = renderer.domElement.getBoundingClientRect(), v = new T.Vector3((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1, 0.5).unproject(kamera).sub(kamera.position).normalize();
   return { o: [kamera.position.x, kamera.position.y, kamera.position.z], d: [v.x, v.y, v.z] };
 };
-const poimi = (cx, cy) => {
-  const q = sadeRuudulta(cx, cy);
-  const lattiat = new Set(); for (const r of kalusteet.values()) if (r.laji === 'lattia') for (let i = 0; i < r.sx; i++) for (let j = 0; j < r.sy; j++) lattiat.add(idx(Math.round(r.x + i), Math.round(r.y + j), Math.round(r.z) - 1));
-  return L.sade(q.o, q.d, [W, ZK, H], (x, y, z) => solut.has(idx(x, z, y)) || lattiat.has(idx(x, z, y)));
+let lattiaMuisti = null;
+const poimi = (cx, cy, q = sadeRuudulta(cx, cy)) => {
+  if (!lattiaMuisti) { lattiaMuisti = new Set(); for (const r of kalusteet.values()) if (r.laji === 'lattia') for (let i = 0; i < r.sx; i++) for (let j = 0; j < r.sy; j++) lattiaMuisti.add(idx(Math.round(r.x + i), Math.round(r.y + j), Math.round(r.z) - 1)); }
+  return L.sade(q.o, q.d, [W, ZK, H], (x, y, z) => solut.has(idx(x, z, y)) || lattiaMuisti.has(idx(x, z, y)));
+};
+// Säteen lähin osuma suorana kohteena: { kohde (mc5.klikki.kohde), laatikko: palikan paikka [x, z, y] | null, kavely: {x,y} | null, t }.
+const kohdista = (cx, cy) => {
+  const q = sadeRuudulta(cx, cy), o = q.o, d = q.d;
+  let paras = { kohde: {}, laatikko: null, kavely: null, t: Infinity };
+  const s = poimi(cx, cy, q);
+  if (s) {
+    const x = s.solu[0], zc = s.solu[1], y = s.solu[2], [nx, nz, ny] = s.normaali, solu = zc >= 0 ? solut.get(idx(x, y, zc)) : null, Z = solu ? solu.Z : zc;
+    const kohde = { ruutu: nz > 0 ? { x, y, z: Z + 1 } : { x: x + nx, y: y + ny, z: nz < 0 ? Z - 1 : Z }, tahko: [nx, ny, nz] };
+    if (solu) kohde.kaluste = solu.id;
+    paras = { kohde, laatikko: solu ? [x, solu.Z, y] : null, kavely: L.klikRuutu(s), t: s.t };
+  }
+  // maahan asetetut palikat (työpöytä, uuni)
+  for (const a of peli().asetetut || []) {
+    const ala = [a.x, a.z, a.y]; let t0 = 0, t1 = paras.t, akseli = 1;
+    for (let i = 0; i < 3; i++) {
+      if (!d[i]) { if (o[i] < ala[i] || o[i] > ala[i] + 1) t1 = -1; continue; }
+      let p = (ala[i] - o[i]) / d[i], r = (ala[i] + 1 - o[i]) / d[i]; if (p > r) [p, r] = [r, p];
+      if (p > t0) { t0 = p; akseli = i; } if (r < t1) t1 = r;
+    }
+    if (t0 > t1) continue;
+    const n = [0, 0, 0]; n[akseli] = d[akseli] > 0 ? -1 : 1;
+    paras = { kohde: { kaluste: a.id, ruutu: { x: a.x, y: a.y, z: a.z }, tahko: [n[0], n[2], n[1]] }, laatikko: ala, kavely: { x: a.x, y: a.y }, t: t0 };
+  }
+  // kameraan käännetyt levyt: vain kuvan näkyvät pikselit (0.08 = varjostimen PALA discard-raja)
+  const ox = U.oikea.value.x, oz = U.oikea.value.z, nx = -oz, nz = ox, nimittaja = d[0] * nx + d[2] * nz;
+  const levyOsuma = (px, ala, pz, w, h, c, kohde) => {
+    if (!nimittaja) return;
+    const t = ((px - o[0]) * nx + (pz - o[2]) * nz) / nimittaja; if (!(t > 0 && t < paras.t)) return;
+    const u = ((o[0] + d[0] * t - px) * ox + (o[2] + d[2] * t - pz) * oz) / w + 0.5, v = (o[1] + d[1] * t - ala) / h;
+    if (u < 0 || u >= 1 || v <= 0 || v > 1) return;
+    if (c.getContext('2d').getImageData(Math.floor(u * c.width), Math.floor((1 - v) * c.height), 1, 1).data[3] < 0.08 * 255) return;
+    paras = { kohde, laatikko: null, kavely: { x: kohde.ruutu.x, y: kohde.ruutu.y }, t };
+  };
+  for (const l of levyOsumat) levyOsuma(l.p[0], l.p[1] + l.nosto, l.p[2], l.w, l.h, l.c, l.kohde);
+  for (const m of spritet.values()) if (m.visible && m.userData.kohde) levyOsuma(m.position.x, m.position.y, m.position.z, m.scale.x, m.scale.y, m.userData.c, m.userData.kohde);
+  return paras;
 };
 const dom = renderer.domElement, sormet = new Map();
 let raahattu = false, nipistys = 0;
+// -- hiiren lukitus silmätilassa: tähtäin keskellä. Esc vapauttaa ensin hiiren (selain tekee sen itse), seuraava Esc sulkee 3D:n.
+let lukkoEi = false, oliLukittu = false, ikkunaAuki = false;
+const lukossa = () => document.pointerLockElement === dom;
+const lukitse = () => {
+  if (lukossa() || lukkoEi || ikkunaAuki || !dom.requestPointerLock) return false;
+  try { const p = dom.requestPointerLock(); if (p && p.catch) p.catch(() => { if (!oliLukittu) lukkoEi = true; }); } catch (x) { lukkoEi = true; return false; }
+  return true;
+};
+const vapauta = () => { if (lukossa() && document.exitPointerLock) document.exitPointerLock(); };
+kuuntele(document, 'pointerlockchange', () => { if (lukossa()) oliLukittu = true; else peruTeko(); });
+kuuntele(document, 'pointerlockerror', () => { if (!oliLukittu) lukkoEi = true; });
+siivoukset.push(vapauta, () => peruTeko());   // 3D kiinni kesken painalluksen: louhinta ja jousen veto peruuntuvat
+const keskikohta = () => { const r = dom.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+
+// -- teko: sama vaiheistus kuin hiirellä 2D:ssä (alas, ylos, peru, teko). nappi 0 = lyö ja louhi, 2 = aseta ja käytä,
+//    puuttuu = sormi (kuten 2D-napautus: kaikki teot, pohjassa pitäminen louhii).
+// teot: hiiren nappi (0, 2) tai sormi -> käynnissä oleva teko. Toinen nappi voi alkaa ja päättyä, kun toinen on pohjassa.
+const teot = new Map();
+const kohdeAvain = k => String(k.kaluste) + '|' + (k.ruutu ? k.ruutu.x + ',' + k.ruutu.y : '');
+const aloitaTeko = (x, y, nappi, avain = nappi) => {
+  const m = window.mc5; if (!m || !m.klikki || !m.klikki.kohde) return;
+  const o = kohdista(x, y), r = m.klikki.kohde(o.kohde, nappi);
+  const q = { r, nappi, o, x, y, pidossa: !!(r && r.alas && !(nappi === 2 && r.teko)), avain: kohdeAvain(o.kohde) };
+  teot.set(avain, q);
+  if (q.pidossa) r.alas();
+};
+// Vasen ja sormi kuten 2D:n klikkaus (alas, ylos, teko); oikealla pelkkä teko (avaus), tai alas/ylos kun tekoa ei ole (jousi).
+const lopetaTeko = avain => {
+  const q = teot.get(avain); if (!q) return; teot.delete(avain);
+  if (!q.r) { if (q.nappi !== 0 && q.o.kavely) kavele(q.o.kavely.x, q.o.kavely.y); return; }   // ei tekoa: oikea ja sormi kävelevät
+  if (q.pidossa && q.r.ylos) q.r.ylos();
+  if (q.r.teko) q.r.teko();
+};
+function peruTeko() { for (const q of teot.values()) if (q.pidossa && q.r.peru) q.r.peru(); teot.clear(); }
+
 kuuntele(dom, 'contextmenu', ev => ev.preventDefault());
 kuuntele(dom, 'pointerdown', ev => {
   ev.preventDefault(); if (kirjoittaa()) document.activeElement.blur();
+  const hiiri = ev.pointerType === 'mouse';
+  if (cam.silmat && hiiri && !lukossa() && lukitse()) return;   // ensimmäinen painallus vain lukitsee hiiren
   try { dom.setPointerCapture(ev.pointerId); } catch (x) {}
   if (!sormet.size) raahattu = false;
   sormet.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, b: ev.button }); nipistys = 0;
-  if (sormet.size > 1) raahattu = true;
+  if (sormet.size > 1) { raahattu = true; peruTeko(); return; }
+  if (!hiiri) aloitaTeko(ev.clientX, ev.clientY, undefined, 'sormi');
+  else if (cam.silmat) silmaTeko(ev);
+  else if (ev.button === 0) aloitaTeko(ev.clientX, ev.clientY, undefined, 0);   // kiertotila: hiiren klikkaus = napautus ja 2D-klikkaus
 });
+const silmaTeko = ev => { if (ev.button !== 0 && ev.button !== 2) return; const [x, y] = lukossa() ? keskikohta() : [ev.clientX, ev.clientY]; aloitaTeko(x, y, ev.button); };
+const kaanna = (dx, dy) => { cam.kulma += dx * 0.006; cam.korkeus = Math.max(-1.5, Math.min(1.5, cam.korkeus + dy * 0.005)); };   // demo.js herkkyys; 1,5 rad = ei navan yli
 kuuntele(dom, 'pointermove', ev => {
+  // toinen nappi toisen ollessa pohjassa: selain ei lähetä pointerdown/up-tapahtumaa, vaan pointermoven, jossa button on muuttunut nappi
+  if (ev.pointerType === 'mouse' && cam.silmat && (ev.button === 0 || ev.button === 2) && sormet.has(ev.pointerId)) {
+    if (ev.buttons & (ev.button === 0 ? 1 : 2)) silmaTeko(ev); else lopetaTeko(ev.button);
+  }
+  if (lukossa()) { kaanna(ev.movementX || 0, ev.movementY || 0); return; }
   const p = sormet.get(ev.pointerId); if (!p) return;
   const dx = ev.clientX - p.x, dy = ev.clientY - p.y; p.x = ev.clientX; p.y = ev.clientY;
   if (sormet.size > 1) {
     const [a, b] = [...sormet.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
     if (nipistys && d) zoomaa(nipistys / d); nipistys = d; return;
   }
-  if (!raahattu && Math.hypot(p.x - p.x0, p.y - p.y0) < RAAHAUS_PX) return;
-  raahattu = true;
-  cam.kulma += dx * 0.006; cam.korkeus = Math.max(-1.5, Math.min(1.5, cam.korkeus + dy * 0.005));   // demo.js herkkyys; 1,5 rad = ei navan yli
+  if (!raahattu && Math.hypot(p.x - p.x0, p.y - p.y0) < RAAHAUS_PX) { for (const q of teot.values()) { q.x = ev.clientX; q.y = ev.clientY; } return; }
+  raahattu = true; peruTeko();
+  kaanna(dx, dy);
 });
 const irti = ev => {
   const p = sormet.get(ev.pointerId); sormet.delete(ev.pointerId); nipistys = 0;
-  if (!p || ev.type !== 'pointerup' || raahattu || sormet.size || p.b > 0) return;
-  const k = L.klikRuutu(poimi(ev.clientX, ev.clientY));
+  if (!p) return;
+  if (ev.type !== 'pointerup' || raahattu || sormet.size) { peruTeko(); return; }
+  if (teot.size) { for (const avain of [...teot.keys()]) lopetaTeko(avain); return; }
+  if (p.b > 0 || cam.silmat) return;
+  const k = L.klikRuutu(poimi(ev.clientX, ev.clientY));   // ilman pelin kohderajapintaa (mc5 puuttuu): vain kävely
   if (k) kavele(k.x, k.y);
 };
 kuuntele(dom, 'pointerup', irti); kuuntele(dom, 'pointercancel', irti);
@@ -869,6 +1049,10 @@ const paivitaKuplat = t => {
 
 // ---- hotellin piirto kevyeksi ja omat DOM-kuplat piiloon; sulkiessa täsmälleen ennalleen ----------------------------------------
 const piilotetut = new Map();   // olio -> aiempi arvo
+// Kuplan .visible-luokka (visibility: visible !important) voittaa widgetin oman piilotuksen, joten sääntö osuu myös lapsiin.
+const kuplaPiilo = document.createElement('style');
+kuplaPiilo.textContent = '.nitro-chat-widget:not(.chat-dragout-layer),.nitro-chat-widget:not(.chat-dragout-layer) *{visibility:hidden!important}';
+siivoukset.push(() => kuplaPiilo.remove());
 // Huonekankaan spritekierros (RoomSpriteCanvas.render -> renderFrame/renderObject, tuhansia spritejä) ajetaan 3D:n aikana vain
 //   LUKU_MS välein: kuva on peitossa, ja ainoa sen tulosten käyttäjä 3D:n aikana on lue(), joka ajaa samaan tahtiin (tahti siis
 //   johdettu lukijasta). update = true (RoomRenderer.update pakottaa) menee läpi aina. Hahmojen liike tulee logiikasta eikä tästä.
@@ -892,6 +1076,7 @@ kuuntele(renderer.domElement, 'webglcontextlost', () => sulje());
 const kevenna = () => {
   const rc = e.getRoomInstanceRenderingCanvas(HUONE, 1), m = rc && rc.master;
   if (!document.hidden) harvenna(rc);
+  if (!kuplaPiilo.isConnected) document.head.appendChild(kuplaPiilo);
   if (m && m.visible !== false) { if (!piilotetut.has(m)) piilotetut.set(m, m.visible); m.visible = false; }
   for (const d of document.querySelectorAll('.nitro-chat-widget:not(.chat-dragout-layer)')) if (d.style.visibility !== 'hidden') { if (!piilotetut.has(d)) piilotetut.set(d, d.style.visibility); d.style.visibility = 'hidden'; }
 };
@@ -910,7 +1095,7 @@ const paivita = () => {
     pohjataso.scale.set(W, H, 1); pohjataso.position.set(W / 2, -0.02, H / 2);
   }
   paivitaValo(geom);
-  kevenna(); kytkeChat(); varmista(); haeKatkotut();
+  kevenna(); kytkeChat(); kytkePeli(); varmista(); haeKatkotut();
 };
 let raf = 0, luettu = 0, mitta = nyt(), kehyksia = 0, leveys = 0, korkeus = 0;
 const kehys = () => {
@@ -925,10 +1110,10 @@ const kehys = () => {
     liiku(t);
     const cx = kamera.position.x - 0.5, cy = kamera.position.z - 0.5;
     nahdyt = new Set();
-    paivitaHahmot(cx, cy, t); paivitaElaimet(cx, cy); paivitaMobit(cx, cy); paivitaPeliesineet(); paivitaElavat();
+    paivitaHahmot(cx, cy, t); paivitaElaimet(cx, cy); paivitaMobit(cx, cy); paivitaPeliesineet(); paivitaElavat(); paivitaEfektit(cx, cy);
     for (const [avain, m] of spritet) if (!nahdyt.has(avain)) { world.remove(m); spritet.delete(avain); }
     tyoHahmot(); laskeValoa(TYO_MS);
-    sijoitaKamera(); taivas(); paivitaKuplat(t);
+    sijoitaKamera(); taivas(); paivitaKuplat(t); paivitaTahtain();
     const p0 = nyt(); renderer.render(scene, kamera); mittaus.piirtoMs = nyt() - p0;
     kehyksia++; if (t - mitta >= 1000) { mittaus.fps = kehyksia * 1000 / (t - mitta); kehyksia = 0; mitta = t; }
   } catch (x) { virhe('kehys', x); palautaPiirto(); }   // seuraava paivita() harventaa uudestaan, jos näkymä toimii
@@ -952,5 +1137,5 @@ return {
   tila: () => Object.assign({ chat: !!koukussa, harvennettu: !!harvennettu, kalusteita: kalusteet.size, palikoita: solut.size, tyyppeja: tyypit.size, ilmanKuvaa: [...kalusteet.values()].filter(r => r.tyyppi ? !(tyypit.get(r.tyyppi) || {}).tahkot : !r.kuva).length, atlas: atlasKoko, spriteja: spritet.size, hahmokuvia: hahmoKuvat.size, jonossa: jono.size,
     piirtokutsut: renderer.info.render.calls, kolmiot: renderer.info.render.triangles, tekstuurit: renderer.info.memory.textures, geometriat: renderer.info.memory.geometries, leivottu, virheet: virheet.slice() }, mittaus),
   // testit ja vaiheen 2 rajapinta
-  cam, oma: () => oma, kavely, poimi, piste: (x, y, z) => { const v = new T.Vector3(x, y, z).project(kamera), r = dom.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; },
+  cam, oma: () => oma, kavely, poimi, kohdista, vaihdaSilmat, piste: (x, y, z) => { const v = new T.Vector3(x, y, z).project(kamera), r = dom.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; },
 };

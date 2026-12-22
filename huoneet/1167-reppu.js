@@ -448,6 +448,7 @@ const toimii = k => k.liittynyt && !oma().kuollut;
 const tarjoaja = (nimi, jarjestys, kohde) => siivoukset.push(mc5.klikki.lisaa({ nimi, jarjestys, kohde }));
 // Onko osoitin kuution kuvan (kuusikulmio) päällä: laatikon kulmat eivät kuulu kuutioon.
 const kuutiossa = (ev, id) => {
+  if (ev.kohde3d) return ev.kohde3d.kaluste === id;
   const p = mc5.kanvasPiste(ev); if (!p) return false;
   const b = mc5.laatikko(id, 10); if (!b || !(b.width > 0)) return false;
   const dx = Math.abs(p.x - (b.x + b.width / 2)), dy = Math.abs(p.y - (b.y + b.height / 2));
@@ -482,8 +483,11 @@ const lattiaKlikkaus = (ev, q) => {
 let louhinta = null;   // { kaluste, id }
 const aloitaLouhinta = id => { louhinta = { kaluste: id }; laheta({ laji: 'louhi', kaluste: id, alku: true }); };
 const lopetaLouhinta = () => { if (!louhinta) return; louhinta = null; laheta({ laji: 'louhi', loppu: true }); };
+// 3D: tähtäin tai sormi siirtyi (mc5 'kohde3d' = suora kohde); sama ehto kuin hiiren siirrolla.
+siivoukset.push(mc5.on('kohde3d', q => { if (!louhinta) return; const k = q && kohdeKohdassa({ kohde3d: q }); if (!k || k.id !== louhinta.kaluste) lopetaLouhinta(); }));
 kuuntele('pointermove', ev => {
   if (!louhinta) return;
+  if (ev.target && ev.target.closest && ev.target.closest('[data-mc3d=kerros]')) return;   // 3D-kanvaksen liike tulee 'kohde3d'-tapahtumana
   const k = !e._activeRoomWasDragged && ev.target === mc5.kanvas() ? kohdeKohdassa(ev) : null;
   if (!k || k.id !== louhinta.kaluste) lopetaLouhinta();
 });
@@ -498,7 +502,7 @@ tarjoaja('mc5r-kohde', 20, (ev, k) => {
   const q = kohdeKohdassa(ev); if (!q) return null;
   // Kaukaa: soihtu (sen ruudussa kävellään) ja maana toimivan palikan yläpinta ovat tavallinen kävelyklikkaus; muut "Too far away".
   if (!mc5.yltaa(k.p, q.alue, 'kaytto')) return q.laji === 'soihtu' || lattiaKlikkaus(ev, q) ? null : mc5.liianKaukana(q.alue, 'kaytto');
-  if (q.laji === 'soihtu') return { niele: true, teko: () => laheta({ laji: 'soihtu', x: q.x, y: q.y, pois: true }) };
+  if (q.laji === 'soihtu') return { niele: true, tapa: 'isku', teko: () => laheta({ laji: 'soihtu', x: q.x, y: q.y, pois: true }) };
   if (q.laji === 'uuni' || q.laji === 'poyta') {
     const avaa = q.laji === 'uuni' ? () => avaaUuni(q.id) : avaaReppu;
     const asetettu = () => (tila().asetetut || []).some(a => a.id === q.id);
@@ -506,7 +510,7 @@ tarjoaja('mc5r-kohde', 20, (ev, k) => {
     // Maahan asetettu: painallus pohjassa louhii sen takaisin; irrotus ennen valmista = avaus (ei aikarajaa).
     return { niele: true, alas: () => aloitaLouhinta(q.id), ylos: lopetaLouhinta, peru: lopetaLouhinta, teko: () => { if (asetettu()) avaa(); } };
   }
-  return { niele: true, alas: () => aloitaLouhinta(q.id), ylos: lopetaLouhinta, peru: lopetaLouhinta };
+  return { niele: true, tapa: 'isku', alas: () => aloitaLouhinta(q.id), ylos: lopetaLouhinta, peru: lopetaLouhinta };
 });
 // soihdun isku ja työpöydän tai uunin asetus viereiseen vapaaseen ruutuun
 tarjoaja('mc5r-aseta', 30, (ev, k) => {
@@ -516,14 +520,14 @@ tarjoaja('mc5r-aseta', 30, (ev, k) => {
   const q = mc5.ruutuNaytolla(ev, naapurit); if (!q) return null;
   const tassa = r => r.x === q.x && r.y === q.y;
   if ((tila().soihdut || []).some(tassa) || (tila().asetetut || []).some(tassa) || mc5.kalusteet(f => f.ruudut.some(tassa) && VARAAVAT.some(l => mc5.luokat[l] ? mc5.luokat[l].includes(f.luokka) : false)).length) return null;
-  return { niele: true, teko: () => laheta(t === 'torch' ? { laji: 'soihtu', x: q.x, y: q.y } : { laji: 'aseta', tavara: t, x: q.x, y: q.y }) };
+  return { niele: true, tapa: 'kaytto', teko: () => laheta(t === 'torch' ? { laji: 'soihtu', x: q.x, y: q.y } : { laji: 'aseta', tavara: t, x: q.x, y: q.y }) };
 });
 // onki: klikkaus veteen heittää, uusi klikkaus veteen vetää
 tarjoaja('mc5r-onki', 31, (ev, k) => {
   if (!toimii(k) || kadessa() !== 'fishing_rod' || edessa(ev)) return null;
   const kk = mc5.karttaValmis(), vesi = (kk && kk.paikat.vesi) || [];
   const q = mc5.ruutuNaytolla(ev, vesi.map(v => ({ x: v.x, y: v.y, z: v.z + 1 }))); if (!q) return null;
-  return { niele: true, teko: () => laheta(oma().kalastus ? { laji: 'onki', veda: true } : { laji: 'onki', heita: { x: q.x, y: q.y } }) };
+  return { niele: true, tapa: 'kaytto', teko: () => laheta(oma().kalastus ? { laji: 'onki', veda: true } : { laji: 'onki', heita: { x: q.x, y: q.y } }) };
 });
 // sänky: klikkaus viereltä tai lyöntimatkan päästä; hahmon ei tarvitse päästä sängyn ruutuun
 tarjoaja('mc5r-sanky', 35, (ev, k) => {
@@ -540,6 +544,14 @@ tarjoaja('arkku', 100, (ev, k) => {
     return mc5.yltaa(k.p, a, 'kaytto') ? { niele: true, teko: () => laheta({ laji: 'arkku', kaluste: a.id }) } : mc5.liianKaukana(a, 'kaytto');   // pelin oma kalustekortti ei aukea
   }
   return null;
+});
+
+// 3D:n oikea nappi ruoka kädessä syö (sama ehto ja viesti kuin Eat-napilla); 2D:ssä ja sormella syödään napista kuten ennen.
+tarjoaja('mc5r-syo', 200, (ev, k) => {
+  if (!ev.kohde3d || ev.nappi !== 2 || !toimii(k)) return null;
+  const o = oma(), t = kadessa();
+  if (!o.syonti && !(t && S.RUUAT[t] && o.nalka < NALKA_TAYSI)) return null;
+  return { niele: true, tapa: 'kaytto', teko: () => laheta(oma().syonti ? { laji: 'syo', loppu: true } : { laji: 'syo' }) };
 });
 
 // ---- tapahtumat ytimeltä

@@ -401,6 +401,7 @@ const tarjoajat = [];
 const lisaaTarjoaja = t => { tarjoajat.push(t); tarjoajat.sort((a, b) => (a.jarjestys || 0) - (b.jarjestys || 0)); return () => { const i = tarjoajat.indexOf(t); if (i >= 0) tarjoajat.splice(i, 1); }; };
 const kanvas = () => { for (const c of document.querySelectorAll('.roomView-background > canvas')) return c; return document.querySelector('canvas'); };
 const kanvasPiste = ev => {
+  if (ev.kohde3d) return null;   // suora kohde (3D): ei ruudun pistettä
   const cv = kanvas(), rc = e.getRoomInstanceRenderingCanvas(huone, 1); if (!cv || !rc) return null;
   const r = cv.getBoundingClientRect(), k = r.width / (rc.width || r.width);   // zoom alle 1 = CSS-skaala (v4)
   return { x: (ev.clientX - r.left) / k, y: (ev.clientY - r.top) / k, rc };
@@ -421,7 +422,10 @@ const laatikkoNaytolla = (id, kategoria) => {
   const r = cv.getBoundingClientRect(), k = r.width / (rc.width || r.width);
   return { x: r.left + b.x * k, y: r.top + b.y * k, width: b.width * k, height: b.height * k };
 };
+// Suora kohde (3D-näkymän säde, mc5.klikki.kohde): ev.kohde3d = { kaluste, mob, pelaaja (käyttäjä-id), ruutu: {x,y,z}, tahko: [nx,ny,nz] }.
+//   Samat osumatestit vastaavat siitä, joten tarjoajat, järjestys ja palvelinviestit ovat samat kuin hiirellä.
 const osuu = (ev, id, kategoria) => {
+  if (ev.kohde3d) return kategoria === 100 ? ev.kohde3d.pelaaja != null && pelaajat().some(q => q.i === id && q.id === ev.kohde3d.pelaaja) : ev.kohde3d.kaluste === id;
   const p = kanvasPiste(ev); if (!p) return false;
   const b = laatikko(id, kategoria); if (!b || !(b.width > 0)) return false;
   return p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
@@ -429,6 +433,7 @@ const osuu = (ev, id, kategoria) => {
 // Päällimmäinen kaluste osoittimen alla hotellin omasta piirrosta (piirtojärjestys ja kuvapisteet: main-live Nitro_Render_V3
 //   room/src/renderer/RoomSpriteCanvas.ts:1206 getHitObject). null = jokin muu olio tai ei tietoa.
 const paallimmainen = ev => {
+  if (ev.kohde3d) return ev.kohde3d.kaluste != null ? ev.kohde3d.kaluste : null;
   const p = kanvasPiste(ev), h = p && typeof p.rc.getHitObject === 'function' ? p.rc.getHitObject(p.x, p.y) : null, o = h && h.object;
   return o && e.getRoomObject(huone, o.id, 10) === o ? o.id : null;
 };
@@ -437,6 +442,10 @@ const klikatut = (ev, laji, pois) => { const L = kalusteet(laji).filter(q => !(p
 let Vektori = null;
 const vektori = () => { if (!Vektori) { const o = (e.getRoomObjects(huone, 10) || [])[0]; if (o && o.getLocation) Vektori = o.getLocation().constructor; } return Vektori; };
 const ruutuNaytolla = (ev, ruudut) => {   // v4 1167.js: yläpinnan salmiakki, sama muunnos kuin RoomSpriteCanvas
+  if (ev.kohde3d) {   // suora kohde: sama ruutu ja sama korkeus (0,01 = kaluste()-funktion korkeuden pyöristysvara)
+    const r = ev.kohde3d.ruutu, hm3 = e.getFurnitureStackingHeightMap(huone); if (!r || !hm3) return null;
+    return ruudut.find(q => q.x === r.x && q.y === r.y && Math.abs((q.z != null ? q.z : (Number(hm3.getTileHeight(q.x, q.y)) || 0)) - r.z) < 0.01) || null;
+  }
   const p = kanvasPiste(ev), geo = e.getRoomInstanceGeometry && e.getRoomInstanceGeometry(huone, 1), hm = e.getFurnitureStackingHeightMap(huone), V = vektori();
   if (!p || !geo || !V || !hm) return null;
   const s = p.rc.scale || 1, kk = (geo.scale || 64) * s;
@@ -512,9 +521,13 @@ const peliklikkaus = ev => ev.target && ev.target === kanvas() && !ev.shiftKey &
 const kohde = ev => {
   const p = oma(); if (!p) return null;
   const k = { p, oma: omaTila, tila, liittynyt: !!omaTila.liittynyt };
-  for (const t of tarjoajat) { let r = null; try { r = t.kohde(ev, k); } catch (x) { merkitse({ tarjoajaVirhe: t.nimi, x: String(x && x.message || x) }); } if (r) { r.nimi = t.nimi; return r; } }
+  // tapa (vain suora kohde, jolla on nappi): 'isku' = vasen nappi (lyö, louhi), 'kaytto' = oikea (aseta, käytä), puuttuu = kumpikin.
+  //   2D-klikkauksella ei ole ev.nappi-kenttää, joten sille kaikki käyvät kuten ennen.
+  for (const t of tarjoajat) { let r = null; try { r = t.kohde(ev, k); } catch (x) { merkitse({ tarjoajaVirhe: t.nimi, x: String(x && x.message || x) }); } if (r && !(ev.nappi === 0 && r.tapa === 'kaytto') && !(ev.nappi === 2 && r.tapa === 'isku')) { r.nimi = t.nimi; return r; } }
   return null;
 };
+// Kohde suoraan (3D): sama vaiheistus kuin hiirellä, kutsuja ajaa palautetun olion alas / ylos / peru / teko. nappi: 0, 2 tai puuttuu (sormi).
+const suoraKohde = (kohde3d, nappi) => (e.isDecorating || siirtaa() ? null : kohde({ kohde3d, nappi }));
 let odottaa = null, kosketus = false, nipistys = false;
 const klikki = ev => {
   if (ev.type === 'touchstart') { if (ev.touches && ev.touches.length >= 2) nipistys = true; return; }
@@ -599,7 +612,7 @@ const api = window.mc5 = {
   on, emit, laheta,
   tila: () => tila, oma: () => omaTila, omaId, omaPelaaja: oma, pelaajat, liittynyt: () => !!omaTila.liittynyt,
   yhteys: () => yhteysTila, nyt, vaihe,
-  klikki: { lisaa: lisaaTarjoaja },
+  klikki: { lisaa: lisaaTarjoaja, kohde: suoraKohde }, kavelykartta,
   kanvas, kanvasPiste, laatikko, laatikkoNaytolla, osuu, paallimmainen, klikatut, ruutuNaytolla, vierella, yltaa, liianKaukana, vektori,
   kalusteet, kartta, karttaValmis: () => karttaMuisti, mittaus, rakennaKartta: () => { karttaMuisti = null; return kartta(); },
   ilmoita, ui, siivous: fn => { siivoukset.push(fn); },
