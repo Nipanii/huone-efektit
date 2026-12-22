@@ -3,12 +3,13 @@
 // Näppäimet 1-5 = arvosana, 0 = ohita tämä asu. Ne toimivat kun paneeli näkyy eikä mikään tekstikenttä ole fokuksessa. Poikkeus:
 // hotellin chattikenttä on lähes aina fokuksessa (Res 22.12. 12:15 "miksei toi arviointi nappaa 012345 inputteja"), joten TYHJÄSTÄ
 // chattikentästä numero menee paneelille, kunnes asu on arvioitu. Muuten numero kirjoittuu chattiin.
-// Palvelin: re-lab vps/kupla-arvio.js. Sinne lähtee vain oma käyttäjä-id ja arvosana. Ei paketteja hotellin palvelimelle.
+// Palvelin: re-lab vps/kupla-arvio.js. Sinne lähtee vain oma käyttäjä-id, arvosana ja vapaaehtoinen kommentti. Ei paketteja hotellin palvelimelle.
 // Toimii moottorissa (new Function('kupla', koodi)(api)): palauttaa siivousfunktion. Konsolissa: arvio1161.pois()
 
 const HUONE = 1161;
 // Sama palvelin kahdella nimellä: jotkut DNS-estolistat estävät ||sslip.io^ (mustapekka 22.12. 12:29), silloin kokeillaan toista.
 const OSOITTEET = ['https://49-12-45-218.sslip.io/arvio/1161', 'https://static.218.45.12.49.clients.your-server.de/arvio/1161'];
+const TEKSTI_MAX = 100;            // kommentin pituus = hotellin chattikentän raja: DarkUI/public/ui-config.json:339 "chat.input.maxlength"
 const MALLI = 'Klankku';          // näytöksen mannekiini, jonka hahmo näytetään paneelissa
 const ASKEL_MS = 1000;            // ulkoasu: hahmo pyörii hitaasti, yksi kahdeksasta suunnasta kerrallaan (Res 22.12. 12:27)
 const CHAT = 'darkui-chat-input';   // hotellin chattikentän id (client DarkUI ChatInputView.tsx:928, sama työpöydällä ja puhelimella)
@@ -26,6 +27,8 @@ const omaId = e._sessionDataManager && e._sessionDataManager.userId;
 let paalla = true, suljettu = false, ohitettu = null, listaAuki = false, data = null, tulokset = [], virta = null, uusinta = 0, raf = 0, haku = 0, arvioitu = null, syoty = null;
 let figure = '', suunta = 2, askelAika = 0;
 let osoite = 0, toimi = false, yhteysvirhe = false;   // toimi = virrasta on tullut viesti; sen jälkeen osoite ei enää vaihdu
+let kohde = null;                   // asu jonka kommenttia kirjoitetaan; lukittuu kun kenttään mennään, ettei asun vaihto siirrä tekstiä
+const kommentoidut = new Map();     // omat lähetetyt kommentit tällä käynnillä (palvelin ei palauta niitä)
 let avattu = null, jarjestys = null;   // top-listan auki oleva rivi ja sen aikana lukittu järjestys
 
 const tyyli = document.createElement('style');
@@ -60,6 +63,11 @@ tyyli.textContent = `
 #arvio1161 .a-nappi{padding:calc(3px*var(--a-koko)) calc(9px*var(--a-koko));border:1px solid #4d8a6c;border-radius:calc(4px*var(--a-koko));color:#a5f0c6;font-size:calc(12px*var(--a-koko))}
 #arvio1161 .a-virhe p{margin:calc(6px*var(--a-koko)) 0;color:#ffcb78;overflow-wrap:anywhere}
 #arvio1161 .a-virhe div{display:flex;gap:calc(8px*var(--a-koko));flex-wrap:wrap}
+#arvio1161 .a-palaute{margin-top:calc(6px*var(--a-koko))}
+#arvio1161 .a-kenelle{font-size:calc(11px*var(--a-koko));color:#ffcb78}
+#arvio1161 .a-rivi2{display:flex;gap:calc(6px*var(--a-koko))}
+#arvio1161 input{flex:1;min-width:0;box-sizing:border-box;font:inherit;color:#e9e0cc;background:rgba(0,0,0,.28);border:1px solid #4d8a6c;border-radius:calc(4px*var(--a-koko));padding:calc(3px*var(--a-koko)) calc(6px*var(--a-koko));user-select:text}
+#arvio1161 .a-kiitos{margin-top:calc(4px*var(--a-koko));color:#a5f0c6}
 #arvio1161 .a-huomio{margin-top:calc(5px*var(--a-koko));font-size:calc(12px*var(--a-koko));color:#ffcb78}
 #arvio1161 .a-otsikko{margin-top:calc(8px*var(--a-koko));font-weight:700;color:#6ff0a6}
 #arvio1161 ol{margin:calc(4px*var(--a-koko)) 0 0;padding:0;list-style:none;max-height:calc(220px*var(--a-koko));min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#4d8a6c transparent}
@@ -86,6 +94,8 @@ tyyli.textContent = `
 #arvio1161 .a-selite{order:1;flex:1 1 40%}
 #arvio1161 .a-selite:last-child{text-align:right}
 #arvio1161 .a-tulos{height:32px}
+#arvio1161 input{font-size:16px}   /* pienempi fontti zoomaa sivun iOS:ssä kenttään mentäessä */
+#arvio1161 input::placeholder{font-size:12px}
 #arvio1161 ol{max-height:320px}
 }
 `;
@@ -107,6 +117,9 @@ juuri.innerHTML = `
     </div>
   </div>
 </div>
+<div class="a-palaute" data-o="palaute" data-kuplafix-keyboard-block="true" hidden><div class="a-kenelle" data-o="kenelle" hidden></div>
+  <div class="a-rivi2"><input type="text" data-o="teksti" maxlength="${TEKSTI_MAX}" placeholder="Kommentti asusta (vapaaehtoinen)" autocomplete="off" enterkeyhint="send"><button type="button" class="a-nappi" data-o="laheta">Lähetä</button></div></div>
+<div class="a-kiitos" data-o="kiitos" hidden>Kiitos!</div>
 <div class="a-ala" data-o="ala"><span data-o="edellinen"></span><button type="button" class="a-nappi" data-o="listaNappi">Top-lista</button></div>
 <div class="a-huomio" data-o="huomio" hidden></div>
 <div data-o="lista" hidden><div class="a-otsikko" data-o="listaOtsikko"></div><ol data-o="rivit"></ol></div>`;
@@ -150,12 +163,21 @@ const pyorita = t => {
 const piirra = () => {
   if (!paalla) return;
   const nyt = data && data.nyt;
-  const nakyy = !suljettu && (yhteysvirhe || (!!data && (nyt ? ohitettu !== nyt.nimi : tulokset.length > 0)));
+  const nakyy = !suljettu && (yhteysvirhe || (!!data && (nyt ? ohitettu !== nyt.nimi : tulokset.length > 0 || kohde !== null)));
   juuri.style.display = nakyy ? '' : 'none';
   if (!nakyy) return;
   osa.virhe.hidden = !yhteysvirhe;
-  if (yhteysvirhe) { for (const k of ['kysely', 'ala', 'lista', 'huomio']) osa[k].hidden = true; osa.nro.textContent = ''; return; }
+  if (yhteysvirhe) { for (const k of ['kysely', 'ala', 'lista', 'huomio', 'palaute', 'kiitos']) osa[k].hidden = true; osa.nro.textContent = ''; return; }
   osa.ala.hidden = false;
+  // Kommenttikenttä vasta arvioinnin jälkeen (paneeli pysyy pienenä); kesken oleva teksti pysyy vaikka asu vaihtuu.
+  const asu = kohde !== null ? kohde : (nyt && data.oma ? nyt.nimi : null);
+  osa.palaute.hidden = asu === null;
+  if (asu !== null) {
+    const muu = !nyt || nyt.nimi !== asu;
+    osa.kenelle.hidden = !muu; osa.kenelle.textContent = muu ? 'Kommentti asulle: ' + asu : '';
+    osa.teksti.setAttribute('aria-label', 'Kommentti asulle ' + asu);
+    if (kohde === null) { const v = kommentoidut.get(asu) || ''; if (osa.teksti.value !== v) osa.teksti.value = v; }
+  } else osa.teksti.value = '';
   osa.kysely.hidden = !nyt;
   osa.nro.textContent = nyt ? 'ASU ' + nyt.nro + ' / ' + nyt.yht : 'NÄYTÖS PÄÄTTYI';
   if (nyt) {
@@ -248,6 +270,7 @@ const haeTulokset = async () => {
 };
 
 const ota = uusi => {
+  if (!data || !data.nyt || !uusi.nyt || data.nyt.nimi !== uusi.nyt.nimi) osa.kiitos.hidden = true;
   data = uusi;
   if (arvioitu !== null && (!data.nyt || data.nyt.nimi !== arvioitu)) arvioitu = null;
   if (ohitettu !== null && (!data.nyt || data.nyt.nimi !== ohitettu)) ohitettu = null;
@@ -287,6 +310,28 @@ const aanesta = async (arvo, nimi = data && data.nyt && data.nyt.nimi) => {
   } catch (x) { arvioitu = null; if (paalla) huomio('Ääni ei mennyt perille, yritä uudestaan.'); }
 };
 
+const lahetaPalaute = async () => {
+  const nimi = kohde !== null ? kohde : (data && data.nyt && data.nyt.nimi);
+  if (!nimi) return;
+  const teksti = osa.teksti.value.trim();
+  huomio('');
+  try {
+    const r = await fetch(OSOITTEET[osoite] + '/palaute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, nimi, teksti }) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    if (!paalla) return;
+    kommentoidut.set(nimi, teksti);
+    if (kohde === nimi && osa.teksti.value.trim() !== teksti) return;   // kirjoitus jatkui lähetyksen aikana
+    kohde = null; osa.teksti.blur(); osa.kiitos.hidden = false; piirra();
+  } catch (x) { if (paalla) huomio('Kommentti ei mennyt perille, yritä uudestaan.'); }
+};
+osa.teksti.addEventListener('focus', () => { if (kohde === null && data && data.nyt) kohde = data.nyt.nimi; osa.kiitos.hidden = true; });
+osa.teksti.addEventListener('blur', () => { if (paalla && kohde !== null && osa.teksti.value === (kommentoidut.get(kohde) || '')) { kohde = null; piirra(); } });
+// Näppäily kentässä ei kuplaudu hotellin kuuntelijoille; window-capture-kuuntelijat (mm. pelitila) ohittavat kentän keyboard-block-merkinnästä.
+for (const laji of ['keydown', 'keypress', 'keyup']) osa.teksti.addEventListener(laji, ev => {
+  ev.stopPropagation();
+  if (laji === 'keydown' && ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); if (!ev.repeat) lahetaPalaute(); }
+});
+
 const ohita = () => { if (data && data.nyt) { ohitettu = data.nyt.nimi; piirra(); } };
 const sulje = () => { suljettu = true; clearTimeout(uusinta); if (virta) virta.close(); piirra(); };
 
@@ -298,13 +343,14 @@ juuri.addEventListener('click', ev => {
   else if (b.dataset.asu !== undefined) avaaRivi(b.dataset.asu);
   else if (b === osa.ohita) ohita();
   else if (b === osa.x) sulje();
+  else if (b === osa.laheta) lahetaPalaute();
   else if (b === osa.salli) window.open(OSOITTEET[0] + '/', '_blank', 'noopener');
   else if (b === osa.uudestaan) { clearTimeout(uusinta); if (virta) virta.close(); osoite = 0; yhdista(); }
   else if (b === osa.listaNappi) { listaAuki = !listaAuki; avattu = jarjestys = null; piirra(); if (listaAuki) haeTulokset(); }
 });
 // Klikkaus paneeliin ei mene huoneeseen eikä vie fokusta chat-kentästä.
 for (const laji of ['pointerdown', 'mousedown', 'click', 'touchstart', 'wheel']) juuri.addEventListener(laji, ev => ev.stopPropagation(), { passive: true });
-juuri.addEventListener('mousedown', ev => ev.preventDefault());
+juuri.addEventListener('mousedown', ev => { if (ev.target !== osa.teksti) ev.preventDefault(); });
 
 // Kuplan client vie näppäimet chat-kenttään (document, bubble), joten kuunnellaan window-tasolla capture-vaiheessa
 // ja pysäytetään vain näppäin joka käytettiin.
