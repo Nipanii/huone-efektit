@@ -8,7 +8,8 @@
 const HUONE = 1161;
 const VIDEO = 'aA9OF8aSf9I';   // "Runway", kanava "BSlick - Topic"
 const SOITIN = 200;            // YouTuben soittimen vähimmäiskoko 200x200 px: developers.google.com/youtube/iframe_api_reference
-const SORMI = 44;              // ulkoasu: napin korkeus, sormella osuttava (Apple HIG:n kosketuskohde 44 pt)
+// ulkoasu: pelkkä kuvake arvioikkunan tyyliin (kp 22.12. 16:06 "toi nappi on liian esillä/iso"); kosketusnäytöllä sama 32 px kuin arvioikkunan napeissa
+const NAPPI = window.matchMedia('(pointer: coarse)').matches ? 32 : 26;
 const VALI = 8;                // ulkoasu: rako reunoihin ja muihin osiin, px (sama kuin 1161-arvio.js)
 
 if (window.musiikki1161) window.musiikki1161.pois();   // uudelleenlataus korvaa vanhan
@@ -22,15 +23,12 @@ let soittimenPaikka = null;
 
 const tyyli = document.createElement('style');
 tyyli.textContent = `
-#musiikki1161 button,#musiikki1161 .m-soitin{position:fixed;box-sizing:border-box;pointer-events:auto;font:700 15px/1.2 Ubuntu,system-ui,sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.55)}
-#musiikki1161 button{z-index:31;display:flex;align-items:center;justify-content:center;gap:8px;height:${SORMI}px;min-width:${SORMI}px;margin:0;padding:0 14px 0 10px;border:2px solid #d4ffe6;border-radius:${SORMI / 2}px;
-  background:#8ff5bd;color:#10281f;cursor:pointer;white-space:nowrap;user-select:none;touch-action:manipulation}
-#musiikki1161 button:hover{background:#b4ffd4}
-#musiikki1161 button[aria-pressed="true"]{background:#1e303c;border-color:#ffcb78;color:#ffcb78}
-#musiikki1161 button[aria-pressed="true"]:hover{background:#2b4452}
-#musiikki1161 button.m-pieni{width:${SORMI}px;padding:0}
-#musiikki1161 button.m-pieni span{display:none}
-#musiikki1161 svg{width:28px;height:28px;flex:none;fill:currentColor}
+#musiikki1161 button,#musiikki1161 .m-soitin{position:fixed;box-sizing:border-box;pointer-events:auto;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+#musiikki1161 button{z-index:31;display:flex;align-items:center;justify-content:center;width:${NAPPI}px;height:${NAPPI}px;margin:0;padding:0;border:1px solid #35594d;border-radius:5px;
+  background:#1e303c;color:#a5f0c6;cursor:pointer;user-select:none;touch-action:manipulation}
+#musiikki1161 button:hover{background:#2b4452}
+#musiikki1161 button[aria-pressed="true"]{border-color:#ffcb78;color:#ffcb78}
+#musiikki1161 svg{width:16px;height:16px;flex:none;fill:currentColor}
 #musiikki1161 [aria-pressed="false"] .m-palkit,#musiikki1161 [aria-pressed="true"] .m-nuotti{display:none}
 #musiikki1161 .m-palkit rect{transform-box:fill-box;transform-origin:50% 100%;animation:m1161 .9s ease-in-out infinite alternate}
 #musiikki1161 .m-palkit rect:nth-child(2){animation-duration:.6s;animation-delay:-.4s}
@@ -49,14 +47,12 @@ juuri.id = 'musiikki1161';
 // Pois: nuotti ja toistokolmio. Päällä: äänipalkit.
 juuri.innerHTML = `<button type="button" aria-pressed="false">
 <svg class="m-nuotti" viewBox="0 0 28 28" aria-hidden="true"><path d="M9 3 21 1v5L11.500 7.600V20.500C11.500 23 9.300 25 6.500 25S2 23.400 2 21.200 4.200 17 7 17q1.100 0 2 .300Z"/><path d="M16 14v13l11-6.500Z"/></svg>
-<svg class="m-palkit" viewBox="0 0 28 28" aria-hidden="true"><rect x="2" y="8" width="4" height="18" rx="1.500"/><rect x="9" y="3" width="4" height="23" rx="1.500"/><rect x="16" y="11" width="4" height="15" rx="1.500"/><rect x="23" y="6" width="4" height="20" rx="1.500"/></svg>
-<span></span></button>`;
-const nappi = juuri.querySelector('button'), teksti = nappi.querySelector('span');
+<svg class="m-palkit" viewBox="0 0 28 28" aria-hidden="true"><rect x="2" y="8" width="4" height="18" rx="1.500"/><rect x="9" y="3" width="4" height="23" rx="1.500"/><rect x="16" y="11" width="4" height="15" rx="1.500"/><rect x="23" y="6" width="4" height="20" rx="1.500"/></svg></button>`;
+const nappi = juuri.querySelector('button');
 let soitin = null;
 
 const merkitse = () => {
   nappi.setAttribute('aria-pressed', String(soi));
-  teksti.textContent = soi ? 'Musiikki pois' : 'Musiikki';
   nappi.title = soi ? 'Lopeta näytöksen musiikki' : 'Soita näytöksen musiikki (BSlick: Runway, YouTube)';
   nappi.setAttribute('aria-label', soi ? 'Musiikki pois' : 'Musiikki');
 };
@@ -139,15 +135,9 @@ const aseta = () => {
   const pohja = ankkuri || ala;   // ohitettu asu piilottaa ikkunan hetkeksi: nappi pysyy paikallaan
   const kaikki = a ? [...esteet, a] : esteet;
 
-  nappi.classList.remove('m-pieni');
-  let w = nappi.offsetWidth, paikka;
-  const napinPaikat = leveys => {
-    const ehdokkaat = [[vasen, H - pohja - SORMI]];
-    if (a) ehdokkaat.push([a.right + VALI, a.top], [a.right + VALI, a.bottom - SORMI]);
-    return valitse([...ehdokkaat, ...reunat(kaikki, leveys, SORMI)], leveys, SORMI, kaikki);
-  };
-  paikka = napinPaikat(w);
-  if (paikka.peitto) { nappi.classList.add('m-pieni'); paikka = napinPaikat(SORMI); }   // puhelin ja avattu top-lista: pelkkä kuvake
+  const napinPaikat = [[vasen, H - pohja - NAPPI]];
+  if (a) napinPaikat.push([a.right + VALI, a.top], [a.right + VALI, a.bottom - NAPPI]);
+  const paikka = valitse([...napinPaikat, ...reunat(kaikki, NAPPI, NAPPI)], NAPPI, NAPPI, kaikki);
   tyylita(nappi, paikka);
 
   if (!soitin) return;
