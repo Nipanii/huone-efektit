@@ -4,7 +4,7 @@
 // @match        https://kupla.cc/*
 // @run-at       document-idle
 // @grant        none
-// @version      1.0.1
+// @version      1.0.2
 // @description  :translate toggles translating Finnish room chat to English, locally in your own browser (Chrome Translator API). Nothing is sent to the server.
 // @author       re-lab
 // ==/UserScript==
@@ -14,7 +14,7 @@
 // (vain on/off localStoragessa; kaannokset muistissa sivun ajan).
 (() => {
   'use strict';
-  const VERSIO = '1.0.1';
+  const VERSIO = '1.0.2';
   const AVAIN = 'kupla-chat-translator';
   const KENTTA = 'input.nitro-chat-input-control';
   const KIELET = { sourceLanguage: 'fi', targetLanguage: 'en' };
@@ -40,10 +40,10 @@
   const kaannokset = new Map();        // lahdeteksti -> kaannos tai Promise
   const suomiko = new Map();           // koko viesti -> boolean tai Promise
 
-  // Kaannetyn rivin alussa "Translation: " (pyynto 22.12.2026 03:18). Vain tyyli, ei uusia elementteja eika tekstia kuplaan.
+  // Kaannetyn rivin lopussa pieni FI-merkki (pyynto 22.12.2026 03:16-03:22). Vain tyyli, ei uusia elementteja eika tekstia kuplaan.
   const tyyli = document.createElement('style');
   tyyli.id = 'kupla-translator-tyyli';
-  tyyli.textContent = 'span.message[data-kk-tr]::before{content:"Translation: "}';
+  tyyli.textContent = 'span.message[data-kk-tr]::after{content:"FI";display:inline-block;margin-left:4px;padding:0 3px;border-radius:3px;background:rgba(0,0,0,.45);color:#fff;font:bold 8px/11px sans-serif;vertical-align:middle}';
   document.head.appendChild(tyyli);
 
   const tallenna = v => { try { localStorage.setItem(AVAIN, v); } catch (e) {} };
