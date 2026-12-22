@@ -2,7 +2,9 @@
 //   Ei liittyneillä kamera toimii kuten ennen. Kopio huoneet/zombit-jaettu.js kameralukosta (kameraLukitse, kameraKaari, kameraRuutu, siivous),
 //   kp:n hyväksymä: kp 31.10. 17:01 "eiks meil ollu robo shooteris kameran keskitys pelaajaa" (shooter-1.15.2 :1994-2034). 1167: Res 22.12. "tähän sopis se
 //   kamera lock", kp "joo nii sopis". Jalkapiste ruudun keskelle (opittu jalka->laatikon keskusero per huone+zoom), ajo moottorin _roomManager.update-kääreessä
-//   ennen piirtoa, clientin oma updateRoomCameras ohitetaan kun lukko on päällä. Vain oma näkymä: ei paketteja eikä chattia.
+//   ennen piirtoa, clientin oma updateRoomCameras ohitetaan kun lukko on päällä.
+//   KOORDINAATIT: kaikki kanvaspikseleinä (sp * scale + leveys / 2 + screenOffset). Ei getRoomObjectScreenLocation / BoundingRectangle: kun huone on
+//   zoomattu alle 1 (DarkUI RoomZoomController.ts:730-745), ne kerrotaan CSS-kutistuksella, ja hahmo jäi kohtaan keskikohta / k (mitattu 22.12. 11:52, k = 0,561). Vain oma näkymä: ei paketteja eikä chattia.
 
 const HUONE = 1167;
 const e = window.NitroDevTools && window.NitroDevTools.roomEngine;
@@ -28,10 +30,11 @@ const lukitse = () => {
   if (!aktiivinen()) return;
   try {
     const oma = omaIndeksi(); if (oma == null || oma < 0) return;
-    const kangas = e.getRoomInstanceRenderingCanvas(HUONE, 1); if (!kangas) return;
-    const S = e.getRoomObjectScreenLocation(HUONE, oma, 100, 1); if (!S) return;
-    const sk = kangas.scale || 1, cx = kangas.width / sk / 2, cy = kangas.height / sk / 2, avain = HUONE + ':' + sk;
-    if (!opittu[avain]) { const b = e.getRoomObjectBoundingRectangle(HUONE, oma, 100, 1); if (b && b.width > 0) opittu[avain] = [S.x - (b.x + b.width / 2), S.y - (b.y + b.height / 2)]; }
+    const kangas = e.getRoomInstanceRenderingCanvas(HUONE, 1), geo = e.getRoomInstanceGeometry(HUONE, 1), olio = e.getRoomObject(HUONE, oma, 100); if (!kangas || !geo || !olio) return;
+    const sp = geo.getScreenPosition(olio.getLocation()); if (!sp) return;
+    const sk = kangas.scale || 1, cx = kangas.width / 2, cy = kangas.height / 2, avain = HUONE + ':' + sk;
+    const S = { x: sp.x * sk + cx + kangas.screenOffsetX, y: sp.y * sk + cy + kangas.screenOffsetY };
+    if (!opittu[avain]) { const b = olio.visualization && olio.visualization.getBoundingRectangle(); if (b && b.width > 0) opittu[avain] = [-(b.x + b.width / 2) * sk, -(b.y + b.height / 2) * sk]; }
     const k = opittu[avain]; if (!k) return;
     const dx = Math.round(cx + k[0] - S.x), dy = Math.round(cy + k[1] - S.y); if (!dx && !dy) return;
     const o = e.getRoomInstanceRenderingCanvasOffset(HUONE, 1); if (!o) return;
