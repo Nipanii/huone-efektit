@@ -40,6 +40,7 @@ const LUOKAT = {
   arkku: ['nest_dragon'], sanky: ['bed_budget_one'], uuni: ['bc_lavarock'], hamahakki: ['hp_spider'], soihtu: ['Yvess5_Mine_Torche'],
   elain: ['easter_c17_chickens', 'hween13_sheep', 'kasja_sghibli_pig', 'bsstonino_furni1002'],   // viimeinen = lehmät 903486, 903487 (robo 22.12. 08:58)
   puu: ['woodblock_color'],
+  lasi: ['bc_block_glass'],   // ikkunat: päästävät valon (ei kiintea), mutta pysäyttävät näön ja ammukset (1167-sim-maailma.js este)
   aita: ['habbox_breana_barriere2'],   // hirviöt eivät pääse yli (1167-sim-maailma.js)
 };
 const MALMIT = { 5656: 'coal', 5652: 'iron', 5658: 'gold', 5661: 'redstone', 5654: 'lapis', 5655: 'diamond', 5664: 'emerald', 5653: 'amethyst' };

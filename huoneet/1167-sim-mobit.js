@@ -90,21 +90,24 @@
   const aurinkoYlhaalla = t => { const a = ((kulma(t) % 360) + 360) % 360; return Math.min(a, 360 - a) < 90 - ASETUS.aurinkoAste; };
 
   // Näköyhteys: käydään läpi kaikki palikkaruudut pisteestä a pisteeseen b (x/y: ruudun keskipiste = kokonaisluku).
-  const vapaa = (M, a, b) => {
+  //   Sääntö kuten Kupla-shooterissa (kp 22.12. "ota se logiikka siitä"; shooter-1.15.2.user.js:906 ja 987-1000: kohde vain, jos säde ei
+  //   pysähdy esteeseen sitä ennen), tässä palikkaruutuina ja korkeus huomioiden. Palauttaa janan osuuden 0..1 ensimmäiseen esteeseen tai null.
+  const esteeseen = (M, a, b) => {
     const p = [a.x + 0.5, a.y + 0.5, a.z], q = [b.x + 0.5, b.y + 0.5, b.z];
     const c = p.map(Math.floor), loppu = q.map(Math.floor), askel = [0, 0, 0], seur = [Infinity, Infinity, Infinity], vali = [Infinity, Infinity, Infinity];
     for (let i = 0; i < 3; i++) {
       const d = q[i] - p[i]; if (!d) continue;
       askel[i] = d > 0 ? 1 : -1; vali[i] = Math.abs(1 / d); seur[i] = (d > 0 ? c[i] + 1 - p[i] : p[i] - c[i]) * vali[i];
     }
-    for (;;) {
-      if (M.aine(c[0], c[1], c[2]) === 1) return false;
-      if (c[0] === loppu[0] && c[1] === loppu[1] && c[2] === loppu[2]) return true;
+    for (let t = 0;;) {
+      if (M.este ? M.este(c[0], c[1], c[2]) : M.aine(c[0], c[1], c[2]) === 1) return t;
+      if (c[0] === loppu[0] && c[1] === loppu[1] && c[2] === loppu[2]) return null;
       const i = seur[0] <= seur[1] ? (seur[0] <= seur[2] ? 0 : 2) : (seur[1] <= seur[2] ? 1 : 2);
-      if (seur[i] > 1) return true;
-      c[i] += askel[i]; seur[i] += vali[i];
+      if (seur[i] > 1) return null;
+      t = seur[i]; c[i] += askel[i]; seur[i] += vali[i];
     }
   };
+  const vapaa = (M, a, b) => esteeseen(M, a, b) === null;
 
   // Explosion.wiki "Exposure": näytepisteet hitboxissa, osuus niistä joihin räjähdyksen keskipisteestä on suora viiva.
   const altistus = (M, keski, kohde, leveys, korkeus) => {
@@ -233,10 +236,14 @@
       for (let i = 1; i <= n; i++) yield { x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n, z: a.z + (b.z - a.z) * i / n };
     };
     const ammuNuoli = ({ lahto, loppu, nopeus, vahinko: maara, ampuja, mobista }) => {
-      // Lyhennetään ensimmäiseen kiinteään palikkaan.
-      let paate = lahto;
-      for (const p of viivaPisteet(lahto, loppu)) { const x = Math.round(p.x), y = Math.round(p.y);
-        if (x < 0 || y < 0 || x >= M().W || y >= M().H || M().aine(x, y, Math.floor(p.z)) === 1) break; paate = p; }   // huoneen reuna tai palikka
+      // Lyhennetään huoneen reunaan tai ensimmäiseen esteeseen (palikka tai lasi); sama ruutukulku kuin näköyhteydessä.
+      let u = 1;
+      for (const [k, koko] of [['x', M().W], ['y', M().H]]) { const d = loppu[k] - lahto[k]; if (d) u = Math.min(u, ((d > 0 ? koko - 0.5 : -0.5) - lahto[k]) / d); }
+      u = Math.max(0, u);   // lähtö jo kartan ulkopuolella: nuoli ei etene
+      // este haetaan vain kartan sisäiseltä osalta: ruutukulku kaukaiseen pisteeseen ei saa kestää
+      const t = esteeseen(M(), lahto, { x: lahto.x + (loppu.x - lahto.x) * u, y: lahto.y + (loppu.y - lahto.y) * u, z: lahto.z + (loppu.z - lahto.z) * u }); if (t !== null) u *= t;
+      if (u < 1) u = Math.max(0, u - 0.001 / (etaisyys(lahto, loppu) || 1));   // 0.001 palikkaa: päätepiste jää esteen ulkopuolelle (liukuluku)
+      const paate = u < 1 ? { x: lahto.x + (loppu.x - lahto.x) * u, y: lahto.y + (loppu.y - lahto.y) * u, z: lahto.z + (loppu.z - lahto.z) * u } : loppu;
       const matka = etaisyys(lahto, paate);
       if (matka >= kantoMatka(nopeus)) return null;
       const nuoli = { lahto, loppu: paate, nopeus, matka, kuljettu: 0, alku: ctx.nyt, kesto: matka ? lentoMs(matka, nopeus) : 50, vahinko: maara, ampuja, mobista };

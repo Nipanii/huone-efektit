@@ -98,6 +98,13 @@
         const z = Math.floor(q.z + 0.01) + dz; if (z < Z) aidat.add(idx(q.x + i, q.y + j, z));
       }
     const aita = (x, y, z) => sisalla(x, y) && z >= 0 && z < Z && aidat.has(idx(x, y, z));
+    // Lasi (kartan paikat.lasi): valolle ilmaa, näkyvyydelle ja ammuksille este (kp 22.12. "ei voi ampuu seinien läpi"). Ei uutta aine-arvoa,
+    //   koska vanha palvelin hylkäisi sen (tarkistaSisalto).
+    const lasit = new Set();
+    for (const q of (k.paikat && k.paikat.lasi) || [])
+      for (let i = 0; i < (q.sx || 1); i++) for (let j = 0; j < (q.sy || 1); j++) { const z = Math.floor(q.z + 0.01); if (z < Z) lasit.add(idx(q.x + i, q.y + j, z)); }
+    const lasi = (x, y, z) => sisalla(x, y) && z >= 0 && z < Z && lasit.has(idx(x, y, z));
+    const este = (x, y, z) => aine(x, y, z) === 1 || lasi(x, y, z);
     const vapaa = (x, y, z0, z1) => { for (let z = z0; z <= z1; z++) if (!onIlma(aine(x, y, z)) || aita(x, y, z)) return false; return true; };
     const jalansija = (x, y, z, kor) => sisalla(x, y) && z >= 0 && z < Z && aine(x, y, z - 1) === 1 && vapaa(x, y, z, z + kor - 1);
     const seisoo = (x, y, z, korkeus) => jalansija(x, y, z, korkeusRuutuina(korkeus));
@@ -333,7 +340,7 @@
     const piilotetut = new Set();
     return {
       W, H, Z, tiiviste: k.tiiviste || tiiviste(k), kartta: k,
-      aine, aita, seisoo, naapurit, reitti, pelialue, valo, lahde, lahteet, pinta,
+      aine, aita, este, seisoo, naapurit, reitti, pelialue, valo, lahde, lahteet, pinta,
       paikat: laji => (k.paikat && k.paikat[laji]) || [],
       piilota: (id, v) => { if (v) piilotetut.add(id); else piilotetut.delete(id); },   // ei muuta kiinteyttä
       piilossa: id => piilotetut.has(id),
