@@ -70,6 +70,8 @@ tyyli.textContent = `
 .mc5r-s>*{pointer-events:none}
 .mc5r-s canvas{position:absolute;left:10%;top:10%;width:80%;height:80%;image-rendering:pixelated}
 .mc5r-s .mc5r-lyhenne{position:absolute;left:0;top:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;text-align:center;font:bold 7px/8px monospace;letter-spacing:-.3px;color:#fff;text-shadow:1px 1px 0 #000}
+.mc5r-s .mc5r-kesto{position:absolute;left:12%;bottom:6%;width:76%;height:8%;background:#000}
+.mc5r-kesto div{height:50%}
 .mc5r-s .mc5r-maara{position:absolute;right:1px;bottom:0;font:bold 13px/13px monospace;color:#fff;text-shadow:2px 2px 0 #3f3f3f}
 @media (hover:hover){.mc5r-s:hover{background:#a9a9a9}.mc5r-pp .mc5r-s:hover{background:rgba(90,90,90,.7)}}
 .mc5r-s[data-valittu="1"]{background:#c9c9a0;border-color:#fff}
@@ -120,7 +122,13 @@ const uusiRuutu = (nimi, luokka, isa, tag) => {
   const el = luo(tag || 'div', nimi, 'mc5r-s' + (luokka ? ' ' + luokka : ''), isa);
   const c = luo('canvas', null, null, el); c.width = 16; c.height = 16;
   const lyhenne = luo('span', null, 'mc5r-lyhenne', el), luku = luo('span', 'maara', 'mc5r-maara', el);
-  return { el, aseta: (t, n) => {
+  // Kestopalkki (Durability.wiki rivit 3, 10 ja 276): vain kuluneella, lyhenee oikealta, vihreästä punaiseen, musta tausta.
+  const kesto = luo('div', 'kesto', 'mc5r-kesto', el), kestoTaytto = luo('div', null, null, kesto);
+  nayta(kesto, false);
+  return { el, aseta: (t, n, kulunut) => {
+    const max = kulunut && S.KESTO && S.KESTO[t];
+    nayta(kesto, !!max);
+    if (max) { const osa = Math.max(0, 1 - kulunut / max); aseta(kesto, 'data-osa', osa.toFixed(3)); kestoTaytto.style.width = (osa * 100).toFixed(1) + '%'; kestoTaytto.style.background = 'hsl(' + Math.round(osa * 120) + ',100%,50%)'; }
     aseta(el, 'data-tavara', t || '');
     const kuva = piirra(c, t);
     nayta(c, kuva); kirjoita(lyhenne, t && !kuva ? nimeksi(t) : ''); kirjoita(luku, t && n > 1 ? String(n) : '');
@@ -357,7 +365,7 @@ const paivita = () => {
   nayta(rivi, m, 'flex'); nayta(ylla, m, 'flex');
   if (!m) return;
   const v = valittu();
-  palkki.forEach((q, i) => { const s = paikat()[i]; q.aseta(s && s.t, s && s.n); aseta(q.el, 'data-valittu', i === v ? '1' : ''); });
+  palkki.forEach((q, i) => { const s = paikat()[i]; q.aseta(s && s.t, s && s.n, s && s.kulunut); aseta(q.el, 'data-valittu', i === v ? '1' : ''); });
   const t = paikat()[v] ? paikat()[v].t : null, avain = v + ':' + (t || '');
   if (avain !== nimiAvain) {
     nimiAvain = avain; peru(nimiAjastin); kirjoita(nimiD, t ? nimeksi(t) : ''); nayta(nimiD, !!t);
@@ -374,7 +382,7 @@ const paivita = () => {
   if (!avoin) return;
   const ruudut = avoin === 'reppu' ? repunRuudut : uuninRuudut;
   if (valittuPaikka != null && !paikat()[valittuPaikka]) valittuPaikka = null;
-  ruudut.forEach((q, i) => { const s = paikat()[i]; q.aseta(s && s.t, s && s.n); aseta(q.el, 'data-valittu', i === valittuPaikka ? '1' : ''); });
+  ruudut.forEach((q, i) => { const s = paikat()[i]; q.aseta(s && s.t, s && s.n, s && s.kulunut); aseta(q.el, 'data-valittu', i === valittuPaikka ? '1' : ''); });
   paivitaNimet();
   if (avoin === 'uuni') {
     const u = uuniTila();
@@ -458,8 +466,13 @@ tarjoaja('mc5r-kohde', 20, (ev, k) => {
   if (!toimii(k)) return null;
   const q = kohdeKohdassa(ev); if (!q || !mc5.vierella(k.p, q.ruudut)) return null;   // kaukaa: client hoitaa klikkauksen itse
   if (q.laji === 'soihtu') return { niele: true, teko: () => laheta({ laji: 'soihtu', x: q.x, y: q.y, pois: true }) };
-  if (q.laji === 'uuni') return { niele: true, teko: () => avaaUuni(q.id) };
-  if (q.laji === 'poyta') return { niele: true, teko: avaaReppu };
+  if (q.laji === 'uuni' || q.laji === 'poyta') {
+    const avaa = q.laji === 'uuni' ? () => avaaUuni(q.id) : avaaReppu;
+    const asetettu = () => (tila().asetetut || []).some(a => a.id === q.id);
+    if (!asetettu()) return { niele: true, teko: avaa };   // huoneen oma uuni: sitä ei voi poimia
+    // Maahan asetettu: painallus pohjassa louhii sen takaisin; irrotus ennen valmista = avaus (ei aikarajaa).
+    return { niele: true, alas: () => aloitaLouhinta(q.id), ylos: lopetaLouhinta, peru: lopetaLouhinta, teko: () => { if (asetettu()) avaa(); } };
+  }
   return { niele: true, alas: () => aloitaLouhinta(q.id), ylos: lopetaLouhinta, peru: lopetaLouhinta };
 });
 // soihdun isku ja työpöydän tai uunin asetus viereiseen vapaaseen ruutuun

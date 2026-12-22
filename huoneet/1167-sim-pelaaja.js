@@ -40,6 +40,8 @@
     nukkuuMs: 5000,          // Bed.wiki rivi 227: 5 s (100 tikkiä)
     tauluMs: 20000,          // v4 1167.js palaaMs
     vetoMinMs: 100,          // Bow.wiki rivit 12-13 ja 80-88: 0,1 s on lyhin veto
+    myrkkyTikit: { 2: 12 },  // Poison.wiki "Effect": taso II, 1 hp 12 tikin välein; ei tapa (rivi 12: alimmillaan 1 hp)
+    nalkaVaikutus: 0.005,    // Hunger_(effect).wiki "Effect": uupumusta 0,005 x taso per tikki
     ruoat: ['cooked_porkchop', 'cooked_mutton', 'cooked_chicken', 'cooked_cod', 'cooked_salmon', 'cooked_beef'],   // suunnitelma kohta 0
     viereen: 1,              // v4 1167.js: viereisestä ruudusta
   };
@@ -80,7 +82,7 @@
     const talous = () => ctx.talous;
     const kasi = id => (talous() && talous().kasi(id)) || null;
 
-    const heraa = r => Object.assign(r, { kuollut: false, hp: A.hp, nalka: A.nalka, kylla: A.kylla, uupumus: 0, ajastin: 0, suojaAsti: 0, suojaMaara: 0 });
+    const heraa = r => Object.assign(r, { kuollut: false, hp: A.hp, nalka: A.nalka, kylla: A.kylla, uupumus: 0, ajastin: 0, suojaAsti: 0, suojaMaara: 0, vaikutukset: null });
     const irrota = id => { if (ctx.mobit && ctx.mobit.irrota) ctx.mobit.irrota(id, ctx.pelaajat.get(id)); };
     const nouse = (id, syy) => { heraa(t(id)); if (syy !== 'kaveri') irrota(id); ctx.tapahtuma({ e: 'herasi', id, syy }); ctx.merkitse(); };
 
@@ -90,6 +92,20 @@
       while (r.uupumus >= A.uupumusKynnys) {
         r.uupumus = Math.round((r.uupumus - A.uupumusKynnys) * 1000) / 1000;
         if (r.kylla > 0) r.kylla = Math.max(0, r.kylla - 1); else r.nalka = Math.max(0, r.nalka - 1);
+      }
+    };
+
+    // Tilavaikutukset (ruoat): r.vaikutukset = null | { nalka?: { taso, ms }, myrkky?: { taso, ms, tikit } }, ms = jäljellä. Aika kuluu kokonaisina tikkeinä.
+    const vaikutusTikki = (id, r, dt) => {
+      const v = r.vaikutukset; if (!v) return;
+      r.vaikutusAika = (r.vaikutusAika || 0) + dt;
+      for (; r.vaikutusAika >= A.tikkiMs; r.vaikutusAika -= A.tikkiMs) {
+        if (v.nalka) { uuvuta(r, A.nalkaVaikutus * v.nalka.taso); if ((v.nalka.ms -= A.tikkiMs) <= 0) { delete v.nalka; ctx.merkitse(); } }
+        if (v.myrkky) {
+          if (++v.myrkky.tikit >= A.myrkkyTikit[v.myrkky.taso]) { v.myrkky.tikit = 0; if (r.hp > 1) osuma(id, 1, 'myrkky'); }
+          if ((v.myrkky.ms -= A.tikkiMs) <= 0) { delete v.myrkky; ctx.merkitse(); }
+        }
+        if (!v.nalka && !v.myrkky) { r.vaikutukset = null; r.vaikutusAika = 0; return; }
       }
     };
 
@@ -168,7 +184,12 @@
         if (ctx.maailma && typeof ctx.maailma.aine === 'function' && ![0.5, 1.5].some(h => nakyy(ctx.maailma, { x: p.x, y: p.y, z: p.z + SILMA }, { x: m.x, y: m.y, z: m.z + h }))) return { ok: false, syy: 'ei_nakyvissa' };   // mobin ala- tai yläruutu
         const r = t(p.id), dmg = lyontiVahinko(r, seuraaAsetta(p.id, r));
         r.lyontiAt = ctx.nyt;
-        if (ctx.mobit.vahinko(m.id, dmg, p.id)) uuvuta(r, A.uupumusIsku);
+        if (ctx.mobit.vahinko(m.id, dmg, p.id)) {
+          uuvuta(r, A.uupumusIsku);
+          // Osuma mobiin tai eläimeen: miekka 1 käyttö, hakku 2 (Durability.wiki rivit 123 ja 138).
+          const ase = r.ase || '';
+          if (talous() && talous().kuluta) talous().kuluta(p.id, ase.endsWith('_sword') ? 1 : ase.endsWith('_pickaxe') ? 2 : 0);
+        }
         return { ok: true };
       },
       ammu: (c, p, teko) => {
@@ -178,7 +199,8 @@
         if (!(veto >= A.vetoMinMs)) return { ok: false, syy: 'virhe_parametri' };
         { const r0 = t(p.id); if (r0.ammuttuAt != null && ctx.nyt - r0.ammuttuAt < veto) return { ok: false, syy: 'liian_aikaisin' }; }   // veto alkaa aikaisintaan edellisestä laukauksesta (palvelin valvoo)
         const s = teko.suunta, suuntaOk = s && [s.x, s.y, s.z].every(Number.isFinite);
-        if (teko.kohde != null ? !mobi(teko.kohde) : !suuntaOk) return { ok: false, syy: 'tuntematon_kohde' };
+        const elain = teko.elain != null ? ctx.mobit && ctx.mobit.elain(teko.elain) : null;   // eläin on kaluste: kohde = kalusteen id
+        if (teko.elain != null ? !elain : teko.kohde != null ? !mobi(teko.kohde) : !suuntaOk) return { ok: false, syy: 'tuntematon_kohde' };
         if (!talous().ota(p.id, 'arrow', 1)) return { ok: false, syy: 'aineet_puuttuu' };
         const perus = jousiPerus(veto);
         const osumaArvo = veto >= 1000 ? perus + Math.floor(ctx.rnd() * 6) : perus;   // 6..11
@@ -186,8 +208,9 @@
           lahto: { x: p.x, y: p.y, z: p.z }, ampuja: p.id, vahinko: osumaArvo,
           nopeus: perus / 2,   // palikkaa/tikki: Arrow.wiki rivi 220 (vahinko = 2 x nopeus), rivi 87 (täysi veto 3)
         };
-        if (teko.kohde != null) nuoli.kohde = teko.kohde; else nuoli.suunta = { x: s.x, y: s.y, z: s.z };
+        if (elain) nuoli.kohde = elain.id; else if (teko.kohde != null) nuoli.kohde = teko.kohde; else nuoli.suunta = { x: s.x, y: s.y, z: s.z };
         ctx.mobit.nuoli(nuoli); t(p.id).ammuttuAt = ctx.nyt;
+        if (talous().kuluta) talous().kuluta(p.id, 1);   // Durability.wiki "Bows": laukaus = 1 käyttö
         return { ok: true };
       },
       herata: (c, p, teko) => {
@@ -247,10 +270,12 @@
 
     const tikki = () => {
       for (const p of ctx.pelaajat.values()) {
-        const r = tietueet.get(p.id); if (!r || !r.liittynyt || !p.yhteys) continue;
+        const r = tietueet.get(p.id); if (!r || !r.liittynyt) continue;
+        if (!p.yhteys) { r.edellinen = null; continue; }   // poissa ollessa vaikutukset ja ajastimet eivät etene
         const dt = r.edellinen == null ? 0 : ctx.nyt - r.edellinen; r.edellinen = ctx.nyt;
         if (r.kuollut) { if (paivalla()) nouse(p.id, 'aamu'); else if (!auttajia(p.id)) nouse(p.id, 'ei muita'); continue; }
         seuraaAsetta(p.id, r);
+        vaikutusTikki(p.id, r, dt);
         ruokaTikki(p.id, r, dt);
       }
       nukkumisTikki();
@@ -276,6 +301,16 @@
         const p = ctx.pelaajat.get(id), k = kaadot.get(id) || { nimi: (p && p.nimi) || ('player ' + id), n: 0 };
         k.n++; kaadot.set(id, k); ctx.merkitse();
       },
+      // Ruoan sivuvaikutus. Sama vaikutus uudelleen ei kertaudu vaan aika alkaa alusta (Rotten_Flesh.wiki rivi 37); vahvempi taso syrjäyttää heikomman.
+      vaikuta: (id, q) => {
+        if (!elossa(id)) return;
+        const r = t(id), v = r.vaikutukset || (r.vaikutukset = {});
+        for (const laji of ['nalka', 'myrkky']) {
+          const u = q[laji], nyk = v[laji]; if (!u || (nyk && (nyk.taso > u.taso || (nyk.taso === u.taso && nyk.ms > u.ms)))) continue;
+          v[laji] = { taso: u.taso, ms: u.ms, tikit: nyk && nyk.taso === u.taso ? nyk.tikit || 0 : 0 };
+        }
+        ctx.merkitse();
+      },
       // Uupumus muiden moduulien teoista (Food.wiki uupumustaulukko); laji, ei lukua, jotta luvut pysyvät tässä tiedostossa.
       uuvuta: (id, laji) => { const n = { louhinta: A.uupumusLouhinta, hyppy: A.uupumusHyppy }[laji]; if (n == null) throw new Error('pelaaja.uuvuta: tuntematon laji ' + laji); if (elossa(id)) { uuvuta(t(id), n); ctx.merkitse(); } },
       tietue: id => t(id),
@@ -293,16 +328,17 @@
       },
       oma: (c, id) => {
         const r = tietueet.get(id);
-        return r && r.liittynyt ? { liittynyt: true, hp: r.hp, nalka: r.nalka, kylla: r.kylla, kuollut: r.kuollut }
+        return r && r.liittynyt ? Object.assign({ liittynyt: true, hp: r.hp, nalka: r.nalka, kylla: r.kylla, kuollut: r.kuollut },
+            r.vaikutukset ? { vaikutukset: Object.keys(r.vaikutukset) } : null)
           : { liittynyt: false, hp: r ? r.hp : A.hp, nalka: r ? r.nalka : A.nalka, kylla: r ? r.kylla : A.kylla, kuollut: false };
       },
       tallenne: () => ({
-        p: [...tietueet].map(([id, r]) => [id, r.hp, r.nalka, r.kylla, r.uupumus, r.liittynyt ? 1 : 0, r.kuollut ? 1 : 0]),
+        p: [...tietueet].map(([id, r]) => [id, r.hp, r.nalka, r.kylla, r.uupumus, r.liittynyt ? 1 : 0, r.kuollut ? 1 : 0, r.vaikutukset ? JSON.parse(JSON.stringify(r.vaikutukset)) : null]),
         k: [...kaadot].map(([id, k]) => [id, k.nimi, k.n]),
       }),
       palauta: (c, d) => {
         // maassa makaava palautuu makaavana (ei koskaan 0 hp:llä elossa)
-        for (const [id, hp, nalka, kylla, uupumus, l, k] of (d && d.p) || []) Object.assign(t(id), { hp, nalka, kylla, uupumus, liittynyt: !!l, kuollut: !!k || !(hp > 0) });
+        for (const [id, hp, nalka, kylla, uupumus, l, k, v] of (d && d.p) || []) Object.assign(t(id), { hp, nalka, kylla, uupumus, liittynyt: !!l, kuollut: !!k || !(hp > 0), vaikutukset: v ? JSON.parse(JSON.stringify(v)) : null });
         for (const [id, nimi, n] of (d && d.k) || []) kaadot.set(id, { nimi, n });
       },
     };
