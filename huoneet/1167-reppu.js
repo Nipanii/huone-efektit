@@ -431,7 +431,7 @@ const tarjoaja = (nimi, jarjestys, kohde) => siivoukset.push(mc5.klikki.lisaa({ 
 // Onko osoitin kuution kuvan (kuusikulmio) päällä: laatikon kulmat eivät kuulu kuutioon.
 const kuutiossa = (ev, id) => {
   const p = mc5.kanvasPiste(ev); if (!p) return false;
-  const b = e.getRoomObjectBoundingRectangle(HUONE, id, 10, 1); if (!b || !(b.width > 0)) return false;
+  const b = mc5.laatikko(id, 10); if (!b || !(b.width > 0)) return false;
   const dx = Math.abs(p.x - (b.x + b.width / 2)), dy = Math.abs(p.y - (b.y + b.height / 2));
   return dx <= b.width / 2 && dy <= b.height / 2 - dx * b.height / (2 * b.width);
 };

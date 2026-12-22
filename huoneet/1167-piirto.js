@@ -384,7 +384,7 @@ const mobiPisteessa = ev => {
   for (const m of mobit.values()) {
     if (m.tila === 'kuolee') continue;
     const q = oliot.get('m:' + m.id); if (!q || q.g === null) continue;
-    const b = e.getRoomObjectBoundingRectangle(HUONE, q.g, 100, 1); if (!b || !(b.width > 0)) continue;
+    const b = mc5 && mc5.laatikko(q.g, 100); if (!b || !(b.width > 0)) continue;   // kanvaspikselit kuten x, y; peilissä (ei mc5) ei klikata
     if (x < b.x || y < b.y || x > b.x + b.width || y > b.y + b.height) continue;
     const d = q.x + q.y + q.z;   // päällekkäisistä lähin kameraa
     if (d > syvyys) { syvyys = d; paras = { id: m.id, laji: m.laji }; }

@@ -396,9 +396,19 @@ const kanvasPiste = ev => {
   const r = cv.getBoundingClientRect(), k = r.width / (rc.width || r.width);   // zoom alle 1 = CSS-skaala (v4)
   return { x: (ev.clientX - r.left) / k, y: (ev.clientY - r.top) / k, rc };
 };
+// Olion kuvan laatikko SAMOISSA kanvaspikseleissä kuin kanvasPiste: KAIKKI osumatestit käyttävät tätä (mc5.laatikko).
+//   Ei e.getRoomObjectBoundingRectangle / ScreenLocation: zoom alle 1 kertoo ne CSS-kutistuksella (DarkUI RoomZoomController.ts:730-745),
+//   ja osumat menivät ohi (22.12. 11:45 jousi ei osunut, k = 0,561). Kaava = RoomEngine.getRoomObjectBoundingRectangle ilman käärettä.
+const laatikko = (id, kategoria) => {
+  const rc = e.getRoomInstanceRenderingCanvas(huone, 1), geo = e.getRoomInstanceGeometry && e.getRoomInstanceGeometry(huone, 1), o = e.getRoomObject(huone, id, kategoria);
+  const r = o && o.visualization && o.visualization.getBoundingRectangle(); if (!rc || !geo || !r) return null;
+  const sp = geo.getScreenPosition(o.getLocation()); if (!sp) return null;
+  const s = rc.scale || 1;
+  return { x: (r.x + Math.round(sp.x)) * s + Math.round(rc.width / 2) + rc.screenOffsetX, y: (r.y + Math.round(sp.y)) * s + Math.round(rc.height / 2) + rc.screenOffsetY, width: r.width * s, height: r.height * s };
+};
 const osuu = (ev, id, kategoria) => {
   const p = kanvasPiste(ev); if (!p) return false;
-  const b = e.getRoomObjectBoundingRectangle(huone, id, kategoria, 1); if (!b || !(b.width > 0)) return false;
+  const b = laatikko(id, kategoria); if (!b || !(b.width > 0)) return false;
   return p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
 };
 let Vektori = null;
@@ -487,7 +497,7 @@ const api = window.mc5 = {
   tila: () => tila, oma: () => omaTila, omaId, omaPelaaja: oma, pelaajat, liittynyt: () => !!omaTila.liittynyt,
   yhteys: () => yhteysTila, nyt, vaihe,
   klikki: { lisaa: lisaaTarjoaja },
-  kanvas, kanvasPiste, osuu, ruutuNaytolla, vierella, vektori,
+  kanvas, kanvasPiste, laatikko, osuu, ruutuNaytolla, vierella, vektori,
   kalusteet, kartta, karttaValmis: () => karttaMuisti, mittaus, rakennaKartta: () => { karttaMuisti = null; return kartta(); },
   ilmoita, ui, siivous: fn => { siivoukset.push(fn); },
 };
