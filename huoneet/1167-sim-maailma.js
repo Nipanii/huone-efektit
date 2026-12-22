@@ -54,6 +54,9 @@
     k.tiiviste = tiiviste(k); return k;
   };
 
+  // Aine: 0 ilma, 1 kiinteä, 2 vesi, 3 varjokatto (liikkeelle ja lohkovalolle ilmaa, taivaan valo pysähtyy; orkku 22.12.)
+  const VARJOKATTO = 3, onIlma = a => a === 0 || a === VARJOKATTO;
+
   // ---- maailma ------------------------------------------------------------------------------------------------------------
   const maailma = kartta => {
     const k = kartta.aine instanceof Uint8Array ? kartta : pura(kartta);
@@ -64,7 +67,7 @@
 
     // ---- seisontapaikat ja askel ----
     const korkeusRuutuina = k2 => { if (!(k2 > 0)) throw new Error('maailma: korkeus puuttuu'); return Math.ceil(k2); };
-    const vapaa = (x, y, z0, z1) => { for (let z = z0; z <= z1; z++) if (aine(x, y, z) !== 0) return false; return true; };
+    const vapaa = (x, y, z0, z1) => { for (let z = z0; z <= z1; z++) if (!onIlma(aine(x, y, z))) return false; return true; };
     const jalansija = (x, y, z, kor) => sisalla(x, y) && z >= 0 && z < Z && aine(x, y, z - 1) === 1 && vapaa(x, y, z, z + kor - 1);
     const seisoo = (x, y, z, korkeus) => jalansija(x, y, z, korkeusRuutuina(korkeus));
     // hämähäkin seinä: kiinteä palikka jollakin neljästä sivusta
@@ -88,13 +91,15 @@
       for (const [dx, dy] of SIVUT) {
         const x = px + dx, y = py + dy;
         if (!sisalla(x, y)) continue;
+        // kiipeäjä astuu reunan yli seinälle ja laskeutuu sitä pitkin mihin tahansa syvyyteen (orkku 22.12.)
+        if (o.kiipeaa && !jalansija(x, y, pz, kor) && pitaa(x, y, pz, kor)) out.push({ x, y, z: pz });
         if (aine(x, y, pz) === 1) {   // hyppy: kohde yhtä ylempänä ja lähtöruudussa tilaa pään yläpuolella
           const z = pz + ASKEL_YLOS;
           if (jalansija(x, y, z, kor) && vapaa(px, py, pz + kor, z + kor - 1)) out.push({ x, y, z });
           continue;
         }
         if (!vapaa(x, y, pz, pz + kor - 1)) continue;
-        for (let z = pz; z >= pz - ASKEL_ALAS && z >= 0 && aine(x, y, z) === 0; z--) {   // ensimmäinen pohja alaspäin
+        for (let z = pz; z >= pz - ASKEL_ALAS && z >= 0 && onIlma(aine(x, y, z)); z--) {   // ensimmäinen pohja alaspäin
           if (aine(x, y, z - 1) === 1) { out.push({ x, y, z }); break; }
         }
       }
@@ -113,11 +118,14 @@
       const kor = korkeusRuutuina(o.korkeus), kantama = o.kantama === undefined ? Infinity : o.kantama;
       if (!(kantama >= 0)) throw new Error('maailma: kantama ei ole luku');
       if (a.x === b.x && a.y === b.y && a.z === b.z) return [{ x: a.x, y: a.y, z: a.z }];
-      if (!sisalla(a.x, a.y) || !(a.z >= 0 && a.z < Z) || etaisyys(a, b) > kantama) return null;
-      if (!(o.kiipeaa ? pitaa(b.x, b.y, b.z, kor) : jalansija(b.x, b.y, b.z, kor))) return null;
+      if (!sisalla(a.x, a.y) || !(a.z >= 0 && a.z < Z)) return null;
+      // lahin: kohdetta ei tarvitse tavoittaa, palautetaan reitti sitä lähimpään saavutettuun paikkaan
+      if (!o.lahin && (etaisyys(a, b) > kantama || !(o.kiipeaa ? pitaa(b.x, b.y, b.z, kor) : jalansija(b.x, b.y, b.z, kor)))) return null;
       if (!g) { g = new Float64Array(N); tulo = new Int32Array(N); leima = new Int32Array(N); }
       haku += 2;   // leima: haku = jonossa, haku + 1 = käsitelty
-      const alku = idx(a.x, a.y, a.z), maali = idx(b.x, b.y, b.z), keko = [];
+      const alku = idx(a.x, a.y, a.z), maali = jalansija(b.x, b.y, b.z, kor) || (o.kiipeaa && pitaa(b.x, b.y, b.z, kor)) ? idx(b.x, b.y, b.z) : -1, keko = [];
+      let paras = alku, parasMatka = etaisyys(a, b);
+      const polku = i => { const r = []; for (let q = i; q >= 0; q = tulo[q]) r.push(ruutu(q)); return r.reverse(); };
       const vie = (f, i) => {
         let n = keko.length; keko.push(null);
         while (n > 0) { const yla = (n - 1) >> 1; if (keko[yla][0] <= f) break; keko[n] = keko[yla]; n = yla; }
@@ -142,9 +150,10 @@
       while (keko.length) {
         const i = ota();
         if (leima[i] === haku + 1) continue;
-        if (i === maali) { const r = []; for (let q = i; q >= 0; q = tulo[q]) r.push(ruutu(q)); return r.reverse(); }
+        if (i === maali) return polku(i);
         leima[i] = haku + 1;
-        const p = ruutu(i);
+        const p = ruutu(i), jaljella = etaisyys(p, b);
+        if (jaljella < parasMatka || (jaljella === parasMatka && g[i] < g[paras])) { paras = i; parasMatka = jaljella; }
         for (const n of naapurit(p, o)) {
           if (etaisyys(a, n) > kantama) continue;   // haku pysyy mobin kantaman sisällä (follow range)
           const j = idx(n.x, n.y, n.z), matka = g[i] + etaisyys(p, n);
@@ -152,7 +161,27 @@
           leima[j] = haku; g[j] = matka; tulo[j] = i; vie(matka + etaisyys(n, b), j);
         }
       }
-      return null;
+      return o.lahin ? polku(paras) : null;
+    };
+
+    // ---- pelialue: seisontapaikat, joihin mobi pääsee kartan lähtöpisteistä (paikat.ovi) omilla askelsäännöillään -----------
+    // Lähtöpisteitä voi olla useita; jokaisella on x, y ja z. Huoneen oma ovi (3,29) ei yksin riitä: sieltä ei kävellä maastoon.
+    const alueet = {};
+    const pelialue = (x, y, z, o = {}) => {
+      const laji = o.kiipeaa ? 'hamahakki' : 'kavelija';
+      const s = o.kiipeaa ? { korkeus: 1, kiipeaa: true } : { korkeus: 2 };   // Spider.wiki rivi 11 (0,9), Zombie.wiki rivi 14 (1,95)
+      if (!alueet[laji]) {
+        const ovet = (k.paikat && k.paikat.ovi) || [];
+        if (!ovet.length) throw new Error('maailma: kartan paikka ovi puuttuu');
+        const nahty = new Uint8Array(N), jono = [];
+        for (const q of ovet) {
+          if (!sisalla(q.x, q.y) || !(q.z >= 0 && q.z < Z) || aine(q.x, q.y, q.z) === 1) throw new Error('maailma: kartan paikalta ovi puuttuu kelvollinen x, y, z');
+          nahty[idx(q.x, q.y, q.z)] = 1; jono.push({ x: q.x, y: q.y, z: q.z });
+        }
+        for (let n = 0; n < jono.length; n++) for (const q of naapurit(jono[n], s)) { const i = idx(q.x, q.y, q.z); if (!nahty[i]) { nahty[i] = 1; jono.push(q); } }
+        alueet[laji] = nahty;
+      }
+      return jalansija(x, y, z, korkeusRuutuina(s.korkeus)) && alueet[laji][idx(x, y, z)] === 1;
     };
 
     // ---- valo: sama laskenta kuin 1167-taivas.js (rakennaMaailma, levita, paivitaValo, taso) -----------------------------
@@ -165,10 +194,10 @@
       if (x > 0) f(i - 1); if (x < W - 1) f(i + 1); if (y > 0) f(i - W); if (y < H - 1) f(i + W);
       if (z > 0) f(i - W * H); if (z < Z - 1) f(i + W * H);
     };
-    const levita = (taso, jonot) => {   // jonot[L] = ruudut, joiden taso on L
+    const levita = (taso, jonot, este) => {   // jonot[L] = ruudut, joiden taso on L; este = aine, jonka läpi tämä valo ei kulje (1 aina)
       for (let L = 15; L > 1; L--) for (const i of jonot[L]) {
         if (taso[i] !== L) continue;
-        viereiset(i, j => { if (A[j] !== 1 && taso[j] < L - 1) { taso[j] = L - 1; jonot[L - 1].push(j); } });
+        viereiset(i, j => { if (A[j] !== 1 && A[j] !== este && taso[j] < L - 1) { taso[j] = L - 1; jonot[L - 1].push(j); } });
       }
     };
     const uudetJonot = () => Array.from({ length: 16 }, () => []);
@@ -178,22 +207,22 @@
       // taivaan valo: 15 suoraan alas (vedessä -1 per palikka), sitten sivuille
       for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
         let l = 15;
-        for (let z = Z - 1; z >= 0 && l > 0; z--) { const i = idx(x, y, z); if (A[i] === 1) break; if (A[i] === 2) l--; taivasValo[i] = l; }
+        for (let z = Z - 1; z >= 0 && l > 0; z--) { const i = idx(x, y, z); if (A[i] === 1 || A[i] === VARJOKATTO) break; if (A[i] === 2) l--; taivasValo[i] = l; }
       }
       const tj = uudetJonot();
       for (let i = 0; i < N; i++) {
         const L = taivasValo[i]; if (L < 2) continue;
-        let tarve = false; viereiset(i, j => { if (A[j] !== 1 && taivasValo[j] < L - 1) tarve = true; });
+        let tarve = false; viereiset(i, j => { if (A[j] !== 1 && A[j] !== VARJOKATTO && taivasValo[j] < L - 1) tarve = true; });
         if (tarve) tj[L].push(i);
       }
-      levita(taivasValo, tj);
+      levita(taivasValo, tj, VARJOKATTO);
       // lohkovalo kartan kiinteistä lähteistä
       const lj = uudetJonot();
       for (const [x, y, z, taso] of k.lahteet || []) {
         if (!sisalla(x, y) || z < 0 || z >= Z) continue;
         const i = idx(x, y, z); if (lohkoValo[i] < taso) { lohkoValo[i] = taso; lj[taso].push(i); }
       }
-      levita(lohkoValo, lj);
+      levita(lohkoValo, lj, 1);
     };
     const kentta = (i, taso) => {
       const avain = i * 16 + taso; let f = kentat.get(avain);
@@ -252,6 +281,8 @@
       valot.set(avain, v); if (taivasValo) paivitaValo(v);
       return true;
     };
+    // liikkuvat lähteet: uusi maailma (kartta vaihtui) perii ne näillä
+    const lahteet = () => [...valot].map(([tunnus, v]) => ({ tunnus, x: v.x, y: v.y, z: v.z, taso: v.taso }));
     // k = päivänvalo-osuus 0..1 (1167-taivas.js valoOsuus). sisainen = taivaan valo juuri nyt (Wiki "Light": yöllä 15 -> 4).
     const valo = (x, y, z, k2) => {
       if (!Number.isFinite(k2)) throw new Error('maailma: valo() tarvitsee päivänvalo-osuuden k');
@@ -268,7 +299,7 @@
     const piilotetut = new Set();
     return {
       W, H, Z, tiiviste: k.tiiviste || tiiviste(k), kartta: k,
-      aine, seisoo, naapurit, reitti, valo, lahde, pinta,
+      aine, seisoo, naapurit, reitti, pelialue, valo, lahde, lahteet, pinta,
       paikat: laji => (k.paikat && k.paikat[laji]) || [],
       piilota: (id, v) => { if (v) piilotetut.add(id); else piilotetut.delete(id); },   // ei muuta kiinteyttä
       piilossa: id => piilotetut.has(id),
