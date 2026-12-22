@@ -664,7 +664,7 @@ const rivi = () => {
 let taulu = null, tauluAsti = 0;
 const taulunTeksti = () => {
   const kaadot = jaettu.k[0] >= jaettu.n - 1 ? Object.entries(jaettu.k[1]).sort((a, b) => b[1] - a[1]) : [];
-  return 'MORNING\nNights survived in a row: ' + jaettu.n + '\n' + (kaadot.length ? kaadot.map(([id, n]) => (nimet.get(Number(id)) || 'player ' + id) + ': ' + n).join('\n') : 'No zombies killed');
+  return 'MORNING\nNights survived: ' + jaettu.n + '\n' + (kaadot.length ? kaadot.map(([id, n]) => (nimet.get(Number(id)) || 'player ' + id) + ': ' + n).join('\n') : 'No zombies killed');
 };
 const tauluTick = () => {
   if (!taulu) return;
