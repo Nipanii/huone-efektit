@@ -10,9 +10,7 @@ const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && k
 if (!e || huone !== HUONE) return () => {};
 
 const RUOAT = ['cooked_porkchop', 'cooked_mutton', 'cooked_chicken', 'cooked_cod', 'cooked_salmon', 'cooked_beef'];   // suunnitelma kohta 0
-const KANTAMA = 3;            // Melee_attack.wiki rivi 283 (sama kuin 1167-sim-pelaaja.js)
 const VALAHDYS_MS = 250;      // ulkonäköarvo (v4 1167.js valahda)
-const KUOLEMA_MS = 1800;      // ulkonäköarvo: "YOU DIED" näkyvissä heti nousevalla (v4 kuolemaMakuu 1500 + 300)
 const PUNA = 0xff5050;        // ulkonäköarvo (v4 valahdys)
 const LEVEYS = 'min(364px, calc(100vw - 8px))';   // ulkonäköarvo: Minecraftin hotbar 182 px x 2
 
@@ -29,16 +27,23 @@ const luo = (tag, nimi, tyyli, isa) => {
 };
 const nayta = (d, v, tapa) => { d.style.display = v ? (tapa || 'block') : 'none'; };
 const juuri = luo('div', 'hud', 'pointer-events:none', mc5.ui());
-const valahdys = luo('div', 'valahdys', 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;background:rgba(255,40,40,.28)', juuri);
-const kuolema = luo('div', 'kuolema', 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;background:rgba(110,0,0,.45);color:#fff;text-align:center;font-family:monospace;text-shadow:2px 2px 0 #000', juuri);
+// z-index: osuma ja kuolema näkyvät myös reppu- ja uuni-ikkunan päällä (robon pelitesti 22.12.).
+const valahdys = luo('div', 'valahdys', 'position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:3;pointer-events:none;background:rgba(255,40,40,.28)', juuri);
+const kuolema = luo('div', 'kuolema', 'position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:2;pointer-events:none;background:rgba(110,0,0,.45);color:#fff;text-align:center;font-family:monospace;text-shadow:2px 2px 0 #000', juuri);
 const otsikko = luo('div', null, 'margin-top:30vh;font-size:40px;font-weight:bold', kuolema); otsikko.textContent = 'YOU DIED';
 const alaOtsikko = luo('div', null, 'margin:12px auto 0;padding:0 16px;max-width:360px;font-size:15px', kuolema);
+const menetys = luo('div', 'menetys', 'margin:8px auto 0;padding:0 16px;max-width:360px;font-size:15px', kuolema);
+// Heti nouseva: ruutu pysyy, kunnes painaa Respawn (Minecraftin kuolinruutu).
+const respawn = luo('button', 'respawn', 'margin-top:18px;padding:8px 22px;pointer-events:auto;cursor:pointer;font:bold 15px monospace;color:#fff;background:#6f6f6f;border:2px solid #000', kuolema); respawn.textContent = 'Respawn';
 const taulu = luo('div', 'taulu', 'position:fixed;left:50%;top:26%;transform:translateX(-50%);pointer-events:none;white-space:pre;text-align:center;max-width:calc(100vw - 16px);overflow:hidden;padding:10px 20px;background:rgba(0,0,0,.75);color:#fff;font:bold 14px monospace;border-radius:8px', juuri);
 const ala = luo('div', 'ala', 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);width:' + LEVEYS + ';pointer-events:none', juuri);   // bottom 64 px = v4 tavararivi
-const vihje = luo('div', 'vihje', 'margin:0 auto;width:fit-content;padding:5px 12px;background:rgba(0,0,0,.65);color:#fff;font:13px sans-serif;border-radius:6px', ala);
+// Vihje on lähimmän miekka-arkun kohdalla; jos arkku ei ole näytöllä, se on alhaalla keskellä (asetaVihje, asemoi).
+const vihje = luo('div', 'vihje', 'position:fixed;width:max-content;max-width:calc(100vw - 8px);padding:5px 12px;pointer-events:none;background:rgba(0,0,0,.65);color:#fff;font:13px sans-serif;border-radius:6px', juuri);
 vihje.textContent = 'Click the chest to play';
 const palkit = luo('div', 'palkit', 'width:100%', ala);
-const rivi = luo('div', null, 'display:flex;justify-content:space-between;margin-bottom:3px', palkit);
+const rivi = luo('div', 'elamarivi', 'display:flex;justify-content:space-between;margin-bottom:3px', palkit);
+// Ikkunan ollessa auki sydämet ja nälkä siirretään näytön yläreunaan ikkunan päälle.
+const ylhaalla = luo('div', 'ylhaalla', 'position:fixed;left:50%;top:4px;transform:translateX(-50%);width:' + LEVEYS + ';z-index:4;pointer-events:none', juuri);
 const puoli = 'display:flex;justify-content:space-between;width:49%';   // ulkonäköarvo
 const sydanRivi = luo('div', null, puoli, rivi);
 const nalkaRivi = luo('div', null, puoli + ';flex-direction:row-reverse', rivi);   // Minecraft: nälkäpalkki tyhjenee vasemmalta
@@ -81,8 +86,28 @@ const palkki = (lista, arvo, nimi) => {
 const ESTEET = '.hud-rail:not(.is-rail):not(.is-hidden), .hud-social, .nitro-chat-input-shell, .hud-room-card:not(.is-hidden)';
 const POHJA = 64, VALI = 4;   // 64 = v4 tavararivi (ylempänä), 4 = ulkonäköarvo: rako esteen yläpuolella
 let pohja = POHJA;
+// Vihje: arkun kuvan yläpuolelle, kun arkku näkyy; muuten alas (sama korkeus kuin palkeilla).
+// Arkut haetaan tunnuksella: liittymättömälle ei lueta huoneen kalusteita (6000 kpl).
+const lahinArkku = () => {
+  const id0 = mc5.omaId(), p = mc5.pelaajat().find(q => q.id === id0); if (!p) return null;
+  let paras = null, matka = Infinity;
+  for (const id of (mc5.paikat && mc5.paikat.miekkaArkut) || []) {
+    const o = e.getRoomObject(huone, id, 10), L = o && o.getLocation && o.getLocation(); if (!L) continue;
+    const d = Math.hypot(L.x - p.x, L.y - p.y, L.z - p.z); if (d < matka) { matka = d; paras = { id }; }
+  }
+  return paras;
+};
+let vihjeKohdalla = false;
+const asetaVihje = () => {
+  if (vihje.style.display === 'none') return;
+  const a = lahinArkku(), b = a && mc5.laatikkoNaytolla(a.id, 10), x = b && b.x + b.width / 2;
+  vihjeKohdalla = !!b && x > 0 && !(x > window.innerWidth) && b.y > 0 && !(b.y > window.innerHeight);
+  const s = vihje.style;
+  if (vihjeKohdalla) { s.left = x + 'px'; s.top = b.y + 'px'; s.bottom = 'auto'; s.transform = 'translate(-50%,-100%)'; }
+  else { s.left = '50%'; s.top = 'auto'; s.bottom = pohja + 'px'; s.transform = 'translateX(-50%)'; }
+};
 const asemoi = () => {
-  const r = ala.getBoundingClientRect(); if (!(r.height > 0)) return;
+  const r = (oma().liittynyt || vihjeKohdalla ? ala : vihje).getBoundingClientRect(); if (!(r.height > 0)) return;
   const H = window.innerHeight, esteet = [...document.querySelectorAll(ESTEET)].map(d => d.getBoundingClientRect()).filter(q => q.width > 0 && q.height > 0 && q.left < r.right && q.right > r.left);
   let b = POHJA;
   for (;;) {   // jokainen kierros nousee yhden esteen yli, joten kierroksia on enintään esteiden verran
@@ -102,11 +127,22 @@ const kaatuneet = () => new Set(((mc5.tila() || {}).elama || []).filter(q => q[3
 const kadessa = () => { const o = oma(), q = o.paikat && o.paikat[o.valittu]; return q ? q.t : null; };
 const onRuokaa = () => (oma().paikat || []).some(q => q && q.n > 0 && RUOAT.includes(q.t));
 
-let kuoliAsti = 0;
+// Liittymättömän kamera liikkuu (raahaus, kävely): vihje seuraa arkkua joka ruudunpäivityksellä.
+let vihjeRuutu = null;
+const seuraaArkkua = () => {
+  if (vihjeRuutu !== null || suljettu || typeof requestAnimationFrame !== 'function') return;
+  vihjeRuutu = requestAnimationFrame(() => { vihjeRuutu = null; if (suljettu || oma().liittynyt) return; asetaVihje(); seuraaArkkua(); });
+};
+
+let kuoli = false, menetetyt = [];   // viimeisin oma kuolema: ruutu näkyvissä ja mitä katosi
+respawn.addEventListener('click', () => { kuoli = false; paivita(); });
+const nimeksi = t => String(t).split('_').map(s => s.charAt(0).toUpperCase() + s.slice(1)).join(' ');
 const paivita = () => {
   if (suljettu) return;
   const o = oma(), mukana = !!o.liittynyt;
+  if (!mukana) kuoli = false;
   nayta(vihje, !mukana);
+  if (!mukana) { asetaVihje(); seuraaArkkua(); }
   nayta(palkit, mukana);
   if (mukana) { palkki(sydamet, o.kuollut ? 0 : o.hp, 'heart'); palkki(nalat, o.nalka, 'hunger'); }
   // Myrkky tummankeltaiset sydämet (Poison.wiki rivi 33), Hunger vihertävä nälkäpalkki (Hunger_(effect).wiki); sävyarvot ulkonäköarvoja
@@ -114,7 +150,9 @@ const paivita = () => {
   sydanRivi.style.filter = V.includes('myrkky') ? 'hue-rotate(50deg) brightness(.8)' : '';
   nalkaRivi.style.filter = V.includes('nalka') ? 'hue-rotate(60deg)' : '';
   const maassa = mukana && !!o.kuollut;
-  nayta(kuolema, maassa || (mukana && Date.now() < kuoliAsti));
+  nayta(kuolema, mukana && (maassa || kuoli));
+  nayta(respawn, !maassa, 'inline-block');
+  menetys.textContent = menetetyt.length ? 'You lost: ' + menetetyt.map(nimeksi).join(', ') : '';
   alaOtsikko.textContent = maassa ? 'You are down. A friend with cooked food can revive you.' : '';
   const t = (mc5.tila() || {}).tulostaulu;
   nayta(taulu, mukana && !!t);
@@ -171,8 +209,8 @@ const tapahtuma = q => {
   if (q.e === 'osuma') {
     valahdaHahmo(q.id);
     if (q.id === mc5.omaId()) { const n = ++valahdysNro; nayta(valahdys, true); myohemmin(() => { if (n === valahdysNro) nayta(valahdys, false); }, VALAHDYS_MS); }
-  } else if (q.e === 'kuoli' && !q.maassa && q.id === mc5.omaId()) {   // maassa olevalla näkymä tulee oma.kuollut-tilasta
-    kuoliAsti = Date.now() + KUOLEMA_MS; paivita();
+  } else if (q.e === 'kuoli' && q.id === mc5.omaId()) {   // maassa olevalla näkymä tulee oma.kuollut-tilasta
+    menetetyt = q.menetti || []; kuoli = !q.maassa; paivita();
   }
 };
 
@@ -196,8 +234,8 @@ tarjoaja('mc5-herata', 5, ev => {   // ennen lyöntiä: mobi voi seistä kaatune
   if (!toimii() || !onRuokaa()) return null;
   const K = kaatuneet(), mina = mc5.pelaajat().find(p => p.id === mc5.omaId()); if (!mina) return null;
   for (const q of mc5.pelaajat()) {
-    if (q.id === mina.id || !K.has(q.id) || !mc5.vierella(mina, [q]) || !mc5.osuu(ev, q.i, 100)) continue;
-    return { niele: true, teko: () => mc5.laheta({ laji: 'herata', kohde: q.id }) };
+    if (q.id === mina.id || !K.has(q.id) || !mc5.osuu(ev, q.i, 100)) continue;
+    return mc5.yltaa(mina, q, 'lyonti') ? { niele: true, teko: () => mc5.laheta({ laji: 'herata', kohde: q.id }) } : mc5.liianKaukana(q, 'lyonti');
   }
   return null;
 });
@@ -205,11 +243,13 @@ tarjoaja('mc5-herata', 5, ev => {   // ennen lyöntiä: mobi voi seistä kaatune
 // mobit: miekalla/nyrkillä kantaman sisällä, jousella mistä vain (veto = painalluksen kesto)
 let veto = null;   // painalluksen alkuhetki
 kuuntele('contextmenu', ev => { if (veto !== null) ev.preventDefault(); });   // puhelimen pitkä painallus ei avaa valikkoa vedon aikana
-const liianKaukana = id => {
+// Mobi lyöntimatkan ulkopuolella: palauttaa sen hitboxin (kävelyä varten), muuten null.
+const kaukanaOlevaMobi = id => {
   const r = ((mc5.tila() || {}).mobit || []).find(q => q[0] === id), p = mc5.pelaajat().find(q => q.id === mc5.omaId());
-  if (!r || !p) return false;   // tuntematon: palvelin päättää
-  const d = (x, y, z) => Math.hypot(x - p.x, y - p.y, z - p.z);
-  return Math.min(d(r[2], r[3], r[4]), d(r[5], r[6], r[7])) > KANTAMA;   // askeleen lähtö tai kohde
+  if (!r || !p) return null;   // tuntematon: palvelin päättää
+  const S = window.MC5SIM, d = (x, y, z) => S.etaisyys(p, S.mobit.hitbox(r[1], x, y, z));
+  if (Math.min(d(r[2], r[3], r[4]), d(r[5], r[6], r[7])) <= S.YLTYY.lyonti) return null;   // askeleen lähtö tai kohde
+  return S.mobit.hitbox(r[1], r[5], r[6], r[7]);
 };
 const jousiveto = kohde => ({
   niele: true,
@@ -221,24 +261,29 @@ tarjoaja('mc5-mobi', 10, ev => {
   if (!toimii()) return null;
   const P = window.mc5piirto, m = P && P.mobiPisteessa && P.mobiPisteessa(ev); if (!m) return null;
   if (kadessa() === 'bow') return jousiveto({ kohde: m.id });
-  if (liianKaukana(m.id)) return null;   // klikkaus menee pelille: pelaaja kävelee itse lähemmäs
+  const kaukana = kaukanaOlevaMobi(m.id); if (kaukana) return mc5.liianKaukana(kaukana, 'lyonti');
   return { niele: true, teko: () => mc5.laheta({ laji: 'lyo', kohde: m.id }) };
 });
 
 // eläimet ovat kalusteita (työ 3: ctx.mobit.elain)
 tarjoaja('mc5-elain', 40, ev => {
   if (!toimii()) return null;
+  const osuvat = mc5.klikatut(ev, 'elain', new Set((mc5.tila() || {}).piilotetutElaimet || []));
   if (kadessa() === 'bow') {   // nuoli lentää: ei kantamarajaa
-    const k = mc5.kalusteet('elain').find(q => mc5.osuu(ev, q.id, 10));
+    const k = osuvat[0];
     return k ? jousiveto({ elain: k.id }) : null;
   }
   const p = mc5.pelaajat().find(q => q.id === mc5.omaId()); if (!p) return null;
-  for (const k of mc5.kalusteet('elain')) {
-    if ((k.ruudut || [k]).some(r => Math.hypot(r.x - p.x, r.y - p.y, k.z - p.z) <= KANTAMA) && mc5.osuu(ev, k.id, 10)) return { niele: true, teko: () => mc5.laheta({ laji: 'lyo', elain: k.id }) };   // ei kalustekorttia lyönnin päälle
+  const S = window.MC5SIM; let kaukana = null;
+  for (const k of osuvat) {
+    const laatikko = S.mobit.hitbox(k.luokka, k.x, k.y, k.z);
+    if (S.etaisyys(p, laatikko) <= S.YLTYY.lyonti) return { niele: true, teko: () => mc5.laheta({ laji: 'lyo', elain: k.id }) };   // ei kalustekorttia lyönnin päälle
+    kaukana = kaukana || laatikko;
   }
-  return null;
+  return kaukana ? mc5.liianKaukana(kaukana, 'lyonti') : null;
 });
 
+siivoukset.push(mc5.on('ikkuna', auki => { if (auki) ylhaalla.appendChild(rivi); else palkit.insertBefore(rivi, pikapalkki); }));
 for (const n of ['oma', 'tila', 'muutos']) siivoukset.push(mc5.on(n, paivita));
 siivoukset.push(mc5.on('tapahtuma', tapahtuma));
 siivoukset.push(mc5.on('kehys', () => { asennot(); paivita(); }));
@@ -251,6 +296,7 @@ const pois = () => {
   suljettu = true;
   for (const a of ajastimet) clearTimeout(a);
   ajastimet.clear();
+  if (vihjeRuutu !== null) cancelAnimationFrame(vihjeRuutu);
   for (const f of siivoukset.splice(0).reverse()) { try { f(); } catch (x) {} }
   palautaVarit();
   for (const i of makaavat.values()) asento(i, 'std');

@@ -152,10 +152,8 @@
 
     // ---- paikat ja etäisyydet
     const kaluste = (lajit, id) => { const M = ctx.maailma; if (!M) return null; for (const laji of lajit) { const k = M.paikat(laji).find(q => String(q.id) === String(id)); if (k) return Object.assign({ laji }, k); } return null; };
-    const vieressa = (p, k) => {   // v4 vierella(): x,y-etäisyys enintään 1 kalusteen mihin tahansa ruutuun
-      const dx = Math.max(k.x - p.x, 0, p.x - (k.x + (k.sx || 1) - 1)), dy = Math.max(k.y - p.y, 0, p.y - (k.y + (k.sy || 1) - 1));
-      return Math.max(dx, dy) <= VIEREEN;
-    };
+    // Palikan louhinta ja käyttö: silmästä kohteeseen enintään MC5SIM.YLTYY.kaytto (4,5; 1167-sim.js). Asettaminen pysyy viereisessä ruudussa (uusiRuutu).
+    const yltaa = (p, k) => MC5SIM.etaisyys(p, { x: k.x, y: k.y, z: k.z, sx: k.sx, sy: k.sy }) <= MC5SIM.YLTYY.kaytto;
     const korkeus = () => (ctx.maailma && ctx.maailma.Z) || 0;
     // Maahan isketyn olion taso: seisontapaikka, joka on lähimpänä pelaajan korkeutta.
     const lattia = (x, y, pz) => { const z0 = Math.floor(pz); for (let d = 0; d <= korkeus(); d++) for (const z of d ? [z0 + d, z0 - d] : [z0]) if (z >= 0 && ctx.maailma.seisoo(x, y, z, 1)) return z; return null; };
@@ -172,7 +170,7 @@
     };
 
     // ---- reseptit
-    const poytaVieressa = p => !!p && p.x != null && asetetut.some(a => a.tavara === 'crafting_table' && vieressa(p, a));
+    const poytaVieressa = p => !!p && p.x != null && asetetut.some(a => a.tavara === 'crafting_table' && yltaa(p, a));
     const kokeileResepti = (id, p, r) => {   // { paikat } jos onnistuu, muuten { syy }
       if (r.poyta && !poytaVieressa(p)) return { syy: 'tyopoyta_puuttuu' };
       const paikat = kopio(lue(id).p);
@@ -252,7 +250,7 @@
         const k = kaluste(['arkku'], t.kaluste);
         // kartta, jossa ei ole arkkuja (tai karttaa ei ole vielä): arkkua ei voi tarkistaa -> kelpaa, kuten rungon tynkä (työ 3:n testit nojaavat tähän)
         if (!k && ctx.maailma && ctx.maailma.paikat('arkku').length) return 'tuntematon_kohde';
-        if (k && !vieressa(p, k)) return 'ei_vieressa';
+        if (k && !yltaa(p, k)) return 'ei_vieressa';
         const q = reppu(p.id);
         if (!q.p.some(s => s && s.t.endsWith('_sword'))) saa(p.id, 'wooden_sword', 1);   // v4: arkku antaa miekan, jos ei ole
         if (!q.aloitus) { q.aloitus = true; saa(p.id, 'torch', ALOITUSSOIHTUJA); }
@@ -281,7 +279,7 @@
         const b = a ? ASETETUT[a.tavara] : k && (k.laji === 'puu' ? PUU : k.laji === 'kivi' ? MUKULAKIVI : MALMIT[k.typeId]);
         if (!b) return 'tuntematon_kohde';
         if (louhitut.has(k.id)) return 'louhittu';
-        if (!vieressa(p, k)) return 'ei_vieressa';
+        if (!yltaa(p, k)) return 'ei_vieressa';
         lopetaLouhinta(p.id);
         const tyokalu = TYOKALUT[kasi(p.id)];
         const saaliin = b.taso === 0 || !!(tyokalu && tyokalu.taso >= b.taso);
@@ -294,7 +292,7 @@
         if (!ctx.maailma) return 'tuntematon_kohde';
         if (t.pois) {
           const i = soihdut.findIndex(s => s.x === t.x && s.y === t.y); if (i < 0) return 'tuntematon_kohde';
-          if (!vieressa(p, soihdut[i])) return 'ei_vieressa';
+          if (!yltaa(p, soihdut[i])) return 'ei_vieressa';
           if (!api.anna(p.id, 'torch', 1)) return 'reppu_taynna';
           const [s] = soihdut.splice(i, 1); ctx.maailma.lahde('soihtu:' + s.x + ',' + s.y, null); return;
         }
@@ -313,7 +311,7 @@
       }),
       uuni: teko((p, t) => {
         const k = uuniKohde(t.kohde); if (!k) return 'tuntematon_kohde';
-        if (!vieressa(p, k)) return 'ei_vieressa';
+        if (!yltaa(p, k)) return 'ei_vieressa';
         const avain = String(t.kohde);
         let u = uunit.get(avain); if (!u) uunit.set(avain, u = { sisaan: null, polttoaine: null, tulos: null, palo: 0, edistyma: 0, kello: ctx.nyt });
         edista(u, ctx.nyt);
@@ -363,7 +361,7 @@
 
     const jatkaLouhintaa = (id, l) => {
       const p = ctx.pelaajat.get(id);
-      if (!p || !p.yhteys || !elossa(id) || !vieressa(p, l.k) || kasi(id) !== l.kasi || louhitut.has(l.kaluste) || (l.a && !asetetut.includes(l.a))) return lopetaLouhinta(id);
+      if (!p || !p.yhteys || !elossa(id) || !yltaa(p, l.k) || kasi(id) !== l.kasi || louhitut.has(l.kaluste) || (l.a && !asetetut.includes(l.a))) return lopetaLouhinta(id);
       const osa = (ctx.nyt - l.alku) / l.kesto;
       if (osa < 1) {   // Breaking.wiki: 10 halkeamavaihetta (0..9)
         const vaihe = Math.floor(osa * 10);
@@ -432,7 +430,7 @@
       },
       oma: (c, id) => {
         const q = lue(id), p = ctx.pelaajat.get(id), l = louhinnat.get(id), s = syonnit.get(id), k = kohot.get(id), lahella = {};
-        if (p && p.x != null) for (const [avain, u] of uunit) { const kohde = uuniKohde(avain); if (kohde && vieressa(p, kohde)) lahella[avain] = uuniOma(u); }
+        if (p && p.x != null) for (const [avain, u] of uunit) { const kohde = uuniKohde(avain); if (kohde && yltaa(p, kohde)) lahella[avain] = uuniOma(u); }
         return kopio({
           paikat: q.p, valittu: q.v,
           voi: liittynyt(id) && elossa(id) ? RESEPTIT.filter(r => !kokeileResepti(id, p, r).syy).map(r => r.id) : [],

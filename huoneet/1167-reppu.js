@@ -21,12 +21,12 @@ const TYOKALUTAVARAT = ['torch', 'crafting_table', 'furnace'];
 // sim-talous uusiRuutu/varattu: näiden päälle ei voi asettaa
 const VARAAVAT = ['malmi', 'kivi', 'puu', 'uuni', 'arkku', 'sanky', 'elain', 'hamahakki', 'soihtu'];
 const SYYT = {   // talous-rajapinta.md "syy-koodit"
-  ei_liittynyt: 'Click the chest to play', kuollut: 'You are dead', ei_sijaintia: 'Move one step first', ei_vieressa: 'Stand next to it',
+  ei_liittynyt: 'Click the chest to play', kuollut: 'You are dead', ei_sijaintia: 'Move one step first', ei_vieressa: 'Too far away',
   tuntematon_kohde: 'Nothing to use there', tuntematon_resepti: 'Unknown recipe', aineet_puuttuu: 'Missing items',
   tyopoyta_puuttuu: 'You need a crafting table', reppu_taynna: 'Your inventory is full', ei_kadessa: 'Hold the right item first',
   ei_voi: "That can't go there", ruutu_varattu: 'That spot is taken', louhittu: 'Already mined', nalka_taynna: "You're not hungry",
   ei_vetta: 'No water there', liian_kaukana: 'Too far away', koho_vedessa: 'Your line is already out', ei_kohoa: 'Nothing to reel in',
-  virhe_parametri: "That didn't work",
+  virhe_parametri: "That didn't work", vain_yolla: 'You can only sleep at night', hirvioita: 'You may not rest now; there are monsters nearby',
 };
 
 let suljettu = false;
@@ -243,8 +243,8 @@ const uunisarake = luo('div', null, 'mc5r-sarake', uuniIkkuna);
 const uuninRuudut = reppuruudut(uunisarake);
 const uuniTila = () => (uuniKohde != null && (oma().uunit || {})[String(uuniKohde)]) || {};
 const uuniRuudut = () => {   // uunin ruudut huoneessa; null = uunia ei ole
-  if (typeof uuniKohde === 'string') { const a = (tila().asetetut || []).find(q => q.id === uuniKohde); return a ? [a] : null; }
-  const k = mc5.kalusteet('uuni').find(q => q.id === uuniKohde); return k ? k.ruudut : null;
+  if (typeof uuniKohde === 'string') return (tila().asetetut || []).find(q => q.id === uuniKohde) || null;
+  return mc5.kalusteet('uuni').find(q => q.id === uuniKohde) || null;
 };
 const uuniin = (paikka, osa) => {   // repun paikasta uuniin; osa puuttuu = sulatettava tai polttoaine tavaran mukaan
   const s = paikat()[paikka]; if (!s) return;
@@ -254,7 +254,9 @@ const uuniin = (paikka, osa) => {   // repun paikasta uuniin; osa puuttuu = sula
   const n = Math.min(s.n, S.PINO(s.t) - (siella && siella.t === s.t ? siella.n : 0));
   if (n <= 0 || (siella && siella.t !== s.t)) return viesti(SYYT.ei_voi);
   laheta({ laji: 'uuni', kohde: uuniKohde, [kohta]: { tavara: s.t, n } });
+  return { tavara: s.t, n, kohta };
 };
+let siirretty = null;   // edellisen klikkauksen suora siirto uuniin
 let liekkiLoppu = null, liekkiKesto = 0;   // mittarin täysi = pisin havaittu jäljellä oleva aika tälle palolle
 const mittarit = () => {
   const u = uuniTila(), nyt = mc5.nyt();
@@ -266,11 +268,11 @@ const mittarit = () => {
 };
 
 // ---- ikkunoiden avaus ja sulku
-const sulje = () => { avoin = null; valittuPaikka = null; osoitettu = null; uuniKohde = null; lopetaRaahaus(); nayta(reppu, false); nayta(uuniIkkuna, false); paivita(); };
-const avaaReppu = () => { if (!mukana()) return; sulje(); avoin = 'reppu'; nayta(reppu, true); paivita(); };
+const sulje = () => { if (avoin) mc5.emit('ikkuna', false); siirretty = null; avoin = null; valittuPaikka = null; osoitettu = null; uuniKohde = null; lopetaRaahaus(); nayta(reppu, false); nayta(uuniIkkuna, false); paivita(); };
+const avaaReppu = () => { if (!mukana()) return; sulje(); avoin = 'reppu'; nayta(reppu, true); mc5.emit('ikkuna', true); paivita(); };
 const avaaUuni = kohde => {
   if (!mukana()) return;
-  sulje(); avoin = 'uuni'; uuniKohde = kohde; liekkiLoppu = null; nayta(uuniIkkuna, true);
+  sulje(); avoin = 'uuni'; uuniKohde = kohde; liekkiLoppu = null; nayta(uuniIkkuna, true); mc5.emit('ikkuna', true);
   laheta({ laji: 'uuni', kohde }); paivita(); animoi();
 };
 reppunappi.addEventListener('click', () => (avoin ? sulje() : avaaReppu()));
@@ -287,8 +289,22 @@ const ruutuKohdassa = ev => {
 };
 const tavaraRuudussa = tieto => { const s = tieto.uuni ? uuniTila()[tieto.uuni] : paikat()[tieto.paikka]; return s ? s.t : null; };
 const napautus = tieto => {
-  if (tieto.uuni) { if (tavaraRuudussa(tieto)) laheta({ laji: 'uuni', kohde: uuniKohde, ota: tieto.uuni }); return; }
-  if (avoin === 'uuni') { uuniin(tieto.paikka); return; }
+  const juuri_siirretty = siirretty; siirretty = null;
+  if (tieto.uuni) {
+    // Minecraftin tapa (tavara, sitten kolo): tavara meni koloon jo ensimmäisellä klikkauksella, joten seuraava kolon klikkaus ei ota sitä pois;
+    //   toisen kolon klikkaus siirtää sen sinne (tukki polttoaineeksi).
+    if (juuri_siirretty) {
+      const { tavara, n, kohta } = juuri_siirretty;
+      if (tieto.uuni === kohta) return;
+      if (tieto.uuni === 'polttoaine' ? S.POLTTO[tavara] : tieto.uuni === 'sisaan' ? S.SULATUS[tavara] : false) {
+        laheta({ laji: 'uuni', kohde: uuniKohde, ota: kohta });
+        laheta({ laji: 'uuni', kohde: uuniKohde, [tieto.uuni]: { tavara, n } });
+        return;
+      }
+    }
+    if (tavaraRuudussa(tieto)) laheta({ laji: 'uuni', kohde: uuniKohde, ota: tieto.uuni }); return;
+  }
+  if (avoin === 'uuni') { siirretty = uuniin(tieto.paikka); return; }
   if (valittuPaikka == null) { if (paikat()[tieto.paikka]) valittuPaikka = tieto.paikka; }
   else { if (valittuPaikka !== tieto.paikka) laheta({ laji: 'siirra', mista: valittuPaikka, mihin: tieto.paikka }); valittuPaikka = null; }
 };
@@ -331,6 +347,7 @@ const nimiD = luo('div', 'kadessa-nimi', 'mc5r-nimi', ylla);
 const syoNappi = luo('button', 'syo', 'mc5r-syo', ylla);
 const syoTeksti = luo('span', null, null, syoNappi), syoTaytto = luo('div', null, null, syoNappi);
 const vedaNappi = luo('button', 'veda', null, ylla);
+const sankyTeksti = luo('div', 'nukkuu', 'mc5r-nimi', ylla); sankyTeksti.textContent = 'Sleeping... walk to get up'; nayta(sankyTeksti, false);
 nayta(viestiD, false); nayta(nimiD, false);
 let viestiAjastin = null, nimiAjastin = null, nimiAvain = '';
 const viesti = t => {
@@ -356,12 +373,12 @@ const animoi = () => {   // mittarit vain silloin kun jotain etenee
 };
 
 // ---- näkymän päivitys tilasta
-const poytaVieressa = () => { const p = mc5.omaPelaaja(); return !!p && (tila().asetetut || []).some(a => a.tavara === 'crafting_table' && mc5.vierella(p, [a])); };
+const poytaVieressa = () => { const p = mc5.omaPelaaja(); return !!p && (tila().asetetut || []).some(a => a.tavara === 'crafting_table' && mc5.yltaa(p, a, 'kaytto')); };
 const paivita = () => {
   if (suljettu) return;
   const o = oma(), m = !!o.liittynyt;
   if (avoin && (!m || o.kuollut)) { sulje(); return; }
-  if (avoin === 'uuni') { const r = uuniRuudut(), p = mc5.omaPelaaja(); if (!r || (p && !mc5.vierella(p, r))) { sulje(); return; } }
+  if (avoin === 'uuni') { const r = uuniRuudut(), p = mc5.omaPelaaja(); if (!r || (p && !mc5.yltaa(p, r, 'kaytto'))) { sulje(); return; } }
   nayta(rivi, m, 'flex'); nayta(ylla, m, 'flex');
   if (!m) return;
   const v = valittu();
@@ -377,6 +394,7 @@ const paivita = () => {
   nayta(syoNappi, !avoin && (!!o.syonti || (ruoka && o.nalka < NALKA_TAYSI)));
   kirjoita(syoTeksti, o.syonti ? 'Eating... (stop)' : 'Eat');
   edistyminen(); if (o.syonti) animoi();
+  nayta(sankyTeksti, !avoin && !!o.nukkuu);
   nayta(vedaNappi, !avoin && !!o.kalastus);
   kirjoita(vedaNappi, o.kalastus && o.kalastus.vaihe === 'nykays' ? 'Reel in!' : 'Reel in');
   if (!avoin) return;
@@ -440,11 +458,24 @@ const kohdeKohdassa = ev => {
   let paras = null, syvyys = -Infinity;
   const ehdokas = q => { const d = q.x + q.y + q.z; if (d > syvyys) { syvyys = d; paras = q; } };
   const piilossa = new Set(tila().piilotetut || []);
-  for (const laji of ['malmi', 'kivi', 'puu', 'uuni']) for (const k of mc5.kalusteet(laji)) if (!piilossa.has(k.id) && kuutiossa(ev, k.id)) ehdokas({ laji, id: k.id, x: k.x, y: k.y, z: k.z, ruudut: k.ruudut });
+  for (const laji of ['malmi', 'kivi', 'puu', 'uuni']) for (const k of mc5.kalusteet(laji)) if (!piilossa.has(k.id) && kuutiossa(ev, k.id)) ehdokas({ laji, id: k.id, x: k.x, y: k.y, z: k.z, ruudut: k.ruudut, alue: k });
   const ruudussa = (q, korkeudet) => mc5.ruutuNaytolla(ev, korkeudet.map(h => ({ x: q.x, y: q.y, z: q.z + h })));
-  for (const a of tila().asetetut || []) if (ruudussa(a, [0, 0.5, 1])) ehdokas({ laji: a.tavara === 'furnace' ? 'uuni' : 'poyta', id: a.id, x: a.x, y: a.y, z: a.z + 0.1, ruudut: [a] });
-  for (const s of tila().soihdut || []) if (ruudussa(s, [0, 0.5])) ehdokas({ laji: 'soihtu', x: s.x, y: s.y, z: s.z + 0.1, ruudut: [s] });
+  for (const a of tila().asetetut || []) if (ruudussa(a, [0, 0.5, 1])) ehdokas({ laji: a.tavara === 'furnace' ? 'uuni' : 'poyta', id: a.id, x: a.x, y: a.y, z: a.z + 0.1, ruudut: [a], alue: a });
+  for (const s of tila().soihdut || []) if (ruudussa(s, [0, 0.5])) ehdokas({ laji: 'soihtu', x: s.x, y: s.y, z: s.z + 0.1, ruudut: [s], alue: s });
   return paras;
+};
+
+// Arkku, sänky tai elävä eläin päällimmäisenä: klikkaus on sen, ei takana olevan palikan (elävä koe 22.12. 14:28: kivi vei arkun klikkauksen).
+const edessa = ev => {
+  const id = mc5.paallimmainen(ev); if (id === null || (tila().piilotetutElaimet || []).includes(id)) return false;
+  return ['arkku', 'sanky', 'elain'].some(l => mc5.kalusteet(l).some(q => q.id === id));
+};
+
+// Onko klikattu kohta palikan yläpinta, jolla voi seistä (palikka on ruudun ylin).
+const lattiaKlikkaus = (ev, q) => {
+  const hm = e.getFurnitureStackingHeightMap(huone); if (!hm || q.alue.tavara) return false;
+  const h = Number(hm.getTileHeight(q.x, q.y)) || 0;
+  return Math.floor(h + 0.01) === Math.floor(q.alue.z) + 1 && !!mc5.ruutuNaytolla(ev, [{ x: q.x, y: q.y, z: h }]);
 };
 
 // louhinta: painallus pohjassa; irrotus, osoittimen siirto pois, raahaus, nipistys tai ikkunan jättö lopettaa
@@ -463,8 +494,10 @@ kuuntele('blur', () => lopetaLouhinta());
 kuuntele('contextmenu', ev => { if (louhinta) ev.preventDefault(); });
 
 tarjoaja('mc5r-kohde', 20, (ev, k) => {
-  if (!toimii(k)) return null;
-  const q = kohdeKohdassa(ev); if (!q || !mc5.vierella(k.p, q.ruudut)) return null;   // kaukaa: client hoitaa klikkauksen itse
+  if (!toimii(k) || edessa(ev)) return null;
+  const q = kohdeKohdassa(ev); if (!q) return null;
+  // Kaukaa: soihtu (sen ruudussa kävellään) ja maana toimivan palikan yläpinta ovat tavallinen kävelyklikkaus; muut "Too far away".
+  if (!mc5.yltaa(k.p, q.alue, 'kaytto')) return q.laji === 'soihtu' || lattiaKlikkaus(ev, q) ? null : mc5.liianKaukana(q.alue, 'kaytto');
   if (q.laji === 'soihtu') return { niele: true, teko: () => laheta({ laji: 'soihtu', x: q.x, y: q.y, pois: true }) };
   if (q.laji === 'uuni' || q.laji === 'poyta') {
     const avaa = q.laji === 'uuni' ? () => avaaUuni(q.id) : avaaReppu;
@@ -477,7 +510,7 @@ tarjoaja('mc5r-kohde', 20, (ev, k) => {
 });
 // soihdun isku ja työpöydän tai uunin asetus viereiseen vapaaseen ruutuun
 tarjoaja('mc5r-aseta', 30, (ev, k) => {
-  const t = kadessa(); if (!toimii(k) || !TYOKALUTAVARAT.includes(t)) return null;
+  const t = kadessa(); if (!toimii(k) || !TYOKALUTAVARAT.includes(t) || edessa(ev)) return null;
   const naapurit = [];
   for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (dx || dy) naapurit.push({ x: k.p.x + dx, y: k.p.y + dy });
   const q = mc5.ruutuNaytolla(ev, naapurit); if (!q) return null;
@@ -487,16 +520,24 @@ tarjoaja('mc5r-aseta', 30, (ev, k) => {
 });
 // onki: klikkaus veteen heittää, uusi klikkaus veteen vetää
 tarjoaja('mc5r-onki', 31, (ev, k) => {
-  if (!toimii(k) || kadessa() !== 'fishing_rod') return null;
+  if (!toimii(k) || kadessa() !== 'fishing_rod' || edessa(ev)) return null;
   const kk = mc5.karttaValmis(), vesi = (kk && kk.paikat.vesi) || [];
   const q = mc5.ruutuNaytolla(ev, vesi.map(v => ({ x: v.x, y: v.y, z: v.z + 1 }))); if (!q) return null;
   return { niele: true, teko: () => laheta(oma().kalastus ? { laji: 'onki', veda: true } : { laji: 'onki', heita: { x: q.x, y: q.y } }) };
 });
+// sänky: klikkaus viereltä tai lyöntimatkan päästä; hahmon ei tarvitse päästä sängyn ruutuun
+tarjoaja('mc5r-sanky', 35, (ev, k) => {
+  if (!toimii(k)) return null;
+  const s = mc5.klikatut(ev, 'sanky')[0];
+  if (!s) return null;
+  if (!mc5.yltaa(k.p, s, 'sanky')) return mc5.liianKaukana(s, 'sanky');
+  return { niele: true, teko: () => laheta({ laji: 'nuku', sanky: s.id }) };
+});
 // miekka-arkku (liittyminen; myös liittymättömälle)
 tarjoaja('arkku', 100, (ev, k) => {
-  for (const a of mc5.kalusteet('arkku')) {
-    if (mc5.paikat.miekkaArkku != null && a.id !== mc5.paikat.miekkaArkku) continue;
-    if (mc5.vierella(k.p, a.ruudut) && mc5.osuu(ev, a.id, 10)) return { niele: true, teko: () => laheta({ laji: 'arkku', kaluste: a.id }) };   // pelin oma kalustekortti ei aukea; kaukaa klikkaus menee pelille (kävely)
+  for (const a of mc5.klikatut(ev, 'arkku')) {
+    if (mc5.paikat.miekkaArkut && !mc5.paikat.miekkaArkut.includes(a.id)) continue;
+    return mc5.yltaa(k.p, a, 'kaytto') ? { niele: true, teko: () => laheta({ laji: 'arkku', kaluste: a.id }) } : mc5.liianKaukana(a, 'kaytto');   // pelin oma kalustekortti ei aukea
   }
   return null;
 });
@@ -514,7 +555,9 @@ siivoukset.push(
     if (t) viesti(t);
     paivita();
   }),
-  mc5.on('omaTapahtuma', q => { if (q && q.e === 'taynna') viesti(SYYT.reppu_taynna); }),
+  mc5.on('omaTapahtuma', q => { if (q && q.e === 'taynna') viesti(SYYT.reppu_taynna); if (q && q.e === 'ei_lepoa') viesti(SYYT.hirvioita); }),
+  // kuolema sulkee ikkunat (myös kun nousee heti eikä jää maahan)
+  mc5.on('tapahtuma', q => { if (q && q.e === 'kuoli' && q.id === mc5.omaId() && avoin) sulje(); }),
   // lohko, joka ei katoa (puu, mukulakivi): painallus pohjassa jatkaa seuraavaan, kuten Minecraftissa
   mc5.on('tapahtuma', q => {
     if (!louhinta || !q || q.e !== 'louhittu' || q.id !== mc5.omaId() || q.kaluste !== louhinta.kaluste) return;

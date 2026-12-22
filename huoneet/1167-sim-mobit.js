@@ -65,10 +65,11 @@
     //       Mob_spawning rivit 1386 ja 1397
     elaimet: [
       // [luokkanimen osa, laji, hp, pudotus]: Pig.wiki rivit 20, 84 · Sheep.wiki rivit 78, 240 · Chicken.wiki rivit 15, 102 · Cow.wiki rivit 16, 80 (kopiossa ei lehmää)
-      [/chicken/i, 'kana', 4, ['raw_chicken', 1, 1]],
-      [/sheep/i, 'lammas', 8, ['raw_mutton', 1, 2]],
-      [/pig/i, 'sika', 10, ['raw_porkchop', 1, 3]],
-      [/(^|_)cow|^bsstonino_furni1002$/i, 'lehma', 10, ['raw_beef', 1, 3]],
+      // koko = [leveys, korkeus] (hitbox, Java): Chicken.wiki rivi 20 · Sheep.wiki rivi 82 · Pig.wiki rivi 25 · Cow.wiki rivi 20
+      [/chicken/i, 'kana', 4, ['raw_chicken', 1, 1], [0.4, 0.7]],
+      [/sheep/i, 'lammas', 8, ['raw_mutton', 1, 2], [0.9, 1.3]],
+      [/pig/i, 'sika', 10, ['raw_porkchop', 1, 3], [0.9, 0.9]],
+      [/(^|_)cow|^bsstonino_furni1002$/i, 'lehma', 10, ['raw_beef', 1, 3], [0.9, 1.4]],
     ],
     // vaiheiden pituudet tikin laskentaan: Wiki "Daylight cycle" (sama kuin 1167-sim.js)
     kierto: [['day', 600], ['dusk', 90], ['night', 420], ['dawn', 90]],
@@ -598,6 +599,12 @@
     };
   };
 
-  MC5SIM.mobit = { ASETUS, apu: { vapaa, altistus, rajahdysVahinko, lento, askelMsZombi: ZOMBI_ASKEL_MS } };
+  // Mobin tai eläimen hitbox ruudussa (x, y, z), lyöntimatkan mittaukseen (MC5SIM.etaisyys). kuka = mobin laji tai eläimen kalusteluokka.
+  const hitbox = (kuka, x, y, z) => {
+    const e = ASETUS.elaimet.find(q => q[1] === kuka) || ASETUS.elaimet.find(q => q[0].test(String(kuka))), L = ASETUS.lajit[kuka];
+    const [w, h] = L ? [L.leveys, L.korkeusP] : e ? e[4] : [1, 1];
+    return { x: x + 0.5 - w / 2, y: y + 0.5 - w / 2, z, sx: w, sy: w, sz: h };
+  };
+  MC5SIM.mobit = { ASETUS, hitbox, apu: { vapaa, altistus, rajahdysVahinko, lento, askelMsZombi: ZOMBI_ASKEL_MS } };
   if (typeof module !== 'undefined' && module.exports) module.exports = MC5SIM;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

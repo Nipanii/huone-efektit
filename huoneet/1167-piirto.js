@@ -6,7 +6,8 @@
 'use strict';
 const HUONE = 1167;
 const ASETUS = {
-  palvelin: 'https://49-12-45-218.sslip.io',   // sama isäntä kuin v4 1167.js ASETUS.tilaUrl; polut: suunnitelma 3.5
+  // Sama palvelin kahdella nimellä (1167-ydin.js palvelimet): DNS-estolista voi estää sslip.io:n. Polut: suunnitelma 3.5
+  palvelimet: ['https://49-12-45-218.sslip.io', 'https://static.218.45.12.49.clients.your-server.de'],
   kuvat: 'https://nipanii.github.io/huone-efektit/kuvat/',
   asu: 'hd-180-1',                   // v4 soihtu: kevyin hahmo, koska spritet korvataan
   nousuMs: 1000,                     // v4 nousuMs = zombit-jaettu.js alkuTaukoMs 1000 (käytössä vain jos viestin kesto puuttuu)
@@ -403,16 +404,21 @@ if (!mc5) {
   };
   const oma = { phase: vaihe };
   globalThis.mc1167 = oma;   // 1167-taivas.js lukee vaiheen tästä (window.mc1167 || globalThis.mc1167)
-  const osoite = ASETUS.palvelin + '/mc5/' + HUONE;
+  let nro = 0, toimi = false, virta = null;   // toimi = virrasta tai GETistä on saatu viesti; sen jälkeen osoite ei enää vaihdu
+  const osoite = () => ASETUS.palvelimet[nro] + '/mc5/' + HUONE;
   let viimeNyt = 0;   // vanhempi vastaus ei saa kumota uudempaa viestiä
   const vastaanota = m => { if (m && Number.isFinite(m.nyt)) { if (m.nyt < viimeNyt) return; viimeNyt = m.nyt; } if (m && m.t === 'tila') { halkeamat.clear(); kohot.clear(); elaimet.clear(); } ota(m); };
-  const haeTila = () => fetch(osoite, { cache: 'no-store' }).then(v => (v.ok ? v.json() : null)).then(vastaanota).catch(() => {});
-  if (typeof EventSource === 'function') {
+  const haeTila = () => fetch(osoite(), { cache: 'no-store' }).then(v => (v.ok ? v.json() : null)).then(vastaanota).catch(() => {});
+  const avaaVirta = () => {
     // vps/kupla-peli5.js: pelkkiä 'data:'-rivejä; virta lähettää koko tilan ('tila') aina avautuessaan, ja selain yhdistää katkenneen itse
-    const virta = new EventSource(osoite + '/virta');
-    virta.onmessage = ev => { try { vastaanota(JSON.parse(ev.data)); } catch (x) {} };
-    puhdistus.push(() => virta.close());
-  }
+    const v = virta = new EventSource(osoite() + '/virta');
+    v.onmessage = ev => { if (v !== virta) return; toimi = true; try { vastaanota(JSON.parse(ev.data)); } catch (x) {} };
+    v.onerror = () => {   // ensimmäinen yhteys ei aukea: varaosoite kerran; jos sekään ei vastaa, selain yrittää sitä itse uudelleen
+      if (v !== virta || toimi || nro + 1 >= ASETUS.palvelimet.length) return;
+      v.close(); nro++; avaaVirta(); haeTila();
+    };
+  };
+  if (typeof EventSource === 'function') { avaaVirta(); puhdistus.push(() => virta.close()); }
   haeTila();
   puhdistus.push(() => { if (globalThis.mc1167 === oma) delete globalThis.mc1167; });
 } else {

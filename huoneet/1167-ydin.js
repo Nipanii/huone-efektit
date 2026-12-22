@@ -8,7 +8,9 @@
 
 const HUONE = 1167;
 const ASETUS = {
-  palvelin: 'wss://49-12-45-218.sslip.io/mc5/1167/ws',   // re-lab vps/kupla-peli5.js (Caddy /mc5/* -> 127.0.0.1:8794)
+  // re-lab vps/kupla-peli5.js (Caddy /mc5/* -> 127.0.0.1:8794). Sama palvelin kahdella nimellä: jotkut DNS-estolistat estävät ||sslip.io^
+  //   (yksi pelaaja 22.12.), silloin kokeillaan toista (sama kuin 1161-arvio.js OSOITTEET).
+  palvelimet: ['wss://49-12-45-218.sslip.io/mc5/1167/ws', 'wss://static.218.45.12.49.clients.your-server.de/mc5/1167/ws'],
   uudelleenMs: 4000,     // yhteyden uusintaväli = v4 1167.js pollMs (424.js POLLI)
   kehysMs: 250,          // oman sijainnin luku ja 'kehys'-tapahtuma = v4 1167.js tikki-väli
   kalusteMuistiMs: 1000, // v4 1167.js kalusteet(): luku kerran sekunnissa
@@ -18,7 +20,7 @@ const ASETUS = {
 };
 // ---- PAIKAT: ainoa kohta, jossa on koordinaatteja tai kalustetunnuksia (robo 22.12. 07:42, huone valmis). Muu luetaan huoneesta.
 const PAIKAT = Object.assign({
-  miekkaArkku: 903492,                 // nest_dragon @34,5
+  miekkaArkut: [903492, 903499],       // nest_dragon @34,5 ja oven lähin @34,24: molemmat liittävät (robon pelitesti 22.12.)
   uuninSuu: { x: 17, y: 26 },          // bc_lavarock
   jarvi: { x: 20, y: 55 },
   ovi: { x: 3, y: 29 },
@@ -263,9 +265,10 @@ const vastaanota = m => {
 // ---- kanava: palvelin (WebSocket) tai yksin-tila (sama simulaatio selaimessa)
 const ero2 = (vanha, uusi) => { const out = {}; let n = 0; for (const k of Object.keys(uusi)) { const j = JSON.stringify(uusi[k]); if (vanha[k] !== j) { vanha[k] = j; out[k] = uusi[k]; n++; } } return n ? out : null; };
 let kanava = null, nro = 0, oliYksin = false, yksinTeot = 0;
+let osoite = 0, toimi = false;   // toimi = palvelimelta on tullut viesti; sen jälkeen osoite ei enää vaihdu
 const palvelinKanava = () => {
-  if (typeof WebSocket !== 'function' || !ASETUS.palvelin) return null;
-  let ws; try { ws = new WebSocket(ASETUS.palvelin); } catch (x) { merkitse({ wsVirhe: String(x) }); return null; }
+  if (typeof WebSocket !== 'function' || !ASETUS.palvelimet.length) return null;
+  let ws; try { ws = new WebSocket(ASETUS.palvelimet[osoite]); } catch (x) { merkitse({ wsVirhe: String(x) }); return null; }
   const k = {
     laji: 'palvelin', auki: false,
     laheta: o => { if (k.auki) { try { ws.send(JSON.stringify(o)); return true; } catch (x) {} } return false; },
@@ -275,6 +278,7 @@ const palvelinKanava = () => {
   ws.onopen = () => { k.auki = true; const kk = karttaMuisti; k.laheta({ t: 'hei', v: 5, id: omaId(), nimi: omaNimi(), kartta: kk ? kk.tiiviste : null }); merkitse({ yhteys: 'auki' }); };
   ws.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch (x) { return; }
+    toimi = true;
     if (m.t === 'tila' && yhteysTila !== 'palvelin') {
       if (oliYksin && yksinTeot) ilmoita('Server is back. Single-player progress was not saved.');   // orkku 22.12. K7
       lopetaYksin(); kanava = k; lahetetytKartat.clear(); ero = -Infinity; yhteysTila = 'palvelin'; oliYksin = false; emit('yhteys', { tila: yhteysTila });
@@ -287,8 +291,11 @@ const palvelinKanava = () => {
   ws.onclose = () => {
     k.auki = false; if (suljettu || k.suljettu) return;
     merkitse({ yhteys: 'kiinni' });
-    if (kanava === k) { kanava = yksin ? yksin.kanava : null; if (!yksin) palvelinPoissa(); }
-    ajastimet.push(setTimeout(yhdista, ASETUS.uudelleenMs));
+    // Ensimmäinen yhteys kaatui ennen yhtään viestiä: seuraava osoite heti; palvelin on poissa vasta, kun kumpikaan ei vastaa.
+    if (!toimi) osoite = (osoite + 1) % ASETUS.palvelimet.length;
+    const seuraava = !toimi && osoite !== 0;
+    if (kanava === k) { kanava = yksin ? yksin.kanava : null; if (!yksin && !seuraava) palvelinPoissa(); }
+    if (seuraava) yhdista(); else ajastimet.push(setTimeout(yhdista, ASETUS.uudelleenMs));
   };
   ws.onerror = () => {};
   return k;
@@ -322,7 +329,8 @@ const aloitaYksin = () => {
   yksin = { sim, ajo, kanava: k, tiiviste: karttaMuisti.tiiviste };
   if (!kanava) kanava = k;
   vastaanota(alku); sijaintiUudelleen();
-  ilmoita('Server offline: single player');
+  // Kumpikaan osoite ei ole kertaakaan vastannut: syy voi olla pelaajan päässä.
+  ilmoita('Server offline: single player' + (toimi ? '' : ' (an ad blocker or DNS filter may block ' + ASETUS.palvelimet[0].split('/')[2] + ')'));
   if (jonossa) { const o = jonossa; jonossa = null; yksin.kanava.laheta(o); }
 };
 const lopetaYksin = () => { if (!yksin) return; clearInterval(yksin.ajo); if (kanava === yksin.kanava) kanava = null; yksin = null; };
@@ -406,11 +414,25 @@ const laatikko = (id, kategoria) => {
   const s = rc.scale || 1;
   return { x: (r.x + Math.round(sp.x)) * s + Math.round(rc.width / 2) + rc.screenOffsetX, y: (r.y + Math.round(sp.y)) * s + Math.round(rc.height / 2) + rc.screenOffsetY, width: r.width * s, height: r.height * s };
 };
+// Sama laatikko ikkunan CSS-pikseleinä (kanvasPisteen käänteinen): ruudulle piirrettävän tekstin paikka.
+const laatikkoNaytolla = (id, kategoria) => {
+  const cv = kanvas(), rc = e.getRoomInstanceRenderingCanvas(huone, 1), b = laatikko(id, kategoria); if (!cv || !rc || !b) return null;
+  const r = cv.getBoundingClientRect(), k = r.width / (rc.width || r.width);
+  return { x: r.left + b.x * k, y: r.top + b.y * k, width: b.width * k, height: b.height * k };
+};
 const osuu = (ev, id, kategoria) => {
   const p = kanvasPiste(ev); if (!p) return false;
   const b = laatikko(id, kategoria); if (!b || !(b.width > 0)) return false;
   return p.x >= b.x && p.x <= b.x + b.width && p.y >= b.y && p.y <= b.y + b.height;
 };
+// Päällimmäinen kaluste osoittimen alla hotellin omasta piirrosta (piirtojärjestys ja kuvapisteet: main-live Nitro_Render_V3
+//   room/src/renderer/RoomSpriteCanvas.ts:1206 getHitObject). null = jokin muu olio tai ei tietoa.
+const paallimmainen = ev => {
+  const p = kanvasPiste(ev), h = p && typeof p.rc.getHitObject === 'function' ? p.rc.getHitObject(p.x, p.y) : null, o = h && h.object;
+  return o && e.getRoomObject(huone, o.id, 10) === o ? o.id : null;
+};
+// Klikatut lajin kalusteet (pois = piilotettujen id:t): päällimmäinen, jos se on tätä lajia; muuten kaikki, joiden kuvan laatikkoon osoitin osuu.
+const klikatut = (ev, laji, pois) => { const L = kalusteet(laji).filter(q => !(pois && pois.has(q.id)) && osuu(ev, q.id, 10)), id = paallimmainen(ev), p = L.filter(q => q.id === id); return p.length ? p : L; };
 let Vektori = null;
 const vektori = () => { if (!Vektori) { const o = (e.getRoomObjects(huone, 10) || [])[0]; if (o && o.getLocation) Vektori = o.getLocation().constructor; } return Vektori; };
 const ruutuNaytolla = (ev, ruudut) => {   // v4 1167.js: yläpinnan salmiakki, sama muunnos kuin RoomSpriteCanvas
@@ -425,6 +447,34 @@ const ruutuNaytolla = (ev, ruudut) => {   // v4 1167.js: yläpinnan salmiakki, s
   return null;
 };
 const vierella = (p, ruudut) => ruudut.some(r => Math.max(Math.abs(r.x - p.x), Math.abs(r.y - p.y)) <= ASETUS.viereen);
+// Yltääkö pelaaja palikkaan tai olioon: sama mitta kuin palvelimella (MC5SIM.etaisyys, matkat MC5SIM.YLTYY).
+const yltaa = (p, k, matka) => { const S = window.MC5SIM; return !!S && S.etaisyys(p, { x: k.x, y: k.y, z: k.z, sx: k.sx, sy: k.sy }) <= S.YLTYY[matka]; };
+// Klikkaus peliesineeseen liian kaukaa (robon pelitesti 22.12.): viesti "Too far away", ja hahmo kävelee ruutuun, josta yltää: ensisijaisesti
+//   kohteen viereen, niistä lähimpään. Jos sellaista ei ole, hahmo pysyy paikallaan. Kävely on sama sendWalkUpdate kuin pelaajan omalla klikkauksella.
+let maailmaMuisti = null;   // { tiiviste, M } pelialueen kyselyyn
+const pelimaailma = () => {
+  const k = karttaMuisti, S = window.MC5SIM; if (!k || !S || !S.maailma) return null;
+  if (!maailmaMuisti || maailmaMuisti.kartta !== k) maailmaMuisti = { kartta: k, M: S.maailma(k) };
+  return maailmaMuisti.M;
+};
+const seisontaZ = (x, y) => { const hm = e.getFurnitureStackingHeightMap(huone), wg = e.getLegacyWallGeometry(huone); return hm && wg && wg.isRoomTile(x, y) ? Math.floor((Number(hm.getTileHeight(x, y)) || 0) + 0.01) : null; };
+const kavelyRuutu = (k, matka) => {
+  const S = window.MC5SIM, p = oma(); if (!S || !p) return null;
+  const M = pelimaailma(), r = Math.ceil(S.YLTYY[matka]), sx = k.sx || 1, sy = k.sy || 1; let paras = null;
+  for (let x = Math.floor(k.x) - r; x < k.x + sx + r; x++) for (let y = Math.floor(k.y) - r; y < k.y + sy + r; y++) {
+    const vieri = Math.max(k.x - x - 0.5, x + 0.5 - (k.x + sx), k.y - y - 0.5, y + 0.5 - (k.y + sy));
+    if (vieri <= 0) continue;   // kohteen oma ruutu
+    const z = seisontaZ(x, y); if (z === null || S.etaisyys({ x, y, z }, k) > S.YLTYY[matka] || (M && !M.pelialue(x, y, z))) continue;
+    const q = { x, y, vieri: Math.ceil(vieri), oma: Math.hypot(x - p.x, y - p.y) };
+    if (!paras || q.vieri < paras.vieri || (q.vieri === paras.vieri && q.oma < paras.oma)) paras = q;
+  }
+  return paras && { x: paras.x, y: paras.y };
+};
+const liianKaukana = (k, matka) => ({ niele: true, teko: () => {
+  ilmoita('Too far away');
+  const q = kavelyRuutu(k, matka), h = e.objectEventHandler;
+  if (q && h && typeof h.sendWalkUpdate === 'function') h.sendWalkUpdate(q.x, q.y);
+} });
 const siirtaa = () => { try { const h = e.objectEventHandler; return !!(h && h.getSelectedRoomObjectData && h.getSelectedRoomObjectData(huone)); } catch (x) { return false; } };
 const peliklikkaus = ev => ev.target && ev.target === kanvas() && !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !e.isDecorating && !siirtaa();
 const kohde = ev => {
@@ -457,9 +507,29 @@ const klikki = ev => {
 const TAPAHTUMAT = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'pointercancel', 'touchstart', 'touchend'];
 for (const t of TAPAHTUMAT) addEventListener(t, klikki, true);
 
+// ---- hotellin kalustekortti (Siirrä, Käännä, Poimi) pois pelin ajaksi (robon pelitesti 22.12.): liittyneen omassa näkymässä huoneen kalusteet
+//   merkitään valinta estetyiksi. main-live DarkUI IsFurnitureSelectionDisabled.ts (hooks/rooms/useRoom.ts SELECTED): kortti ei aukea, klikkaus
+//   ja kävely toimivat ennallaan (moderaattorilla ja kalustevalitsimesta kortti aukeaa yhä). Ei liittyneenä, rakennustilassa ja purettaessa palautetaan.
+const VALINTA_ESTO = 'furniture_selection_disabled';   // Nitro_Render_V3 RoomObjectVariable.FURNITURE_SELECTION_DISABLED
+const estetytKalusteet = new Map();   // kalusteolio -> aiempi arvo
+let estoLuettu = 0;
+const palautaValinnat = () => { for (const [o, v] of estetytKalusteet) { try { o.model.setValue(VALINTA_ESTO, v); } catch (x) {} } estetytKalusteet.clear(); estoLuettu = 0; };
+const suojaaValinta = () => {
+  if (!omaTila.liittynyt || e.isDecorating) { if (estetytKalusteet.size) palautaValinnat(); return; }
+  if (Date.now() - estoLuettu < ASETUS.kalusteMuistiMs) return;
+  estoLuettu = Date.now();
+  for (const o of e.getRoomObjects(huone, 10) || []) {
+    const m = o && o.model; if (!m || typeof m.setValue !== 'function') continue;
+    const v = m.getValue(VALINTA_ESTO); if (v === 1) continue;
+    estetytKalusteet.set(o, v || 0); m.setValue(VALINTA_ESTO, 1);
+  }
+};
+on('oma', suojaaValinta);
+
 // ---- kehys: sijainti, vaihe ja 'kehys'-tapahtuma muille moduuleille
 const kehys = () => {
   karttaTick();
+  suojaaValinta();
   if (yhteysTila === 'yksin' && !yksin && (omaTila.liittynyt || jonossa)) aloitaYksin();
   sijaintiTick();
   const v = vaihe();
@@ -473,6 +543,7 @@ const lopetaPeli = () => { if (kanava && (omaTila.liittynyt || liittymassa !== n
 const pois = () => {
   if (suljettu) return;
   suljettu = true;
+  palautaValinnat();
   for (const f of siivoukset.splice(0).reverse()) { try { f(); } catch (x) {} }
   for (const a of ajastimet) { clearInterval(a); clearTimeout(a); }
   for (const a of tyot.values()) clearTimeout(a);
@@ -497,7 +568,7 @@ const api = window.mc5 = {
   tila: () => tila, oma: () => omaTila, omaId, omaPelaaja: oma, pelaajat, liittynyt: () => !!omaTila.liittynyt,
   yhteys: () => yhteysTila, nyt, vaihe,
   klikki: { lisaa: lisaaTarjoaja },
-  kanvas, kanvasPiste, laatikko, osuu, ruutuNaytolla, vierella, vektori,
+  kanvas, kanvasPiste, laatikko, laatikkoNaytolla, osuu, paallimmainen, klikatut, ruutuNaytolla, vierella, yltaa, liianKaukana, vektori,
   kalusteet, kartta, karttaValmis: () => karttaMuisti, mittaus, rakennaKartta: () => { karttaMuisti = null; return kartta(); },
   ilmoita, ui, siivous: fn => { siivoukset.push(fn); },
 };

@@ -25,6 +25,17 @@
   MC5SIM.vaihe = (nyt, s) => vaiheAt((((nyt + (s || 0)) / 1000) % KIERTO_S + KIERTO_S) % KIERTO_S);
   MC5SIM.ASETUS = ASETUS;
 
+  // ---- yltäminen: Minecraft Javan tapaan silmästä kohteen laatikkoon (palikka = ruutu 1 x 1 x 1) ----
+  MC5SIM.SILMA = 1.62;   // Player.wiki: silmät 1,62 palikkaa jalkojen yläpuolella
+  // Lyöntimatka: Melee_attack.wiki rivi 283 (attack range 3); sama olion käytölle (Attribute.wiki entity_interaction_range). Palikan louhinta ja
+  //   käyttö 4,5: Breaking.wiki rivi 11 (Attribute.wiki block_interaction_range). Sänky: Bed.wiki rivi 181 (Java: enintään 3 palikan päässä).
+  MC5SIM.YLTYY = { lyonti: 3, kaytto: 4.5, sanky: 3 };
+  // p = pelaajan ruutu (x, y) ja jalkojen korkeus z; k = { x, y, z, sx?, sy?, sz? } ruudun kulmasta laskettuna.
+  MC5SIM.etaisyys = (p, k) => {
+    const d = (a, alku, koko) => Math.max(alku - a, 0, a - (alku + koko));
+    return Math.hypot(d(p.x + 0.5, k.x, k.sx || 1), d(p.y + 0.5, k.y, k.sy || 1), d(p.z + MC5SIM.SILMA, k.z, k.sz || 1));
+  };
+
   // Sama virhe kirjataan kerran per syy, toistot vain lasketaan.
   MC5SIM.virheloki = (kirjaa = t => console.error(t)) => {
     const laskurit = new Map();

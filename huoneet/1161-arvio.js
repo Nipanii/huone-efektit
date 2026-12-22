@@ -7,7 +7,7 @@
 // Toimii moottorissa (new Function('kupla', koodi)(api)): palauttaa siivousfunktion. Konsolissa: arvio1161.pois()
 
 const HUONE = 1161;
-// Sama palvelin kahdella nimellä: jotkut DNS-estolistat estävät ||sslip.io^ (mustapekka 22.12. 12:29), silloin kokeillaan toista.
+// Sama palvelin kahdella nimellä: jotkut DNS-estolistat estävät ||sslip.io^ (yksi pelaaja 22.12. 12:29), silloin kokeillaan toista.
 const OSOITTEET = ['https://49-12-45-218.sslip.io/arvio/1161', 'https://static.218.45.12.49.clients.your-server.de/arvio/1161'];
 const TEKSTI_MAX = 100;            // kommentin pituus = hotellin chattikentän raja: DarkUI/public/ui-config.json:339 "chat.input.maxlength"
 const MALLI = 'Klankku';          // näytöksen mannekiini, jonka hahmo näytetään paneelissa
