@@ -212,6 +212,14 @@ const HUONEET = {
     tormays: true,   // kp 1.11. 16:35 kokeilu, 'pitää olla valmis rollback'
     poistaAseet: ['jousi'],   // kp 20:17 "poistetaan bow yksinkertaistamisen vuoksi": 811/817:n asevalikoima = pistooli + miekka (684: ei ammuntaa, ASETUS.aseet ennallaan)
   },
+  1167: {   // kp 22.12.2026 03:32-03:39: Minecraft-huone, päivä/yö, zombit yöllä, miekka arkusta. Logiikka huoneet/1167.js:ssä (window.zombiLaajennus[1167]).
+    vaiheet: true, kuolemaOvi: null, eiSpawnia: [], eiZombeja: [], salasana: '', salaisetSanat: [], voittoSana: '', siemen: 1167,
+    teleKuolema: false, muuttunutKuolemasta: false, ammuttava: true, aariviivat: false,
+    huomaaVali: [35, 35],   // Minecraft Wiki Zombie: "pursue the player on sight from 35 blocks away"
+    kuoliTeksti: 'YOU DIED',
+    zombiAsut: ['hd-180-1362.ch-210-81.lg-270-82.sh-290-64.hr-100-45'],   // Steve-zombi: vihreä iho, sinivihreä paita, siniset housut
+    synkka: { aihe: 'z1167.synk', url: null },
+  },
 };
 // Huone 817 "Rata 6 B" = 811 levennettynä (kp 31.10. 16:10-17:31 "valmistele siirto 817:ään eli samat scriptit toimimaan siellä"): sama peli, kaikki ruudut x+12, y+12
 //   (nitro/data/huoneet/811-levea-kopio.json), furni-id:t 817:n omat (mitattu 17:32 vertaa-811-817.js). Wiredit samoilla sanoilla za811/zl811: wired on huonekohtainen.
@@ -246,6 +254,7 @@ ASETUS.ammuttava = false; ASETUS.teleKuolema = true; ASETUS.muuttunutKuolemasta 
 ASETUS.aloitusSana = ''; ASETUS.lopetusSana = ''; ASETUS.vuoro = null; ASETUS.safeHouse = null; ASETUS.aidat = null; ASETUS.hammennysMs = null;   // 684: ei safe housea (811: HUONEET[811].safeHouse)   // 684: ei vuoroja eikä aloitussanaa (811: HUONEET[811])
 ASETUS.synkka.aihe = 'z684.synk';
 ASETUS.voittoSana = '';   // 684: ei voittosanaa (811/817: HUONEET[huone].voittoSana)
+ASETUS.vaiheet = false; ASETUS.kuoliTeksti = 'KUOLIT';   // 1167: vuorokauden vaiheet (HUONEET[1167])
 ASETUS.tulosUrl = '';   // 684: ei tulostaulupalvelinta (811/817: HUONEET[huone].tulosUrl)
 ASETUS.tormays = false;   // 811/817: HUONEET[huone].tormays
 ASETUS.aariviivat = false;   // 684: pois (811/817: HUONEET[huone].aariviivat = true)
@@ -291,6 +300,8 @@ const omaId = () => { const s = e && dv(e, '_sessionDataManager'); return Number
 const omaNimi = () => { const s = e && dv(e, '_sessionDataManager'); const n = s && (dv(s, '_name') || s._name || s.userName); return n ? String(n) : null; };
 if (!e || !huone) return () => {};
 
+// 1167: huoneskripti huoneet/1167.js antaa vaiheen, turva-alueet, syntyruudut ja miekan. Luetaan joka kerta, koska moottori voi käynnistää sen uudelleen.
+const LZ = () => ASETUS.vaiheet ? (window.zombiLaajennus && window.zombiLaajennus[huone]) || null : null;
 const tila = window.zombit = { versio: 'zombit-jaettu 2', huone, asetus: ASETUS, zombit: [], muuttuneet: [], lammikot: [], kohde: null, ovi: null, loki: [], kuolemat: 0, virheet: 0, k: 0 };
 const lokiin = o => { o.t = new Date().toTimeString().slice(0, 8); tila.loki.push(o); if (tila.loki.length > 200) tila.loki.shift(); };
 const MUISTI = 'zombit.' + huone + '.safe';
@@ -413,16 +424,25 @@ const aukiRuudut = () => { const r = new Set(), A = ASETUS.aidat ? aitaTila() : 
   for (const p of A.palat) { if (!A.tuhoutuneetIds.has(p.id)) continue; let sx = 1, sy = 1; try { const o = e.getRoomObject(huone, p.id, 10), m = o.model, d = Math.round((o.getDirection().x || 0) / 45) % 4; sx = m.getValue('furniture_size_x') || 1; sy = m.getValue('furniture_size_y') || 1; if (d === 2) [sx, sy] = [sy, sx]; } catch (x) {}
     for (let i = 0; i < sx; i++) for (let j = 0; j < sy; j++) r.add((p.x + i) + ',' + (p.y + j)); }
   return r; };
+// 1167: clientin oma sääntö (RoomObjectEventHandler.isSurfaceTileOpen), muuten pinottavuuslippu.
+const avoinRuutu = (hm, x, y) => { const h = e.objectEventHandler;
+  if (h && typeof h.isSurfaceTileOpen === 'function') { try { return !!h.isSurfaceTileOpen(huone, x, y); } catch (er) {} }
+  return !(hm.isStackingBlocked && hm.isStackingBlocked(x, y)); };
 const rakenna = () => {   // zombien kävelyruudut: perustason lattia (|korkeus| < 0.5), matala pino; yhteys oveen tai suurin yhtenäinen lattia-alue
   const hm = e.getFurnitureStackingHeightMap(huone), wg = e.getLegacyWallGeometry(huone); if (!hm || !wg) return null;
   const W = hm.width, H = hm.height, ok = new Uint8Array(W * H), z = new Float32Array(W * H), ke = ASETUS.ammuttava ? kitEsteet(huone) : new Set();   // 684 ennallaan
   const auki = aukiRuudut();
+  let taso = null; const lz = LZ();
+  if (ASETUS.vaiheet) { const n = new Map();   // maan taso = yleisin avoin pinokorkeus (maasto on kuutiokalusteita)
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (wg.isRoomTile(x, y) && avoinRuutu(hm, x, y)) { const h = Math.round(hm.getTileHeight(x, y) * 10) / 10; n.set(h, (n.get(h) || 0) + 1); }
+    let max = 0; for (const [h, c] of n) if (c > max) { max = c; taso = h; } }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = y * W + x; if (!wg.isRoomTile(x, y) || (hm._isRoomTile && !hm._isRoomTile[i])) continue;
     const lattia = wg.getHeight(x, y), pino = hm.getTileHeight(x, y); z[i] = pino;
+    if (ASETUS.vaiheet) { if (taso != null && Math.abs(pino - taso) <= ASETUS.lattiaYli && avoinRuutu(hm, x, y) && !(lz && lz.eiRuutu(x, y))) ok[i] = 1; continue; }
     if (Math.abs(lattia) < 0.5 && (pino - lattia <= ASETUS.lattiaYli || auki.has(x + ',' + y)) && !eiZombeja(x, y) && !ke.has(x + ',' + y)) ok[i] = 1;
   }
-  const ovi = lueOvi(W, H); tila.ovi = ovi;
+  const ovi = ASETUS.vaiheet ? ((lz && lz.luola()) || null) : lueOvi(W, H); tila.ovi = ovi;
   const yht = new Uint8Array(W * H), jono = [];
   if (ASETUS.aidat) for (const r of [...(ASETUS.aidat.hyokkaysRuudut || []), ...((ASETUS.safeHouse && ASETUS.safeHouse.ruudut) || [])]) { const i = r[1] * W + r[0]; if (ok[i] && !yht[i]) { yht[i] = 1; jono.push(i); } }
   if (ovi) {
@@ -470,7 +490,7 @@ const ansaRuutu = () => {
 };
 
 // ---- pelaajat (palvelimen jakama syöte; vain oikeat pelaajat, ei botteja)
-const onKohde = p => !!p && !(Array.isArray(ASETUS.eiKohteena) && ASETUS.eiKohteena.includes(p.id)) && (!Array.isArray(ASETUS.kohteet) || ASETUS.kohteet.includes(p.id));
+const onKohde = p => !!p && !(ASETUS.vaiheet && p.x !== undefined && LZ() && LZ().turvassa(p)) && !(Array.isArray(ASETUS.eiKohteena) && ASETUS.eiKohteena.includes(p.id)) && (!Array.isArray(ASETUS.kohteet) || ASETUS.kohteet.includes(p.id));
 const pelaajat = () => {
   const s = istunto(), ud = s && s.userDataManager, out = [];
   for (const o of e.getRoomObjects(huone, 100) || []) {
@@ -1280,6 +1300,7 @@ const eiZombeja = (x, y) => {
   return lista.some(r => Array.isArray(r) && x >= r[0] && y >= r[1] && x <= r[2] && y <= r[3]);
 };
 const kaukainen = (P, rnd, varattu) => {
+  if (ASETUS.vaiheet) { const r = LZ() && LZ().syntyRuutu(ruudukko, rnd, varattu); if (r) return r; }
   const { W, H, ok, ruudut, ovi, dOvi } = ruudukko, a = ansaRuutu(), minOvi = Math.max(1, Number(ASETUS.oviEtaisyys) || 0);
   let ehdokkaat = ruudut.filter(i => {
     const x = i % W, y = (i - x) / W;
@@ -1454,6 +1475,18 @@ const synkkaaPimeatZombit = (Z, P, k) => {
 };
 const sopeutaMaara = (Z, P, k) => {
   if (!ruudukko || !Array.isArray(Z)) return;
+  if (ASETUS.vaiheet) {   // 1167: päivällä ei zombeja; yöllä uusia vain kun joku on ulkona; seuraaja noudattaa vain johtajan snapshotia
+    if (SYNK.seuraa()) return;
+    const lz = LZ();
+    if (!lz || !lz.yo()) { Z.length = 0; SAILO.lammikot = []; tila.lammikot = SAILO.lammikot; return; }
+    if (!(P || []).some(onKohde)) return;
+    const tavoite = laskeMaara(P), tikki0 = Math.max(50, Number(ASETUS.tikki) || 250), varattu = new Set();
+    ASETUS.maara = tavoite;
+    for (const z of Z) if (z && z.kuoli < 0) varattu.add(z.y * ruudukko.W + z.x);
+    const kaytossa = new Set(Z.map(z => z.n));
+    for (let n = 0; Z.length < tavoite; n++) if (!kaytossa.has(n)) Z.push(luoPerusZombi(n, k, P, k, (k ?? 0) * tikki0, tikki0, perusSiemen(), varattu));
+    return;
+  }
   if (ASETUS.aallot) { if (AMMUNTA) AMMUNTA.aaltoTick(Z, P, k); return; }   // 811: L4K-aallot määräävät zombit
   // synkka: seuraaja noudattaa johtajan zombimäärää (muuten oma laskeMaara(P) voisi poiketa ja zombeja vilkkuisi sisään/ulos)
   const tavoite = (SYNK.seuraa() && SY.maara >= 1) ? SY.maara : laskeMaara(P);
@@ -1496,7 +1529,7 @@ const sopeutaMaara = (Z, P, k) => {
   }
 };
 const synny = (e1, P, k0) => {
-  if (ASETUS.aallot) return [];   // 811: aallot synnyttävät (AMMUNTA.aaltoTick)
+  if (ASETUS.aallot || ASETUS.vaiheet) return [];   // 811: aallot synnyttävät (AMMUNTA.aaltoTick); 1167: sopeutaMaara
   const s0 = perusSiemen(), varattu = new Set(), z = [];
   const tikki = Math.max(50, Number(ASETUS.tikki) || 250), tMs = (k0 ?? 0) * tikki;
   const maara = laskeMaara(P);
@@ -1617,13 +1650,18 @@ const askel = (k, Z, P) => {
       continue;
     }
     if (z.muuttunut && z.syo) { z.syo = false; z.syoId = null; z.syoAstiMs = 0; z.seuraavaAskelMs = tMs; }
+    if (ASETUS.vaiheet && z.kuoli >= 0 && z.hp <= 0) {
+      z.px = z.x; z.py = z.y; z.syo = false; z.syoId = null; z.syoAstiMs = 0; z.kohdeId = null; z.kohde = null; z.kontaktit = {};
+      if (!SYNK.seuraa() && (k - z.kuoli) * tikki >= (Number(ASETUS.ase.ruumisMs) || 1400)) { const iz = Z.indexOf(z); if (iz >= 0) Z.splice(iz, 1); }
+      continue;
+    }
     if (!z.muuttunut && z.kuoli >= 0 && ASETUS.aallot && z.ammuttu) {   // 811 aallot: ammuttu zombi poistuu (L4K: aallon zombi ei synny uudelleen)
       const iz = Z.indexOf(z); if (iz >= 0) Z.splice(iz, 1);
       continue;
     }
     if (!z.muuttunut && z.kuoli >= 0) {
       const r = kaukainen(P, arpa(s0 * 31 + Math.floor(k / 16) * 101 + z.n), varattu);
-      z.x = z.px = r.x; z.y = z.py = r.y; z.kuoli = -1; z.syo = false; z.syoId = null; z.syoAstiMs = 0; z.synty = k; z.syntyMs = tMs; z.odottaaSynkkaa = null;
+      z.x = z.px = r.x; z.y = z.py = r.y; z.kuoli = -1; z.syo = false; z.syoId = null; z.syoAstiMs = 0; z.synty = k; z.syntyMs = tMs; z.odottaaSynkkaa = null; if (ASETUS.vaiheet) delete z.hp;
       z.huomaa = arvoHuomaa(s0, k, z.n); z.luovutus = arvoLuovutus(s0, k, z.n); z.meneta = z.huomaa + hystereesiVali(z); z.kuulo = arvoKuulo(s0, k, z.n);
       z.reaktio = 0; z.reaktioMs = 0; z.reaktioAsti = 0;
       z.hammennysAsti = 0; z.hammennysKesto = 0; z.hammennysKohdeId = null;
@@ -1811,6 +1849,7 @@ const generoiAsu = i => {
 };
 const generoidutAsut = Array.from({ length: Z_ASUPOOLI }, (_, i) => generoiAsu(i));
 const valitseAsu = z => {
+  if (ASETUS.vaiheet) return ASETUS.zombiAsut[Math.abs(Number(z.n) || 0) % ASETUS.zombiAsut.length];
   const geneeriset = [...(Array.isArray(ASETUS.zombiAsut) ? ASETUS.zombiAsut : []), ...generoidutAsut];
   const lista = [...asut, ...geneeriset, figuuri].filter((f, i, a) => f && a.indexOf(f) === i), n = Math.abs(Number(z.n) || 0) + Math.abs(Number(z.synty ?? SAILO.E) || 0);
   return zombifioiAsu(lista[n % lista.length], (n * 7919 + 104729) >>> 0) || lista[n % lista.length];
@@ -2674,7 +2713,7 @@ const naytaKuolit = () => {
     }
     const d = document.createElement('div');
     if (d.setAttribute) d.setAttribute('data-zombit-kuolit', '1');
-    d.textContent = 'KUOLIT';
+    d.textContent = ASETUS.kuoliTeksti;
     if (d.style) {
       d.style.cssText = 'position:fixed;left:50%;top:42%;transform:translate(-50%,-50%);z-index:100000;pointer-events:none;'
         + 'color:#ff1a1a;font:900 72px/1.1 Impact,"Arial Black",sans-serif;letter-spacing:6px;text-transform:uppercase;'
@@ -2714,6 +2753,7 @@ const puraKavelyEsto = () => { try { if (kavelyH && kavelyH.sendWalkUpdate === k
 let omaSyy = null, omaSyyMs = 0;
 const omaSyyKirjaa = (syy, x) => { const nyt = Date.now(); if (syy === omaSyy && nyt - omaSyyMs < 1000) return; omaSyy = syy; omaSyyMs = nyt; lokiin(Object.assign({ omaEiKuole: syy }, x || {})); };
 const kuolemaEste = (nyt) => {
+  if (ASETUS.vaiheet) { const o = omaRuutu(); if (!LZ() || !LZ().yo()) return 'paiva'; if (o && LZ().turvassa(o)) return 'turva'; }
   const makuuMs = Math.max(0, Number(ASETUS.kuolemaMakuu ?? 1500)), lukko = Math.max(1000, Number(ASETUS.kuolemaLukko) || 5000);
   if (nyt - ALKU < ARMO) return 'armo';
   if (nyt - kuolemaKaynnissa < Math.max(lukko, makuuMs)) return 'lukko';
@@ -2740,7 +2780,7 @@ const kuole = (syy, kaappari) => {
   const o = omaRuutu();
   if (o && o.i != null && makuuMs > 0) asetaHahmonAsento(o.i, 'lay');
   // 811 (ASETUS.salasana tyhjä, ei wiredejä): kuolema = makuu + run päättyy (AMMUNTA.omaKuolema), hahmo jää paikalleen eikä mitään sanota.
-  if (!String(ASETUS.salasana || '').trim()) { try { if (AMMUNTA) { kuolemaLukkoAsti = nyt + makuuMs + 300 + Math.max(1000, Number(ASETUS.kuolemaLukkoMaxMs) || 12000); kuolemaLukkoRuutu = o ? { x: o.x, y: o.y } : null; AMMUNTA.omaKuolema(); } } catch (x) {} }
+  if (!String(ASETUS.salasana || '').trim()) { try { if (AMMUNTA) { if (!ASETUS.vaiheet) { kuolemaLukkoAsti = nyt + makuuMs + 300 + Math.max(1000, Number(ASETUS.kuolemaLukkoMaxMs) || 12000); kuolemaLukkoRuutu = o ? { x: o.x, y: o.y } : null; } AMMUNTA.omaKuolema(); } } catch (x) {} }
   const laheta = () => {
     const o2 = omaRuutu() || o;
     if (!String(ASETUS.salasana || '').trim()) {
@@ -2815,7 +2855,7 @@ const SYNK = (() => {
   const num = (v, d) => (typeof v === 'number' && isFinite(v)) ? v : d;
   const ksSaatavilla = () => { const ks = window.kuplaScripts; return (ks && typeof ks.subscribe === 'function' && typeof ks.send === 'function' && typeof ks.on === 'function') ? ks : null; };
   const auki = () => kanava === 'kuplaScripts' ? !!ksYht : !!(ws && ws.readyState === 1);
-  const kelvollinenSim = () => !!ruudukko && Array.isArray(SAILO.zombit) && (SAILO.zombit.length > 0 || !!ASETUS.aallot) && SAILO.K >= 0;
+  const kelvollinenSim = () => !!ruudukko && Array.isArray(SAILO.zombit) && (SAILO.zombit.length > 0 || !!ASETUS.aallot || ASETUS.vaiheet) && SAILO.K >= 0;
   // Valmis johtajaksi: yhteys auki >= valmisMs (on ehtinyt kuulla kuka on paikalla ja omaksua johtajan snapshotit) ja oma simulaatio olemassa.
   const valmis = (nyt) => auki() && SY.liittynyt > 0 && nyt - SY.liittynyt >= Math.max(0, num(S().valmisMs, 3000)) && kelvollinenSim();
   const kelpaa = (id) => id > 0 && !(Array.isArray(S().eiJohtajaksi) && S().eiJohtajaksi.includes(id));
@@ -2860,7 +2900,7 @@ const SYNK = (() => {
   //   kp 21:25 "zombi oli ammuttu ja otin dmg": osumia EI pudoteta (live 33/302 hävisi, ennuste umpeutui ja zombi palasi). Kaikki odottavat osumat kulkevat os-kentässä minkä tahansa viestin mukana.
   let katseOdottaa = null, laukauksetOdottaa = [], hpOdottaa = null, osumaOdottaa = [], osumaViime = null, osumaNro = Date.now() % 100000000, kasiOdottaa = null;
   const laheta = (o) => {
-    if (!auki()) return false;
+    if (!auki() || (LZ() && LZ().paikallinen())) return false;   // 1167: testipakotus on vain omassa näkymässä
     try {
       const nyt = Date.now(), ks = kanava === 'kuplaScripts';
       const ext = {};
@@ -2895,7 +2935,7 @@ const SYNK = (() => {
 
   // ---- snapshot: rakennus (johtaja)
   // Langalla zombit ovat TAULUKOITA (ei avaimia, ~70 B / zombi): KENTAT-järjestys; null = ei arvoa; häntä-nullit karsitaan. l = muuttuneen lahdeId, f = asu.
-  const KENTAT = ['n', 'x', 'y', 'px', 'py', 'su', 'ko', 'ku', 'sn', 'sm', 'an', 'pu', 'pk', 'se', 'vi', 'pi', 'va', 'vx', 'vy', 'vt', 're', 'sy', 'sa', 'l', 'f'];
+  const KENTAT = ['n', 'x', 'y', 'px', 'py', 'su', 'ko', 'ku', 'sn', 'sm', 'an', 'pu', 'pk', 'se', 'vi', 'pi', 'va', 'vx', 'vy', 'vt', 're', 'sy', 'sa', 'l', 'f', 'hp'];
   const pakkaa = (o) => { const a = KENTAT.map(k => (o[k] === undefined ? null : o[k])); while (a.length && a[a.length - 1] === null) a.pop(); return a; };
   const pura = (a) => { const o = {}; if (!Array.isArray(a)) return o; for (let i = 0; i < KENTAT.length && i < a.length; i++) if (a[i] !== null && a[i] !== undefined) o[KENTAT[i]] = a[i]; return o; };
   // opt: { f: false = ei muuttuneiden asuja, l / m = enintään näin monta (UUSIMMAT) lammikkoa / muuttunutta }. Typistetty lista merkitään trl / trm
@@ -2912,6 +2952,7 @@ const SYNK = (() => {
         va: z.vAsk | 0, vx: z.vDx | 0, vy: z.vDy | 0, vt: z.vTaukoAsti > 0 ? rel(z.vTaukoAsti) : null, re: z.reaktioAsti > 0 ? rel(z.reaktioAsti) : null,
       };
       if (z.syo) { o.sy = z.syoId ?? null; o.sa = rel(z.syoAstiMs); }
+      if (z.hp !== undefined) o.hp = z.hp;
       return o;
     };
     // 811 aallot: ammuttu zombi ei kuulu snapshotiin. Seuraajalla sen ku >= 0 ilman ammuttu-tietoa synnytti haamun satunnaiseen ruutuun (17/40 tappoa, mitattu 31.10.).
@@ -2950,6 +2991,7 @@ const SYNK = (() => {
 
   // ---- snapshot: omaksuminen (seuraaja). Tilaan kajotaan vain tiki():n sisällä (viesti vain tallettaa odottavan snapshotin).
   const omaksuLiike = (z, s, tB, tikki, s0) => {
+    if (ASETUS.vaiheet) { if (typeof s.hp === 'number') z.hp = s.hp; else delete z.hp; }
     const sn = num(s.sn, z.synty ?? 0);
     if (z.synty !== sn || z.huomaa == null || !z.perusAskelMs) {
       // synty-tikki on kaikkien siementen avain -> johdetaan huomaa/luovutus/kuulo/nopeus samoin kuin johtajalla
@@ -2985,7 +3027,9 @@ const SYNK = (() => {
   const paikallinenSyo = (z, s, tB) => !!(z.syo && tB < (z.syoAstiMs || 0) && s.sa == null);
   const omaksuSnap = (snap, P, tB) => {
     const tikki = Math.max(50, Number(ASETUS.tikki) || 250), s0 = perusSiemen(), sieto = Math.max(0, num(S().siedotaMs, 4000));
-    const sx = s => s && isFinite(s.x) && isFinite(s.y);
+    const sx = s => s && isFinite(s.x) && isFinite(s.y) && (!ASETUS.vaiheet || (ruudukko && [s.x, s.y].every(Number.isInteger) && s.x >= 0 && s.y >= 0 && s.x < ruudukko.W && s.y < ruudukko.H
+      && ['px', 'py', 'sn'].every(a => s[a] === undefined || Number.isFinite(s[a]))));
+    if (ASETUS.vaiheet) { snap.z = snap.z.slice(0, Math.max(1, Math.floor(Number(ASETUS.maaraMax ?? 8)))); snap.m = []; }   // maaraMax = kp 30.10. 19:27 (sama raja jonka johtaja itse noudattaa)
     // 1) tavalliset zombit (paikallinen taulukko muokataan paikallaan; järjestys = johtajan järjestys)
     const Z = SAILO.zombit, vanhat = new Map(Z.map(z => [z.n, z])), uusi = [];
     for (const s of snap.z) {
@@ -2999,7 +3043,7 @@ const SYNK = (() => {
       if (paikallinenSyo(z, s, tB)) tilasto.ohitettu++; else omaksuLiike(z, s, tB, tikki, s0);
       uusi.push(z);
     }
-    if (!uusi.length && !ASETUS.aallot) return;
+    if (!uusi.length && !ASETUS.aallot && !ASETUS.vaiheet) return;
     for (const z of vanhat.values()) if (z.syo && tB < (z.syoAstiMs || 0)) uusi.push(z);   // paikallinen syöminen saa loppua
     Z.length = 0; for (const z of uusi) Z.push(z);
     SY.maara = snap.z.length;
@@ -3039,7 +3083,7 @@ const SYNK = (() => {
   };
   const kasitteleSnap = (P, K) => {
     const m = SY.odottava; if (!m) return;
-    if (!ruudukko || !Array.isArray(SAILO.zombit) || (!SAILO.zombit.length && !ASETUS.aallot)) return;   // odottaa kunnes oma ruudukko on valmis
+    if (!ruudukko || !Array.isArray(SAILO.zombit) || (!SAILO.zombit.length && !ASETUS.aallot && !ASETUS.vaiheet)) return;   // odottaa kunnes oma ruudukko on valmis
     SY.odottava = null;
     const nyt = Date.now();
     if (m.id === omaId() || (m.id !== johtajaId(nyt) && !m.vuoroOtto)) return;
@@ -3151,6 +3195,7 @@ const SYNK = (() => {
     let m = null; try { m = JSON.parse(String(data)); } catch (x) { return; }
     if (!m || typeof m !== 'object') return;
     const id = Number(m.id); if (!(id > 0) || id === omaId()) return;
+    if (ASETUS.vaiheet && ((LZ() && LZ().paikallinen()) || !pelaajat().some(p => p.id === id))) return;   // 1167: vain huoneessa olevan viestit
     if (lahettaja > 0 && id !== lahettaja) { tilasto.vaaraLahettaja = (tilasto.vaaraLahettaja || 0) + 1; return; }   // payloadin id on lähettäjän oma väite; kanavan senderId ratkaisee (kp 20:24: komento ei saa kulkea toisen id:llä)
     if (m.ka != null && AMMUNTA) AMMUNTA.katseSaapui(id, Number(m.ka));
     if (m.ot != null && AMMUNTA) AMMUNTA.otSaapui(id, m.ot);
@@ -3159,9 +3204,10 @@ const SYNK = (() => {
     if (m.la && Array.isArray(m.la) && AMMUNTA) AMMUNTA.laukauksetSaapui(id, m.la);
     if (Array.isArray(m.os) && ASETUS.ammuttava && AMMUNTA) { AMMUNTA.osumatSaapui(id, m.os, Date.now()); tilasto.vastaanotettuOsuma = (tilasto.vastaanotettuOsuma || 0) + m.os.length; }
     const nyt = Date.now(), raja = Math.max(1000, num(S().hiljaisuusMs, 10000));
+    // 1167: kuuntelu alusta vain pienemmän id:n viestistä (muuten kaksi yhtä aikaa tullutta tai herännyttä jää molemmat seuraajiksi).
     // Yksin oltuaan (kukaan muu ei kuulunut raja-ajan sisällä: verkkokatko / kanavalla ei katkeamisilmoitusta) ensimmäinen kontakti VALMIISEEN vertaiseen
     //   aloittaa 3 s kuuntelun alusta -> ei oteta johtajuutta vanhalla saarekkeen tilalla, vaan omaksutaan ensin vertaisen snapshotit.
-    if ((m.t === 'snap' || m.v) && SY.liittynyt > 0 && ![...SY.sykkeet].some(([pid, ph]) => pid !== id && nyt - ph.t < raja)) { SY.liittynyt = nyt; tilasto.kuunteluUudelleen++; }
+    if ((m.t === 'snap' || m.v) && SY.liittynyt > 0 && ![...SY.sykkeet].some(([pid, ph]) => pid !== id && nyt - ph.t < raja) && (!ASETUS.vaiheet || id < omaId())) { SY.liittynyt = nyt; tilasto.kuunteluUudelleen++; }
     const h = SY.sykkeet.get(id) || { t: 0, tv: 0 };
     h.t = nyt; if (m.t === 'snap' || (m.t === 'hei' && m.v)) h.tv = nyt;
     if (m.t === 'snap') h.ts = nyt;
@@ -3321,6 +3367,14 @@ tila.synkka = SYNK.tiedot; tila._synk = SYNK;
 //   tuplaa (tapettu zombi syntyy uudella sn:llä). Run = pelaajan tapot viime kuolemasta; kuolema päättää runin, tulos talteen; läpi = tapot >= 25.
 //   Rajapinta tulostaululle: window['__zombi' + huone] (811: window.__zombi811), ks. julkaise().
 AMMUNTA = (() => {
+  if (ASETUS.vaiheet) {   // 1167: miekka asuu huoneet/1167.js:ssä; vain välitys sinne
+    const v = (nimi, oletus) => (...a) => { const m = LZ() && LZ().ammunta; return m && typeof m[nimi] === 'function' ? m[nimi](...a) : oletus; };
+    const A = { piirtoPaikat: new Map() };
+    for (const n of ['vuoroTick', 'kasittele', 'julkaise', 'piirto', 'sulje', 'omaKuolema', 'pelaajaKuoli', 'osumatSaapui', 'vastaanota', 'kasiSaapui', 'katseSaapui', 'laukauksetSaapui', 'otSaapui', 'hpSaapui', 'otViesti', 'snapLisaa', 'omaksu']) A[n] = v(n);
+    A.purema = v('purema', false); A.piilossa = v('piilossa', false); A.pidaPaikallinen = v('pidaPaikallinen', false); A.kontaktiKerroin = v('kontaktiKerroin', 1);
+    A.vuoro = () => null; A.ase = () => false; A.asetaAse = () => false;
+    return A;
+  }
   if (!ASETUS.ammuttava) return null;
   const AM = (SAILO.ammunta && typeof SAILO.ammunta === 'object') ? SAILO.ammunta : (SAILO.ammunta = {});   // säilyy live-päivityksen yli
   if (!AM.pisteet || typeof AM.pisteet !== 'object') AM.pisteet = {};   // pelaaja-id -> { nimi, tapot, lapi, run }
@@ -4850,7 +4904,7 @@ const tiki = () => {
   paivitaLammikot(P);
   if (AMMUNTA) AMMUNTA.vuoroTick(P, k);   // 811 vuoro: ennen zombimäärää ja askelia -> ASETUS.kohteet (vain vuoron pelaaja) on voimassa tämän tikin askelissa
   const maxKirittava = Math.max(30, Math.round(30000 / tikki));
-  if (!Array.isArray(SAILO.zombit) || (!SAILO.zombit.length && !ASETUS.aallot) || SAILO.E < 0) {   // 811 aallot: tyhjä lista on laillinen tila (aaltojen välissä)
+  if (!Array.isArray(SAILO.zombit) || (!SAILO.zombit.length && !ASETUS.aallot && !ASETUS.vaiheet) || SAILO.E < 0) {   // 811 aallot: tyhjä lista on laillinen tila (aaltojen välissä)
     SAILO.E = e1;
     tila.zombit = SAILO.zombit = synny(e1, P, k);
     paivitaLammikot(P);
@@ -4880,7 +4934,7 @@ const tiki = () => {
     }
     if (SAILO.E !== e1) {
       SAILO.E = e1;
-      if (!SYNK.seuraa() && !ASETUS.aallot) for (const z of SAILO.zombit) if (z && !z.muuttunut) z.odottaaSynkkaa = e1;   // synkka: seuraaja ei aloita omaa epookkisynkkaa
+      if (!SYNK.seuraa() && !ASETUS.aallot && !ASETUS.vaiheet) for (const z of SAILO.zombit) if (z && !z.muuttunut) z.odottaaSynkkaa = e1;   // synkka: seuraaja ei aloita omaa epookkisynkkaa
       synkkaaPimeatZombit(SAILO.zombit, P, Math.max(k, SAILO.K));
       lokiin({
         epookki: e1,
@@ -4928,7 +4982,7 @@ const kuule = ev => {
     if (q === 'lopeta' && !vu) { ilmoita('Peliä ei ole käynnissä'); return; }
     ilmoita(AMMUNTA.vuoroPyyda(q) ? (q === 'aloita' ? 'Peli alkaa...' : q === 'reset' ? 'Peli nollataan' : 'Peli lopetetaan') : 'Pyyntö ei lähtenyt (ei kanavaa)'); return;
   }
-  const ma = AMMUNTA && /^:ase(?:\s+(pois|päälle|paalle|on|off))?$/i.exec((el.value || '').trim());
+  const ma = AMMUNTA && !ASETUS.vaiheet && /^:ase(?:\s+(pois|päälle|paalle|on|off))?$/i.exec((el.value || '').trim());
   if (ma) {   // 811: ase (WASD + hiiriammunta) päälle/pois tälle clientille, kaikille sallittu (katsoja voi kävellä klikkaamalla); rivi ei lähde palvelimelle
     ev.preventDefault(); ev.stopImmediatePropagation();
     const s = (ma[1] || '').toLowerCase(), on = AMMUNTA.asetaAse(s ? !(s === 'pois' || s === 'off') : !AMMUNTA.ase());

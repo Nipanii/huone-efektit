@@ -84,6 +84,14 @@
         "huoneet/zombit-jaettu.js"
       ]
     },
+    "1167": {
+      "nimi": "Minecraft (robo): päivä/yö, zombit, miekka",
+      "skriptit": [
+        "huoneet/1167-lemmikit.js",
+        "huoneet/1167.js",
+        "huoneet/zombit-jaettu.js"
+      ]
+    },
     "1177": {
       "nimi": "Frostfront (tower defense)",
       "skriptit": [
