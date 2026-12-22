@@ -11,6 +11,20 @@ const ilmansuunta = (dx, dy) => ((Math.round(Math.atan2(dx, -dy) / (Math.PI / 4)
 //   Kun kamera on siellä missä hotellin oma kamera (suunta 3), tulos on hahmon oma suunta.
 const kuvanSuunta = (suunta, kx, ky, x, y) => ((suunta - ilmansuunta(kx - x, ky - y) + 3) % 8 + 8) % 8;
 
+// Kameran kierto hotellin omasta kamerasta neljänneskierroksina (0..3): kalusteen kuva katsotaan suunnasta (oma suunta + 2 * kierto) % 8.
+//   kulma = kameran kiertokulma (kamera suunnassa (cos, sin) kohteesta); hotellin kamera on suunnassa 3 (135 astetta, kierto 0).
+const kameranKierto = kulma => ((Math.round((135 - Math.atan2(Math.cos(kulma), -Math.sin(kulma)) * 180 / Math.PI) / 90) % 4) + 4) % 4;
+
+// Mistä kalusteen omasta kuvasta näkymä suunnasta d (0..7) tehdään: onko(i) = kalusteella on suunnan i kuva. Palauttaa { d, peili } tai null.
+//   Puuttuva suunta: ensin peilikuva suunnasta 6 - d (peilaus vaihtaa hotellin x:n ja y:n, joten se näyttää suunnan d ja pitää sen ruudut),
+//   sitten vastakkainen suunta d + 4 (samat ruudut, kuva ei käänny).
+const valitseKuva = (d, onko) => {
+  if (onko(d)) return { d, peili: false };
+  const m = (14 - d) % 8; if (onko(m)) return { d: m, peili: true };
+  const v = (d + 4) % 8; if (onko(v)) return { d: v, peili: false };
+  return null;
+};
+
 // Säde vokseliruudukon läpi (DDA). o, d maailman koordinaateissa, koko = [X, Y, Z] maailman akseleilla, kiintea(x, y, z) maailman soluille.
 //   Palauttaa { solu: [x, y, z], normaali: [..], t } tai null. Lattia (y = 0) osuu, jos sen alla ei ole muuta.
 const sade = (o, d, koko, kiintea, maxT = Infinity) => {
@@ -116,6 +130,6 @@ const laji = nimi => {
   return 'levy';
 };
 
-const api = { maailmaan, ilmansuunta, kuvanSuunta, sade, klikRuutu, askelSuunta, suoraanKohde, tahkoMuunnos, kuutionTahkot, pakkaaja, muutokset, laji, NOUSU };
+const api = { maailmaan, ilmansuunta, kuvanSuunta, sade, klikRuutu, askelSuunta, suoraanKohde, kameranKierto, valitseKuva, tahkoMuunnos, kuutionTahkot, pakkaaja, muutokset, laji, NOUSU };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 return api;
