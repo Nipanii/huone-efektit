@@ -297,11 +297,12 @@
           : { liittynyt: false, hp: r ? r.hp : A.hp, nalka: r ? r.nalka : A.nalka, kylla: r ? r.kylla : A.kylla, kuollut: false };
       },
       tallenne: () => ({
-        p: [...tietueet].map(([id, r]) => [id, r.hp, r.nalka, r.kylla, r.uupumus, r.liittynyt ? 1 : 0]),
+        p: [...tietueet].map(([id, r]) => [id, r.hp, r.nalka, r.kylla, r.uupumus, r.liittynyt ? 1 : 0, r.kuollut ? 1 : 0]),
         k: [...kaadot].map(([id, k]) => [id, k.nimi, k.n]),
       }),
       palauta: (c, d) => {
-        for (const [id, hp, nalka, kylla, uupumus, l] of (d && d.p) || []) Object.assign(t(id), { hp, nalka, kylla, uupumus, liittynyt: !!l });
+        // maassa makaava palautuu makaavana (ei koskaan 0 hp:llä elossa)
+        for (const [id, hp, nalka, kylla, uupumus, l, k] of (d && d.p) || []) Object.assign(t(id), { hp, nalka, kylla, uupumus, liittynyt: !!l, kuollut: !!k || !(hp > 0) });
         for (const [id, nimi, n] of (d && d.k) || []) kaadot.set(id, { nimi, n });
       },
     };

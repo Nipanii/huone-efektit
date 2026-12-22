@@ -201,10 +201,10 @@
     // Lentoaika vastuksella (Arrow.wiki rivit 135-136): matka n tikissä = v * (1 - 0,99^n) / 0,01.
     const lentoMs = (matka, nopeus) => Math.max(1, Math.ceil(Math.log(1 - matka * (1 - A.nuoli.vastus) / nopeus) / Math.log(A.nuoli.vastus))) * 50;
     const kantoMatka = nopeus => nopeus / (1 - A.nuoli.vastus);   // fysiikan raja: matka, jota vastuksellinen nuoli ei ylitä
-    const viivaPisteet = (a, b) => {
-      const n = Math.max(1, Math.ceil(etaisyys(a, b) * 4)), out = [];   // neljä näytettä palikkaa kohden (geometrian tarkkuus, ei raja)
-      for (let i = 1; i <= n; i++) out.push({ x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n, z: a.z + (b.z - a.z) * i / n });
-      return out;
+    // Generaattori: pisteitä lasketaan vain sinne asti, kunnes kutsuja katkaisee (huoneen reuna tai palikka).
+    const viivaPisteet = function* (a, b) {
+      const n = Math.max(1, Math.ceil(etaisyys(a, b) * 4));   // neljä näytettä palikkaa kohden (geometrian tarkkuus, ei raja)
+      for (let i = 1; i <= n; i++) yield { x: a.x + (b.x - a.x) * i / n, y: a.y + (b.y - a.y) * i / n, z: a.z + (b.z - a.z) * i / n };
     };
     const ammuNuoli = ({ lahto, loppu, nopeus, vahinko: maara, ampuja, mobista }) => {
       // Lyhennetään ensimmäiseen kiinteään palikkaan.

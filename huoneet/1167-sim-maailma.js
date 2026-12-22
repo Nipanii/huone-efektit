@@ -47,10 +47,33 @@
     tarkistaKoko(k, k.aine.length);
     return { W: k.W, H: k.H, Z: k.Z, aine: base64(k.aine), lahteet: k.lahteet || [], paikat: k.paikat || {}, tiiviste: tiiviste(k) };
   };
+  // Verkosta ja levyltä tuleva kartta: jokainen kenttä tarkistetaan ennen kuin simulaatio näkee sen.
+  const olio = q => !!q && typeof q === 'object' && !Array.isArray(q);
+  const valilla = (n, ylaraja) => Number.isInteger(n) && n >= 0 && n < ylaraja;
+  const tarkistaSisalto = k => {
+    const { W, H, Z } = k, A = k.aine;
+    for (let i = 0; i < A.length; i++) if (A[i] > VARJOKATTO) throw new Error('kartta: tuntematon aine ' + A[i]);
+    if (!Array.isArray(k.lahteet)) throw new Error('kartta: lahteet ei ole taulukko');
+    for (const l of k.lahteet) if (!Array.isArray(l) || l.length !== 4 || !valilla(l[0], W) || !valilla(l[1], H) || !valilla(l[2], Z) || !valilla(l[3], 16)) throw new Error('kartta: lähde ei ole [x, y, z, taso 0..15] kartan sisällä');   // 16: Minecraft Wiki "Light", tasot 0..15
+    if (!olio(k.paikat)) throw new Error('kartta: paikat ei ole olio');
+    for (const [laji, lista] of Object.entries(k.paikat)) {
+      if (!Array.isArray(lista)) throw new Error('kartta: paikat.' + laji + ' ei ole taulukko');
+      for (const q of lista) {
+        const vika = () => { throw new Error('kartta: paikat.' + laji + ' alkio on virheellinen'); };
+        if (!olio(q) || !valilla(q.x, W) || !valilla(q.y, H) || (q.z !== undefined && !(Number.isFinite(q.z) && q.z >= 0 && q.z < Z))) vika();
+        if (q.sx !== undefined && !(Number.isInteger(q.sx) && q.sx > 0 && q.x + q.sx <= W)) vika();
+        if (q.sy !== undefined && !(Number.isInteger(q.sy) && q.sy > 0 && q.y + q.sy <= H)) vika();
+        if (q.id !== undefined && typeof q.id !== 'string' && !Number.isFinite(q.id)) vika();
+        if (q.typeId !== undefined && !Number.isFinite(q.typeId)) vika();
+        if ([q.luokka, q.type].some(t => t !== undefined && typeof t !== 'string')) vika();
+      }
+    }
+  };
   const pura = v => {
-    if (typeof v.aine !== 'string') throw new Error('kartta: aine puuttuu');
+    if (!olio(v) || typeof v.aine !== 'string') throw new Error('kartta: aine puuttuu');
     const a = base64Tavuiksi(v.aine); tarkistaKoko(v, a.length);
-    const k = { W: v.W, H: v.H, Z: v.Z, aine: a, lahteet: v.lahteet || [], paikat: v.paikat || {} };
+    const k = { W: v.W, H: v.H, Z: v.Z, aine: a, lahteet: v.lahteet === undefined ? [] : v.lahteet, paikat: v.paikat === undefined ? {} : v.paikat };
+    tarkistaSisalto(k);
     k.tiiviste = tiiviste(k); return k;
   };
 

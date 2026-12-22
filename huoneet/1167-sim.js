@@ -25,7 +25,19 @@
   MC5SIM.vaihe = (nyt, s) => vaiheAt((((nyt + (s || 0)) / 1000) % KIERTO_S + KIERTO_S) % KIERTO_S);
   MC5SIM.ASETUS = ASETUS;
 
-  MC5SIM.luo = ({ kartta = null, tallenne = null, siemen = 1167 } = {}) => {
+  // Sama virhe kirjataan kerran per syy, toistot vain lasketaan.
+  MC5SIM.virheloki = (kirjaa = t => console.error(t)) => {
+    const laskurit = new Map();
+    const f = (missa, e) => {
+      const syy = missa + ': ' + ((e && e.message) || String(e)), n = (laskurit.get(syy) || 0) + 1;
+      laskurit.set(syy, n);
+      if (n === 1) kirjaa('mc5 virhe ' + syy + (e && e.stack ? '\n' + e.stack : ''));
+    };
+    f.laskurit = laskurit;
+    return f;
+  };
+
+  MC5SIM.luo = ({ kartta = null, tallenne = null, siemen = 1167, virhe = MC5SIM.virheloki() } = {}) => {
     const T = tallenne && tallenne.v === ASETUS.versio ? tallenne : null;
     const aika = { s: T ? Number(T.aika.s) || 0 : 0, n: T ? Number(T.aika.n) || 0 : 0 };
     const rnd = { r: T && Number.isFinite(T.r) ? T.r >>> 0 : siemen >>> 0 };
@@ -46,12 +58,18 @@
     };
 
     const moduulit = [];
+    // Yhden moduulin virhe ei estä muita.
+    const jokaiselle = (koukku, fn) => { for (const m of moduulit) if (m[koukku]) { try { fn(m); } catch (e) { virhe(m.nimi + '.' + koukku, e); } } };
+    const liittynyt = id => !ctx.pelaaja || ctx.pelaaja.liittynyt(id);
     const asetaKartta = k => {
       const vanha = ctx.maailma, valot = vanha && vanha.lahteet ? vanha.lahteet() : [];
       ctx.maailma = k && typeof MC5SIM.maailma === 'function' ? MC5SIM.maailma(k) : null;
       // liikkuvat valot (soihdut kädessä ja maassa) perii uusi maailma (1167-sim-maailma.js lahteet)
       if (ctx.maailma && ctx.maailma.lahde) for (const l of valot) ctx.maailma.lahde(l.tunnus, l);
+      // ennen karttaa tai vanhalla kartalla saatu sijainti, joka jää uuden kartan ulkopuolelle, unohdetaan
+      if (ctx.maailma) for (const p of pelaajat.values()) if (p.x !== null && !kartalla(p)) p.x = p.y = p.z = null;
     };
+    const kartalla = s => { const M = ctx.maailma; return ['x', 'y', 'z'].every(k => s[k] === null || s[k] === undefined || (s[k] >= 0 && !(M && s[k] >= M[k === 'x' ? 'W' : k === 'y' ? 'H' : 'Z']))); };
     asetaKartta(kartta);
     for (const nimi of ASETUS.jarjestys) {
       const tehdas = MC5SIM.moduulit[nimi]; if (typeof tehdas !== 'function') continue;
@@ -70,13 +88,15 @@
 
     const api = {
       asetus: ASETUS, ctx,
-      asetaKartta: k => { asetaKartta(k); likainen = true; for (const m of moduulit) if (m.kartta) m.kartta(ctx); },   // moduuli tarkistaa omat paikkansa uutta karttaa vasten
+      asetaKartta: k => { asetaKartta(k); likainen = true; jokaiselle('kartta', m => m.kartta(ctx)); },   // moduuli tarkistaa omat paikkansa uutta karttaa vasten
       liity: (id, nimi, nyt) => { nytMs = nyt; pelaaja(id, nimi).yhteys = true; likainen = true; },
-      poistu: (id, nyt) => { nytMs = nyt; const p = pelaajat.get(id); if (!p) return; p.yhteys = false; for (const m of moduulit) if (m.poistui) m.poistui(ctx, p); likainen = true; },
+      poistu: (id, nyt) => { nytMs = nyt; const p = pelaajat.get(id); if (!p) return; p.yhteys = false; jokaiselle('poistui', m => m.poistui(ctx, p)); if (!liittynyt(id)) pelaajat.delete(id); likainen = true; },   // liittymätön kävijä ei jätä tietuetta
       sijainti: (id, s, nyt) => {
         nytMs = nyt; const p = pelaajat.get(id); if (!p || !s) return;
+        // Annettujen koordinaattien on oltava äärellisiä lukuja kartan sisällä, muuten koko viesti hylätään.
+        if (['x', 'y', 'z'].some(k => s[k] !== undefined && !Number.isFinite(s[k])) || !kartalla(s)) return;
         const e = { x: p.x, y: p.y, z: p.z };
-        for (const k of ['x', 'y', 'z']) if (Number.isFinite(Number(s[k]))) p[k] = Number(s[k]);
+        for (const k of ['x', 'y', 'z']) if (s[k] !== undefined) p[k] = s[k];
         p.idle = !!s.idle; p.sanky = s.sanky == null ? null : s.sanky;
         // Askel viereiseen ruutuun yli 0,6 palikkaa ylemmäs on hyppy (Wiki "Player": 0,6 palikkaa noustaan hyppäämättä).
         if (e.x != null && Math.max(Math.abs(p.x - e.x), Math.abs(p.y - e.y)) === 1 && p.z - e.z > 0.6 && ctx.pelaaja && ctx.pelaaja.uuvuta) ctx.pelaaja.uuvuta(id, 'hyppy');
@@ -87,7 +107,8 @@
         if (!teko || typeof teko.laji !== 'string') return { ok: false, syy: 'laji puuttuu' };
         const m = tekijat.get(teko.laji); if (!m) return { ok: false, syy: 'tuntematon teko ' + teko.laji };
         const r = m.teot[teko.laji](ctx, p, teko) || { ok: false, syy: 'ei vastausta' };
-        likainen = true; return r;
+        if (r.ok) likainen = true;   // hylätty teko ei kirjoita tallennetta
+        return r;
       },
       // Yksi tikki. Palauttaa julkiset tapahtumat ja yksityiset viestit; kokoaja (palvelin tai yksin-tila) laskee muutokset tila():sta.
       tikki: nyt => {
@@ -95,21 +116,21 @@
         const v = ctx.vaihe().nimi;
         if (edellinenVaihe === 'night' && v !== 'night') {   // yö selvitty (myös nukkumalla hypätty): aamu kaikille moduuleille
           aika.n++; likainen = true; julkinen.push({ e: 'aamu', n: aika.n });
-          for (const m of moduulit) if (m.aamu) m.aamu(ctx);
+          jokaiselle('aamu', m => m.aamu(ctx));
         }
         edellinenVaihe = v;
-        for (const m of moduulit) if (m.tikki) m.tikki(ctx);
+        jokaiselle('tikki', m => m.tikki(ctx));
         const ulos = { julkinen, yksityinen, likainen };
         julkinen = []; yksityinen = new Map(); likainen = false;
         return ulos;
       },
       // Julkinen tila (avain -> arvo). Kokoaja vertaa avaimittain edelliseen ja lähettää muuttuneet.
       tila: () => {
-        const o = { aika: { s: aika.s, n: aika.n, kierto: ASETUS.kierto }, pelaajat: [...pelaajat.values()].filter(p => p.yhteys).map(p => ({ id: p.id, nimi: p.nimi, kasi: ctx.talous && ctx.talous.kasi ? ctx.talous.kasi(p.id) : null, x: p.x, y: p.y, z: p.z })), kartta: ctx.maailma ? ctx.maailma.tiiviste || null : null };   // pelaajat: v5/viestimuodot.md
-        for (const m of moduulit) if (m.tila) Object.assign(o, m.tila(ctx));
+        const o = { aika: { s: aika.s, n: aika.n, kierto: ASETUS.kierto }, pelaajat: [...pelaajat.values()].filter(p => p.yhteys && liittynyt(p.id)).map(p => ({ id: p.id, nimi: p.nimi, kasi: ctx.talous && ctx.talous.kasi ? ctx.talous.kasi(p.id) : null, x: p.x, y: p.y, z: p.z })), kartta: ctx.maailma ? ctx.maailma.tiiviste || null : null };   // pelaajat: v5/viestimuodot.md
+        jokaiselle('tila', m => Object.assign(o, m.tila(ctx)));
         return o;
       },
-      oma: id => { const o = {}; for (const m of moduulit) if (m.oma) Object.assign(o, m.oma(ctx, id)); return o; },
+      oma: id => { const o = {}; jokaiselle('oma', m => Object.assign(o, m.oma(ctx, id))); return o; },
       tallenne: () => {
         const osat = {}; for (const m of moduulit) if (m.tallenne) osat[m.nimi] = m.tallenne(ctx);
         return { v: ASETUS.versio, aika: { s: aika.s, n: aika.n }, r: rnd.r, osat };
