@@ -811,7 +811,9 @@ function pois() {
 }
 const api = window.taivas1167 = { pois, asetus: ASETUS, loki, tila: null, vaihe, tikki, kulma, valoOsuus, taivaanVarit, kuunVaihe,
   // Spriten väri ilman valaistusta. Skripti, joka vaihtaa värin hetkeksi, palauttaa tämän: sävytetyn värin palauttaminen kertautuisi mustaksi.
-  pohjavari: s => { const m = spriteMuisti.get(s); return m && s.color === m.oma ? m.kanta : s.color; } };
+  pohjavari: s => { const m = spriteMuisti.get(s); return m && s.color === m.oma ? m.kanta : s.color; },
+  // Kalustetta ei sävytetä joka ruudussa: värin hetkeksi vaihtanut skripti pyytää sävytyksen uudestaan.
+  savyta: o => { const r = tietueet.get(o); if (r && M && valotPaalla) savytaKaluste(r); } };
 
 raf = requestAnimationFrame(piirra);
 return pois;
