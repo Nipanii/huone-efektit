@@ -133,25 +133,37 @@ const asennot = () => {
   }
 };
 
-// ---- välähdys osumasta: kaikilla hahmo punaiseksi, itsellä myös näkymä
-const vareissa = new Map();   // sprite -> väri ilman valaistusta (1167-taivas.js sävyttää hahmoja: valkoista tai sävytettyä väriä ei palauteta)
+// ---- välähdys osumasta: hahmo tai eläin (kaluste) punaiseksi, itsellä myös näkymä
+const vareissa = new Map();   // sprite -> { v: väri ilman valaistusta, k: kaluste-olio }; 1167-taivas.js sävyttää: valkoista tai sävytettyä väriä ei palauteta
 const pohjavari = s => { const T = window.taivas1167; return T && T.pohjavari ? T.pohjavari(s) : s.color; };
 const vari = (s, v) => { s.color = v; if (s.increaseUpdateCounter) s.increaseUpdateCounter(); };
-const palautaVarit = () => { for (const [s, v] of vareissa) vari(s, v); vareissa.clear(); };
+// Kalusteen sävyä ei lasketa joka ruudussa (taivas savytaKaluste), joten se pyydetään palautuksen jälkeen uudestaan.
+const palautaVarit = () => {
+  const kalusteet = new Set();
+  for (const [s, q] of vareissa) { vari(s, q.v); if (q.k) kalusteet.add(q.k); }
+  vareissa.clear();
+  const T = window.taivas1167;
+  if (T && T.savyta) for (const o of kalusteet) { try { T.savyta(o); } catch (x) {} }
+};
+const punaiseksi = (o, kaluste) => {
+  for (const s of (o && o.visualization && o.visualization.sprites) || []) {
+    if (s.alpha !== 255 || s.blendMode === 'add' || vareissa.has(s)) continue;
+    vareissa.set(s, { v: pohjavari(s), k: kaluste ? o : null }); vari(s, PUNA);
+  }
+};
 const valahdaHahmo = id => {
   const q = mc5.pelaajat().find(p => p.id === id); if (!q) return;
-  try {
-    const o = e.getRoomObject(huone, q.i, 100);
-    for (const s of (o && o.visualization && o.visualization.sprites) || []) {
-      if (s.alpha !== 255 || s.blendMode === 'add' || vareissa.has(s)) continue;
-      vareissa.set(s, pohjavari(s)); vari(s, PUNA);
-    }
-  } catch (x) {}
+  try { punaiseksi(e.getRoomObject(huone, q.i, 100), false); } catch (x) {}
+  myohemmin(palautaVarit, VALAHDYS_MS);
+};
+const valahdaElain = kaluste => {
+  try { punaiseksi(e.getRoomObject(huone, kaluste, 10), true); } catch (x) {}
   myohemmin(palautaVarit, VALAHDYS_MS);
 };
 let valahdysNro = 0;
 const tapahtuma = q => {
-  if (!q || !q.pelaaja) return;
+  if (!q) return;
+  if (!q.pelaaja) { const m = q.e === 'osuma' && /^e(\d+)$/.exec(q.id); if (m) valahdaElain(Number(m[1])); return; }   // eläimen id = 'e' + kalusteen id
   if (q.e === 'osuma') {
     valahdaHahmo(q.id);
     if (q.id === mc5.omaId()) { const n = ++valahdysNro; nayta(valahdys, true); myohemmin(() => { if (n === valahdysNro) nayta(valahdys, false); }, VALAHDYS_MS); }
