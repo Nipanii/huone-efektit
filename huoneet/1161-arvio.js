@@ -70,6 +70,7 @@ tyyli.textContent = `
 #arvio1161 .a-hopea i,#arvio1161 .a-hopea span,#arvio1161 .a-hopea b{color:#cfd8e6;font-weight:700}
 #arvio1161 .a-pronssi{border-left-color:#d9955a}
 #arvio1161 .a-pronssi i,#arvio1161 .a-pronssi span,#arvio1161 .a-pronssi b{color:#d9955a;font-weight:700}
+#arvio1161 .a-tulos em{font-style:normal;font-size:calc(12px*var(--a-koko))}
 #arvio1161 .a-ryhma{margin-top:calc(6px*var(--a-koko));font-size:calc(11px*var(--a-koko));font-weight:700;color:#5fae82}
 #arvio1161 .a-muokkaa{display:flex;justify-content:center;gap:calc(6px*var(--a-koko));padding:calc(4px*var(--a-koko)) 0}
 /* Kosketusnäytöllä numeronapit pysyvät täysikokoisina (sormi), ja asteikko saa koko paneelin leveyden. */
@@ -166,6 +167,19 @@ const piirra = () => {
   }
 };
 
+// Merkit (kp 22.12. 12:44): kiistellyin = suurin keskihajonta (yli 0, tasapelissä enemmän ääniä), eniten ääniä = suurin n.
+// Sama sääntö kuin re-labin nitro/arvio.js:ssä.
+const hajonta = j => { const n = j.reduce((s, x) => s + x, 0); if (!n) return 0; const ka = j.reduce((s, x, i) => s + x * (i + 1), 0) / n; return Math.sqrt(j.reduce((s, x, i) => s + x * (i + 1 - ka) ** 2, 0) / n); };
+const merkit = lista => {
+  let kiistelty = null, suosittu = null, paras = 0;
+  for (const t of lista) {
+    const h = t.jakauma ? hajonta(t.jakauma) : 0;
+    if (h > 1e-9 && (h > paras + 1e-9 || (h > paras - 1e-9 && t.n > kiistelty.n))) { kiistelty = t; paras = h; }
+    if (t.n && (!suosittu || t.n > suosittu.n)) suosittu = t;
+  }
+  return { kiistelty: kiistelty && kiistelty.nimi, suosittu: suosittu && suosittu.nimi };
+};
+
 // Järjestys tulee palvelimelta (paras ensin, äänettömät lopussa). Kun rivi on auki, rivit pysyvät paikallaan vaikka oma ääni muuttaa järjestystä.
 const piirraLista = () => {
   const avain = JSON.stringify([tulokset, avattu, jarjestys]);
@@ -176,13 +190,17 @@ const piirraLista = () => {
   const aaneton = t => { const j = jarjestys && jarjestys.find(x => x.nimi === t.nimi); return j ? j.aaneton : !t.n; };
   const luo = (laji, luokka, teksti) => { const el = document.createElement(laji); if (luokka) el.className = luokka; if (teksti !== undefined) el.textContent = teksti; return el; };
   const rivit = [];
+  const k = merkit(tulokset);
   let ryhma = false;
   lista.forEach((t, i) => {
     if (aaneton(t) && !ryhma) { ryhma = true; rivit.push(luo('li', 'a-ryhma', 'Ei vielä ääniä')); }
     const li = luo('li', ryhma ? '' : ['a-kulta', 'a-hopea', 'a-pronssi'][i] || '');
     const rivi = luo('button', 'a-tulos');
     rivi.type = 'button'; rivi.dataset.asu = t.nimi; rivi.setAttribute('aria-expanded', String(avattu === t.nimi));
-    rivi.append(luo('i', '', ryhma ? '' : (i + 1) + '.'), luo('span', '', t.nimi), luo('b', '', t.n ? luku(t.ka) : '–'), luo('small', '', aania(t.n)));
+    rivi.append(luo('i', '', ryhma ? '' : (i + 1) + '.'), luo('span', '', t.nimi));
+    for (const [on, kuva, selite] of [[t.nimi === k.kiistelty, '⚡', 'Kiistellyin: mielipiteet hajoavat eniten'], [t.nimi === k.suosittu, '🔥', 'Eniten ääniä']])
+      if (on) { const m = luo('em', '', kuva); m.title = selite; m.setAttribute('aria-label', selite); rivi.append(m); }
+    rivi.append(luo('b', '', t.n ? luku(t.ka) : '–'), luo('small', '', aania(t.n)));
     li.append(rivi);
     if (avattu === t.nimi) {
       const napisto = luo('div', 'a-muokkaa');
