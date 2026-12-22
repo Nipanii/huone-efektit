@@ -448,6 +448,9 @@
     return {
       api: {
         vahinko, nuoli, elain,
+        // Pelaaja nousi kuolleista samassa paikassa (hahmoa ei voi siirtää): Minecraftissa hän syntyisi muualla, eikä 24 palikan sisällä
+        //   olisi hirviöitä (Mob_spawning rivi 743). Häntä jahtaavat pois siltä säteeltä, kauempana olevat unohtavat hänet (orkku 22.12.).
+        irrota: (id, p) => { for (const m of elossa()) if (m.kohde === id) { if (p && etaisyys(paikka(m), p) <= A.syntyEtaisyys) mobit.delete(m.id); else m.kohde = null; } ctx.merkitse(); },
         lahella: (p, sade) => elossa().map(m => Object.assign({ id: m.id, laji: m.laji, hp: m.hp }, paikka(m))).filter(m => etaisyys(m, p) <= sade),
         kaikki: () => elossa().map(m => Object.assign({ id: m.id, laji: m.laji, hp: m.hp }, paikka(m))),
       },

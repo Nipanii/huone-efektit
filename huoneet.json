@@ -91,12 +91,20 @@
       ]
     },
     "1167": {
-      "nimi": "Minecraft (robo): päivä/yö, zombit, miekka",
+      "nimi": "Minecraft (robo): peli v5, moninpeli",
       "skriptit": [
         "huoneet/1167-taivas.js",
         "huoneet/1167-lemmikit.js",
-        "huoneet/1167.js",
-        "huoneet/zombit-jaettu.js"
+        "huoneet/1167-sim-maailma.js",
+        "huoneet/1167-sim-mobit.js",
+        "huoneet/1167-sim-pelaaja.js",
+        "huoneet/1167-sim-talous.js",
+        "huoneet/1167-sim.js",
+        "huoneet/1167-ydin.js",
+        "huoneet/1167-piirto.js",
+        "huoneet/1167-aanet.js",
+        "huoneet/1167-hud.js",
+        "huoneet/1167-reppu.js"
       ]
     },
     "1177": {

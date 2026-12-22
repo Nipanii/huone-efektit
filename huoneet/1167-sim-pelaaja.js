@@ -81,7 +81,8 @@
     const kasi = id => (talous() && talous().kasi(id)) || null;
 
     const heraa = r => Object.assign(r, { kuollut: false, hp: A.hp, nalka: A.nalka, kylla: A.kylla, uupumus: 0, ajastin: 0, suojaAsti: 0, suojaMaara: 0 });
-    const nouse = (id, syy) => { heraa(t(id)); ctx.tapahtuma({ e: 'herasi', id, syy }); ctx.merkitse(); };
+    const irrota = id => { if (ctx.mobit && ctx.mobit.irrota) ctx.mobit.irrota(id, ctx.pelaajat.get(id)); };
+    const nouse = (id, syy) => { heraa(t(id)); if (syy !== 'kaveri') irrota(id); ctx.tapahtuma({ e: 'herasi', id, syy }); ctx.merkitse(); };
 
     // Pyöristys: 40 x 0,1 ei saa jäädä 3,9999999:ään.
     const uuvuta = (r, n) => {
@@ -104,7 +105,7 @@
       pudotaMiekat(id);
       r.hp = 0; r.kuollut = true;
       ctx.tapahtuma({ e: 'kuoli', id, pelaaja: true, maassa, syy });
-      if (!maassa) heraa(r);
+      if (!maassa) { heraa(r); irrota(id); }
     };
     const osuma = (id, maara, syy) => {
       const r = t(id);
