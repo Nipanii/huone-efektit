@@ -62,7 +62,7 @@ const omaVaihe = () => {
   return { nimi: 'day', osa: 0 };
 };
 const vaihe = () => {
-  const m = window.mc1167;
+  const m = window.mc1167 || globalThis.mc1167;   // peilisivulla window on skriptikohtainen sovitin
   if (m && typeof m.phase === 'function') { try { const v = m.phase(); if (v && ASETUS.kierto.some(([n]) => n === v.nimi)) return v; } catch (x) { kirjaaVirhe('mc1167.phase', x); } }
   return omaVaihe();
 };
@@ -82,7 +82,7 @@ const liukuTikki = () => {
   else naytettava = (naytettava + ero2 * Math.min(1, dt / ASETUS.hyppyS)) % 24000;
   return naytettava;
 };
-const kuunVaihe = () => { const m = window.mc1167; let p = null; try { const v = m && m.phase && m.phase(); if (v && Number.isFinite(v.paiva)) p = v.paiva; } catch (x) {}
+const kuunVaihe = () => { const m = window.mc1167 || globalThis.mc1167; let p = null; try { const v = m && m.phase && m.phase(); if (v && Number.isFinite(v.paiva)) p = v.paiva; } catch (x) {}
   if (p === null) p = Math.floor(nyt() / 1000 / KIERTO_S);   // Wiki "Moon": phase = day mod 8, vaihtuu auringonnousun lopussa
   return ((p % 8) + 8) % 8; };
 
