@@ -1,4 +1,6 @@
-// Huone 1167 (robon Minecraft-huone): Minecraftin taivas huoneen takana.
+// Huone 1167 (robon Minecraft-huone): Minecraftin taivas huoneen takana ja Minecraftin valot.
+// Zombipelille: window.mcValo1167.taso(x, y, z) -> { lohko, taivas, sisainen } · window.mcValo1167.lahde(tunnus, { x, y, z, taso } | null)
+// Valot pois: taivas1167.asetus.valot = false · tasot ja sävyt taivas1167.asetus.valo
 // kp 22.12.2026 06:33: "Saisko scriptillä oikeestaan tehtyy taivaan niinku minessö ja aurinko/kuu" · "Ja lamppu efektit niinku minessä?"
 // Vain katsojan omassa näkymässä: ei chattia, ei komentoja eikä paketteja.
 // @peili  (huonechat-sivun huonekuva, re-lab nitro/mobiili-peili.html, ajaa tämän skriptin samasta osoitteesta kuin peli)
@@ -198,7 +200,7 @@ const asettele = () => {
   const W = Math.ceil(p.rc.width / (p.rc.scale || 1)), H = Math.ceil(p.rc.height / (p.rc.scale || 1));
   if (!(W > 0 && H > 0)) return eiPiirry('kankaan koko ' + W + 'x' + H);
   const t = liukuTikki(), q = Math.floor(t / ASETUS.paivitysTikit) * ASETUS.paivitysTikit, vk = kuunVaihe();
-  api.tila = { tikki: Math.round(t), vaihe: vaihe().nimi, kuu: vk, leveys: W, korkeus: H };
+  api.tila = { tikki: Math.round(t), vaihe: vaihe().nimi, kuu: vk, leveys: W, korkeus: H, valot: tilasto };
   const sp = sivunPohja();
   const avain = [W, H, q, vk, ASETUS.horisontti, ASETUS.aurinko, ASETUS.kuu].join();
   const c = taivaanVarit(q);
@@ -239,14 +241,348 @@ const asettele = () => {
   kuu.alpha *= 1 - c.k * 0.85;   // päivällä kuu vain häivähdys
 };
 
+// ---- valot kuten Minecraftissa --------------------------------------------------------------------------------------------
+// Valotaso 0..15 per palikkaruutu (x, y, z): levitys (BFS) ilman läpi, yksi taso vähemmän joka palikalla, kiinteät palikat
+// pysäyttävät. Taivaan valo 15 laskeutuu suoraan alas (vedessä -1 per palikka) ja leviää sivuille; lohkovalo lähtee lampuista.
+// Kalusteet ja hahmot sävytetään sprite.color-arvolla: ei verhoa, ei uutta piirtovaihetta.
+const VALO = {
+  // [luokkanimen osa, taso]. Tasot: Minecraft Wiki -sivu samalla rivillä. Uusi lamppu = uusi rivi.
+  lahteet: [
+    [/torch|soihtu/i, 14],                        // Wiki "Torch": 14 (huoneessa Yvess5_Mine_Torche, aiemmin hween_c23_walltorch)
+    [/lava/i, 15],                                // Wiki "Lava": 15 (bc_lavarock)
+    [/^svnr_fi/, 13],                            // Wiki "Furnace": 13 päällä (huoneen kiuas on uunin vastine)
+    [/^pumpkin|jack_?o/i, 15],                    // Wiki "Jack o'Lantern": 15 (Kurpitsalamppu)
+    [/glowstone|lantern|campfire|nuotio|fireplace/i, 15],   // Wiki "Glowstone", "Lantern", "Campfire": 15
+  ],
+  kiintea: /^(bc_(?!block_water|block_glass)|woodblock|lodge_dark_floor)/,   // huoneen rakennuspalikat
+  vesi: /^bc_block_water/,
+  pilvi: /wool/,               // maahan liittymättömät villapalikat ovat pilviä: ne eivät varjosta (Minecraftin pilvet eivät varjosta)
+  yoVari: [0.36, 0.42, 0.68],  // yötaivaan valo: sinertävä (ulkonäköarvo; Wiki "Light": yö on sinisävyinen)
+  lamppuVari: [1, 0.87, 0.66], // lohkovalo: lämmin (Wiki "Light": lohkovalo oranssiin päin; sävy ulkonäköarvo)
+  pohja: [0.2, 0.2, 0.25],     // taso 0 näkyy himmeänä (ulkonäköarvo)
+  kirkkaus: 0.5,               // Minecraftin kirkkausasetuksen oletus 50 % (Wiki "Light", rendered brightness)
+};
+ASETUS.valot = true; ASETUS.valo = VALO;
+
+const lahteenTaso = nimi => { for (const [re, t] of VALO.lahteet) if (re.test(nimi)) return t; return 0; };
+const kayra = l => { const f = Math.max(0, Math.min(15, l)) / 15, v = f / (4 - 3 * f); return v + (1 - (1 - v) ** 4 - v) * VALO.kirkkaus; };
+const variMuisti = new Map();
+const valonVari = (lohko, taivas, k) => {
+  const avain = Math.round(lohko * 4) + 64 * Math.round(taivas * 4) + 4096 * Math.round(k * 64);
+  let c = variMuisti.get(avain);
+  if (c === undefined) {
+    const b = kayra(Math.round(lohko * 4) / 4), s = kayra(Math.round(taivas * 4) / 4), kk = Math.round(k * 64) / 64;
+    c = 0;
+    for (let i = 0; i < 3; i++) {
+      const t = (VALO.yoVari[i] + (1 - VALO.yoVari[i]) * kk) * s, l = VALO.lamppuVari[i] * b, yht = 1 - (1 - t) * (1 - l);
+      c = (c << 8) | Math.round(255 * (VALO.pohja[i] + (1 - VALO.pohja[i]) * yht));
+    }
+    variMuisti.set(avain, c);
+  }
+  return c;
+};
+const kerroVari = (a, b) => b === 0xFFFFFF ? a : ((Math.round((a >> 16 & 255) * (b >> 16 & 255) / 255) << 16) | (Math.round((a >> 8 & 255) * (b >> 8 & 255) / 255) << 8) | Math.round((a & 255) * (b & 255) / 255));
+
+// ---- maailma (ruudukko) ----
+let M = null;                       // { W, H, Z, aine (0 ilma, 1 kiinteä, 2 vesi), taivas, lohko, dyn }
+const tietueet = new Map();         // huonekaluolio -> tietue
+const hahmot = new Map();
+const ruudussa = new Map();         // ruudun indeksi -> tietueet, joiden valo riippuu siitä
+const valot = new Map();            // tunnus -> { x, y, z, taso, arvot: Map(indeksi -> taso), kentat: [avain] }
+const kentat = new Map();           // "indeksi:taso" -> { ruudut, etaisyys } (yhden ruudun levitys, käytössä olevat)
+let likaiset = [];                  // ruudut, joiden liikkuva valo pitää laskea uudestaan (M.lika merkitsee listalla olevat)
+let savytysNro = 0;
+const tilasto = { rakennusMs: 0, rakennuksia: 0, savytysMs: 0, liikeMs: 0, liikeRuutuja: 0, savytyksia: 0, ruutuja: 0, ruutuMsYht: 0, ruutuMsMax: 0 };
+let valotPaalla = false, skannattu = -1e9, maailmaVanha = true, viimeK = -1;
+
+const idx = (x, y, z) => x + M.W * (y + M.H * z);
+const naapurit = (i, f) => {
+  const W = M.W, H = M.H, x = i % W, y = (i / W | 0) % H, z = i / (W * H) | 0;
+  if (x > 0) f(i - 1, 0); if (x < W - 1) f(i + 1, 0); if (y > 0) f(i - W, 0); if (y < H - 1) f(i + W, 0);
+  if (z > 0) f(i - W * H, -1); if (z < M.Z - 1) f(i + W * H, 1);
+};
+const levita = (taso, jonot) => {   // jonot[L] = ruudut, joiden taso on L
+  for (let L = 15; L > 1; L--) for (const i of jonot[L]) {
+    if (taso[i] !== L) continue;
+    naapurit(i, j => { if (M.aine[j] !== 1 && taso[j] < L - 1) { taso[j] = L - 1; jonot[L - 1].push(j); } });
+  }
+};
+const uudetJonot = () => Array.from({ length: 16 }, () => []);
+
+const kalusteTiedot = o => {
+  const L = o.getLocation(), m = o.model, nimi = String(o.type || '').split('*')[0];
+  const suunta = (o.getDirection && o.getDirection() && o.getDirection().x) || 0;
+  let sx = (m && m.getValue('furniture_size_x')) || 1, sy = (m && m.getValue('furniture_size_y')) || 1;
+  if (Math.round(suunta / 45) % 4 === 2) [sx, sy] = [sy, sx];
+  const sz = (m && m.getValue('furniture_size_z')) || 0;
+  return { nimi, x: Math.round(L.x), y: Math.round(L.y), z: Math.floor(L.z + 0.01), sx: Math.max(1, Math.round(sx)), sy: Math.max(1, Math.round(sy)),
+    korkeus: Math.max(1, Math.round(sz)), taso: lahteenTaso(nimi), aine: VALO.vesi.test(nimi) ? 2 : VALO.kiintea.test(nimi) ? 1 : 0 };
+};
+const geomAvain = t => [t.nimi, t.x, t.y, t.z, t.sx, t.sy, t.korkeus].join();
+
+const rakennaMaailma = () => {
+  const t0 = performance.now();
+  const hm = e.getFurnitureStackingHeightMap(huone), wg = e.getLegacyWallGeometry(huone); if (!hm || !wg) return false;
+  const W = hm.width, H = hm.height;
+  let Z = 1; const lattia = new Int32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (wg.isRoomTile(x, y)) { const h = Math.floor(wg.getHeight(x, y) + 0.01); lattia[y * W + x] = h > 0 ? h : 0; if (h > Z) Z = h; }
+  for (const r of tietueet.values()) if (r.t.z + r.t.korkeus > Z) Z = r.t.z + r.t.korkeus;
+  Z += 2;
+  const N = W * H * Z;
+  M = { W, H, Z, aine: new Uint8Array(N), taivas: new Uint8Array(N), lohko: new Uint8Array(N), dyn: new Float32Array(N), leima: new Int32Array(N), leimaNro: 0, lika: new Uint8Array(N), uusi: new Float32Array(N), kohta: new Int32Array(N) };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let z = 0; z < lattia[y * W + x]; z++) M.aine[idx(x, y, z)] = 1;
+  const pilvet = new Set(), lahteet = [];
+  for (const r of tietueet.values()) {
+    const t = r.t;
+    for (let dx = 0; dx < t.sx; dx++) for (let dy = 0; dy < t.sy; dy++) {
+      const x = t.x + dx, y = t.y + dy; if (x < 0 || y < 0 || x >= W || y >= H || t.z < 0) continue;
+      if (t.taso) lahteet.push([idx(x, y, t.z), t.taso]);
+      if (!t.aine) continue;
+      for (let dz = 0; dz < t.korkeus; dz++) { const i = idx(x, y, t.z + dz); if (M.aine[i] !== 1) M.aine[i] = t.aine; if (t.aine === 1 && VALO.pilvi.test(t.nimi)) pilvet.add(i); }
+    }
+  }
+  if (pilvet.size) {   // maahan liittyvät villapalikat jäävät kiinteiksi
+    const jono = [], nahty = new Uint8Array(N);
+    for (let i = 0; i < N; i++) if (M.aine[i] === 1 && !pilvet.has(i) && i < W * H) { nahty[i] = 1; jono.push(i); }
+    for (let i = 0; i < W * H; i++) if (M.aine[i] === 1 && !nahty[i]) { nahty[i] = 1; jono.push(i); }
+    for (let n = 0; n < jono.length; n++) naapurit(jono[n], j => { if (M.aine[j] === 1 && !nahty[j]) { nahty[j] = 1; jono.push(j); } });
+    for (const i of pilvet) if (!nahty[i]) M.aine[i] = 0;
+  }
+  // taivaan valo
+  const tj = uudetJonot();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let l = 15; for (let z = Z - 1; z >= 0 && l > 0; z--) { const i = idx(x, y, z); if (M.aine[i] === 1) break; if (M.aine[i] === 2) l--; M.taivas[i] = l; } }
+  for (let i = 0; i < N; i++) { const L = M.taivas[i]; if (L < 2) continue; let tarve = false; naapurit(i, j => { if (M.aine[j] !== 1 && M.taivas[j] < L - 1) tarve = true; }); if (tarve) tj[L].push(i); }
+  levita(M.taivas, tj);
+  // lohkovalo
+  const lj = uudetJonot();
+  for (const [i, taso] of lahteet) if (M.lohko[i] < taso) { M.lohko[i] = taso; lj[taso].push(i); }
+  levita(M.lohko, lj);
+  // näytepisteet
+  ruudussa.clear();
+  for (const r of tietueet.values()) naytteet(r);
+  // liikkuvat valot uudestaan
+  kentat.clear(); likaiset = [];
+  for (const v of valot.values()) { v.ruudut = []; v.arvot = []; paivitaValo(v); }
+  laskeLikaiset(null);
+  tilasto.rakennusMs = performance.now() - t0; tilasto.rakennuksia++;
+  return true;
+};
+// Kalusteen valo luetaan ruuduista, joista sen näkyvät pinnat ovat: oma ruutu (jos ei kiinteä), päällä ja kameran puolen
+// naapurit (+x, +y). Huoneen ulkopuoli on avointa taivasta.
+const naytteet = r => {
+  const t = r.t, ruudut = new Set(); let ulko = false;
+  const lisaa = (x, y, z) => {
+    if (z < 0) return;
+    if (x < 0 || y < 0 || x >= M.W || y >= M.H || z >= M.Z) { ulko = true; return; }
+    const i = idx(x, y, z); if (M.aine[i] !== 1) ruudut.add(i);
+  };
+  for (let dx = 0; dx < t.sx; dx++) for (let dy = 0; dy < t.sy; dy++) { lisaa(t.x + dx, t.y + dy, t.z + t.korkeus); if (t.aine !== 1) lisaa(t.x + dx, t.y + dy, t.z); }
+  for (let dz = 0; dz < t.korkeus; dz++) { for (let dy = 0; dy < t.sy; dy++) lisaa(t.x + t.sx, t.y + dy, t.z + dz); for (let dx = 0; dx < t.sx; dx++) lisaa(t.x + dx, t.y + t.sy, t.z + dz); }
+  r.ruudut = [...ruudut]; r.ulko = ulko;
+  for (const i of r.ruudut) { let a = ruudussa.get(i); if (!a) ruudussa.set(i, a = []); a.push(r); }
+};
+const irrotaNaytteet = r => { for (const i of r.ruudut || []) { const a = ruudussa.get(i); if (a) { const n = a.indexOf(r); if (n >= 0) a.splice(n, 1); } } };
+
+// ---- sävytys ----
+const spriteMuisti = new WeakMap();
+const varjaa = r => {
+  const sp = r.vis && r.vis.sprites; if (!sp) return;
+  for (const q of sp) {
+    if (!q || q.blendMode === 'add') continue;   // hehkukerrokset (liekit) ovat itse valoa
+    let m = spriteMuisti.get(q);
+    if (!m) spriteMuisti.set(q, m = { kanta: q.color, oma: q.color });
+    else if (q.color !== m.oma) m.kanta = q.color;   // client tai toinen skripti asetti uuden pohjavärin
+    m.oma = kerroVari(m.kanta, r.vari); if (q.color !== m.oma) q.color = m.oma;
+  }
+};
+const savytaKaluste = r => {
+  let b = r.t.taso, s = r.ulko ? 15 : 0;
+  for (const i of r.ruudut) { if (M.lohko[i] > b) b = M.lohko[i]; if (M.dyn[i] > b) b = M.dyn[i]; if (M.taivas[i] > s) s = M.taivas[i]; }
+  r.vari = r.t.taso ? 0xFFFFFF : valonVari(b, s, viimeK); varjaa(r); tilasto.savytyksia++;   // valonlähde itse näkyy omissa väreissään
+};
+// Hahmo liikkuu ruutujen välissä: valo painotetaan ympäröivistä ilmaruuduista, joten se liukuu.
+const pisteenValo = (px, py, pz) => {
+  const x0 = Math.floor(px), y0 = Math.floor(py), z0 = Math.floor(pz + 0.01), fx = px - x0, fy = py - y0, fz = Math.max(0, pz - z0);
+  let b = 0, s = 0, w = 0;
+  for (let k = 0; k < 8; k++) {
+    const dx = k & 1, dy = k >> 1 & 1, dz = k >> 2, p = (dx ? fx : 1 - fx) * (dy ? fy : 1 - fy) * (dz ? fz : 1 - fz); if (p <= 0) continue;
+    const x = x0 + dx, y = y0 + dy, z = z0 + dz;
+    if (x < 0 || y < 0 || z < 0 || x >= M.W || y >= M.H || z >= M.Z) { s += 15 * p; w += p; continue; }
+    const i = idx(x, y, z); if (M.aine[i] === 1) continue;
+    b += Math.max(M.lohko[i], M.dyn[i]) * p; s += M.taivas[i] * p; w += p;
+  }
+  return w > 0 ? { lohko: b / w, taivas: s / w } : { lohko: 0, taivas: 0 };
+};
+
+// ---- olioiden seuranta ----
+const kaari = r => {   // visualisoinnin update() asettaa sprite-värit uudestaan: sävy takaisin samassa kutsussa (ei välähdystä)
+  const vis = r.o.visualization;
+  if (r.vis === vis) return;
+  irrotaKaari(r); r.vis = vis; if (!vis || typeof vis.update !== 'function') return;
+  r.oliOma = Object.prototype.hasOwnProperty.call(vis, 'update'); r.alkup = vis.update;
+  r.koukku = function (...a) { const ennen = this.updateSpriteCounter; const v = r.alkup.apply(this, a); if (this.updateSpriteCounter !== ennen && r.vari !== undefined && valotPaalla) varjaa(r); return v; };
+  vis.update = r.koukku;
+};
+const irrotaKaari = r => {
+  if (r.vis && r.vis.update === r.koukku && r.koukku) { if (r.oliOma) r.vis.update = r.alkup; else delete r.vis.update; }
+  r.koukku = r.alkup = null; r.vis = undefined;
+};
+const palautaVarit = r => { const sp = r.vis && r.vis.sprites; if (!sp) return; for (const q of sp) { const m = q && spriteMuisti.get(q); if (m) { if (q.color === m.oma) q.color = m.kanta; spriteMuisti.delete(q); } } };
+
+const skannaa = () => {
+  const lista = e.getRoomObjects(huone, 10) || [], nahdyt = new Set(), muuttuneet = [];
+  for (const o of lista) {
+    if (!o || o.id < 0 || !o.visualization) continue;
+    nahdyt.add(o);
+    let r = tietueet.get(o);
+    if (r && r.laskuri === o.updateCounter && r.vis === o.visualization) continue;
+    const t = kalusteTiedot(o), avain = geomAvain(t);
+    if (!r) { r = { o, t, avain, ruudut: [] }; tietueet.set(o, r); if (t.aine || t.taso) maailmaVanha = true; muuttuneet.push(r); }
+    else if (r.avain !== avain) { if (t.aine || t.taso || r.t.aine || r.t.taso) maailmaVanha = true; r.t = t; r.avain = avain; muuttuneet.push(r); }
+    else if (r.vis !== o.visualization) muuttuneet.push(r);
+    r.laskuri = o.updateCounter; kaari(r);
+  }
+  for (const [o, r] of tietueet) if (!nahdyt.has(o)) { if (r.t.aine || r.t.taso) maailmaVanha = true; if (M) irrotaNaytteet(r); irrotaKaari(r); tietueet.delete(o); }
+  return muuttuneet;
+};
+
+// ---- liikkuvat valot (soihdut kädessä tai maassa) ----
+const kentta = (i, taso) => {   // yhden ilmaruudun levitys: ruudut ja niiden etäisyys, lähialue vain
+  const avain = i * 16 + taso; let k = kentat.get(avain);
+  if (k) return k;
+  const ruudut = [i], etaisyys = [0]; M.leimaNro++; M.leima[i] = M.leimaNro;
+  for (let n = 0; n < ruudut.length; n++) {
+    const d = etaisyys[n] + 1; if (d >= taso) continue;
+    naapurit(ruudut[n], j => { if (M.aine[j] !== 1 && M.leima[j] !== M.leimaNro) { M.leima[j] = M.leimaNro; ruudut.push(j); etaisyys.push(d); } });
+  }
+  kentat.set(avain, k = { ruudut, etaisyys });
+  return k;
+};
+const merkitseLikaiseksi = ruudut => { for (let n = 0; n < ruudut.length; n++) { const i = ruudut[n]; if (!M.lika[i]) { M.lika[i] = 1; likaiset.push(i); } } };
+const paivitaValo = v => {
+  merkitseLikaiseksi(v.ruudut);
+  const ruudut = [], arvot = [], avaimet = [];
+  const x0 = Math.floor(v.x), y0 = Math.floor(v.y), z0 = Math.floor(v.z + 0.01), fz = Math.max(0, v.z - z0), taso = Math.ceil(v.taso);
+  const kentatNyt = [];
+  for (let k = 0; k < 8; k++) {
+    const x = x0 + (k & 1), y = y0 + (k >> 1 & 1), z = z0 + (k >> 2);
+    if ((k & 1 && v.x === x0) || (k >> 1 & 1 && v.y === y0) || (k >> 2 && fz < 0.01)) continue;
+    if (x < 0 || y < 0 || z < 0 || x >= M.W || y >= M.H || z >= M.Z) continue;
+    const i = idx(x, y, z); if (M.aine[i] === 1) continue;
+    avaimet.push(i * 16 + taso);
+    kentatNyt.push([kentta(i, taso), Math.abs(v.x - x) + Math.abs(v.y - y) + (k >> 2 ? 1 - fz : fz)]);
+  }
+  M.leimaNro++; const yhdiste = M.leimaNro;   // kentta() käyttää samaa leimaa, joten yhdisteen leima otetaan sen jälkeen
+  for (const [f, vali] of kentatNyt) for (let n = 0; n < f.ruudut.length; n++) {
+    const a = v.taso - vali - f.etaisyys[n]; if (a <= 0) continue;
+    const i = f.ruudut[n];
+    if (M.leima[i] !== yhdiste) { M.leima[i] = yhdiste; M.kohta[i] = ruudut.length; ruudut.push(i); arvot.push(a); }
+    else if (a > arvot[M.kohta[i]]) arvot[M.kohta[i]] = a;
+  }
+  v.ruudut = ruudut; v.arvot = arvot; v.kentat = avaimet;
+  merkitseLikaiseksi(ruudut);
+};
+// Muuttuneiden ruutujen liikkuva valo = suurin kaikista lähteistä. savytettavat: taulukko, johon kerätään niistä riippuvat kalusteet.
+const laskeLikaiset = savytettavat => {
+  const lika = M.lika, uusi = M.uusi;
+  for (const i of likaiset) uusi[i] = 0;
+  for (const v of valot.values()) { const r = v.ruudut, a = v.arvot; for (let n = 0; n < r.length; n++) { const i = r[n]; if (lika[i] && a[n] > uusi[i]) uusi[i] = a[n]; } }
+  savytysNro++;
+  for (const i of likaiset) {
+    lika[i] = 0;
+    const vanha = M.dyn[i]; M.dyn[i] = uusi[i];
+    if (!savytettavat || Math.round(vanha * 4) === Math.round(uusi[i] * 4)) continue;   // väri lasketaan 1/4 tason tarkkuudella
+    const a = ruudussa.get(i); if (a) for (const r of a) if (r.nro !== savytysNro) { r.nro = savytysNro; savytettavat.push(r); }
+  }
+  tilasto.liikeRuutuja = likaiset.length; likaiset = [];
+};
+const huuhtele = () => {   // liikkuneiden valojen muutokset kerralla (kerran ruudussa tai kun tasoa kysytään)
+  if (!M || !likaiset.length) return;
+  const t0 = performance.now(), s = [];
+  laskeLikaiset(valotPaalla ? s : null);
+  for (const r of s) savytaKaluste(r);
+  const kaytossa = new Set(); for (const v of valot.values()) for (const k of v.kentat || []) kaytossa.add(k);
+  for (const k of kentat.keys()) if (!kaytossa.has(k)) kentat.delete(k);
+  tilasto.liikeMs = performance.now() - t0;
+};
+const asetaLahde = (tunnus, l) => {
+  const avain = String(tunnus), vanha = valot.get(avain);
+  if (l === null || l === undefined) { if (!vanha) return false; valot.delete(avain); if (M) merkitseLikaiseksi(vanha.ruudut); return true; }
+  const uusi = { x: Number(l.x), y: Number(l.y), z: Number(l.z), taso: Math.max(0, Math.min(15, Number(l.taso))), ruudut: vanha ? vanha.ruudut : [], arvot: vanha ? vanha.arvot : [], kentat: vanha ? vanha.kentat : [] };
+  if (![uusi.x, uusi.y, uusi.z, uusi.taso].every(Number.isFinite)) return false;
+  if (vanha && vanha.x === uusi.x && vanha.y === uusi.y && vanha.z === uusi.z && vanha.taso === uusi.taso) return true;
+  valot.set(avain, uusi); if (M) paivitaValo(uusi);
+  return true;
+};
+
+const paivitaValot = () => {
+  if (!ASETUS.valot) { if (valotPaalla) puraValot(); return; }
+  const t = performance.now(); valotPaalla = true;
+  let muuttuneet = [];
+  if (t - skannattu >= 250) { skannattu = t; muuttuneet = skannaa(); }   // 0,25 s = kuinka nopeasti uusi tai siirretty kaluste huomataan
+  const k = Math.round(valoOsuus(naytettava === null ? tikki(vaihe()) : naytettava) * 64) / 64;
+  let kaikki = k !== viimeK; viimeK = k;
+  if (maailmaVanha || !M) { if (!rakennaMaailma()) return; maailmaVanha = false; kaikki = true; }
+  else for (const r of muuttuneet) { irrotaNaytteet(r); naytteet(r); }
+  huuhtele();
+  if (kaikki) { const t0 = performance.now(); for (const r of tietueet.values()) savytaKaluste(r); tilasto.savytysMs = performance.now() - t0; }
+  else for (const r of muuttuneet) savytaKaluste(r);
+  // hahmot joka ruudussa (niitä on vähän): liike, välähdykset ja uudet spritet
+  const nahdyt = new Set();
+  for (const o of e.getRoomObjects(huone, 100) || []) {
+    if (!o || o.id < 0 || !o.visualization) continue;
+    nahdyt.add(o);
+    let r = hahmot.get(o); if (!r) hahmot.set(o, r = { o });
+    kaari(r);
+    const L = o.getLocation(), v = pisteenValo(L.x, L.y, L.z);
+    r.vari = valonVari(v.lohko, v.taivas, viimeK); varjaa(r);
+  }
+  for (const [o, r] of hahmot) if (!nahdyt.has(o)) { irrotaKaari(r); hahmot.delete(o); }
+};
+const puraValot = () => {
+  valotPaalla = false;
+  for (const r of [...tietueet.values(), ...hahmot.values()]) { try { palautaVarit(r); irrotaKaari(r); } catch (x) { kirjaaVirhe('valojen purku', x); } }
+  tietueet.clear(); hahmot.clear(); ruudussa.clear(); kentat.clear(); M = null; maailmaVanha = true; viimeK = -1; skannattu = -1e9;
+};
+
+// ---- rajapinta muille skripteille (zombipeli) ----
+const valoApi = window.mcValo1167 = {
+  // Valotaso ruudussa: lohko = lamput, soihdut, laava; taivas = taivaan valo ilman vuorokaudenaikaa; sisainen = taivaan valo
+  // juuri nyt (yöllä 11 pienempi, Wiki "Light": yöllä 15 -> 4). Zombin syntyehto Minecraftissa (Wiki "Light"): lohko 0 ja sisainen <= 7.
+  taso(x, y, z) {
+    if (!M && !rakennaValmiiksi()) return null;
+    huuhtele();
+    const cx = Math.round(x), cy = Math.round(y), cz = Math.floor(z + 0.01), k = valoOsuus(tikki(vaihe()));
+    let lohko = 0, taivas = 15;
+    if (cx >= 0 && cy >= 0 && cz >= 0 && cx < M.W && cy < M.H && cz < M.Z) { const i = idx(cx, cy, cz); taivas = M.taivas[i]; lohko = Math.floor(Math.max(M.lohko[i], M.dyn[i])); }
+    else if (cz < 0) taivas = 0;
+    return { lohko, taivas, sisainen: Math.max(0, taivas - Math.round(11 * (1 - k))) };
+  },
+  // Onko ruudussa kiinteä palikka (tai lattiaa sen alla maastossa): zombi tarvitsee ilman ruudun, jonka alla on kiinteä.
+  kiintea(x, y, z) {
+    if (!M && !rakennaValmiiksi()) return null;
+    const cx = Math.round(x), cy = Math.round(y), cz = Math.floor(z + 0.01);
+    return cz < 0 || (cx >= 0 && cy >= 0 && cx < M.W && cy < M.H && cz < M.Z && M.aine[idx(cx, cy, cz)] === 1);
+  },
+  // lahde(tunnus, {x, y, z, taso}) lisää tai siirtää liikkuvan valon; lahde(tunnus, null) poistaa.
+  lahde: asetaLahde,
+  lahteet: () => [...valot].map(([tunnus, v]) => ({ tunnus, x: v.x, y: v.y, z: v.z, taso: v.taso })),
+  tilasto, huuhtele, paivita: () => paivitaValot(),
+};
+const rakennaValmiiksi = () => { skannaa(); const ok = rakennaMaailma(); if (ok) maailmaVanha = false; return ok; };
+globalThis.mcValo1167 = valoApi;   // puhelinsivulla window on skriptikohtainen sovitin
+
 const piirra = () => {
   if (!aktiivinen) return;
   raf = requestAnimationFrame(piirra);
   try {
     const n = Number(e.activeRoomId);
     if (n !== huone) { if (n > 0 || !istunto()) pois(); return; }
-    asettele();
-  } catch (x) { kirjaaVirhe('piirto', x); puraKerros(); }
+    const t0 = performance.now();
+    try { asettele(); } catch (x) { kirjaaVirhe('taivas', x); puraKerros(); }
+    try { paivitaValot(); } catch (x) { kirjaaVirhe('valot', x); puraValot(); ASETUS.valot = false; }   // virheessä värit ennalleen
+    const ms = performance.now() - t0; tilasto.ruutuja++; tilasto.ruutuMsYht += ms; if (ms > tilasto.ruutuMsMax) tilasto.ruutuMsMax = ms;
+  } catch (x) { kirjaaVirhe('piirto', x); }
 };
 
 function pois() {
@@ -254,6 +590,9 @@ function pois() {
   aktiivinen = false;
   cancelAnimationFrame(raf); clearInterval(kelloAjastin);
   puraKerros();
+  puraValot();
+  if (window.mcValo1167 === valoApi) delete window.mcValo1167;
+  if (globalThis.mcValo1167 === valoApi) delete globalThis.mcValo1167;
   const sp = sivunPohja();
   if (sp && sivunTausta !== null) sp.style.background = sivunTausta;
   if (window.taivas1167 === api) delete window.taivas1167;
