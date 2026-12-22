@@ -6,10 +6,11 @@
 const HUONE = 1167;
 const e = window.NitroDevTools && window.NitroDevTools.roomEngine;
 const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && kupla.roomId()) || (e && e.activeRoomId));
+if (!e || huone !== HUONE) return () => {};
+const alusta = () => {
 const mc5 = window.mc5;
-if (!e || huone !== HUONE || !mc5) return () => {};
 const S = (window.MC5SIM && window.MC5SIM.talous) || null;
-if (!S) return () => {};
+if (!S) return mc5.on('kehys', () => { if (window.MC5SIM && window.MC5SIM.talous) kaynnista(); });   // simulaatio latautuu myöhemmin
 
 const PIKAPALKKI = S.PIKAPALKKI, PAIKKOJA = S.PAIKKOJA;   // talous-rajapinta.md: paikat 0..8 = pikapalkki, 9..35 = varasto
 const NALKA_TAYSI = 20;         // Food.wiki: nälän enimmäisarvo 20; rivi 17: täydellä nälällä ei voi syödä
@@ -94,7 +95,7 @@ tyyli.textContent = `
 .mc5r-nuoli{width:48px;height:32px;clip-path:polygon(0 32%,60% 32%,60% 0,100% 50%,60% 100%,60% 68%,0 68%)}
 .mc5r-nuoli div{height:100%;background:#fff}
 .mc5r-uuni .mc5r-tulos{width:calc(var(--s) * 1.4);height:calc(var(--s) * 1.4)}
-.mc5r-ylla{position:fixed;left:50%;bottom:132px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 16px);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+.mc5r-ylla{position:fixed;left:50%;bottom:calc(132px + var(--mc5-nousu,0px));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 16px);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
 .mc5r-ylla[data-ylos="1"]{bottom:auto;top:8px}
 .mc5r-viesti{padding:6px 12px;background:rgba(0,0,0,.78);color:#ff8a8a;font:bold 14px monospace;border-radius:4px;text-align:center}
 .mc5r-nimi{color:#fff;font:bold 14px monospace;text-shadow:2px 2px 0 #000}
@@ -265,6 +266,8 @@ const avaaUuni = kohde => {
   laheta({ laji: 'uuni', kohde }); paivita(); animoi();
 };
 reppunappi.addEventListener('click', () => (avoin ? sulje() : avaaReppu()));
+// HUD voi käynnistyä uudelleen (tai vasta tämän jälkeen): pikapalkki seuraa sen aluetta
+siivoukset.push(mc5.on('hud', h => (h ? h.alue() : juuri).appendChild(rivi)));
 
 // ---- repun klikkaus ja raahaus (pointer-tapahtumat: hiiri ja kosketus samalla koodilla)
 let raahaus = null;   // { el, tieto, id, haamu }
@@ -472,7 +475,7 @@ tarjoaja('mc5r-aseta', 30, (ev, k) => {
 // onki: klikkaus veteen heittää, uusi klikkaus veteen vetää
 tarjoaja('mc5r-onki', 31, (ev, k) => {
   if (!toimii(k) || kadessa() !== 'fishing_rod') return null;
-  const kk = mc5.kartta(), vesi = (kk && kk.paikat.vesi) || [];
+  const kk = mc5.karttaValmis(), vesi = (kk && kk.paikat.vesi) || [];
   const q = mc5.ruutuNaytolla(ev, vesi.map(v => ({ x: v.x, y: v.y, z: v.z + 1 }))); if (!q) return null;
   return { niele: true, teko: () => laheta(oma().kalastus ? { laji: 'onki', veda: true } : { laji: 'onki', heita: { x: q.x, y: q.y } }) };
 });
@@ -480,7 +483,7 @@ tarjoaja('mc5r-onki', 31, (ev, k) => {
 tarjoaja('arkku', 100, (ev, k) => {
   for (const a of mc5.kalusteet('arkku')) {
     if (mc5.paikat.miekkaArkku != null && a.id !== mc5.paikat.miekkaArkku) continue;
-    if (mc5.vierella(k.p, a.ruudut) && mc5.osuu(ev, a.id, 10)) return { niele: false, teko: () => laheta({ laji: 'arkku', kaluste: a.id }) };
+    if (mc5.vierella(k.p, a.ruudut) && mc5.osuu(ev, a.id, 10)) return { niele: true, teko: () => laheta({ laji: 'arkku', kaluste: a.id }) };   // pelin oma kalustekortti ei aukea; kaukaa klikkaus menee pelille (kävely)
   }
   return null;
 });
@@ -521,3 +524,12 @@ const pois = () => {
 };
 if (mc5.siivous) mc5.siivous(pois);
 return pois;
+};
+// ---- osarekisteri: ydin käynnistää osan uudelleen aina, kun uusi ydin syntyy (moottori päivittää vain muuttuneen tiedoston)
+const osat = window.mc5Osat = window.mc5Osat || {};
+let pura = null;
+const pysayta = () => { const f = pura; pura = null; if (f) f(); };
+const kaynnista = () => { pysayta(); pura = alusta(); };
+osat.reppu = kaynnista;
+if (window.mc5) kaynnista();
+return () => { if (osat.reppu === kaynnista) delete osat.reppu; pysayta(); if (window.mc5Osat === osat && !Object.keys(osat).length) delete window.mc5Osat; };

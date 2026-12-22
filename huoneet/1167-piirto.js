@@ -27,9 +27,11 @@ const ASETUS = {
 const SARAKE = { seiso: 0, kavele: 1, toiminto: 5, kaatuu1: 6, kaatuu2: 7, lisa: 8, valahdys: 9 };
 const ARKIT = ['zombi', 'luuranko', 'creeper', 'hamahakki'];
 
-const mc5 = window.mc5 || null;
 const e = window.NitroDevTools && window.NitroDevTools.roomEngine;
 if (!e) return () => {};
+// Ilman ydintä (peili, tai tiedosto latautui ennen ydintä) piirto lukee palvelinta itse; uusi ydin käynnistää sen uudelleen pelitilaan.
+const alusta = () => {
+const mc5 = window.mc5 || null;
 if (window.mc5piirto) window.mc5piirto.pois();   // uudelleenlataus korvaa vanhan
 
 const puhdistus = [];
@@ -434,3 +436,12 @@ const api = window.mc5piirto = {
 if (mc5 && mc5.siivous) mc5.siivous(pois);
 kehys();
 return pois;
+};
+// ---- osarekisteri: ydin käynnistää osan uudelleen aina, kun uusi ydin syntyy (moottori päivittää vain muuttuneen tiedoston)
+const osat = window.mc5Osat = window.mc5Osat || {};
+let pura = null;
+const pysayta = () => { const f = pura; pura = null; if (f) f(); };
+const kaynnista = () => { pysayta(); pura = alusta(); };
+osat.piirto = kaynnista;
+kaynnista();
+return () => { if (osat.piirto === kaynnista) delete osat.piirto; pysayta(); if (window.mc5Osat === osat && !Object.keys(osat).length) delete window.mc5Osat; };
