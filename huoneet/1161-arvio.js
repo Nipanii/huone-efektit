@@ -36,6 +36,7 @@ const kommentoidut = new Map();     // omat lähetetyt kommentit tällä käynni
 let avattu = null, jarjestys = null;   // top-listan auki oleva rivi ja sen aikana lukittu järjestys
 let omaAuki = false, omat = null, omaMax = null, omaViesti = '', omaKysely = null;   // oma asu -osio; omaKysely = kesken oleva pyyntö
 let pukuNro = 0, pukuViesti = '', kopioitu = null;   // viimeisin kopiointi/palautus ja sen asu
+let ohjeAuki = false;   // "?"-osio (kp 22.12. 16:13 "info nappi mis kerrotaan säännöt ja toiminnallisuus")
 let asuTieto = null;   // top-listalta valittu asu: { nimi, haettu, figure, sp, url, valmis }
 
 const tyyli = document.createElement('style');
@@ -50,6 +51,11 @@ tyyli.textContent = `
 #arvio1161 .a-ylä{display:flex;align-items:center;gap:calc(8px*var(--a-koko));font-size:calc(11px*var(--a-koko));font-weight:700;letter-spacing:.6px;color:#5fae82}
 #arvio1161 .a-ylä b{flex:1}
 #arvio1161 .a-x{font-size:calc(17px*var(--a-koko));line-height:1;width:calc(22px*var(--a-koko));height:calc(22px*var(--a-koko));color:#8fc9a8}
+#arvio1161 .a-x[aria-pressed="true"]{background:rgba(99,189,140,.3);border-radius:calc(4px*var(--a-koko))}
+#arvio1161 .a-ohjeet{margin:calc(4px*var(--a-koko)) 0 0;padding:0;list-style:none;font-size:calc(12px*var(--a-koko))}
+#arvio1161 .a-ohjeet li{margin-top:calc(4px*var(--a-koko))}
+#arvio1161 .a-ohjeet b{color:#a5f0c6}
+#arvio1161 kbd{display:inline-block;min-width:calc(16px*var(--a-koko));text-align:center;border:1px solid #63bd8c;border-radius:calc(3px*var(--a-koko));font:700 calc(11px*var(--a-koko))/calc(16px*var(--a-koko)) Ubuntu,system-ui,sans-serif;color:#a5f0c6}
 #arvio1161 .a-kysymys{display:flex;align-items:center;gap:calc(8px*var(--a-koko));margin-top:calc(2px*var(--a-koko))}
 #arvio1161 .a-kysymys b{flex:1;font-size:calc(15px*var(--a-koko));color:#6ff0a6}
 #arvio1161 .a-ohita{display:flex;align-items:center;gap:calc(6px*var(--a-koko));padding:calc(4px*var(--a-koko)) calc(8px*var(--a-koko));background:rgba(95,174,130,.2);font-size:calc(11px*var(--a-koko));font-weight:700;color:#8fc9a8}
@@ -112,6 +118,7 @@ tyyli.textContent = `
 @media (pointer:coarse){
 #arvio1161 .a-näppäin{min-width:24px;height:26px;line-height:22px;font-size:13px}
 #arvio1161 .a-arvo{width:30px;height:32px;line-height:28px;font-size:15px}
+#arvio1161 .a-näppäinohje{display:none}   /* puhelimella ei ole näppäimistöä */
 #arvio1161 .a-asteikko{flex-wrap:wrap;width:calc(150px + 24px*var(--a-koko))}   /* viisi nappia ja niiden välit; selitteet omalle rivilleen */
 #arvio1161 .a-selite{order:1;flex:1 1 40%}
 #arvio1161 .a-selite:last-child{text-align:right}
@@ -129,7 +136,7 @@ const juuri = document.createElement('div');
 juuri.id = 'arvio1161';
 juuri.style.display = 'none';
 juuri.innerHTML = `
-<div class="a-ylä"><b>CATWALK-ARVIO</b><span data-o="nro"></span><button type="button" class="a-x" data-o="x" title="Pienennä napiksi">×</button></div>
+<div class="a-ylä"><b>CATWALK-ARVIO</b><span data-o="nro"></span><button type="button" class="a-x" data-o="ohjeNappi" title="Ohje" aria-label="Ohje" aria-pressed="false">?</button><button type="button" class="a-x" data-o="x" title="Pienennä napiksi">×</button></div>
 <div class="a-virhe" data-o="virhe" hidden><p>Arviointi ei saa yhteyttä palvelimeen. Mainoksenesto tai selaimen suojaus voi estää osoitteen ${new URL(OSOITTEET[0]).host}.</p>
   <div><button type="button" class="a-nappi" data-o="salli">Salli tästä</button><button type="button" class="a-nappi" data-o="uudestaan">Kokeile uudestaan</button></div></div>
 <div data-o="kysely">
@@ -151,6 +158,17 @@ juuri.innerHTML = `
 <div data-o="lista" hidden><div class="a-otsikko" data-o="listaOtsikko"></div><ol data-o="rivit"></ol></div>
 <div data-o="oma" hidden><div class="a-otsikko" data-o="omaOtsikko"></div><ul class="a-omat" data-o="omaRivit"></ul>
   <button type="button" class="a-nappi a-laheta-oma" data-o="omaLisaa">Lähetä nykyinen asuni lavalle</button><div class="a-oma-viesti" data-o="omaViestiRivi" role="status"></div></div>
+<div data-o="ohje" hidden><div class="a-otsikko">Ohje</div><ul class="a-ohjeet">
+  <li class="a-näppäinohje"><kbd>1</kbd>–<kbd>5</kbd> arvosana: 1 kamala, 5 upea</li>
+  <li class="a-näppäinohje"><kbd>0</kbd> en äänestä tätä asua (näytös jatkuu)</li>
+  <li>Ääntä voi vaihtaa myös jälkikäteen: paina asua <b>Top-listalla</b>.</li>
+  <li>Kommentin voi jättää äänestyksen jälkeen.</li>
+  <li><b>×</b> pienentää ikkunan, pienestä napista sen saa takaisin.</li>
+  <li><b>Oma asu</b>: lähetä nykyinen asusi lavalle (enintään 3). Poistaa voit vain omiasi.</li>
+  <li><b>Top-lista</b>: parhaat asut ensin, riviltä näet oman äänesi.</li>
+  <li data-o="ohjePuku"><b>Kopioi asu</b> pukee lavan asun hahmollesi, <b>Palauta oma asuni</b> tuo vanhan takaisin.</li>
+  <li data-o="ohjeMusiikki"><b>♪</b> näytöksen musiikki päälle ja pois.</li>
+</ul></div>
 <button type="button" class="a-auki" data-o="auki" title="Avaa arviointi"></button>`;
 const osa = {};
 for (const el of juuri.querySelectorAll('[data-o]')) osa[el.dataset.o] = el;
@@ -222,13 +240,13 @@ const pyorita = () => {
 const piirra = () => {
   if (!paalla) return;
   const nyt = data && data.nyt;
-  const nakyy = yhteysvirhe || (!!data && (nyt ? ohitettu !== nyt.nimi : tulokset.length > 0 || kohde !== null || omaAuki));
+  const nakyy = yhteysvirhe || (!!data && (nyt ? ohitettu !== nyt.nimi : tulokset.length > 0 || kohde !== null || omaAuki || ohjeAuki));
   juuri.style.display = nakyy ? '' : 'none';
   juuri.classList.toggle('a-pieni', suljettu);
   osa.auki.textContent = nyt || yhteysvirhe ? 'Arvioi asu' : 'Top-lista';
   if (!nakyy || suljettu) return;
   osa.virhe.hidden = !yhteysvirhe;
-  if (yhteysvirhe) { for (const k of ['kysely', 'ala', 'lista', 'huomio', 'palaute', 'kiitos', 'oma', 'pukuOsa']) osa[k].hidden = true; osa.nro.textContent = ''; return; }
+  if (yhteysvirhe) { for (const k of ['kysely', 'ala', 'lista', 'huomio', 'palaute', 'kiitos', 'oma', 'pukuOsa', 'ohje']) osa[k].hidden = true; osa.nro.textContent = ''; return; }
   osa.ala.hidden = false;
   // Kommenttikenttä vasta arvioinnin jälkeen (paneeli pysyy pienenä); kesken oleva teksti pysyy vaikka asu vaihtuu.
   const asu = kohde !== null ? kohde : (nyt && data.oma ? nyt.nimi : null);
@@ -255,10 +273,15 @@ const piirra = () => {
   osa.omaNappi.textContent = omaAuki ? 'Sulje oma asu' : 'Oma asu';
   osa.oma.hidden = !omaAuki;
   if (omaAuki) piirraOma();
-  // Näytöksen jälkeen top-lista on näkyvissä ilman nappia; oma asu -osion ollessa auki nappi vie takaisin listaan.
-  osa.listaNappi.hidden = !nyt && !omaAuki;
+  osa.ohje.hidden = !ohjeAuki;
+  osa.ohjeNappi.setAttribute('aria-pressed', String(ohjeAuki));
+  osa.ohjePuku.hidden = !window.puku1161;
+  osa.ohjeMusiikki.hidden = !window.musiikki1161;
+  // Näytöksen jälkeen top-lista on näkyvissä ilman nappia; muun osion ollessa auki nappi vie takaisin listaan.
+  const muuOsio = omaAuki || ohjeAuki;
+  osa.listaNappi.hidden = !nyt && !muuOsio;
   osa.listaNappi.textContent = nyt && listaAuki ? 'Sulje top-lista' : 'Top-lista';
-  const lista = !omaAuki && (!nyt || listaAuki);
+  const lista = !muuOsio && (!nyt || listaAuki);
   osa.lista.hidden = !lista;
   if (lista) {
     osa.listaOtsikko.textContent = 'Top-lista';
@@ -522,8 +545,9 @@ juuri.addEventListener('click', ev => {
   else if (b === osa.laheta) lahetaPalaute();
   else if (b === osa.salli) window.open(OSOITTEET[0] + '/', '_blank', 'noopener');
   else if (b === osa.uudestaan) alustaYhteys();
-  else if (b === osa.listaNappi) { listaAuki = omaAuki ? true : !listaAuki; omaKiinni(); avattu = jarjestys = null; piirra(); if (listaAuki) haeTulokset(); }
-  else if (b === osa.omaNappi) { if (omaAuki) omaKiinni(); else { omaAuki = true; listaAuki = false; avattu = jarjestys = null; } piirra(); if (omaAuki) omaPyynto('asut'); }
+  else if (b === osa.listaNappi) { listaAuki = omaAuki || ohjeAuki ? true : !listaAuki; omaKiinni(); ohjeAuki = false; avattu = jarjestys = null; piirra(); if (listaAuki) haeTulokset(); }
+  else if (b === osa.omaNappi) { if (omaAuki) omaKiinni(); else { omaAuki = true; ohjeAuki = listaAuki = false; avattu = jarjestys = null; } piirra(); if (omaAuki) omaPyynto('asut'); }
+  else if (b === osa.ohjeNappi) { ohjeAuki = !ohjeAuki; if (ohjeAuki) { omaKiinni(); listaAuki = false; avattu = jarjestys = null; } piirra(); }
   else if (b === osa.omaLisaa) omaPyynto('lisää');
   else if (b.dataset.poista !== undefined) omaPyynto('pois', Number(b.dataset.poista));
   else if (b === osa.kopioi) puvunTeko(figure);
