@@ -37,7 +37,7 @@ if (!e || huone !== HUONE) { console.warn('valot1161: toimii vain huoneessa ' + 
 const tila = window.valot1161 = { versio: '1161 valot 2', huone, valot: VALONLAHTEET, tummuus: 0.68, estoKorkeus: 1, seinaKorkeus: 2.4,
   verhoTasoitus: 12, askel: 0.1, sateet: 220, resoluutio: 3, pehmeys: 56, keilaVoima: 0.6,
   heijastus: 0.22, heijastusSade: 2.4,
-  lavaTyhja: 0.8, lavaHimmennys: 0.3, lavaHaivytys: 1200, spottiSade: 1.15, spottiVoima: 1, spottiHohde: 0.45, spottiVarjo: 0, spottiVari: '255,250,240', esineKeila: 0.15, spottiHaivytys: 400, kupoli: 2.2, lahteet: [], piirrot: 0, loki: [] };
+  lavaTyhja: 0.8, lavaHimmennys: 0.3, lavaHaivytys: 1200, spottiSade: 1.15, spottiVoima: 1, spottiHohde: 0.22, spottiVarjo: 0, spottiVari: '255,250,240', esineKeila: 0.15, spottiHaivytys: 400, kupoli: 2.2, lahteet: [], piirrot: 0, loki: [] };
 // lavaTyhja: verhon osuus täydestä pimeydestä, kun lava on tyhjä · lavaHimmennys: koko huoneen (myös lamppujen alan) lisäpimeys, kun joku on lavalla,
 //   jolloin seurantaspotti erottuu valmiiksi valaistulla lavalla · lavaHaivytys: siirtymän kesto ms. Säätönuppeja, kp säätää elävänä.
 // keilaVoima 0.6: 684:ssä 0.35 käsilyhdylle; studiolamppu on pääasiallinen valo -> kp säätää elävänä.
