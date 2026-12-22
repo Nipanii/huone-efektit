@@ -37,7 +37,9 @@ if (!e || huone !== HUONE) { console.warn('valot1161: toimii vain huoneessa ' + 
 const tila = window.valot1161 = { versio: '1161 valot 2', huone, valot: VALONLAHTEET, tummuus: 0.68, estoKorkeus: 1, seinaKorkeus: 2.4,
   verhoTasoitus: 12, askel: 0.1, sateet: 220, resoluutio: 3, pehmeys: 56, keilaVoima: 0.6,
   heijastus: 0.22, heijastusSade: 2.4,
-  spottiSade: 1.15, spottiVoima: 0.9, spottiHohde: 0.3, spottiVarjo: 0, spottiVari: '255,250,240', esineKeila: 0.15, spottiHaivytys: 400, kupoli: 2.2, lahteet: [], piirrot: 0, loki: [] };
+  lavaTyhja: 0.8, lavaHimmennys: 0.3, lavaHaivytys: 1200, spottiSade: 1.15, spottiVoima: 1, spottiHohde: 0.22, spottiVarjo: 0, spottiVari: '255,250,240', esineKeila: 0.15, spottiHaivytys: 400, kupoli: 2.2, lahteet: [], piirrot: 0, loki: [] };
+// lavaTyhja: verhon osuus täydestä pimeydestä, kun lava on tyhjä · lavaHimmennys: koko huoneen (myös lamppujen alan) lisäpimeys, kun joku on lavalla,
+//   jolloin seurantaspotti erottuu valmiiksi valaistulla lavalla · lavaHaivytys: siirtymän kesto ms. Säätönuppeja, kp säätää elävänä.
 // keilaVoima 0.6: 684:ssä 0.35 käsilyhdylle; studiolamppu on pääasiallinen valo -> kp säätää elävänä.
 
 const dv = (o, k) => { const d = o && Object.getOwnPropertyDescriptor(o, k); return d && !d.get ? d.value : undefined; };
@@ -220,8 +222,8 @@ const valonlahteet = () => { const out = [];
 let raf = 0, paalla = true, viimeAvain = '', ala = '', virheessa = false, edellinenAvain = '';
 const nahdytVirheet = new Set();   // sama virhe kirjataan vain kerran, ei joka ruudulla
 // ---- Seurantaspotti: jokaiselle catwalkilla olevalle hahmolle oma pehmeä pyöreä valo (kp 22.12. 06:25).
-// Catwalk: varsi ja poikki. Takahuoneen lava (y 2-5) ei kuulu, ettei asunvaihto näy.
-const CATWALK = [{ x: [10, 11], y: [6, 13] }, { x: [7, 14], y: [14, 15] }];
+// Catwalk: verhon etupuoli (y 5), varsi ja poikki. Takahuone verhon takana (y 2-4) ei kuulu, ettei asunvaihto näy (Klankku 22.12. 07:26).
+const CATWALK = [{ x: [6, 15], y: [5, 5] }, { x: [10, 11], y: [6, 13] }, { x: [7, 14], y: [14, 15] }];
 const catwalkilla = L => CATWALK.some(c => { const x = Math.round(L.x), y = Math.round(L.y); return x >= c.x[0] && x <= c.x[1] && y >= c.y[0] && y <= c.y[1]; });
 // Spotti-esineen kuvassa on oma keltainen valokeila (kerros jonka sekoitus on 'add'), joka piirtyy hahmon päälle: kolme keilaa päällekkäin peitti asun
 // (Klankku 22.12. 07:01, ruutu 10,9). Skripti laskee valon itse, joten esineen keila himmennetään katsojan näkymässä (tila.esineKeila) ja palautetaan siivouksessa.
@@ -235,7 +237,7 @@ const himmennaKeilat = () => { for (const o of e.getRoomObjects(huone, 10) || []
   paivitaKeila(vis, tila.esineKeila); } };
 const palautaKeilat = () => { for (const vis of keilat.keys()) { try { delete vis.getLayerAlpha; paivitaKeila(vis, 1); } catch (x) {} } keilat.clear(); };
 const pohja = document.createElement('canvas'), px = pohja.getContext('2d');   // verho ilman spotteja: kävely ei laske lamppuja uudelleen
-const spotit = new Map(); let spottiAika = 0, spottiAvain = '';
+const spotit = new Map(); let spottiAika = 0, spottiAvain = '', lava = 0;   // lava: 0 = tyhjä, 1 = joku lavalla (liukuu välissä)
 const YDIN = [[0, 1], [0.45, 0.9], [0.7, 0.55], [0.85, 0.2], [1, 0]], KEHA = [[0, 0], [0.42, 0], [0.66, 1], [1, 0]];
 const soikio = (p, rx, ry, vari, a, pysakit = YDIN) => { if (!(rx > 0 && ry > 0)) return;
   cx.save(); try { cx.translate(p.x, p.y); cx.scale(1, ry / rx); const gr = cx.createRadialGradient(0, 0, 0, 0, 0, rx);
@@ -263,10 +265,13 @@ const paivitaSpotit = (verhoPiirretty, t) => {
     if (!s && sisalla) spotit.set(o.id, s = { a: 0 });
     if (s) { s.x = L.x; s.y = L.y; s.z = L.z; if (sisalla) paalla.add(o.id); } }
   for (const [id, s] of spotit) { s.a = Math.max(0, Math.min(1, s.a + (paalla.has(id) ? dt : -dt) / tila.spottiHaivytys)); if (!paalla.has(id) && s.a === 0) spotit.delete(id); }
-  const avain = JSON.stringify([...spotit.values()].map(s => [s.x, s.y, s.z, s.a]).concat([[tila.spottiSade, tila.spottiVoima, tila.spottiHohde, tila.spottiVarjo, tila.spottiVari]]));
+  lava = Math.max(0, Math.min(1, lava + (paalla.size ? dt : -dt) / tila.lavaHaivytys)); const h = lava * lava * (3 - 2 * lava); tila.lava = lava;
+  const avain = JSON.stringify([...spotit.values()].map(s => [s.x, s.y, s.z, s.a]).concat([[h, tila.lavaTyhja, tila.lavaHimmennys, tila.spottiSade, tila.spottiVoima, tila.spottiHohde, tila.spottiVarjo, tila.spottiVari]]));
   if (!verhoPiirretty && avain === spottiAvain) return;
   spottiAvain = avain;
-  if (!verhoPiirretty) { cx.globalCompositeOperation = 'source-over'; cx.clearRect(0, 0, verho.width, verho.height); cx.drawImage(pohja, 0, 0); }
+  cx.globalCompositeOperation = 'source-over'; cx.clearRect(0, 0, verho.width, verho.height);
+  cx.globalAlpha = tila.lavaTyhja + (1 - tila.lavaTyhja) * h; cx.drawImage(pohja, 0, 0); cx.globalAlpha = 1;
+  if (h > 0) { cx.fillStyle = 'rgba(0,0,0,' + (tila.lavaHimmennys * h).toFixed(3) + ')'; cx.fillRect(0, 0, verho.width, verho.height); }
   for (const s of spotit.values()) if (s.a > 0) piirraSpotti(s);
   tila.spotit = spotit.size;
 };
