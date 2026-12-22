@@ -21,9 +21,9 @@ const lemmikki = indeksi => {
 
 let paalla = true, koukussa = null, alkup = null, oma = null;
 const tila = window.mc1167pets = { muted: 0 };
-const kytke = () => {
-  if (koukussa) return;
-  const c = yhteys(); if (!c || typeof c.handleMessages !== 'function') return;
+const kytke = () => {   // yhteysolio voi vaihtua (katko) -> kääritään uusi, kuten moottori.js vastaanottoKytke
+  const c = yhteys(); if (!c || typeof c.handleMessages !== 'function' || c === koukussa) return;
+  if (koukussa && koukussa.handleMessages === oma) koukussa.handleMessages = alkup;
   const a = c.handleMessages;
   const o = function (...viestit) {
     if (paalla) try {

@@ -126,9 +126,9 @@ const Z = () => window.zombit || null;
 const synk = () => Z() && Z()._synk;
 let miekka = !!(window.__mc1167 && window.__mc1167.miekka), miekkaKaytetty = miekka, kasiLahetetty = 0, lyontiAsti = 0, kuollutAsti = 0;
 const muKasi = new Map();    // käyttäjä-id -> { v, t }
-const osumatNahty = new Set();
 const kasiAseta = (i, v) => { try { if (i != null && i >= 0) e.updateRoomObjectUserAction(huone, i, 'figure_carry_object', v | 0); } catch (x) {} };
 const kasiLue = i => { try { const o = e.getRoomObject(huone, i, 100); return o && o.model ? Number(o.model.getValue('figure_carry_object')) || 0 : 0; } catch (x) { return 0; } };
+const tyhjennaMiekka = i => { if (kasiLue(i) === ASETUS.miekka.kasi) kasiAseta(i, 0); };
 const kerroMiekka = () => { const s = synk(); if (s) { s.kasiLaita(miekka ? ASETUS.miekka.kasi : 0); kasiLahetetty = Date.now(); } };
 const asetaMiekka = v => {
   if (miekka === !!v) return;
@@ -143,15 +143,15 @@ const kasiTick = () => {
   for (const [pid, r] of [...muKasi]) {
     const p = ps.find(q => q.id === pid);
     if (!p) { muKasi.delete(pid); continue; }
-    if (t - r.t > ASETUS.kasiVanheneeMs) { muKasi.delete(pid); kasiAseta(p.i, 0); continue; }
+    if (t - r.t > ASETUS.kasiVanheneeMs) { muKasi.delete(pid); tyhjennaMiekka(p.i); continue; }
     if (kasiLue(p.i) !== r.v) kasiAseta(p.i, r.v);
   }
 };
 const kasiSaapui = (pid, v) => {
   v = Number(v); if (v !== 0 && v !== ASETUS.miekka.kasi) return;
   const p = pelaajat().find(q => q.id === pid); if (!p || pid === omaId()) return;
-  if (v) muKasi.set(pid, { v, t: Date.now() }); else muKasi.delete(pid);
-  kasiAseta(p.i, v);
+  // katselmus 22.12., K8: tyhjä käsi vain jos viimeksi tiedetty arvo oli miekka (pudottanut lähettää 0:aa 5 s välein; muuten oikea käsiesine katoaisi näkymästä)
+  if (v) { muKasi.set(pid, { v, t: Date.now() }); kasiAseta(p.i, v); } else if (muKasi.delete(pid)) tyhjennaMiekka(p.i);
 };
 // Vain auktoriteetti (johtaja / yksin) kutsuu: osuma [zn, sn, vahinko, ase, x, y, nro]. Vahinko on aina oma vakio, ei viestin luku.
 const osumatSaapui = (lahettaja, lista) => {
@@ -160,9 +160,11 @@ const osumatSaapui = (lahettaja, lista) => {
   if (lahettaja !== omaId() && !pelaajat().some(p => p.id === lahettaja)) return;
   for (const h of lista) {
     if (!Array.isArray(h) || ![h[0], h[1], h[6]].every(Number.isFinite)) continue;
-    const avain = lahettaja + ':' + h[6]; if (osumatNahty.has(avain)) continue; osumatNahty.add(avain);
     const z = z0.zombit.find(q => q && q.n === h[0] && q.synty === h[1]);
     if (!z || z.kuoli >= 0) continue;
+    // Tuplasuoja zombissa itsessään (katselmus 22.12., K2): häviää zombin mukana ja kaatunut ei kerää lisää. Ei "suurin numero per lähettäjä":
+    //   palvelimen hylkäämä osuma lähetetään uudelleen (zombit-jaettu ksVirhe), jolloin pienempi numero saapuu suuremman jälkeen.
+    const avain = lahettaja + ':' + h[6], nahdyt = z.osumatNahty || (z.osumatNahty = new Set()); if (nahdyt.has(avain)) continue; nahdyt.add(avain);
     z.hp = (z.hp === undefined ? z0.asetus.zombiHp : z.hp) - ASETUS.miekka.vahinko;
     if (z.hp <= 0) { z.hp = 0; z.kuoli = z0.k; z.syo = false; z.syoId = null; z.syoAstiMs = 0; z.kohdeId = null; z.kohde = null; z.px = z.x; z.py = z.y; merkitse({ kaatui: z.n, lyoja: lahettaja }); }
   }
@@ -210,7 +212,8 @@ const lyo = ev => {
   lyontiAsti = Date.now() + ASETUS.miekka.cd;
   valahda(kohde.n + ':' + kohde.synty, gk);
   const s = synk(), h = [kohde.n, kohde.synty, ASETUS.miekka.vahinko, ASETUS.miekka.kasi, p.x, p.y];
-  if (pakotettu || !s) osumatSaapui(omaId(), [h.concat(Date.now())]);
+  const r = s && z0.synkka ? z0.synkka() : null;   // ei kanavaa tai ei johtajaa (katselmus 22.12., K3): kukaan muu ei käsittelisi osumaa
+  if (pakotettu || !r || r.kanava === 'ei' || !r.johtaja) osumatSaapui(omaId(), [h.concat(Date.now())]);
   else s.lahetaOsuma({ zn: h[0], sn: h[1], d: h[2], w: h[3], x: h[4], y: h[5] });
   merkitse({ isku: kohde.n });
   return true;
@@ -228,6 +231,7 @@ const hiiri = ev => {
     if (lyo(ev)) niele = true; else { if (ev.type === 'pointerdown') otaArkusta(ev); return; }   // arkun klikkaus menee myös pelille
   }
   if (!niele) return;
+  if (ev.target !== kanvas()) { niele = false; return; }   // katselmus 22.12., K4: peruuntunut lyönti ei niele UI-klikkausta
   ev.preventDefault(); ev.stopImmediatePropagation();
   if (ev.type === 'click') niele = false;
 };
@@ -267,7 +271,6 @@ const tikki = () => {
     edellinenVaihe = n; merkitse({ vaihe: n });
     if (n === 'dusk') ilmoita('The sun is setting. Get indoors or into a bed.');
     if (n === 'night') ilmoita('Night. Zombies come if anyone is outside.');
-    if (n === 'day') osumatNahty.clear();
   }
   taivas(); kasiTick();
 };
@@ -298,7 +301,7 @@ return () => {
   const uudelleenlataus = Number(e.activeRoomId) === huone;   // skriptin päivitys: miekka säilyy; huoneesta lähtö: pois
   window.__mc1167 = uudelleenlataus ? { miekka } : null;
   if (!uudelleenlataus) { const p = oma(); if (p && miekka) kasiAseta(p.i, 0); }
-  const ps = pelaajat(); for (const pid of muKasi.keys()) { const p = ps.find(q => q.id === pid); if (p) kasiAseta(p.i, 0); }
+  const ps = pelaajat(); for (const pid of muKasi.keys()) { const p = ps.find(q => q.id === pid); if (p) tyhjennaMiekka(p.i); }
   if (varjatty) { const s = tausta(); if (s) s.tint = oikeaVari(); }
   if (window.zombiLaajennus && window.zombiLaajennus[HUONE] === laajennus) delete window.zombiLaajennus[HUONE];
   if (window.mc1167 === api) delete window.mc1167;

@@ -2776,6 +2776,7 @@ const kuole = (syy, kaappari) => {
   kavelyEstoAsti = nyt + makuuMs + 300; asennaKavelyEsto();
   // kp 20:28 "hahmo edellee liukuu hetken ku kuolee · jos kuolee liikkees": esto pysäyttää vain UUDET kävelyt, palvelimen kesken
   //   oleva reitti jatkui -> kävelykomento omaan nykyruutuun (alkuperäisellä sendWalkUpdatella) pysäyttää hahmon heti.
+  //   Tämä on kävelypyyntö palvelimelle pelaajan nimissä (ei hänen tekonsa), myös 1167:ssä (sama polku kuin 811; jätetty ennalleen 22.12.).
   try { const r0 = omaRuutu(); if (r0 && kavelyH && typeof kavelyAlkup === 'function') kavelyAlkup.call(kavelyH, r0.x, r0.y); } catch (x) {}
   const o = omaRuutu();
   if (o && o.i != null && makuuMs > 0) asetaHahmonAsento(o.i, 'lay');
@@ -2856,6 +2857,9 @@ const SYNK = (() => {
   const ksSaatavilla = () => { const ks = window.kuplaScripts; return (ks && typeof ks.subscribe === 'function' && typeof ks.send === 'function' && typeof ks.on === 'function') ? ks : null; };
   const auki = () => kanava === 'kuplaScripts' ? !!ksYht : !!(ws && ws.readyState === 1);
   const kelvollinenSim = () => !!ruudukko && Array.isArray(SAILO.zombit) && (SAILO.zombit.length > 0 || !!ASETUS.aallot || ASETUS.vaiheet) && SAILO.K >= 0;
+  // 1167 (katselmus 22.12., K7): palvelin kaikuttaa oman viestin takaisin, joten hiljennyt kaiku = oma yhteys on ollut poikki. Silloin kuunnellaan alusta
+  //   (ei valmis -> ei johtoa vanhalla saarekkeen tilalla, muiden snapshotit omaksutaan). Yhteydessä pysyneen tila voittaa; jos kaikki olivat poikki, kaikki kuuntelevat ja pienin id johtaa.
+  const katkos = (nyt) => { if (ASETUS.vaiheet && SY.kaiku > 0 && nyt - SY.kaiku > Math.max(1000, num(S().hiljaisuusMs, 10000))) SY.liittynyt = nyt; };
   // Valmis johtajaksi: yhteys auki >= valmisMs (on ehtinyt kuulla kuka on paikalla ja omaksua johtajan snapshotit) ja oma simulaatio olemassa.
   const valmis = (nyt) => auki() && SY.liittynyt > 0 && nyt - SY.liittynyt >= Math.max(0, num(S().valmisMs, 3000)) && kelvollinenSim();
   const kelpaa = (id) => id > 0 && !(Array.isArray(S().eiJohtajaksi) && S().eiJohtajaksi.includes(id));
@@ -2870,7 +2874,7 @@ const SYNK = (() => {
   if (!SY.nakyvaKuuntelu && typeof document !== 'undefined' && document.addEventListener) { SY.nakyvaKuuntelu = true;
     document.addEventListener('visibilitychange', () => { if (!document.hidden && SY.liittynyt > 0) SY.liittynyt = Date.now(); }); }
   // B167: lähettäjä pelaa itse vuoroaan eikä omaa vuoron pelaajaa ole tai se on hiljaa -> otetaan snapshot vastaan, vaikka oma johtajalaskelma sanoisi muuta.
-  const vuoronOmistajaSnap = (id, m, nyt) => { if (!Array.isArray(m.vu) || (m.vu[0] | 0) !== id || !kelpaa(id)) return false; const vp = vuoroPelaaja(); if (vp === id) return true; if (!vp) return true; if (vp === omaId()) return false; const hp = SY.sykkeet.get(vp); return !(hp && hp.ts && nyt - hp.ts < Math.max(1000, num(S().hiljaisuusMs, 10000))); };
+  const vuoronOmistajaSnap = (id, m, nyt) => { if (ASETUS.vaiheet || !Array.isArray(m.vu) || (m.vu[0] | 0) !== id || !kelpaa(id)) return false; const vp = vuoroPelaaja(); if (vp === id) return true; if (!vp) return true; if (vp === omaId()) return false; const hp = SY.sykkeet.get(vp); return !(hp && hp.ts && nyt - hp.ts < Math.max(1000, num(S().hiljaisuusMs, 10000))); };
   const johtajaId = (nyt) => {
     nyt = nyt || Date.now();
     if (!S().kaytossa) return 0;
@@ -2991,7 +2995,7 @@ const SYNK = (() => {
 
   // ---- snapshot: omaksuminen (seuraaja). Tilaan kajotaan vain tiki():n sisällä (viesti vain tallettaa odottavan snapshotin).
   const omaksuLiike = (z, s, tB, tikki, s0) => {
-    if (ASETUS.vaiheet) { if (typeof s.hp === 'number') z.hp = s.hp; else delete z.hp; }
+    if (ASETUS.vaiheet) { if (Number.isFinite(s.hp)) z.hp = Math.min(Math.max(0, s.hp), ASETUS.zombiHp); else delete z.hp; }
     const sn = num(s.sn, z.synty ?? 0);
     if (z.synty !== sn || z.huomaa == null || !z.perusAskelMs) {
       // synty-tikki on kaikkien siementen avain -> johdetaan huomaa/luovutus/kuulo/nopeus samoin kuin johtajalla
@@ -3204,10 +3208,10 @@ const SYNK = (() => {
     if (m.la && Array.isArray(m.la) && AMMUNTA) AMMUNTA.laukauksetSaapui(id, m.la);
     if (Array.isArray(m.os) && ASETUS.ammuttava && AMMUNTA) { AMMUNTA.osumatSaapui(id, m.os, Date.now()); tilasto.vastaanotettuOsuma = (tilasto.vastaanotettuOsuma || 0) + m.os.length; }
     const nyt = Date.now(), raja = Math.max(1000, num(S().hiljaisuusMs, 10000));
-    // 1167: kuuntelu alusta vain pienemmän id:n viestistä (muuten kaksi yhtä aikaa tullutta tai herännyttä jää molemmat seuraajiksi).
+    // 1167 ei käytä tätä sääntöä (se nollaisi myös yhteydessä pysyneen): ks. katkos().
     // Yksin oltuaan (kukaan muu ei kuulunut raja-ajan sisällä: verkkokatko / kanavalla ei katkeamisilmoitusta) ensimmäinen kontakti VALMIISEEN vertaiseen
     //   aloittaa 3 s kuuntelun alusta -> ei oteta johtajuutta vanhalla saarekkeen tilalla, vaan omaksutaan ensin vertaisen snapshotit.
-    if ((m.t === 'snap' || m.v) && SY.liittynyt > 0 && ![...SY.sykkeet].some(([pid, ph]) => pid !== id && nyt - ph.t < raja) && (!ASETUS.vaiheet || id < omaId())) { SY.liittynyt = nyt; tilasto.kuunteluUudelleen++; }
+    if (!ASETUS.vaiheet && (m.t === 'snap' || m.v) && SY.liittynyt > 0 && ![...SY.sykkeet].some(([pid, ph]) => pid !== id && nyt - ph.t < raja)) { SY.liittynyt = nyt; tilasto.kuunteluUudelleen++; }
     const h = SY.sykkeet.get(id) || { t: 0, tv: 0 };
     h.t = nyt; if (m.t === 'snap' || (m.t === 'hei' && m.v)) h.tv = nyt;
     if (m.t === 'snap') h.ts = nyt;
@@ -3255,7 +3259,8 @@ const SYNK = (() => {
   const ksViesti = (m) => {
     try {
       if (!m || m.topic !== AIHE || typeof m.data !== 'string') return;
-      if (Number(m.senderId) === omaId()) { tilasto.kaikuMs = Date.now(); return; }
+      if (Number(m.senderId) === omaId()) { tilasto.kaikuMs = Date.now(); katkos(tilasto.kaikuMs); SY.kaiku = tilasto.kaikuMs; return; }
+      katkos(Date.now());   // muiden viesti voi ehtiä ennen omaa ensimmäistä kaikua
       viesti(m.data, Number(m.senderId));
     } catch (x) { tilasto.virhe = String(x); }
   };
@@ -3308,6 +3313,7 @@ const SYNK = (() => {
       for (const [id, h] of [...SY.sykkeet]) if (nyt - h.t > 60000) SY.sykkeet.delete(id);
       valitseKanava();
       if (!auki()) return;
+      katkos(nyt);
       if (kuoliJono.length && nyt >= kuoliJono[0].seuraava) {   // kuolemaviestin uusinta (ensisijainen)
         const j = kuoliJono.shift();
         if (laheta(j.msg)) { tilasto.lahetettyKuolema++; kuoliViimeTs = nyt; kuoliViimeData = j.msg; }
