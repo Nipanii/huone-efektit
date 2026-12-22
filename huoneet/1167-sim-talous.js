@@ -143,11 +143,19 @@
       // Mobien ja eläinten saalis suoraan tappajalle (orkku 22.12.). Paikkaa (x, y, z) ei käytetä: maahan putoavia tavaroita ei ole.
       pudota: (x, y, z, tavara, n = 1, tappaja = null) => { if (tappaja != null) saa(tappaja, tavara, n); },
       piilotetut: () => [...louhitut],
+      varusta: id => varusta(id),   // 1167-sim-pelaaja.js liity (Play-nappi): sama kuin arkku antaa
     };
     const saa = (id, tavara, n) => {
       const k = api.anna(id, tavara, n);
       if (k) ctx.yksityinen(id, { e: 'saatu', tavara, n: k });
       if (k < n) ctx.yksityinen(id, { e: 'taynna', tavara, n: n - k });
+    };
+
+    // Liittyjän varusteet (arkku ja liity): puumiekka, jos ei ole miekkaa; aloitussoihtu kerran.
+    const varusta = id => {
+      const q = reppu(id);
+      if (!q.p.some(s => s && s.t.endsWith('_sword'))) saa(id, 'wooden_sword', 1);   // v4: arkku antaa miekan, jos ei ole
+      if (!q.aloitus) { q.aloitus = true; saa(id, 'torch', ALOITUSSOIHTUJA); }
     };
 
     // ---- paikat ja etäisyydet
@@ -253,9 +261,7 @@
         // kartta, jossa ei ole arkkuja (tai karttaa ei ole vielä): arkkua ei voi tarkistaa -> kelpaa, kuten rungon tynkä (työ 3:n testit nojaavat tähän)
         if (!k && ctx.maailma && ctx.maailma.paikat('arkku').length) return 'tuntematon_kohde';
         if (k && !yltaa(p, k)) return 'ei_vieressa';
-        const q = reppu(p.id);
-        if (!q.p.some(s => s && s.t.endsWith('_sword'))) saa(p.id, 'wooden_sword', 1);   // v4: arkku antaa miekan, jos ei ole
-        if (!q.aloitus) { q.aloitus = true; saa(p.id, 'torch', ALOITUSSOIHTUJA); }
+        varusta(p.id);
         if (ctx.pelaaja && ctx.pelaaja.liita) ctx.pelaaja.liita(p.id);
       }, false),
       valitse: teko((p, t) => {

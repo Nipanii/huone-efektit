@@ -21,7 +21,7 @@ const TYOKALUTAVARAT = ['torch', 'crafting_table', 'furnace'];
 // sim-talous uusiRuutu/varattu: näiden päälle ei voi asettaa
 const VARAAVAT = ['malmi', 'kivi', 'puu', 'uuni', 'arkku', 'sanky', 'elain', 'hamahakki', 'soihtu'];
 const SYYT = {   // talous-rajapinta.md "syy-koodit"
-  ei_liittynyt: 'Click the chest to play', kuollut: 'You are dead', ei_sijaintia: 'Move one step first', ei_vieressa: 'Too far away',
+  ei_liittynyt: 'Press Play to join', kuollut: 'You are dead', ei_sijaintia: 'Move one step first', ei_vieressa: 'Too far away',
   tuntematon_kohde: 'Nothing to use there', tuntematon_resepti: 'Unknown recipe', aineet_puuttuu: 'Missing items',
   tyopoyta_puuttuu: 'You need a crafting table', reppu_taynna: 'Your inventory is full', ei_kadessa: 'Hold the right item first',
   ei_voi: "That can't go there", ruutu_varattu: 'That spot is taken', louhittu: 'Already mined', nalka_taynna: "You're not hungry",
@@ -354,12 +354,13 @@ const KAYTTOTEOT = ['aseta', 'soihtu', 'uuni', 'nuku', 'syo', 'onki'];
 const vihjeD = luo('div', 'aloitusohje', 'mc5r-vihje', ylla);
 const vihjeAvain = () => 'mc1167-vihjeet-' + mc5.omaId();
 const tehdyt = () => { try { return JSON.parse(localStorage.getItem(vihjeAvain())) || {}; } catch (x) { return {}; } };
-let tehdytNyt = null;
+let tehdytNyt = null, kuoltu = false;   // kuoltu = kuollut tämän latauksen aikana eikä uutta miekkaa vielä
 const paivitaVihje = () => {
   if (!tehdytNyt) tehdytNyt = tehdyt();
   const v = VIHJEET.find(q => !tehdytNyt[q[0]]), sormi = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-  kirjoita(vihjeD, v ? (kolmeD() ? (sormi ? 'Drag: look \u00b7 ' : 'WASD: walk \u00b7 ') : '') + v[sormi ? 2 : 1] : '');
-  nayta(vihjeD, !!v && !oma().kuollut);
+  if (oma().kuollut) kuoltu = true; else if (paikat().some(s => s && s.t.endsWith('_sword'))) kuoltu = false;
+  kirjoita(vihjeD, kuoltu ? (sormi ? 'Tap' : 'Click') + ' a chest to get a new sword' : v ? (kolmeD() ? (sormi ? 'Drag: look \u00b7 ' : 'WASD: walk \u00b7 ') : '') + v[sormi ? 2 : 1] : '');
+  nayta(vihjeD, (kuoltu || !!v) && !oma().kuollut);
 };
 const tehty = teko => {
   if (!mukana()) return;

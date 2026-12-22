@@ -355,7 +355,7 @@ const laheta = teko => {
     liittymassa = n;
     if (yhteysTila === 'yksin' && !yksin) { jonossa = o; aloitaYksin(); return n; }
   }
-  if (teko.laji === 'arkku') sijaintiUudelleen();
+  if (teko.laji === 'arkku' || teko.laji === 'liity') sijaintiUudelleen();
   if (!kanava || !kanava.laheta(o)) merkitse({ eiLahetetty: teko.laji });
   emit('teko', o);   // aloitusohje: mitä pelaaja on jo tehnyt
   if (teko.laji === 'poistu') {

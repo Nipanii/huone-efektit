@@ -176,7 +176,7 @@
     const mobi = id => (ctx.mobit && ctx.mobit.kaikki().find(m => m.id === id)) || null;
 
     const teot = {
-      liity: (c, p) => { if (liittynyt(p.id) && !elossa(p.id)) return { ok: false, syy: 'kuollut' }; liita(p.id); return { ok: true }; },   // kuollut nousee vain Respawnilla (nouse)
+      liity: (c, p) => { if (liittynyt(p.id) && !elossa(p.id)) return { ok: false, syy: 'kuollut' }; const uusi = !liittynyt(p.id); liita(p.id); if (uusi && talous() && talous().varusta) talous().varusta(p.id); return { ok: true }; },   // kuollut nousee vain Respawnilla (nouse)
       poistu: (c, p) => { poistuPelista(p.id); return { ok: true }; },
       lyo: (c, p, teko) => {
         const este = voiToimia(p); if (este) return este;
