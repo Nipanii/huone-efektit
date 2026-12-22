@@ -139,11 +139,11 @@ function pois() {
 
 const api = window.naytos1161 = {
   // Lavalla oleva feikkiasu tai null (ei näytöstä, tai Klankku hoitaa sen: silloin paneeli lukee Klankun hahmon kuten ennen).
-  // { avain, nimi, nro, yht, sija (finaalissa 1-5), tekija, sukupuoli, figure (näytöllä nyt), versiot: {ihminen, robo} }
+  // { id (feikin huoneolio, kuten Klankun roomIndex), avain, nimi, nro, yht, sija (finaalissa 1-5), tekija, sukupuoli, figure (näytöllä nyt), versiot: {ihminen, robo} }
   asu: () => {
     const h = hetki(); if (!h) return null;
     const s = h.seg, oma = ohitus && ohitus.avain === s.avain ? ohitus : null;
-    return { avain: s.avain, nimi: s.nimi, nro: s.nro, yht: s.yht, sija: s.sija, tekija: s.tekija || null,
+    return { id: ID, avain: s.avain, nimi: s.nimi, nro: s.nro, yht: s.yht, sija: s.sija, tekija: s.tekija || null,
       sukupuoli: oma ? oma.sp : s.sp, figure: oma ? oma.figure : s.figure.oletus, versiot: { ihminen: s.figure.ihminen, robo: s.figure.robo } };
   },
   // Pukee feikin lavalla olevan asun toiseen versioon (robo/ihminen), vain tällä katsojalla. Koskee vain tätä asua.
