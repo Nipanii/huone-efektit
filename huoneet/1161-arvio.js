@@ -52,7 +52,6 @@ tyyli.textContent = `
 #arvio1161 .a-arvo:hover{background:rgba(99,189,140,.25)}
 #arvio1161 .a-arvo[aria-pressed="true"]{background:#8ff5bd;border-color:#8ff5bd;color:#10281f}
 #arvio1161 .a-rivi{margin-top:calc(6px*var(--a-koko));min-height:1.3em;color:#a5f0c6}
-#arvio1161 .a-rivi[hidden]{display:block!important;visibility:hidden}   /* paikka varattu, ettei paneeli hypi ja hahmolla on korkeutta */
 #arvio1161 .a-ala{display:flex;align-items:center;gap:calc(8px*var(--a-koko));margin-top:calc(6px*var(--a-koko));font-size:calc(12px*var(--a-koko));color:#9db8ad}
 #arvio1161 .a-ala span{flex:1;min-width:0}
 #arvio1161 .a-nappi{padding:calc(3px*var(--a-koko)) calc(9px*var(--a-koko));border:1px solid #4d8a6c;border-radius:calc(4px*var(--a-koko));color:#a5f0c6;font-size:calc(12px*var(--a-koko))}
@@ -151,8 +150,8 @@ const piirra = () => {
   if (nyt) {
     osa.nimi.textContent = nyt.nimi;
     for (const b of napit) b.setAttribute('aria-pressed', String(Number(b.dataset.arvo) === data.oma));
-    const aanesti = !!data.oma && data.n > 0;
-    osa.ka.hidden = !aanesti; osa.ka.textContent = aanesti ? 'keskiarvo ' + luku(data.ka) + ' · ' + aania(data.n) : '';
+    // Sijoitus ja pisteet näkyvät aina, myös ennen omaa ääntä (kp 22.12. 12:41).
+    osa.ka.textContent = data.n ? (data.sija ? '#' + data.sija + '/' + data.sijoja + ' · ' : '') + luku(data.ka) + ' · ' + aania(data.n) : 'ei vielä ääniä';
     paivitaHahmo();
   }
   const ed = nyt && data.edellinen;
