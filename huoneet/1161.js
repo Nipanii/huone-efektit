@@ -229,13 +229,15 @@ const soikio = (p, rx, ry, vari, a, pysakit = YDIN) => { if (!(rx > 0 && ry > 0)
     for (const [k, m] of pysakit) gr.addColorStop(k, 'rgba(' + vari + ',' + (a * m).toFixed(3) + ')');
     cx.fillStyle = gr; cx.fillRect(-rx, -rx, rx * 2, rx * 2); } finally { cx.restore(); } };
 // Lavalla on jo täysi valo, joten spotti erottuu lämpimällä sävyllä ja himmeällä kehällä ympärillään (teatterin seurantaspotti).
-// Järjestys: kehä, pimeys pois keskeltä, lämmin hohde lattiaympyrään (2:1) ja hahmon korkuiseen pyöreään valoon.
+// Järjestys: kehä, pimeys pois lattialta, lämmin hohde lattiaan (2:1) ja lopuksi hahmon kohta puhtaaksi. Verho on hahmon päällä, joten hohde tai
+// lamppujen valo hahmon kohdalla peittäisi asun värit (kuva 22.12. 06:47: hahmo lähes kokonaan keltainen).
 const piirraSpotti = s => { const r = tila.spottiSade, lattia = ruudulle(s.x, s.y, s.z), runko = ruudulle(s.x, s.y, s.z + 1.3), reuna = ruudulle(s.x + r * Math.SQRT1_2, s.y - r * Math.SQRT1_2, s.z);
   if (!lattia || !runko || !reuna) return;
   const rx = Math.abs(reuna.x - lattia.x), a = s.a * s.a * (3 - 2 * s.a);
   cx.globalCompositeOperation = 'source-over'; soikio(lattia, rx * 2, rx, '0,0,0', tila.spottiVarjo * a, KEHA);
   for (const [tapa, vari, voima] of [['destination-out', '0,0,0', tila.spottiVoima], ['source-over', '255,205,90', tila.spottiHohde]]) {
-    cx.globalCompositeOperation = tapa; soikio(lattia, rx, rx / 2, vari, voima * a); soikio(runko, rx * 0.6, rx * 0.75, vari, voima * a); }
+    cx.globalCompositeOperation = tapa; soikio(lattia, rx, rx / 2, vari, voima * a); }
+  cx.globalCompositeOperation = 'destination-out'; soikio(runko, rx * 0.7, rx * 0.9, '0,0,0', tila.spottiVoima * a);
 };
 // Joka ruudulla: hahmojen elävä sijainti (myös askelten välissä) ja pehmeä syttyminen/sammuminen.
 const paivitaSpotit = (verhoPiirretty, t) => {
