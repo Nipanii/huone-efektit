@@ -20,7 +20,6 @@ const PAIKAT = Object.assign({
 const ASETUS = {
   // Minecraft Wiki "Daylight cycle": koko kierto 20 min = päivä 10, iltahämärä 1,5, yö 7, aamuhämärä 1,5 (sekunteina)
   kierto: [['day', 600], ['dusk', 90], ['night', 420], ['dawn', 90]],
-  yoVari: 0x0A0C28,                  // yön taivas (ulkonäköarvo, säädettävä)
   luokat: {                          // luokkanimet huonekopiosta nitro/data/huoneet/1167-kopio.json 22.12.; uunit robon ehdokaskuvasta tmp/mc/uunit.png
     sanky: ['bed_budget_one'], arkku: ['nest_dragon'], uuni: ['vikings_stove', 'keuken_oventje'],
     soihtu: ['hween_c23_walltorch', 'tiki_torch'], laava: ['bc_lavarock'], hamahakki: ['hp_spider'],
@@ -735,19 +734,7 @@ const haeTila = async () => {
 };
 haeTila(); ajastimet.push(setInterval(haeTila, ASETUS.pollMs));
 
-// ---- taivas: taustamaalarin väri vain tässä näkymässä. Päivän väri = huoneen oikea arvo (clientin kupla.room.colors), ei kovakoodattu.
-const oikeaVari = () => { const s = window.__kuplaPageSingletons && window.__kuplaPageSingletons['kupla.room.colors']; const v = s && s.value && s.value.background; return v == null ? 0x0A0A0A : v; };   // useRoom.ts DEFAULT_ROOM_BACKGROUND_TINT
-const tausta = () => { const rc = e.getRoomInstanceRenderingCanvas(huone, 1), c = rc && rc.master && rc.master.children && rc.master.children[0]; return c && c.texture ? c : null; };
-const sekoita = (a, b, t) => [16, 8, 0].reduce((v, s) => v | (Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t) << s), 0);
-let varjatty = false;
-const taivas = () => {
-  const s = tausta(); if (!s) return;
-  const v = vaihe(), o = oikeaVari();
-  const t = v.nimi === 'night' ? 1 : v.nimi === 'dusk' ? v.osa : v.nimi === 'dawn' ? 1 - v.osa : 0;
-  if (t > 0) { const c = sekoita(o, ASETUS.yoVari, t); if (s.tint !== c) s.tint = c; varjatty = true; }
-  else if (varjatty) { s.tint = o; varjatty = false; }
-};
-
+// Taivas ja taustan väri: huoneet/1167-taivas.js (spec v5: peli ei värjää taustaa itse).
 let edellinenVaihe = vaihe().nimi, edellinenPakotettu = false;
 const tikki = () => {
   const n = vaihe().nimi;
@@ -759,7 +746,7 @@ const tikki = () => {
     if (n === 'night') ilmoita('Night. Zombies rise in the dark.');
   }
   edellinenPakotettu = !!pakotettu;
-  taivas(); kuolemaTick(); kasiTick(); uuniTick(); nukkumisTick(); olioTick(); tauluTick(); rivi();
+  kuolemaTick(); kasiTick(); uuniTick(); nukkumisTick(); olioTick(); tauluTick(); rivi();
 };
 ajastimet.push(setInterval(tikki, 250), setInterval(valahdysTick, 50));
 
@@ -799,7 +786,6 @@ return () => {
   window.__mc1167 = uudelleenlataus ? { s: jaettu.s, n: jaettu.n, k: jaettu.k, so: jaettu.so, kuollut, kuolemaNro } : null;
   if (!uudelleenlataus) { const p = oma(); if (p && inv().miekka) tyhjennaMiekka(p.i); }
   const ps = pelaajat(); for (const pid of muKasi.keys()) { const p = ps.find(q => q.id === pid); if (p) tyhjennaMiekka(p.i); }
-  if (varjatty) { const s = tausta(); if (s) s.tint = oikeaVari(); }
   if (window.zombiLaajennus && window.zombiLaajennus[HUONE] === laajennus) delete window.zombiLaajennus[HUONE];
   if (window.mc1167 === api) delete window.mc1167;
 };
