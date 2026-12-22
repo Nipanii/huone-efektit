@@ -4,7 +4,7 @@
 //   nayta(figure, sukupuoli) / nayta(null)   pois()
 // Pukeminen lähtee clientin omalla composerilla (sama kuin vaatekaapissa, DarkUI AvatarEditorView.tsx:270) ja tulos luetaan
 // hotellin FigureUpdate-vastauksesta. Hotelli tallentaa saamansa asun sellaisenaan (re-lab: main-live
-// server/daybreak/look-text-20261009.sql:11-12), joten vaatekaapin rajaukset (HC, ostettavat, sukupuoli) tehdään tässä.
+// server/daybreak/look-text-20261009.sql:11-12), joten vaatekaapin rajaukset (HC, ostettavat) tehdään tässä.
 // Toimii moottorissa (new Function('kupla', koodi)(api)) ja palauttaa siivousfunktion.
 
 const HUONE = 1161;
@@ -23,13 +23,14 @@ const korvatut = new Set();   // ohitettujen lähetysten asut: niiden myöhästy
 
 // ---- asujen yhdistäminen (puhtaat funktiot) ----
 const jasenna = figure => String(figure || '').split('.').map(s => { const o = s.split('-'); return { tyyppi: o[0], id: Number(o[1]), teksti: s, ok: o.length > 1 }; }).filter(o => o.ok);
-// tieto(tyyppi) -> null tai { pakollinen, osa(id) -> null tai {gender, clubLevel, isSelectable, isSellable} }
-const yhdista = (oma, asu, sukupuoli, kerho, tieto) => {
+// tieto(tyyppi) -> null tai { osa(id) -> null tai {clubLevel, isSelectable, isSellable} }
+// Osan sukupuolta ei rajata: pelaajan sukupuoli pysyy, mutta renderöijä piirtää osan asetunnuksella sukupuolesta riippumatta
+// (client AvatarStructure.ts:406 setType.getPartSet(id), AvatarRenderManager.ts:231-278) ja näytöksen asut sekoittavat osia.
+const yhdista = (oma, asu, kerho, tieto) => {
   const omat = jasenna(oma), puuttuu = new Set(), otetut = [];
   const puettava = o => {
     const t = tieto(o.tyyppi), s = t && t.osa(o.id);
     if (!s) return false;
-    if (s.gender !== 'U' && s.gender !== sukupuoli) return false;
     if (omat.some(m => m.tyyppi === o.tyyppi && m.id === o.id)) return true;   // jo päällä = pelaaja saa käyttää sitä
     // Vaatekaapin säännöt (client AvatarEditorUtilities.ts:150-152). Ostettujen vaatteiden listaa skripti ei saa, joten
     // ostettava osa jätetään pois, ellei se ole jo päällä.
@@ -43,10 +44,8 @@ const yhdista = (oma, asu, sukupuoli, kerho, tieto) => {
   const jaa = omat.filter(o => {
     if (o.tyyppi === 'hd' || o.tyyppi === 'hr') return true;
     if (loytyy(o.tyyppi)) return false;
-    if (o.tyyppi === 'fa') return true;   // parta, maski, meikki: asun osa jos on, muuten oma jää
-    // Pakollinen vaate (paita, housut), jonka asun versiota ei voi pukea: oma jää, ettei pelaaja jää ilman.
-    const t = tieto(o.tyyppi);
-    return puuttuu.has(o.tyyppi) && !!t && t.pakollinen;
+    // fa (parta, maski, meikki): asun osa jos on, muuten oma jää. Muu tyyppi: oma jää vain pois jätetyn asun osan tilalle.
+    return o.tyyppi === 'fa' || puuttuu.has(o.tyyppi);
   });
   const paa = jaa.filter(o => o.tyyppi === 'hd' || o.tyyppi === 'hr');
   return { figure: [...paa, ...otetut, ...jaa.filter(o => !paa.includes(o))].map(o => o.teksti).join('.'), puuttuu: [...puuttuu], otettu: otetut.length };
@@ -139,9 +138,9 @@ const kopioi = async figure => {
   const sp = String(nyt.sp).toUpperCase(), kerho = Number(sdm().clubLevel) || 0;
   const tieto = tyyppi => {
     const s = d.getSetType(tyyppi);
-    return s ? { pakollinen: !!s.isMandatory(sp, kerho), osa: id => s.getPartSet(id) || null } : null;
+    return s ? { osa: id => s.getPartSet(id) || null } : null;
   };
-  const u = yhdista(nyt.figure, figure, sp, kerho, tieto);
+  const u = yhdista(nyt.figure, figure, kerho, tieto);
   if (!u.otettu) return tulos('ei', u.puuttuu, 'asussa ei ole yhtään osaa, jonka voit pukea');
   // Oma asu talteen ENNEN lähetystä. Jos päällä on jokin aiemmin pukemamme, talletettu oma säilyy.
   const t = lue(), sama = t && (nyt.figure === t.oma || t.puetut.includes(nyt.figure));
