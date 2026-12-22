@@ -4,7 +4,7 @@
 // @match        https://kupla.cc/*
 // @run-at       document-idle
 // @grant        none
-// @version      1.0.5
+// @version      1.0.6
 // @description  :translate toggles translating Finnish room chat to English, locally in your own browser (Chrome Translator API). Nothing is sent to the server.
 // @author       re-lab
 // ==/UserScript==
@@ -14,7 +14,7 @@
 // (vain on/off localStoragessa; kaannokset muistissa sivun ajan).
 (() => {
   'use strict';
-  const VERSIO = '1.0.5';
+  const VERSIO = '1.0.6';
   const AVAIN = 'kupla-chat-translator';
   const KENTTA = 'input.nitro-chat-input-control';
   const KIELET = { sourceLanguage: 'fi', targetLanguage: 'en' };
@@ -31,7 +31,7 @@
     'haluun haluutko haluatko voi voin voitko voiko saa saanko annatko anna ostan myyn vaihdan huone ' +
     'huoneeseen kaveri hyvä hyva huono tosi vielä viela taas aina koskaan kanssa kaa nähään öitä huomenta ' +
     'iltaa anteeksi sori jaksa tiiä tiedä emt eiku eikö mut mutta siis nii juuh okei juu odota kerro ' +
-    'anteeks lopeta ihana ootas kauan lisää lisaa tänne tanne ' +
+    'anteeks lopeta ihana ootas kauan lisää lisaa tänne tanne noniin enkuks suomeks suomea ' +
     // sekakieliset rivit (kp 22.12. 03:35, "toinen mappi on aika mid tier update")
     'toinen toiset aika se ne jo tuo noi nuo yks yksi kaks kaksi kolme uus uusi uudet vanha iso pieni paras parempi ' +
     'huonompi hieno siisti melko oikee oikein koko peli mappi kai varmaan ehkä ehka pitää pitaa pitäis pitais ois oisko ' +
@@ -39,6 +39,31 @@
     'teidan niitä niita tätä tata sitä sita mikä mika mitään mitaan jotain joku kukaan nii ku sitku kyllä tosiaan ' +
     'aivan liian muuten sentään vähän vahan ihme pelkkä pelkka jälkeen jalkeen ennen ' +
     'kautta kohta heti joskus yleensä yleensa samaa sama').split(' '));
+
+  // Slangi yleiskieleksi VAIN kaantajalle menevaan tekstiin (kp 22.12.2026 03:57). Kuplassa ja vihjeessa nakyy alkuperainen.
+  // Vain kokonaiset sanat. Jokainen rivi on koeteltu: tmp/chat-kaantaja/esikoe.js.
+  const SLANGI = [
+    ['lagaa ku hell', 'lagaa tosi paljon'],
+    ['emt ihan sama', 'en minä tiedä, ihan sama'],
+    ['emt', 'en minä tiedä'],
+    ['oisko sul', 'olisiko sinulla'],
+    ['oliks sul', 'oliko sinulla'],
+    ['meen nukkuu', 'menen nukkumaan'],
+    ['tosi siisti', 'todella hieno'],
+    ['suomea', 'suomen kieltä'],
+    ['englantia', 'englannin kieltä'],
+    ['enkuks', 'englanniksi'],
+    ['suomeks', 'suomeksi'],
+    ['noniin', 'no niin'],
+    ['mappi', 'kartta'], ['mapin', 'kartan'], ['mappia', 'karttaa'], ['mapissa', 'kartassa'], ['mappiin', 'karttaan'], ['mapit', 'kartat'],
+    ['onks', 'onko'], ['mis', 'missä'], ['sul', 'sinulla'], ['vaik', 'vaikka'], ['emmä', 'en minä'], ['jotenki', 'jotenkin'],
+    ['keru', 'harvinainen esine'], ['kerut', 'harvinaiset esineet'],
+  ];
+  // "aika" on "melko" vain laatusanan edella; muuten se on aikaa (aika menee, hetki aikaa).
+  const AIKA_EDELLA = 'hyvä|hyva|huono|siisti|hieno|kiva|iso|pieni|outo|paha|paljon|vähän|vahan|nopea|hidas|ruma|kaunis|tylsä|hauska|mid|cool|nice|random';
+  const sananen = s => new RegExp('(?<![\\p{L}\\p{N}_/.:;@-])(?:' + s + ')(?![\\p{L}\\p{N}_/@-]|\\.\\p{L})', 'giu');
+  const SAANNOT = SLANGI.map(([a, b]) => [sananen(a), b]).concat([[sananen('aika(?=\\s+(?:' + AIKA_EDELLA + ')(?![\\p{L}]))'), 'melko']]);
+  const yleiskieli = teksti => SAANNOT.reduce((t, [re, b]) => t.replace(re, m => /^\p{Lu}/u.test(m) ? b[0].toUpperCase() + b.slice(1) : b), teksti);
 
   try { if (window.__kuplaChatKaantaja) window.__kuplaChatKaantaja.pois(); } catch (e) { console.warn('[translator]', e); }
 
@@ -136,7 +161,7 @@
     const kaanna = () => {
       for (const n of uudet) {
         const alku = n.nodeValue, avain = alku.trim();
-        const t = muistista(kaannokset, avain, () => kaantaja.translate(avain));
+        const t = muistista(kaannokset, avain, () => kaantaja.translate(yleiskieli(avain)));
         if (typeof t === 'string') vaihda(el, n, alku, t);
         else t.then(x => { if (jatka()) vaihda(el, n, alku, x); }, e => console.warn('[translator] translate', e));
       }
