@@ -185,6 +185,13 @@ const napit = [...juuri.querySelectorAll('[data-arvo]')];
 document.body.appendChild(juuri);
 
 const luku = x => x.toFixed(1).replace('.', ',');
+// Pelaajan lähettämä asu näytetään "Oma asu 1 (tekijä)" (kp 22.12. 15:15 "top listalla pitäs näkyä suluissa tekijän nimi"). Asun nimi
+// palvelimella (äänten avain) pysyy "<tekijä>, oma asu 1", joten vanhat äänet säilyvät. Tekijää ei toisteta, jos nimi on jo tekijä.
+const naytaNimi = (nimi, tekija) => {
+  const om = /^(.+), oma asu (\d+)$/.exec(nimi), t = tekija || (om && om[1]);
+  if (!t || nimi.toLowerCase() === t.toLowerCase()) return nimi;
+  return (om && om[1] === t ? 'Oma asu ' + om[2] : nimi) + ' (' + t + ')';
+};
 const aania = n => n + (n === 1 ? ' ääni' : ' ääntä');
 const huomio = t => { osa.huomio.textContent = t; osa.huomio.hidden = !t; };
 
@@ -286,17 +293,18 @@ const piirra = () => {
   osa.ala.hidden = false;
   // Kommenttikenttä vasta arvioinnin jälkeen (paneeli pysyy pienenä); kesken oleva teksti pysyy vaikka asu vaihtuu.
   const asu = kohde !== null ? kohde : (nyt && data.oma ? nyt.nimi : null);
+  const tekija = n => (tulokset.find(t => t.nimi === n) || (nyt && nyt.nimi === n ? nyt : {})).tekija;
   osa.palaute.hidden = asu === null;
   if (asu !== null) {
     const muu = !nyt || nyt.nimi !== asu;
-    osa.kenelle.hidden = !muu; osa.kenelle.textContent = muu ? 'Kommentti asulle: ' + asu : '';
-    osa.teksti.setAttribute('aria-label', 'Kommentti asulle ' + asu);
+    osa.kenelle.hidden = !muu; osa.kenelle.textContent = muu ? 'Kommentti asulle: ' + naytaNimi(asu, tekija(asu)) : '';
+    osa.teksti.setAttribute('aria-label', 'Kommentti asulle ' + naytaNimi(asu, tekija(asu)));
     if (kohde === null) { const v = kommentoidut.get(asu) || ''; if (osa.teksti.value !== v) osa.teksti.value = v; }
   } else osa.teksti.value = '';
   osa.kysely.hidden = !nyt;
   osa.nro.textContent = nyt ? 'ASU ' + nyt.nro + ' / ' + nyt.yht : 'NÄYTÖS PÄÄTTYI';
   if (nyt) {
-    osa.nimi.textContent = nyt.nimi;
+    osa.nimi.textContent = naytaNimi(nyt.nimi, nyt.tekija);
     for (const b of napit) b.setAttribute('aria-pressed', String(Number(b.dataset.arvo) === data.oma));
     // Sijoitus ja pisteet näkyvät aina, myös ennen omaa ääntä (kp 22.12. 12:41).
     osa.ka.textContent = data.n ? (data.sija ? '#' + data.sija + '/' + data.sijoja + ' · ' : '') + luku(data.ka) + ' · ' + aania(data.n) : 'ei vielä ääniä';
@@ -304,7 +312,7 @@ const piirra = () => {
   }
   piirraPuku();
   const ed = nyt && data.edellinen;
-  osa.edellinen.textContent = ed ? 'Edellinen: ' + ed.nimi + ' ' + (ed.n ? luku(ed.ka) : '(ei ääniä)') : '';
+  osa.edellinen.textContent = ed ? 'Edellinen: ' + naytaNimi(ed.nimi, ed.tekija) + ' ' + (ed.n ? luku(ed.ka) : '(ei ääniä)') : '';
   osa.omaNappi.hidden = !omaId;
   osa.omaNappi.textContent = omaAuki ? 'Sulje oma asu' : 'Oma asu';
   osa.oma.hidden = !omaAuki;
@@ -338,7 +346,7 @@ const piirraOma = () => {
     osa.omaRivit.dataset.avain = avain;
     osa.omaRivit.replaceChildren(...(omat || []).map(a => {
       const li = document.createElement('li'), nimi = document.createElement('span'), b = document.createElement('button');
-      nimi.textContent = a.nimi; b.type = 'button'; b.className = 'a-nappi'; b.dataset.poista = a.nro; b.textContent = 'Poista';
+      nimi.textContent = naytaNimi(a.nimi); b.type = 'button'; b.className = 'a-nappi'; b.dataset.poista = a.nro; b.textContent = 'Poista';
       li.append(nimi, b); return li;
     }));
   }
@@ -449,7 +457,8 @@ const piirraLista = () => {
     const li = luo('li', ryhma ? '' : ['a-kulta', 'a-hopea', 'a-pronssi'][i] || '');
     const rivi = luo('button', 'a-tulos');
     rivi.type = 'button'; rivi.dataset.asu = t.nimi; rivi.setAttribute('aria-expanded', String(avattu === t.nimi));
-    rivi.append(luo('i', '', ryhma ? '' : (i + 1) + '.'), luo('span', '', t.nimi));
+    rivi.title = naytaNimi(t.nimi, t.tekija);   // pitkä nimi katkeaa rivillä
+    rivi.append(luo('i', '', ryhma ? '' : (i + 1) + '.'), luo('span', '', naytaNimi(t.nimi, t.tekija)));
     for (const [on, kuva, selite] of [[t.nimi === k.kiistelty, '⚡', 'Kiistellyin: mielipiteet hajoavat eniten'], [t.nimi === k.suosittu, '🔥', 'Eniten ääniä']])
       if (on) { const m = luo('em', '', kuva); m.title = selite; m.setAttribute('aria-label', selite); rivi.append(m); }
     rivi.append(luo('b', '', t.n ? luku(t.ka) : '–'), luo('small', '', aania(t.n)));
