@@ -84,6 +84,13 @@
         "huoneet/zombit-jaettu.js"
       ]
     },
+    "1161": {
+      "nimi": "Robon Catwalk (pimeä, studiolamput, bazooka)",
+      "skriptit": [
+        "huoneet/1161.js",
+        "huoneet/1161-bazooka.js"
+      ]
+    },
     "1177": {
       "nimi": "Frostfront (tower defense)",
       "skriptit": [
