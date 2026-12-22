@@ -3,6 +3,7 @@
 //   · 01:23 "noi varjovalaisimet kans valonlähteitä".
 // Irrotettu huoneet/684.js:stä (pimeys + säteinä laskettu valo). Ei zombeja, rataa, lyhtyjä, käsivaloja eikä muuta pelilogiikkaa.
 // Vain tässä clientissä, ei paketteja palvelimelle.
+// @peili  (huonechat-sivun huonekuva, re-lab nitro/mobiili-peili.html, ajaa tämän skriptin samasta osoitteesta kuin peli)
 // Toimii sekä moottorissa (new Function('kupla', koodi)(api)) että Messenger-lisäosana: palauttaa siivousfunktion.
 // Konsolissa: valot1161.pois() · valot1161.paalla(false/true) · valot1161.tummuus = 0.97 · valot1161.valot.spotlight.keila = 7
 //   · valot1161.lahteet (nykyiset valot) · valot1161.piirrot (piirtokerrat) · valot1161.loki
@@ -130,9 +131,9 @@ const valaise = (l, a0, a1, n, r, voima) => {
 
 // Valokaluste itse ei tummu: ellipsi, joka kattaa koko rajauslaatikon (sqrt2) täydellä voimalla ja häipyy sen ulkopuolella.
 // Piirretään verhoon sumennuksen jälkeen, joten sumennus ei syö kalusteen reunoja.
-const hehku = b => { const R = tila.resoluutio, rx = b.width / R * Math.SQRT1_2, ry = b.height / R * Math.SQRT1_2;
+const hehku = b => { const kx = kerroin.x / tila.resoluutio, ky = kerroin.y / tila.resoluutio, rx = b.width * kx * Math.SQRT1_2, ry = b.height * ky * Math.SQRT1_2;
   if (!(rx > 0 && ry > 0)) return;
-  cx.save(); try { cx.translate((b.x + b.width / 2) / R, (b.y + b.height / 2) / R); cx.scale(rx / ry, 1);
+  cx.save(); try { cx.translate((b.x + b.width / 2) * kx, (b.y + b.height / 2) * ky); cx.scale(rx / ry, 1);
   const gr = cx.createRadialGradient(0, 0, 0, 0, 0, ry * 1.35);
   gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1 / 1.35, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
   cx.globalCompositeOperation = 'destination-out'; cx.fillStyle = gr; cx.fillRect(-ry * 1.35, -ry * 1.35, ry * 2.7, ry * 2.7); } finally { cx.restore(); } };
@@ -188,7 +189,7 @@ const piirra = () => {
       if (v.ymparys > 0) valaise(l, 0, Math.PI * 2, tila.sateet, v.ymparys, 1);
       if (v.keila > 0) { const k = v.kulma * Math.PI / 180; valaise(l, kesk - k, kesk + k, Math.round(tila.sateet / 4), v.keila, tila.keilaVoima); }
     }
-    cx.filter = 'blur(' + (tila.pehmeys / R).toFixed(1) + 'px)'; cx.globalCompositeOperation = 'destination-out'; cx.drawImage(valokartta, 0, 0); cx.filter = 'none';
+    cx.filter = 'blur(' + (tila.pehmeys * kerroin.x / R).toFixed(1) + 'px)'; cx.globalCompositeOperation = 'destination-out'; cx.drawImage(valokartta, 0, 0); cx.filter = 'none';
     for (const l of lahteet) if (l.b) hehku(l.b);
     if (!neutraloi) { neutraloi = true; asetaVari({ color: 0xFFFFFF, light: 0xFF, bgOnly: false }); }   // toivuttu virheestä
     virheessa = false; kerros.style.display = '';
