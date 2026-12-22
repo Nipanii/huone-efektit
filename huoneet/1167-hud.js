@@ -109,6 +109,10 @@ const paivita = () => {
   nayta(vihje, !mukana);
   nayta(palkit, mukana);
   if (mukana) { palkki(sydamet, o.kuollut ? 0 : o.hp, 'heart'); palkki(nalat, o.nalka, 'hunger'); }
+  // Myrkky tummankeltaiset sydämet (Poison.wiki rivi 33), Hunger vihertävä nälkäpalkki (Hunger_(effect).wiki); sävyarvot ulkonäköarvoja
+  const V = o.vaikutukset || [];
+  sydanRivi.style.filter = V.includes('myrkky') ? 'hue-rotate(50deg) brightness(.8)' : '';
+  nalkaRivi.style.filter = V.includes('nalka') ? 'hue-rotate(60deg)' : '';
   const maassa = mukana && !!o.kuollut;
   nayta(kuolema, maassa || (mukana && Date.now() < kuoliAsti));
   alaOtsikko.textContent = maassa ? 'You are down. A friend with cooked food can revive you.' : '';
@@ -207,24 +211,27 @@ const liianKaukana = id => {
   const d = (x, y, z) => Math.hypot(x - p.x, y - p.y, z - p.z);
   return Math.min(d(r[2], r[3], r[4]), d(r[5], r[6], r[7])) > KANTAMA;   // askeleen lähtö tai kohde
 };
+const jousiveto = kohde => ({
+  niele: true,
+  alas: () => { veto = Date.now(); },
+  ylos: () => { if (veto === null) return; const ms = Date.now() - veto; veto = null; if (!e._activeRoomWasDragged) mc5.laheta(Object.assign({ laji: 'ammu' }, kohde, { vetoMs: ms })); },
+  peru: () => { veto = null; },
+});
 tarjoaja('mc5-mobi', 10, ev => {
   if (!toimii()) return null;
   const P = window.mc5piirto, m = P && P.mobiPisteessa && P.mobiPisteessa(ev); if (!m) return null;
-  if (kadessa() === 'bow') {
-    return {
-      niele: true,
-      alas: () => { veto = Date.now(); },
-      ylos: () => { if (veto === null) return; const ms = Date.now() - veto; veto = null; if (!e._activeRoomWasDragged) mc5.laheta({ laji: 'ammu', kohde: m.id, vetoMs: ms }); },
-      peru: () => { veto = null; },
-    };
-  }
+  if (kadessa() === 'bow') return jousiveto({ kohde: m.id });
   if (liianKaukana(m.id)) return null;   // klikkaus menee pelille: pelaaja kävelee itse lähemmäs
   return { niele: true, teko: () => mc5.laheta({ laji: 'lyo', kohde: m.id }) };
 });
 
 // eläimet ovat kalusteita (työ 3: ctx.mobit.elain)
 tarjoaja('mc5-elain', 40, ev => {
-  if (!toimii() || kadessa() === 'bow') return null;
+  if (!toimii()) return null;
+  if (kadessa() === 'bow') {   // nuoli lentää: ei kantamarajaa
+    const k = mc5.kalusteet('elain').find(q => mc5.osuu(ev, q.id, 10));
+    return k ? jousiveto({ elain: k.id }) : null;
+  }
   const p = mc5.pelaajat().find(q => q.id === mc5.omaId()); if (!p) return null;
   for (const k of mc5.kalusteet('elain')) {
     if ((k.ruudut || [k]).some(r => Math.hypot(r.x - p.x, r.y - p.y, k.z - p.z) <= KANTAMA) && mc5.osuu(ev, k.id, 10)) return { niele: true, teko: () => mc5.laheta({ laji: 'lyo', elain: k.id }) };   // ei kalustekorttia lyönnin päälle

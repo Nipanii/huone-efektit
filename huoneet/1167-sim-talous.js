@@ -26,6 +26,17 @@
     wooden_pickaxe: { taso: 1, nopeus: 2 }, stone_pickaxe: { taso: 2, nopeus: 4 }, iron_pickaxe: { taso: 3, nopeus: 6 },
     golden_pickaxe: { taso: 1, nopeus: 12 }, diamond_pickaxe: { taso: 4, nopeus: 8 },
   };
+  // Käyttökerrat (Java). Durability.wiki rivit 188-196 ja Sword.wiki taulukko: puu 59, kivi 131, rauta 250, kulta 32, timantti 1561
+  //   (Stone_Sword.wiki infoboksi sanoo 130; käytössä 131). Bow.wiki rivi 15: 384. Fishing_Rod.wiki rivi 7: 64.
+  const KESTO = {
+    wooden_pickaxe: 59, stone_pickaxe: 131, iron_pickaxe: 250, golden_pickaxe: 32, diamond_pickaxe: 1561,
+    wooden_sword: 59, stone_sword: 131, iron_sword: 250, golden_sword: 32, diamond_sword: 1561, bow: 384, fishing_rod: 64,
+  };
+  // Palikan rikkominen: hakku 1 käyttö, miekka 2 (Durability.wiki rivit 118-119 ja 137-139).
+  const palikkaKulutus = t => (/_pickaxe$/.test(t || '') ? 1 : /_sword$/.test(t || '') ? 2 : 0);
+  // Asetetun palikan poiminta. Uuni: Hardness_values.lua 'furnace' 3,5 ja Furnace.wiki rivi 22 (vain hakulla itse takaisin).
+  //   Työpöytä: Hardness_values.lua 'crafting table' 2,5 ja Crafting_Table.wiki rivi 16 (käsinkin; kirves nopeuttaisi, pelissä ei ole).
+  const ASETETUT = { furnace: { taso: 1, hakku: true, kovuus: 3.5 }, crafting_table: { taso: 0, hakku: false, kovuus: 2.5 } };
   const YKSITTAIN = new Set(['wooden_pickaxe', 'stone_pickaxe', 'iron_pickaxe', 'golden_pickaxe', 'diamond_pickaxe', 'wooden_sword', 'stone_sword', 'iron_sword', 'golden_sword', 'diamond_sword',
     'bow', 'fishing_rod', 'leather_boots', 'water_bottle', 'enchanted_book', 'saddle']);   // Inventory.wiki rivi 14: kestävyyttä käyttävät eivät pinoudu; muut esinesivujen mukaan
   const pino = t => (YKSITTAIN.has(t) ? 1 : PINO);
@@ -50,16 +61,18 @@
   const resepti = (id, n, aineet, poyta) => ({ id, ulos: id, n, aineet, poyta });
   const RESEPTIT = [
     resepti('oak_planks', 4, { oak_log: 1 }, false), resepti('stick', 4, { oak_planks: 2 }, false), resepti('crafting_table', 1, { oak_planks: 4 }, false),
-    resepti('torch', 4, { coal: 1, stick: 1 }, false), resepti('furnace', 1, { cobblestone: 8 }, true), resepti('bow', 1, { stick: 3, string: 3 }, true),
+    resepti('torch', 4, { coal: 1, stick: 1 }, false),
+    { id: 'torch_charcoal', ulos: 'torch', n: 4, aineet: { charcoal: 1, stick: 1 }, poyta: false },   // Charcoal.wiki rivi 9: soihtuun kuten hiili
+    resepti('furnace', 1, { cobblestone: 8 }, true), resepti('bow', 1, { stick: 3, string: 3 }, true),
     resepti('fishing_rod', 1, { stick: 3, string: 2 }, true),
   ];
   for (const [aine, etu] of [['oak_planks', 'wooden'], ['cobblestone', 'stone'], ['iron_ingot', 'iron'], ['gold_ingot', 'golden'], ['diamond', 'diamond']]) {
     RESEPTIT.push(resepti(etu + '_pickaxe', 1, { [aine]: 3, stick: 2 }, true), resepti(etu + '_sword', 1, { [aine]: 2, stick: 1 }, true));
   }
 
-  const SULATUS = { raw_iron: 'iron_ingot', raw_gold: 'gold_ingot', raw_porkchop: 'cooked_porkchop', raw_beef: 'cooked_beef', raw_mutton: 'cooked_mutton', raw_chicken: 'cooked_chicken', raw_cod: 'cooked_cod', raw_salmon: 'cooked_salmon' };   // Smelting.wiki
+  const SULATUS = { raw_iron: 'iron_ingot', raw_gold: 'gold_ingot', raw_porkchop: 'cooked_porkchop', raw_beef: 'cooked_beef', raw_mutton: 'cooked_mutton', raw_chicken: 'cooked_chicken', raw_cod: 'cooked_cod', raw_salmon: 'cooked_salmon', oak_log: 'charcoal' };   // Smelting.wiki (tukki -> puuhiili: rivit 298-301)
   // Polttoaineet: montako esinettä yksi riittää sulattamaan.
-  const POLTTO = { coal: 8 /* Coal.wiki rivi 42 */, oak_planks: 1.5 /* Planks.wiki rivi 142 */, oak_log: 1.5 /* Log.wiki rivi 343 */, crafting_table: 1.5 /* Crafting_Table.wiki rivi 53 */, stick: 0.5 /* Stick.wiki rivi 53 */ };
+  const POLTTO = { coal: 8 /* Coal.wiki rivi 42 */, charcoal: 8 /* Charcoal.wiki, Fuel: 8 esinettä */, oak_planks: 1.5 /* Planks.wiki rivi 142 */, oak_log: 1.5 /* Log.wiki rivi 343 */, crafting_table: 1.5 /* Crafting_Table.wiki rivi 53 */, stick: 0.5 /* Stick.wiki rivi 53 */ };
 
   const ruoka = (nalka, kyllaisyys) => ({ nalka, kyllaisyys });   // Food.wiki: Food hunger values ja Food saturation values -taulukot
   const RUUAT = {
@@ -67,6 +80,11 @@
     cooked_cod: ruoka(5, 6), bread: ruoka(5, 6), apple: ruoka(4, 2.4), rotten_flesh: ruoka(4, 0.8), raw_beef: ruoka(3, 1.8), raw_porkchop: ruoka(3, 1.8),
     raw_chicken: ruoka(2, 1.2), raw_mutton: ruoka(2, 1.2), raw_cod: ruoka(2, 0.4), raw_salmon: ruoka(2, 0.4), pufferfish: ruoka(1, 0.2), tropical_fish: ruoka(1, 0.2),
   };
+  // Sivuvaikutukset: p = todennäköisyys. Hunger_(effect).wiki "Causes"-taulukko; Pufferfish_(item).wiki rivit 12-14 (Nausea on pelkkä näkymäefekti, ei tehty).
+  const VAIKUTUKSET = {};
+  VAIKUTUKSET.rotten_flesh = { p: 0.8, nalka: { taso: 1, ms: 30000 } };
+  VAIKUTUKSET.raw_chicken = { p: 0.3, nalka: { taso: 1, ms: 30000 } };
+  VAIKUTUKSET.pufferfish = { p: 1, nalka: { taso: 3, ms: 15000 }, myrkky: { taso: 2, ms: 60000 } };
 
   // Fishing.wiki "Default catch possibilities in Java Edition": luokan paino ja luokan sisäiset painot.
   const roska = (p, n = 1) => ({ p, n });
@@ -76,7 +94,7 @@
     aarre: { paino: 5, tavarat: { bow: 1, enchanted_book: 1, fishing_rod: 1, name_tag: 1, nautilus_shell: 1, saddle: 1 } },   // kukin 1/6
   };
 
-  MC5SIM.talous = { RESEPTIT, SULATUS, POLTTO, RUUAT, SAALIS, TYOKALUT, PINO: pino, PIKAPALKKI, PAIKKOJA };
+  MC5SIM.talous = { RESEPTIT, SULATUS, POLTTO, RUUAT, SAALIS, TYOKALUT, KESTO, VAIKUTUKSET, PINO: pino, PIKAPALKKI, PAIKKOJA };
 
   const kopio = o => JSON.parse(JSON.stringify(o));
   const painotettu = (lista, rnd) => { let r = rnd() * lista.reduce((s, [, p]) => s + p, 0); for (const [k, p] of lista) { r -= p; if (r < 0) return k; } return lista[lista.length - 1][0]; };
@@ -115,6 +133,13 @@
       ota: (id, tavara, n = 1) => { const ok = otaRepusta(reppu(id).p, tavara, n); if (ok) ctx.merkitse(); return ok; },
       maara: (id, tavara) => maaraRepussa(lue(id).p, tavara),
       kasi,
+      // Kädessä olevan työkalun kuluminen; paikan kenttä kulunut = käytetyt kerrat (puuttuu = uusi, myös vanhassa tallenteessa). Loppuun kulunut katoaa.
+      kuluta: (id, n = 1) => {
+        const q = reppu(id), s = q.p[q.v]; if (!s || !KESTO[s.t] || !(n > 0)) return;
+        s.kulunut = (s.kulunut || 0) + n;
+        if (s.kulunut >= KESTO[s.t]) q.p[q.v] = null;
+        ctx.merkitse();
+      },
       // Mobien ja eläinten saalis suoraan tappajalle (orkku 22.12.). Paikkaa (x, y, z) ei käytetä: maahan putoavia tavaroita ei ole.
       pudota: (x, y, z, tavara, n = 1, tappaja = null) => { if (tappaja != null) saa(tappaja, tavara, n); },
       piilotetut: () => [...louhitut],
@@ -178,6 +203,13 @@
     const uuniKohde = id => asetetut.find(a => a.tavara === 'furnace' && a.id === id) || kaluste(['uuni'], id);
     const uuniOma = u => ({ sisaan: u.sisaan, polttoaine: u.polttoaine, tulos: u.tulos,
       loppuu: u.palo > 0 ? u.kello + u.palo : null, valmis: u.palo > 0 && sulaa(u) ? u.kello + SULATUS_MS - u.edistyma : null });
+
+    // ---- asetetun työpöydän ja uunin poiminta: palikka itse (jos työkalu riittää) ja uunin sisältö suoraan reppuun (maahan putoavia ei ole)
+    const poiminnanTavarat = (a, itse) => {
+      const u = uunit.get(a.id); if (u) edista(u, ctx.nyt);
+      return (itse ? [{ t: a.tavara, n: 1 }] : []).concat(u ? [u.sisaan, u.polttoaine, u.tulos].filter(Boolean) : []);
+    };
+    const mahtuu = (id, tavarat) => { const paikat = kopio(lue(id).p); return tavarat.every(q => lisaaReppuun(paikat, q.t, q.n) === q.n); };
 
     // ---- keskeneräiset teot
     const lopetaLouhinta = id => { const l = louhinnat.get(id); if (!l) return; louhinnat.delete(id); ctx.tapahtuma({ e: 'halkeama', id, kaluste: l.kaluste, vaihe: null }); };
@@ -244,8 +276,9 @@
       }),
       louhi: teko((p, t) => {
         if (t.loppu) { lopetaLouhinta(p.id); return; }
-        const k = kaluste(['malmi', 'kivi', 'puu'], t.kaluste);
-        const b = k && (k.laji === 'puu' ? PUU : k.laji === 'kivi' ? MUKULAKIVI : MALMIT[k.typeId]);
+        const a = asetetut.find(q => q.id === t.kaluste);
+        const k = a || kaluste(['malmi', 'kivi', 'puu'], t.kaluste);
+        const b = a ? ASETETUT[a.tavara] : k && (k.laji === 'puu' ? PUU : k.laji === 'kivi' ? MUKULAKIVI : MALMIT[k.typeId]);
         if (!b) return 'tuntematon_kohde';
         if (louhitut.has(k.id)) return 'louhittu';
         if (!vieressa(p, k)) return 'ei_vieressa';
@@ -253,8 +286,9 @@
         const tyokalu = TYOKALUT[kasi(p.id)];
         const saaliin = b.taso === 0 || !!(tyokalu && tyokalu.taso >= b.taso);
         const nopeus = saaliin && b.hakku && tyokalu ? tyokalu.nopeus : 1;
+        if (a && !mahtuu(p.id, poiminnanTavarat(a, saaliin))) return 'reppu_taynna';
         // Breaking.wiki: kovuus * 1,5 (sopiva työkalu) tai * 5, jaettuna työkalun nopeudella
-        louhinnat.set(p.id, { kaluste: k.id, k, b, kasi: kasi(p.id), saaliin, hakulla: !!tyokalu, alku: ctx.nyt, kesto: b.kovuus * (saaliin ? 1.5 : 5) / nopeus * 1000, vaihe: -1 });
+        louhinnat.set(p.id, { kaluste: k.id, k, a, b, kasi: kasi(p.id), saaliin, hakulla: !!tyokalu, alku: ctx.nyt, kesto: b.kovuus * (saaliin ? 1.5 : 5) / nopeus * 1000, vaihe: -1 });
       }),
       soihtu: teko((p, t) => {
         if (!ctx.maailma) return 'tuntematon_kohde';
@@ -313,7 +347,7 @@
       onki: teko((p, t) => {
         if (t.veda) {
           const k = kohot.get(p.id); if (!k) return 'ei_kohoa';
-          if (k.vaihe === 'nykays' && ctx.nyt <= k.asti) nosta(p.id, k);
+          if (k.vaihe === 'nykays' && ctx.nyt <= k.asti) { api.kuluta(p.id, 1); nosta(p.id, k); }   // Fishing.wiki rivit 481-482
           poistaKoho(p.id); return;
         }
         const h = t.heita; if (!h || !Number.isInteger(h.x) || !Number.isInteger(h.y)) return 'virhe_parametri';
@@ -329,7 +363,7 @@
 
     const jatkaLouhintaa = (id, l) => {
       const p = ctx.pelaajat.get(id);
-      if (!p || !p.yhteys || !elossa(id) || !vieressa(p, l.k) || kasi(id) !== l.kasi || louhitut.has(l.kaluste)) return lopetaLouhinta(id);
+      if (!p || !p.yhteys || !elossa(id) || !vieressa(p, l.k) || kasi(id) !== l.kasi || louhitut.has(l.kaluste) || (l.a && !asetetut.includes(l.a))) return lopetaLouhinta(id);
       const osa = (ctx.nyt - l.alku) / l.kesto;
       if (osa < 1) {   // Breaking.wiki: 10 halkeamavaihetta (0..9)
         const vaihe = Math.floor(osa * 10);
@@ -337,6 +371,17 @@
         return;
       }
       lopetaLouhinta(id);
+      if (l.a) {
+        const tavarat = poiminnanTavarat(l.a, l.saaliin);
+        if (!mahtuu(id, tavarat)) { for (const q of tavarat) ctx.yksityinen(id, { e: 'taynna', tavara: q.t, n: q.n }); return; }   // mitään ei katoa: palikka jää paikalleen
+        asetetut.splice(asetetut.indexOf(l.a), 1); uunit.delete(l.a.id);
+        api.kuluta(id, palikkaKulutus(l.kasi));   // ennen saaliin lisäystä: kulutus osuu kädessä olleeseen
+        for (const q of tavarat) saa(id, q.t, q.n);
+        if (ctx.pelaaja && ctx.pelaaja.uuvuta) ctx.pelaaja.uuvuta(id, 'louhinta');
+        ctx.tapahtuma({ e: 'louhittu', id, kaluste: l.kaluste, piiloon: true });
+        ctx.merkitse(); return;
+      }
+      api.kuluta(id, palikkaKulutus(l.kasi));
       if (l.saaliin) {
         const [a, b] = l.b.kasin && !l.hakulla ? [l.b.kasin, l.b.kasin] : l.b.n;
         saa(id, l.b.tavara, a + Math.floor(ctx.rnd() * (b - a + 1)));
@@ -364,6 +409,7 @@
           const q = reppu(id); vahenna(q.p, q.v);
           const r = RUUAT[s.tavara];
           if (ctx.pelaaja && ctx.pelaaja.ruoki) ctx.pelaaja.ruoki(id, r.nalka, r.kyllaisyys);
+          const v = VAIKUTUKSET[s.tavara]; if (v && ctx.pelaaja && ctx.pelaaja.vaikuta && ctx.rnd() < v.p) ctx.pelaaja.vaikuta(id, v);
           ctx.tapahtuma({ e: 'syo', id }); ctx.yksityinen(id, { e: 'syoty', tavara: s.tavara }); ctx.merkitse();
         }
         for (const [id, k] of [...kohot]) {
