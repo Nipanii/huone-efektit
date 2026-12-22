@@ -3,8 +3,8 @@
 //   Kaikki taajuudet, kestot ja voimakkuudet ovat ulkonäköarvoja.
 'use strict';
 const AVAIN = 'kupla.1167.mykka';
+const alusta = () => {
 const mc5 = window.mc5;
-if (!mc5) return () => {};
 if (window.mc5aanet) window.mc5aanet.pois();
 
 // [laji, taajuus alussa, taajuus lopussa, kesto s, voimakkuus, viive s]; laji 'kohina' = suodatettu kohina (taajuus = suotimen rajataajuus)
@@ -149,3 +149,12 @@ const api = window.mc5aanet = {
 };
 if (mc5.siivous) mc5.siivous(pois);
 return pois;
+};
+// ---- osarekisteri: ydin käynnistää osan uudelleen aina, kun uusi ydin syntyy (moottori päivittää vain muuttuneen tiedoston)
+const osat = window.mc5Osat = window.mc5Osat || {};
+let pura = null;
+const pysayta = () => { const f = pura; pura = null; if (f) f(); };
+const kaynnista = () => { pysayta(); pura = alusta(); };
+osat.aanet = kaynnista;
+if (window.mc5) kaynnista();
+return () => { if (osat.aanet === kaynnista) delete osat.aanet; pysayta(); if (window.mc5Osat === osat && !Object.keys(osat).length) delete window.mc5Osat; };

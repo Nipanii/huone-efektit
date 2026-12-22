@@ -7,8 +7,7 @@
 const HUONE = 1167;
 const e = window.NitroDevTools && window.NitroDevTools.roomEngine;
 const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && kupla.roomId()) || (e && e.activeRoomId));
-if (!e || huone !== HUONE || !window.mc5) return () => {};
-const mc5 = window.mc5;
+if (!e || huone !== HUONE) return () => {};
 
 const RUOAT = ['cooked_porkchop', 'cooked_mutton', 'cooked_chicken', 'cooked_cod', 'cooked_salmon', 'cooked_beef'];   // suunnitelma kohta 0
 const KANTAMA = 3;            // Melee_attack.wiki rivi 283 (sama kuin 1167-sim-pelaaja.js)
@@ -17,6 +16,8 @@ const KUOLEMA_MS = 1800;      // ulkonäköarvo: "YOU DIED" näkyvissä heti nou
 const PUNA = 0xff5050;        // ulkonäköarvo (v4 valahdys)
 const LEVEYS = 'min(364px, calc(100vw - 8px))';   // ulkonäköarvo: Minecraftin hotbar 182 px x 2
 
+const alusta = () => {
+const mc5 = window.mc5;
 let suljettu = false;
 const siivoukset = [], ajastimet = new Set();
 const myohemmin = (fn, ms) => { const a = setTimeout(() => { ajastimet.delete(a); if (!suljettu) fn(); }, ms); ajastimet.add(a); };
@@ -74,6 +75,27 @@ const palkki = (lista, arvo, nimi) => {
   lista.forEach((c, i) => piirra(c, nimi + (v >= 2 * i + 2 ? '_full' : v === 2 * i + 1 ? '_half' : '_empty')));
 };
 
+// ---- paikka: hotellin alapalkin (DarkUI .hud-rail, .hud-social, chat-kenttä, huonekortti) päälle ei mennä. Vain kun suorakulmiot
+//   leikkaavat oletuspaikassa, palkki nousee esteen yläpuolelle. Päivittyy resize-tapahtumassa ja 250 ms 'kehys'-välein (chat ja palkit
+//   voivat ilmestyä ilman koon muutosta).
+const ESTEET = '.hud-rail:not(.is-rail):not(.is-hidden), .hud-social, .nitro-chat-input-shell, .hud-room-card:not(.is-hidden)';
+const POHJA = 64, VALI = 4;   // 64 = v4 tavararivi (ylempänä), 4 = ulkonäköarvo: rako esteen yläpuolella
+let pohja = POHJA;
+const asemoi = () => {
+  const r = ala.getBoundingClientRect(); if (!(r.height > 0)) return;
+  const H = window.innerHeight, esteet = [...document.querySelectorAll(ESTEET)].map(d => d.getBoundingClientRect()).filter(q => q.width > 0 && q.height > 0 && q.left < r.right && q.right > r.left);
+  let b = POHJA;
+  for (;;) {   // jokainen kierros nousee yhden esteen yli, joten kierroksia on enintään esteiden verran
+    const osuvat = esteet.filter(q => q.top < H - b && q.bottom > H - b - r.height);
+    if (!osuvat.length) break;
+    b = H - Math.min(...osuvat.map(q => q.top)) + VALI;
+  }
+  if (b === pohja) return;
+  pohja = b; ala.style.bottom = b + 'px';
+  const s = mc5.ui() && mc5.ui().style; if (s && s.setProperty) s.setProperty('--mc5-nousu', (b - POHJA) + 'px');   // repun viestit ja napit nousevat mukana
+};
+kuuntele('resize', asemoi);
+
 // ---- tila
 const oma = () => mc5.oma() || {};
 const kaatuneet = () => new Set(((mc5.tila() || {}).elama || []).filter(q => q[3]).map(q => q[0]));
@@ -96,6 +118,7 @@ const paivita = () => {
     const teksti = 'MORNING\nNights survived: ' + t.n + '\n' + (t.kaadot.length ? t.kaadot.map(([, nimi, n]) => nimi + ': ' + n).join('\n') : 'No zombies killed');   // v4 taulunTeksti
     if (taulu.textContent !== teksti) taulu.textContent = teksti;
   }
+  asemoi();
 };
 
 // ---- asennot: kuollut makaa omassa näkymässä kaikilla (v4 kuolemaTick)
@@ -141,7 +164,7 @@ const tapahtuma = q => {
   const h = e.objectEventHandler;
   if (h && typeof h.sendWalkUpdate === 'function') {
     const alku = h.sendWalkUpdate;
-    const kaare = function (...a) { return oma().kuollut ? undefined : alku.apply(this, a); };
+    const kaare = function (...a) { return !suljettu && oma().kuollut ? undefined : alku.apply(this, a); };
     h.sendWalkUpdate = kaare;
     siivoukset.push(() => { if (h.sendWalkUpdate === kaare) h.sendWalkUpdate = alku; });
   }
@@ -200,9 +223,11 @@ for (const n of ['oma', 'tila', 'muutos']) siivoukset.push(mc5.on(n, paivita));
 siivoukset.push(mc5.on('tapahtuma', tapahtuma));
 siivoukset.push(mc5.on('kehys', () => { asennot(); paivita(); }));
 paivita(); asennot();
+mc5.emit('hud', hud);   // reppu siirtää paikkansa uuteen pikapalkkiin
 
-return () => {
+const pois = () => {
   if (suljettu) return;
+  mc5.emit('hud', null);
   suljettu = true;
   for (const a of ajastimet) clearTimeout(a);
   ajastimet.clear();
@@ -213,3 +238,14 @@ return () => {
   juuri.remove();
   if (window.mc5hud === hud) delete window.mc5hud;
 };
+if (mc5.siivous) mc5.siivous(pois);
+return pois;
+};
+// ---- osarekisteri: ydin käynnistää osan uudelleen aina, kun uusi ydin syntyy (moottori päivittää vain muuttuneen tiedoston)
+const osat = window.mc5Osat = window.mc5Osat || {};
+let pura = null;
+const pysayta = () => { const f = pura; pura = null; if (f) f(); };
+const kaynnista = () => { pysayta(); pura = alusta(); };
+osat.hud = kaynnista;
+if (window.mc5) kaynnista();
+return () => { if (osat.hud === kaynnista) delete osat.hud; pysayta(); if (window.mc5Osat === osat && !Object.keys(osat).length) delete window.mc5Osat; };
