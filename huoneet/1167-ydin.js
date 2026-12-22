@@ -604,10 +604,27 @@ const suojaaValinta = () => {
 };
 on('oma', suojaaValinta);
 
+// ---- selaimen lisäosat pois pelin syötteiden päältä (22.12.: rulla laski hahmon maan sisään eikä peli saanut sitä, nuolet teleporttasivat).
+//   Kun pelaaja on liittynyt tai 3D on auki, lisäosan oma kytkin käännetään pois; sen jälkeen (myös purettaessa) palautetaan aiempi arvo.
+//   Lisäosa voi latautua vasta pelin aikana (kehys huomaa sen) tai puuttua. Jos käyttäjä kääntää kytkimen itse takaisin, sitä ei yliajeta.
+const LISAOSAKYTKIMET = [['__kuplaNuoliliike', 'paalla'], ['__kt', 'teleportMode']];   // nuoliliike: rulla, nuolet, PageUp/Down · superkyvyt: nuolet teleporttina
+const sammutetut = new Map();   // lisäosan olio -> [kytkin, aiempi arvo]
+const palautaLisaosat = () => { for (const [o, [k, v]] of sammutetut) { try { if (o[k] === false) o[k] = v; } catch (x) {} } sammutetut.clear(); };
+const syotePelille = () => {
+  if (suljettu || !(omaTila.liittynyt || (window.mc3d && window.mc3d.nakyma))) { if (sammutetut.size) palautaLisaosat(); return; }
+  for (const [nimi, k] of LISAOSAKYTKIMET) {
+    const o = window[nimi]; if (!o || sammutetut.has(o)) continue;
+    sammutetut.set(o, [k, o[k]]); o[k] = false;
+  }
+};
+on('oma', syotePelille);
+on('3d', syotePelille);
+
 // ---- kehys: sijainti, vaihe ja 'kehys'-tapahtuma muille moduuleille
 const kehys = () => {
   karttaTick();
   suojaaValinta();
+  syotePelille();
   if (yhteysTila === 'yksin' && !yksin && (omaTila.liittynyt || jonossa)) aloitaYksin();
   sijaintiTick();
   const v = vaihe();
@@ -622,6 +639,7 @@ const pois = () => {
   if (suljettu) return;
   suljettu = true;
   palautaValinnat();
+  palautaLisaosat();
   for (const f of siivoukset.splice(0).reverse()) { try { f(); } catch (x) {} }
   for (const a of ajastimet) { clearInterval(a); clearTimeout(a); }
   for (const a of tyot.values()) clearTimeout(a);
