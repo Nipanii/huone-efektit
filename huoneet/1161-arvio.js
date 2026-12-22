@@ -7,7 +7,8 @@
 // Toimii moottorissa (new Function('kupla', koodi)(api)): palauttaa siivousfunktion. Konsolissa: arvio1161.pois()
 
 const HUONE = 1161, PALVELIN = 'https://49-12-45-218.sslip.io/arvio/1161';
-const MALLI = 'Klankku';          // näytöksen mannekiini, jonka pää näytetään paneelissa
+const MALLI = 'Klankku';          // näytöksen mannekiini, jonka hahmo näytetään paneelissa
+const ASKEL_MS = 1000;            // ulkoasu: hahmo pyörii hitaasti, yksi kahdeksasta suunnasta kerrallaan (Res 22.12. 12:27)
 const CHAT = 'darkui-chat-input';   // hotellin chattikentän id (client DarkUI ChatInputView.tsx:928, sama työpöydällä ja puhelimella)
 const UUSINTA_MS = 3000;          // Chromen EventSourcen oma oletusväli; tarvitaan vain kun selain luovuttaa (ei-200-vastaus, esim. palvelin alhaalla)
 const VALI = 8;                   // ulkoasu: paneelin rako reunoihin ja alapalkkiin, px
@@ -21,6 +22,7 @@ if (!e || huone !== HUONE) { console.warn('arvio1161: toimii vain huoneessa ' + 
 const omaId = e._sessionDataManager && e._sessionDataManager.userId;
 
 let paalla = true, suljettu = false, ohitettu = null, listaAuki = false, data = null, tulokset = [], virta = null, uusinta = 0, raf = 0, haku = 0, arvioitu = null, syoty = null;
+let figure = '', suunta = 2, askelAika = 0;
 let avattu = null, jarjestys = null;   // top-listan auki oleva rivi ja sen aikana lukittu järjestys
 
 const tyyli = document.createElement('style');
@@ -39,16 +41,18 @@ tyyli.textContent = `
 #arvio1161 .a-kysymys b{flex:1;font-size:calc(15px*var(--a-koko));color:#6ff0a6}
 #arvio1161 .a-ohita{display:flex;align-items:center;gap:calc(6px*var(--a-koko));padding:calc(4px*var(--a-koko)) calc(8px*var(--a-koko));background:rgba(95,174,130,.2);font-size:calc(11px*var(--a-koko));font-weight:700;color:#8fc9a8}
 #arvio1161 .a-näppäin{display:inline-block;box-sizing:border-box;min-width:calc(24px*var(--a-koko));height:calc(26px*var(--a-koko));line-height:calc(22px*var(--a-koko));text-align:center;border:calc(2px*var(--a-koko)) solid #63bd8c;border-radius:calc(5px*var(--a-koko));color:#a5f0c6;font-weight:700}
-#arvio1161 .a-asu{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:calc(10px*var(--a-koko));align-items:center;margin-top:calc(6px*var(--a-koko))}
-#arvio1161 .a-pää{grid-column:1;grid-row:1/span 2;width:calc(54px*var(--a-koko));height:calc(62px*var(--a-koko));object-fit:contain;image-rendering:pixelated}
+#arvio1161 .a-asu{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:calc(8px*var(--a-koko));align-items:center;margin-top:calc(6px*var(--a-koko))}
+#arvio1161 .a-hahmo{grid-column:1;grid-row:1/span 3;align-self:stretch;position:relative;width:calc(60px*var(--a-koko))}
+#arvio1161 .a-hahmo img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;object-position:center bottom}
 #arvio1161 .a-oikea{display:contents}
-#arvio1161 .a-nimi,#arvio1161 .a-asteikko{grid-column:2}
+#arvio1161 .a-nimi,#arvio1161 .a-asteikko,#arvio1161 .a-rivi{grid-column:2}
 #arvio1161 .a-nimi{font-size:calc(21px*var(--a-koko));line-height:1.2;overflow-wrap:anywhere}
 #arvio1161 .a-asteikko{display:flex;align-items:center;gap:calc(6px*var(--a-koko));margin-top:calc(6px*var(--a-koko));font-size:calc(10px*var(--a-koko));font-weight:700;color:#5fae82}
 #arvio1161 .a-arvo{width:calc(30px*var(--a-koko));height:calc(32px*var(--a-koko));line-height:calc(28px*var(--a-koko));font-size:calc(15px*var(--a-koko))}
 #arvio1161 .a-arvo:hover{background:rgba(99,189,140,.25)}
 #arvio1161 .a-arvo[aria-pressed="true"]{background:#8ff5bd;border-color:#8ff5bd;color:#10281f}
-#arvio1161 .a-rivi{margin-top:calc(6px*var(--a-koko));color:#a5f0c6}
+#arvio1161 .a-rivi{margin-top:calc(6px*var(--a-koko));min-height:1.3em;color:#a5f0c6}
+#arvio1161 .a-rivi[hidden]{display:block!important;visibility:hidden}   /* paikka varattu, ettei paneeli hypi ja hahmolla on korkeutta */
 #arvio1161 .a-ala{display:flex;align-items:center;gap:calc(8px*var(--a-koko));margin-top:calc(6px*var(--a-koko));font-size:calc(12px*var(--a-koko));color:#9db8ad}
 #arvio1161 .a-ala span{flex:1;min-width:0}
 #arvio1161 .a-nappi{padding:calc(3px*var(--a-koko)) calc(9px*var(--a-koko));border:1px solid #4d8a6c;border-radius:calc(4px*var(--a-koko));color:#a5f0c6;font-size:calc(12px*var(--a-koko))}
@@ -73,7 +77,9 @@ tyyli.textContent = `
 @media (pointer:coarse){
 #arvio1161 .a-näppäin{min-width:24px;height:26px;line-height:22px;font-size:13px}
 #arvio1161 .a-arvo{width:30px;height:32px;line-height:28px;font-size:15px}
-#arvio1161 .a-asteikko{grid-column:1/-1;justify-content:center}
+#arvio1161 .a-asteikko{flex-wrap:wrap;width:calc(150px + 24px*var(--a-koko))}   /* viisi nappia ja niiden välit; selitteet omalle rivilleen */
+#arvio1161 .a-selite{order:1;flex:1 1 40%}
+#arvio1161 .a-selite:last-child{text-align:right}
 #arvio1161 .a-tulos{height:32px}
 #arvio1161 ol{max-height:320px}
 }
@@ -87,12 +93,12 @@ juuri.innerHTML = `
 <div class="a-ylä"><b>CATWALK-ARVIO</b><span data-o="nro"></span><button type="button" class="a-x" data-o="x" title="Sulje tältä huonekäynniltä">×</button></div>
 <div data-o="kysely">
   <div class="a-kysymys"><b>Miten hyvä asu tämä on?</b><button type="button" class="a-ohita" data-o="ohita" title="Ohita tämä asu"><span class="a-näppäin">0</span>OHITA</button></div>
-  <div class="a-asu"><img class="a-pää" data-o="paa" alt="" hidden>
+  <div class="a-asu"><div class="a-hahmo" data-o="hahmo" hidden></div>
     <div class="a-oikea"><div class="a-nimi" data-o="nimi"></div>
-      <div class="a-asteikko">KAMALA${[1, 2, 3, 4, 5].map(n => `<button type="button" class="a-näppäin a-arvo" data-arvo="${n}" aria-pressed="false">${n}</button>`).join('')}UPEA</div>
+      <div class="a-asteikko"><span class="a-selite">KAMALA</span>${[1, 2, 3, 4, 5].map(n => `<button type="button" class="a-näppäin a-arvo" data-arvo="${n}" aria-pressed="false">${n}</button>`).join('')}<span class="a-selite">UPEA</span></div>
+      <div class="a-rivi" data-o="ka"></div>
     </div>
   </div>
-  <div class="a-rivi" data-o="ka"></div>
 </div>
 <div class="a-ala"><span data-o="edellinen"></span><button type="button" class="a-nappi" data-o="listaNappi">Top-lista</button></div>
 <div class="a-huomio" data-o="huomio" hidden></div>
@@ -106,14 +112,33 @@ const luku = x => x.toFixed(1).replace('.', ',');
 const aania = n => n + (n === 1 ? ' ääni' : ' ääntä');
 const huomio = t => { osa.huomio.textContent = t; osa.huomio.hidden = !t; };
 
-const paa = () => {
-  let kuva = '';
-  try { const s = e._roomSessionManager.getSession(HUONE); const u = s.userDataManager.getRoomUserListSnapshot().find(x => x.name === MALLI);
-    if (u && u.figure) kuva = '/avatarimage?headonly=1&direction=2&head_direction=2&size=m&figure=' + encodeURIComponent(u.figure); } catch (x) {}
-  if (!kuva) { osa.paa.hidden = true; return; }
-  if (osa.paa.getAttribute('src') !== kuva) { osa.paa.hidden = false; osa.paa.setAttribute('src', kuva); }
+// Koko hahmo kaikista kahdeksasta suunnasta (Res 22.12. 12:08 "koko figure", 12:27). Kuvat ovat päällekkäin valmiiksi ladattuina,
+// joten pyöriminen ei välky. Asun vaihtuessa vanhat kuvat poistetaan heti.
+const vahemmanLiiketta = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+const naytaSuunta = () => { [...osa.hahmo.children].forEach((k, i) => { k.style.visibility = i === suunta ? '' : 'hidden'; }); };
+const paivitaHahmo = () => {
+  let f = '';
+  try { const s = e._roomSessionManager.getSession(HUONE); const u = s.userDataManager.getRoomUserListSnapshot().find(x => x.name === MALLI); f = (u && u.figure) || ''; } catch (x) {}
+  if (f === figure) return;
+  figure = f; suunta = 2;
+  osa.hahmo.hidden = !f;
+  osa.hahmo.replaceChildren(...(f ? [0, 1, 2, 3, 4, 5, 6, 7].map(d => {
+    const k = document.createElement('img');
+    k.alt = ''; k.onload = () => { k.dataset.valmis = '1'; };
+    k.src = '/avatarimage?size=m&direction=' + d + '&head_direction=' + d + '&figure=' + encodeURIComponent(f);
+    return k;
+  }) : []));
+  naytaSuunta();
 };
-osa.paa.onerror = () => { osa.paa.hidden = true; };
+const pyorita = t => {
+  if (t - askelAika < ASKEL_MS) return;
+  askelAika = t;
+  if (document.hidden || (vahemmanLiiketta && vahemmanLiiketta.matches)) return;
+  for (let i = 1; i < 8; i++) {   // seuraava jo latautunut suunta
+    const k = osa.hahmo.children[(suunta + i) % 8];
+    if (k && k.dataset.valmis) { suunta = (suunta + i) % 8; return naytaSuunta(); }
+  }
+};
 
 const piirra = () => {
   if (!paalla) return;
@@ -128,7 +153,7 @@ const piirra = () => {
     for (const b of napit) b.setAttribute('aria-pressed', String(Number(b.dataset.arvo) === data.oma));
     const aanesti = !!data.oma && data.n > 0;
     osa.ka.hidden = !aanesti; osa.ka.textContent = aanesti ? 'keskiarvo ' + luku(data.ka) + ' · ' + aania(data.n) : '';
-    paa();
+    paivitaHahmo();
   }
   const ed = nyt && data.edellinen;
   osa.edellinen.textContent = ed ? 'Edellinen: ' + ed.nimi + ' ' + (ed.n ? luku(ed.ka) : '(ei ääniä)') : '';
@@ -265,10 +290,11 @@ const nappain = ev => {
 window.addEventListener('keydown', nappain, true);
 
 // Paikka: vasen alakulma alapalkin ja chat-kentän yläpuolella; jos työkalupalkki on vasempana pystypalkkina, sen viereen.
-const sijoita = () => {
+const sijoita = t => {
   if (!paalla) return;
   raf = requestAnimationFrame(sijoita);
-  if (juuri.style.display === 'none') return;
+  if (juuri.style.display === 'none') return;   // piilossa ei myöskään pyöritetä
+  if (data && data.nyt) { paivitaHahmo(); pyorita(t); }   // asu voi vaihtua vasta virran viestin jälkeen
   const W = window.innerWidth, H = window.innerHeight;
   const laatikko = s => [...document.querySelectorAll(s)].map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
   let vasen = VALI, ala = VALI;
