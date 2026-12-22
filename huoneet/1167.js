@@ -143,7 +143,8 @@ const palaa = () => { const v = vaihe(); return (v.nimi === 'dawn' || v.nimi ===
 const synkka = () => (window.zombit && window.zombit.synkka ? window.zombit.synkka() : null);
 const synk = () => window.zombit && window.zombit._synk;
 // Päättäjä = se jonka simulaatio on voimassa (johtaja, tai yksin ilman kanavaa). Juuri liittynyt ei päätä ennen kuin moottori on kuunnellut (valmisMs).
-const paattaja = () => { const s = synk(), r = synkka(); return !!(s && r) && !s.seuraa() && (r.kanava === 'ei' || !!r.valmis); };
+// Katkossa (oma kaiku hiljaa yli moottorin hiljaisuusMs) simulaatio on paikallinen, joten päätös on oma.
+const paattaja = () => { const s = synk(), r = synkka(); return !!(s && r) && !s.seuraa() && (r.kanava === 'ei' || !!r.valmis || r.kaikuIkaMs > (Number(window.zombit.asetus.synkka.hiljaisuusMs) || 10000)); };
 
 // ---- kalusteet: kaikki luetaan huoneesta luokkanimellä
 const ruudutKalusteelle = o => {
