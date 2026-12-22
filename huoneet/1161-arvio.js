@@ -234,9 +234,11 @@ const tyhjennaHahmo = () => { figure = ''; osa.hahmo.replaceChildren(); };
 const osat = f => String(f || '').split('.').filter(x => x && !/^q[0-9A-Za-z]{10,}-0$/.test(x));   // .q...-0 on tiedonsiirtokehys
 const pari = () => { const v = data && data.nyt && data.nyt.versiot; return v && v.ihminen && v.robo && v.ihminen !== v.robo ? v : null; };
 const kelpaa = v => { const kaikki = new Set([...osat(v.ihminen), ...osat(v.robo)]); return !!aito && osat(aito).every(o => kaikki.has(o)); };
-// Lavahahmo vain tällä ruudulla (window.puku1161). null = oikea asu takaisin. Kutsutaan vain kun valinta muuttuu.
+// Feikkihahmo (1161-naytos.js) näyttää näytöksen, kun Klankku ei ole huoneessa: null = ei käytössä.
+const feikki = () => { if (kayttajat().some(x => x.name === MALLI)) return null; try { return (window.naytos1161 && window.naytos1161.asu()) || null; } catch (x) { return null; } };
+// Lavahahmo vain tällä ruudulla (feikki: window.naytos1161, Klankku: window.puku1161). null = oikea asu takaisin. Kutsutaan vain kun valinta muuttuu.
 const naytaLavalla = (fig, sp) => {
-  const p = window.puku1161;
+  const p = fig === null && lavalla ? lavalla.p : feikki() ? window.naytos1161 : window.puku1161;
   if (!p) { lavalla = null; return; }
   if (lavalla === null ? fig === null : lavalla.p === p && lavalla.fig === fig) return;
   lavalla = fig === null ? null : { p, fig };
@@ -250,9 +252,10 @@ const piirraVersiot = () => {
   for (const b of osa.versiot.children) b.setAttribute('aria-pressed', String(b.dataset.versio === nakyva));
 };
 const paivitaHahmo = () => {
-  const u = kayttajat().find(x => x.name === MALLI);
-  aito = (u && u.figure) || '';
+  const u = kayttajat().find(x => x.name === MALLI), f0 = u ? null : feikki();
+  aito = (u ? u.figure : f0 && f0.oletus) || '';
   if (u) { mallinIndeksi = u.roomIndex; sukupuoli = u.sex || 'M'; }
+  else if (f0) { mallinIndeksi = f0.id; sukupuoli = f0.sukupuoli; }
   const v = versio && pari();
   const valittu = v && kelpaa(v) ? v[versio] : null;
   if (valittu) sukupuoli = data.nyt.sukupuoli || sukupuoli;
@@ -362,7 +365,9 @@ const omaPyynto = async (teko, nro) => {
   omaViesti = ''; piirra();
   let viesti;
   try {
-    const r = await fetch(OSOITTEET[osoite] + '/oma', { method: 'POST', signal: oma.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, teko, nro }) });
+    // Lisäykseen oma asu, sukupuoli ja nimi mukaan: kun näytöskone ei ole yhteydessä, palvelin tallentaa ne itse.
+    const s = e._sessionDataManager || {}, omaAsu = teko === 'lisää' ? { figure: s.figure, sp: s.gender, nimi: s.userName } : {};
+    const r = await fetch(OSOITTEET[osoite] + '/oma', { method: 'POST', signal: oma.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, teko, nro, ...omaAsu }) });
     if (r.status === 503) viesti = 'Näytös ei ole nyt käynnissä.';
     else if (!r.ok) throw new Error('HTTP ' + r.status);
     else {
