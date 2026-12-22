@@ -161,6 +161,7 @@ const rulla = ev => {
   valitse((((valittu() + n) % PIKAPALKKI) + PIKAPALKKI) % PIKAPALKKI);
 };
 rivi.addEventListener('wheel', rulla, { passive: false });
+siivoukset.push(mc5.on('rulla3d', rulla));   // 3D:n silmätilassa sama rulla koko näkymässä (1167-3d-nakyma.js)
 
 // ---- reppu-ikkuna
 const ikkunaPohja = (nimi, otsikko) => {

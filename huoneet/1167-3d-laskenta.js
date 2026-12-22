@@ -28,6 +28,7 @@ const valitseKuva = (d, onko) => {
 // Säde vokseliruudukon läpi (DDA). o, d maailman koordinaateissa, koko = [X, Y, Z] maailman akseleilla, kiintea(x, y, z) maailman soluille.
 //   Palauttaa { solu: [x, y, z], normaali: [..], t } tai null. Lattia (y = 0) osuu, jos sen alla ei ole muuta.
 const sade = (o, d, koko, kiintea, maxT = Infinity) => {
+  if (!koko.every(Number.isFinite)) return null;   // äärettömästä ruudukosta säde ei koskaan poistu
   // säde alkaa ruudukon ulkopuolelta: siirry ensin sen reunalle
   let t0 = 0, t1 = maxT, sisaan = -1;
   for (let a = 0; a < 3; a++) {
@@ -50,7 +51,8 @@ const sade = (o, d, koko, kiintea, maxT = Infinity) => {
   for (;;) {
     if (kiintea(s[0], s[1], s[2])) return { solu: s.slice(), normaali: normaali(), t };
     akseli = seur[0] < seur[1] ? (seur[0] < seur[2] ? 0 : 2) : (seur[1] < seur[2] ? 1 : 2);
-    t = seur[akseli]; if (t > t1) break;
+    // NaN tai ääretön (nollakokoisen kankaan säde, nollavektori): muuten silmukka ei päätyisi, koska mikään ei liiku
+    t = seur[akseli]; if (!(t <= t1 && t < Infinity)) break;
     s[akseli] += askel[akseli]; seur[akseli] += vali[akseli];
     if (s[akseli] < 0 || s[akseli] >= koko[akseli]) break;
   }
@@ -77,6 +79,7 @@ const askelSuunta = (kulma, eteen, sivuun) => {
 const NOUSU = 1.1;
 const suoraanKohde = (x, y, z, dx, dy, avoin) => {
   let q = null;
+  if (!Number.isFinite(x + y + dx + dy) || !(dx || dy)) return null;   // askel [0, 0] ei etene (askelSuunta antaa sen, kun kulma on NaN)
   for (;;) {
     const i = x + dx, j = y + dy, k = avoin(i, j);
     if (k === null || k - z > NOUSU) break;
@@ -134,8 +137,9 @@ const taytot = palikat => {
     const k = p.x + ',' + p.y, a = alin.get(k); if (!a || p.z < a.z) alin.set(k, p);
   }
   let pohja = null, n = 0; for (const [z, m] of vedet) if (m > n) { pohja = z; n = m; }
-  const ulos = []; if (pohja === null) return ulos;
+  const ulos = []; if (!Number.isFinite(pohja)) return ulos;
   for (const p of alin.values()) {
+    if (!Number.isFinite(p.z)) continue;
     if (!eiTayta(p)) for (let z = pohja; z < p.z; z++) ulos.push({ x: p.x, y: p.y, z, lahde: p });
     else if (p.z > pohja) ulos.push({ x: p.x, y: p.y, z: pohja, lahde: p, pinta: true });   // latvus jää, maanpinta sen alle
   }
@@ -153,6 +157,31 @@ const laji = nimi => {
   return 'levy';
 };
 
-const api = { maailmaan, ilmansuunta, kuvanSuunta, sade, klikRuutu, askelSuunta, suoraanKohde, kameranKierto, valitseKuva, tahkoMuunnos, kuutionTahkot, pakkaaja, muutokset, taytot, laji, NOUSU };
+// Laatikoista koottu 3D-malli kalusteelle, jonka hotellin kuvat eivät riitä (uusi malli = uusi rivi MALLIT-tauluun).
+//   Osa: [u0, u1, v0, v1, h0, h1, väri]; u = leveys ja v = pituus ruutuina kalusteen alakulmasta (v = 0 päädyssä, jossa tyyny), h = korkeus
+//   kalusteen pohjasta. korkeus = makuupinta. Värien nimet luetaan kalusteen omasta kuvasta (3d-nakyma mallivarit).
+const MALLIT = {
+  // sänky 1x3, mitat hotellin 2D-kuvan pikseleistä (119x85, ruutu 64 px, korkeusyksikkö 32 px, 22.12.)
+  bed_budget_one: { korkeus: 0.87, osat: [
+    ...[[0, 0.22], [0.83, 0.22], [0, 2.63], [0.83, 2.63]].map(([u, v]) => [u, u + 0.17, v, v + 0.17, 0, 0.33, 'valkoinen']),   // jalat
+    [0, 1, 0.22, 2.8, 0.33, 0.56, 'valkoinen'],          // runko
+    [0.04, 0.96, 0.26, 0.81, 0.56, 0.84, 'valkoinen'],   // patja päädyssä
+    [0.04, 0.96, 0.81, 1.16, 0.56, 0.87, 'valkoinen'],   // raita
+    [0.04, 0.96, 1.16, 2.75, 0.56, 0.87, 'peitto'],
+    [0.1, 0.9, 0.3, 0.79, 0.84, 1, 'peitto'],            // tyyny (hotellin kuvassa peiton värinen)
+    [0.2, 0.8, 0.36, 0.73, 1, 1.07, 'peitto'],
+  ] },
+};
+const malli = nimi => MALLIT[String(nimi || '').split('*')[0]] || null;
+// Mallin osat maailman laatikoiksi { a: [x, y ylös, z], b, vari }. r = kaluste (x, y, z, d asteina, sx ja sy huoneen suunnassa).
+//   d 0: tyyny pienen y:n päässä, 90: pienen x:n, 180: suuren y:n, 270: suuren x:n.
+const mallinLaatikot = (m, r) => m.osat.map(([u0, u1, v0, v1, h0, h1, vari]) => {
+  const s = (Math.round(r.d / 90) % 4 + 4) % 4;
+  const [x0, x1] = s === 0 ? [u0, u1] : s === 1 ? [v0, v1] : s === 2 ? [r.sx - u1, r.sx - u0] : [r.sx - v1, r.sx - v0];
+  const [y0, y1] = s === 0 ? [v0, v1] : s === 1 ? [u0, u1] : s === 2 ? [r.sy - v1, r.sy - v0] : [r.sy - u1, r.sy - u0];
+  return { a: [r.x + x0, r.z + h0, r.y + y0], b: [r.x + x1, r.z + h1, r.y + y1], vari };
+});
+
+const api = { malli, mallinLaatikot, maailmaan, ilmansuunta, kuvanSuunta, sade, klikRuutu, askelSuunta, suoraanKohde, kameranKierto, valitseKuva, tahkoMuunnos, kuutionTahkot, pakkaaja, muutokset, taytot, laji, NOUSU };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 return api;

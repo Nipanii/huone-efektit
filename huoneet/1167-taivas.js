@@ -136,7 +136,7 @@ const piirraLiukuma = (c, yla, ala) => {
 const tahtiKuva = (W, H) => kanvasKuva(W, H, g => {   // aina samat tähdet: kiinteä siemen
   let s = 1167; const r = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
   const n = Math.round(W * H / ASETUS.tahtiaNeliossa), koko = Math.max(1, Math.round(Math.min(W, H) / 450));
-  for (let i = 0; i < n; i++) { const x = Math.floor(r() * W), y = Math.floor(r() * H), k = r(), a = 0.35 + 0.65 * r();
+  for (let i = 0; i < (Number.isFinite(n) ? n : 0); i++) { const x = Math.floor(r() * W), y = Math.floor(r() * H), k = r(), a = 0.35 + 0.65 * r();
     ruutu(g, x, y, k > 0.93 ? koko * 2 : koko, k > 0.93 ? koko * 2 : koko, 'rgba(255,255,255,' + a.toFixed(2) + ')'); }
 });
 
@@ -410,6 +410,9 @@ const piirraPilvet = () => {
   const maailma = (u, v) => [((u - bx) * K.by - (v - by) * K.bx) / det, ((v - by) * K.ax - (u - bx) * K.ay) / det];
   const nurkat = [maailma(vx0, vy0), maailma(vx1, vy0), maailma(vx0, vy1), maailma(vx1, vy1)];
   const X0 = Math.min(...nurkat.map(n => n[0])), X1 = Math.max(...nurkat.map(n => n[0])), Y0 = Math.min(...nurkat.map(n => n[1])), Y1 = Math.max(...nurkat.map(n => n[1]));
+  // Surkastunut projektio (determinantti 0 tai lähes 0) antaisi äärettömän tai tähtitieteellisen maailma-alueen ja alla oleva silmukka ei päättyisi:
+  //   pilvikentän toiston (P x P palikkaa) pitää olla ruudulla joka suunnassa vähintään pikselin korkuinen.
+  if (!(Math.abs(det) * P * ds >= Math.max(Math.hypot(K.ax, K.ay), Math.hypot(K.bx, K.by))) || ![X0, X1, Y0, Y1].every(Number.isFinite)) { tilasto.pilvet = 'projektio surkastunut'; return; }
   const vari = pilvenVari(q), alpha = PILVET.alpha * (PILVET.yoAlpha + (1 - PILVET.yoAlpha) * valoOsuus(q));
   let n = 0;
   for (const m of pilvi.muodot) {
@@ -515,8 +518,9 @@ const kalusteTiedot = o => {
   let sx = (m && m.getValue('furniture_size_x')) || 1, sy = (m && m.getValue('furniture_size_y')) || 1;
   if (Math.round(suunta / 45) % 4 === 2) [sx, sy] = [sy, sx];
   const sz = (m && m.getValue('furniture_size_z')) || 0;
-  return { nimi, x: Math.round(L.x), y: Math.round(L.y), z: Math.floor(L.z + 0.01), sx: Math.max(1, Math.round(sx)), sy: Math.max(1, Math.round(sy)),
-    korkeus: Math.max(1, Math.round(sz)), taso: lahteenTaso(nimi), aine: VALO.vesi.test(nimi) ? 2 : VALO.kiintea.test(nimi) ? 1 : 0 };
+  const ruutuja = v => (Number.isFinite(+v) ? Math.max(1, Math.round(+v)) : 1);   // ääretön koko pyörittäisi täyttösilmukkaa ikuisesti
+  return { nimi, x: Math.round(L.x), y: Math.round(L.y), z: Math.floor(L.z + 0.01), sx: ruutuja(sx), sy: ruutuja(sy),
+    korkeus: ruutuja(sz), taso: lahteenTaso(nimi), aine: VALO.vesi.test(nimi) ? 2 : VALO.kiintea.test(nimi) ? 1 : 0 };
 };
 const geomAvain = t => [t.nimi, t.x, t.y, t.z, t.sx, t.sy, t.korkeus].join();
 
