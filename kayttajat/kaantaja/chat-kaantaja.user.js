@@ -1,0 +1,231 @@
+// ==UserScript==
+// @name         Kupla chat translator (fi -> en)
+// @namespace    https://re-lab.local/kupla
+// @match        https://kupla.cc/*
+// @run-at       document-idle
+// @grant        none
+// @version      1.0.0
+// @description  :translate toggles translating Finnish room chat to English, locally in your own browser (Chrome Translator API). Nothing is sent to the server.
+// @author       re-lab
+// ==/UserScript==
+// Pyynto 22.12.2026 02:37-02:41: "translates all finnish messages to english" · "keep same as now" ·
+//   "let's add :translate command that toggles it on/off" · ei omaa pysyvaa UI:ta ("turns sloppy easily").
+// Vain fi -> en, Chromen oma laitteella ajettava Translator + LanguageDetector. Ei verkkokutsuja, ei paketteja, ei tallennusta
+// (vain on/off localStoragessa; kaannokset muistissa sivun ajan).
+(() => {
+  'use strict';
+  const VERSIO = '1.0.0';
+  const AVAIN = 'kupla-chat-translator';
+  const KENTTA = 'input.nitro-chat-input-control';
+  const KIELET = { sourceLanguage: 'fi', targetLanguage: 'en' };
+  const ALUE = '.nitro-chat-widget, .nitro-chat-pulldown';
+  // vain pelaajan teksti: ei "GIF hidden" -rivia eika -nappia
+  const TEKSTIT = 'span.message:not([role="status"]), .chat-reply-quote-text';
+  // Tunnistin ei lue lyhyita puhekielen riveja suomeksi (mitattu Chrome 159, 22.12.2026: "moi" ar, "joo" hi, "ei oo" nl,
+  // "res tuu tänne" fr, "sa oot paras" en). Jarjestys: 1) yksikin listan sana = suomea, 2) tunnistin: fi = suomea, en = ei,
+  // 3) muu arvaus + a/o-umlaut = suomea. Ei varmuusrajaa. Listalla ei ole sanoja jotka ovat myos englantia (on, no, me, sit, sun).
+  const SANAT = new Set(('moi moikka moro hei heippa terve joo jep jees ei kiitos kiitti kiva ihan sitten nyt kyl kyllä mitä ' +
+    'mita mitäs miks miksi missä missa mihin kuka koska miten millon paljon vaan vai ja että etta jos kun ' +
+    'niin noin mä sä mun mulla sulla mulle sulle minä sinä minun sinun hän han tää toi tän ton tässä tos ' +
+    'tossa oon oot onko onks ootko ootte oli ollaan tuu tuun tuutko tule mee meen menee mennään haluu ' +
+    'haluun haluutko haluatko voi voin voitko voiko saa saanko annatko anna ostan myyn vaihdan huone ' +
+    'huoneeseen kaveri hyvä hyva huono tosi vielä viela taas aina koskaan kanssa kaa nähään öitä huomenta ' +
+    'iltaa anteeksi sori jaksa tiiä tiedä emt eiku eikö mut mutta siis nii juuh okei juu odota kerro ' +
+    'anteeks lopeta ihana ootas kauan lisää lisaa tänne tanne').split(' '));
+
+  try { if (window.__kuplaChatKaantaja) window.__kuplaChatKaantaja.pois(); } catch (e) { console.warn('[translator]', e); }
+
+  let paalla = false, sukupolvi = 0, kaantaja = null, tunnistin = null, ilmoitus = null, ajastin = 0, ruutu = 0, poissa = false;
+  const solmut = new WeakMap();        // tekstisolmu -> { alku, kaannos }
+  const kaannokset = new Map();        // lahdeteksti -> kaannos tai Promise
+  const suomiko = new Map();           // koko viesti -> boolean tai Promise
+
+  const tallenna = v => { try { localStorage.setItem(AVAIN, v); } catch (e) {} };
+  const haluttu = () => { try { return localStorage.getItem(AVAIN) === 'on'; } catch (e) { return false; } };
+
+  // Ohimeneva ilmoitus chat-kentan ylapuolella (sama tapa kuin komennot.user.js:n ja kayttajaskriptit.js:n ilmoitus).
+  const ilmoita = (teksti, ms) => {
+    clearTimeout(ajastin);
+    if (!ilmoitus || !ilmoitus.isConnected) {
+      ilmoitus = document.createElement('div');
+      ilmoitus.id = 'kupla-translator-toast';
+      const r = document.querySelector(KENTTA)?.getBoundingClientRect();
+      ilmoitus.style.cssText = 'position:fixed;z-index:99999;padding:4px 10px;border-radius:6px;background:rgba(20,20,30,.9);color:#fff;font:12px sans-serif;pointer-events:none;'
+        + (r && r.width ? 'left:' + Math.round(r.left) + 'px;bottom:' + Math.round(innerHeight - r.top + 14) + 'px' : 'left:50%;bottom:64px;transform:translateX(-50%)');
+      document.body.appendChild(ilmoitus);
+    }
+    ilmoitus.textContent = teksti;
+    if (ms) ajastin = setTimeout(() => ilmoitus?.remove(), ms);
+  };
+
+  // muistiin vain onnistunut tulos; virhe poistaa rivin, joten seuraava kerta yrittaa uudestaan
+  const muistista = (kartta, avain, tee) => {
+    let v = kartta.get(avain);
+    if (v === undefined) {
+      v = tee().then(x => { kartta.set(avain, x); return x; }, e => { kartta.delete(avain); throw e; });
+      kartta.set(avain, v);
+    }
+    return v;
+  };
+
+  const onSuomea = teksti => {
+    const sanat = teksti.toLowerCase().match(/\p{L}+/gu);
+    if (!sanat) return false;
+    if (sanat.some(s => SANAT.has(s))) return true;
+    return muistista(suomiko, teksti, () => tunnistin.detect(teksti).then(r => {
+      const kieli = r[0]?.detectedLanguage;
+      return kieli === 'fi' || (kieli !== 'en' && /[äö]/i.test(teksti));
+    }));
+  };
+
+  // Kuplan korkeus muuttui historiassa: clientin pulldown asettelee uudelleen kun siella latautuu kuva
+  // (ChatHistoryPulldownView.tsx:905-937). Live-kuplat hoitaa clientin oma ResizeObserver.
+  const asetteleHistoria = () => {
+    if (ruutu) return;
+    ruutu = requestAnimationFrame(() => {
+      ruutu = 0;
+      const pohja = document.querySelector('.chat-pulldown-canvas'); if (!pohja) return;
+      const kuva = document.createElement('img'); kuva.style.display = 'none';
+      pohja.appendChild(kuva); kuva.dispatchEvent(new Event('load')); kuva.remove();
+    });
+  };
+
+  // Vain tekstisolmut vaihtuvat: emojikuvat, linkit ja @-maininnat jaavat paikalleen.
+  const tekstisolmut = el => {
+    const tulos = [], kavelija = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n; (n = kavelija.nextNode());) if (!n.parentElement.closest('a') && /\p{L}/u.test(n.nodeValue)) tulos.push(n);
+    return tulos;
+  };
+  const lahde = n => { const s = solmut.get(n); return s && s.kaannos === n.nodeValue ? s.alku : n.nodeValue; };
+
+  const runko = t => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const vaihda = (el, n, alku, kaannos) => {
+    if (n.nodeValue !== alku) return;
+    const valmis = alku.match(/^\s*/)[0] + kaannos.trim() + alku.match(/\s*$/)[0];
+    if (runko(valmis) === runko(alku)) return;   // vain isot kirjaimet tai valimerkit muuttuivat: rivi jatetaan rauhaan
+    if (!el.hasAttribute('data-kk-tr')) {
+      el.setAttribute('data-kk-tr', el.hasAttribute('title') ? 'title' : '');
+      if (el.hasAttribute('title')) el.setAttribute('data-kk-title', el.getAttribute('title'));
+      el.setAttribute('title', el.textContent);
+    }
+    solmut.set(n, { alku, kaannos: valmis });
+    n.nodeValue = valmis;
+    if (el.closest('.nitro-chat-pulldown')) asetteleHistoria();
+  };
+
+  const kasittele = el => {
+    if (!paalla) return;
+    const lista = tekstisolmut(el);
+    const uudet = lista.filter(n => solmut.get(n)?.kaannos !== n.nodeValue);
+    if (!uudet.length) return;
+    // React kirjoitti sisallon uudestaan: vihje otetaan uudesta alkuperaisesta
+    if (uudet.length === lista.length && el.hasAttribute('data-kk-tr')) palautaVihje(el);
+    const koko = lista.map(lahde).join(' ').trim();
+    const oma = sukupolvi, jatka = () => paalla && oma === sukupolvi;
+    const kaanna = () => {
+      for (const n of uudet) {
+        const alku = n.nodeValue, avain = alku.trim();
+        const t = muistista(kaannokset, avain, () => kaantaja.translate(avain));
+        if (typeof t === 'string') vaihda(el, n, alku, t);
+        else t.then(x => { if (jatka()) vaihda(el, n, alku, x); }, e => console.warn('[translator] translate', e));
+      }
+    };
+    const fi = onSuomea(koko);
+    if (fi === true) kaanna();
+    else if (fi !== false) fi.then(x => { if (x && jatka()) kaanna(); }, e => console.warn('[translator] detect', e));
+  };
+
+  const kuplat = kupla => { if (kupla.closest(ALUE)) kupla.querySelectorAll(TEKSTIT).forEach(kasittele); };
+
+  // Vain lapsimuutokset: omat muutokset (nodeValue, title) eivat herata havainnoijaa, joten silmukkaa ei synny.
+  const havainnoija = new MutationObserver(muutokset => {
+    const loydot = new Set();
+    for (const m of muutokset) {
+      const k = m.target.closest?.('.bubble-container');
+      if (k) { loydot.add(k); continue; }
+      for (const n of m.addedNodes) {
+        if (n.nodeType !== 1) continue;
+        if (n.matches('.bubble-container')) loydot.add(n);
+        else n.querySelectorAll('.bubble-container').forEach(x => loydot.add(x));
+      }
+    }
+    loydot.forEach(kuplat);
+  });
+
+  function palautaVihje(el) {
+    if (el.getAttribute('data-kk-tr') === 'title') el.setAttribute('title', el.getAttribute('data-kk-title'));
+    else el.removeAttribute('title');
+    el.removeAttribute('data-kk-tr'); el.removeAttribute('data-kk-title');
+  }
+
+  const sammuta = () => {
+    paalla = false; sukupolvi++;
+    havainnoija.disconnect();
+    let historia = false;
+    for (const el of document.querySelectorAll('[data-kk-tr]')) {
+      for (const n of tekstisolmut(el)) n.nodeValue = lahde(n);
+      palautaVihje(el);
+      if (el.closest('.nitro-chat-pulldown')) historia = true;
+    }
+    if (historia) asetteleHistoria();
+  };
+
+  // Kutsuttava suoraan nappainpainalluksesta: ensimmainen create() lataa mallin ja vaatii kayttajan eleen.
+  const kaynnista = hiljaa => {
+    if (!('Translator' in self) || !('LanguageDetector' in self)) { ilmoita('Translator: Needs desktop Chrome', 7000); return; }
+    paalla = true; const oma = ++sukupolvi;
+    const seuranta = nimi => m => m.addEventListener('downloadprogress', e => {
+      if (!hiljaa && paalla && oma === sukupolvi && e.loaded < 1) ilmoita('Translator: downloading ' + nimi + ' ' + Math.round(e.loaded * 100) + '%');
+    });
+    if (!hiljaa) ilmoita('Translator: starting...');
+    const k = kaantaja || LUO(() => Translator.create({ ...KIELET, monitor: seuranta('translation model') }));
+    const t = tunnistin || LUO(() => LanguageDetector.create({ monitor: seuranta('language detector') }));
+    Promise.all([k, t]).then(([a, b]) => {
+      kaantaja = a; tunnistin = b;
+      if (poissa || !paalla || oma !== sukupolvi) return;
+      havainnoija.observe(document.body, { childList: true, subtree: true });
+      document.querySelectorAll('.bubble-container').forEach(kuplat);
+      if (!hiljaa) ilmoita('Translator ON (Finnish to English). :translate turns it off', 3000);
+    }, e => {
+      if (oma !== sukupolvi) return;
+      paalla = false;
+      console.warn('[translator]', e);
+      if (!hiljaa) ilmoita('Translator failed: ' + (e?.message || e), 7000);
+    });
+  };
+  function LUO(tee) { try { return tee(); } catch (e) { return Promise.reject(e); } }
+
+  // Enter kaapataan window-capturessa ennen clientia (ChatInputView.tsx:840 kuuntelee documentia), rivi ei lahde palvelimelle.
+  const kuule = ev => {
+    if (ev.key !== 'Enter' || ev.isComposing) return;
+    const el = ev.target;
+    if (!(el instanceof HTMLInputElement) || !el.matches(KENTTA) || el.value.trim().toLowerCase() !== ':translate') return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if (ev.repeat) return;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    if (paalla) { sammuta(); tallenna('off'); ilmoita('Translator OFF', 3000); }
+    else { tallenna('on'); kaynnista(false); }
+  };
+  addEventListener('keydown', kuule, true);
+
+  window.__kuplaChatKaantaja = {
+    versio: VERSIO,
+    pois() {
+      poissa = true;
+      removeEventListener('keydown', kuule, true);
+      sammuta();
+      cancelAnimationFrame(ruutu); ruutu = 0;
+      clearTimeout(ajastin); ilmoitus?.remove();
+      try { kaantaja?.destroy(); tunnistin?.destroy(); } catch (e) {}
+      delete window.__kuplaChatKaantaja;
+    },
+  };
+
+  // Muistettu "on": kaynnistyy itse vain jos mallit ovat jo koneella (muuten tarvitaan uusi :translate).
+  if (haluttu() && 'Translator' in self && 'LanguageDetector' in self) {
+    Promise.all([Translator.availability(KIELET), LanguageDetector.availability()]).then(([a, b]) => {
+      if (!poissa && !paalla && haluttu() && a === 'available' && b === 'available') kaynnista(true);
+    }, e => console.warn('[translator]', e));
+  }
+})();

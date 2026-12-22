@@ -115,6 +115,19 @@
           "globaali": "__kuplaReplyTabi"
         }
       ]
+    },
+    {
+      "nimi": "chat-kaantaja",
+      "kayttajat": [
+        555,
+        282
+      ],
+      "skriptit": [
+        {
+          "polku": "kayttajat/kaantaja/chat-kaantaja.user.js",
+          "globaali": "__kuplaChatKaantaja"
+        }
+      ]
     }
   ]
 }
