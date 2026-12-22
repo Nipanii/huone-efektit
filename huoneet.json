@@ -109,7 +109,8 @@
         "huoneet/1167-hud.js",
         "huoneet/1167-kamera.js",
         "huoneet/1167-kevennys.js",
-        "huoneet/1167-reppu.js"
+        "huoneet/1167-reppu.js",
+        "huoneet/1167-3d.js"
       ]
     },
     "1177": {
