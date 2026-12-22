@@ -86,6 +86,11 @@ tyyli.textContent = `
 #arvio1161 .a-tulos em{font-style:normal;font-size:calc(12px*var(--a-koko))}
 #arvio1161 .a-ryhma{margin-top:calc(6px*var(--a-koko));font-size:calc(11px*var(--a-koko));font-weight:700;color:#5fae82}
 #arvio1161 .a-muokkaa{display:flex;justify-content:center;gap:calc(6px*var(--a-koko));padding:calc(4px*var(--a-koko)) 0}
+/* Ruksi pienentää paneelin napiksi, josta sen saa takaisin (kp 22.12. 14:48 "ei oo tapaa saada sitä ikkunaa takas et voi äänestää"). */
+#arvio1161.a-pieni{padding:0}
+#arvio1161.a-pieni>:not(.a-auki),#arvio1161:not(.a-pieni)>.a-auki{display:none!important}
+#arvio1161 .a-auki{padding:calc(8px*var(--a-koko)) calc(14px*var(--a-koko));font-size:calc(15px*var(--a-koko));font-weight:700;color:#6ff0a6}
+#arvio1161 .a-auki:hover{background:rgba(99,189,140,.25)}
 /* Kosketusnäytöllä numeronapit pysyvät täysikokoisina (sormi), ja asteikko saa koko paneelin leveyden. */
 @media (pointer:coarse){
 #arvio1161 .a-näppäin{min-width:24px;height:26px;line-height:22px;font-size:13px}
@@ -94,6 +99,7 @@ tyyli.textContent = `
 #arvio1161 .a-selite{order:1;flex:1 1 40%}
 #arvio1161 .a-selite:last-child{text-align:right}
 #arvio1161 .a-tulos{height:32px}
+#arvio1161 .a-auki{padding:9px 16px;font-size:15px}
 #arvio1161 input{font-size:16px}   /* pienempi fontti zoomaa sivun iOS:ssä kenttään mentäessä */
 #arvio1161 input::placeholder{font-size:12px}
 #arvio1161 ol{max-height:320px}
@@ -105,7 +111,7 @@ const juuri = document.createElement('div');
 juuri.id = 'arvio1161';
 juuri.style.display = 'none';
 juuri.innerHTML = `
-<div class="a-ylä"><b>CATWALK-ARVIO</b><span data-o="nro"></span><button type="button" class="a-x" data-o="x" title="Sulje tältä huonekäynniltä">×</button></div>
+<div class="a-ylä"><b>CATWALK-ARVIO</b><span data-o="nro"></span><button type="button" class="a-x" data-o="x" title="Pienennä napiksi">×</button></div>
 <div class="a-virhe" data-o="virhe" hidden><p>Arviointi ei saa yhteyttä palvelimeen. Mainoksenesto tai selaimen suojaus voi estää osoitteen ${new URL(OSOITTEET[0]).host}.</p>
   <div><button type="button" class="a-nappi" data-o="salli">Salli tästä</button><button type="button" class="a-nappi" data-o="uudestaan">Kokeile uudestaan</button></div></div>
 <div data-o="kysely">
@@ -122,7 +128,8 @@ juuri.innerHTML = `
 <div class="a-kiitos" data-o="kiitos" hidden>Kiitos!</div>
 <div class="a-ala" data-o="ala"><span data-o="edellinen"></span><button type="button" class="a-nappi" data-o="listaNappi">Top-lista</button></div>
 <div class="a-huomio" data-o="huomio" hidden></div>
-<div data-o="lista" hidden><div class="a-otsikko" data-o="listaOtsikko"></div><ol data-o="rivit"></ol></div>`;
+<div data-o="lista" hidden><div class="a-otsikko" data-o="listaOtsikko"></div><ol data-o="rivit"></ol></div>
+<button type="button" class="a-auki" data-o="auki" title="Avaa arviointi"></button>`;
 const osa = {};
 for (const el of juuri.querySelectorAll('[data-o]')) osa[el.dataset.o] = el;
 const napit = [...juuri.querySelectorAll('[data-arvo]')];
@@ -184,9 +191,11 @@ const pyorita = () => {
 const piirra = () => {
   if (!paalla) return;
   const nyt = data && data.nyt;
-  const nakyy = !suljettu && (yhteysvirhe || (!!data && (nyt ? ohitettu !== nyt.nimi : tulokset.length > 0 || kohde !== null)));
+  const nakyy = yhteysvirhe || (!!data && (nyt ? ohitettu !== nyt.nimi : tulokset.length > 0 || kohde !== null));
   juuri.style.display = nakyy ? '' : 'none';
-  if (!nakyy) return;
+  juuri.classList.toggle('a-pieni', suljettu);
+  osa.auki.textContent = nyt || yhteysvirhe ? 'Arvioi asu' : 'Top-lista';
+  if (!nakyy || suljettu) return;
   osa.virhe.hidden = !yhteysvirhe;
   if (yhteysvirhe) { for (const k of ['kysely', 'ala', 'lista', 'huomio', 'palaute', 'kiitos']) osa[k].hidden = true; osa.nro.textContent = ''; return; }
   osa.ala.hidden = false;
@@ -300,7 +309,7 @@ const ota = uusi => {
 };
 
 const yhdista = () => {
-  if (!paalla || suljettu) return;
+  if (!paalla) return;
   const oma = virta = new EventSource(OSOITTEET[osoite] + '/virta' + (omaId ? '?id=' + omaId : ''));
   oma.onmessage = ev => { if (oma !== virta) return; let d; try { d = JSON.parse(ev.data); } catch (x) { return; } toimi = true; yhteysvirhe = false; huomio(''); ota(d); };
   oma.onerror = () => {
@@ -354,7 +363,11 @@ for (const laji of ['keydown', 'keypress', 'keyup']) osa.teksti.addEventListener
 });
 
 const ohita = () => { if (data && data.nyt) { ohitettu = data.nyt.nimi; piirra(); } };
-const sulje = () => { suljettu = true; clearTimeout(uusinta); if (virta) virta.close(); tyhjennaHahmo(); piirra(); };
+const lopetaYhteys = () => { clearTimeout(uusinta); if (virta) virta.close(); };
+const alustaYhteys = () => { lopetaYhteys(); osoite = 0; yhdista(); };
+// Pienennettynä virta pysyy auki, joten avattu paneeli näyttää heti lavalla olevan asun. Jos yhteyttä ei saatu, yritetään taas vasta avattaessa.
+const sulje = () => { suljettu = true; if (yhteysvirhe) lopetaYhteys(); tyhjennaHahmo(); piirra(); };
+const avaa = () => { suljettu = false; if (yhteysvirhe) alustaYhteys(); piirra(); };
 
 juuri.addEventListener('click', ev => {
   const b = ev.target.closest('button');
@@ -364,9 +377,10 @@ juuri.addEventListener('click', ev => {
   else if (b.dataset.asu !== undefined) avaaRivi(b.dataset.asu);
   else if (b === osa.ohita) ohita();
   else if (b === osa.x) sulje();
+  else if (b === osa.auki) avaa();
   else if (b === osa.laheta) lahetaPalaute();
   else if (b === osa.salli) window.open(OSOITTEET[0] + '/', '_blank', 'noopener');
-  else if (b === osa.uudestaan) { clearTimeout(uusinta); if (virta) virta.close(); osoite = 0; yhdista(); }
+  else if (b === osa.uudestaan) alustaYhteys();
   else if (b === osa.listaNappi) { listaAuki = !listaAuki; avattu = jarjestys = null; piirra(); if (listaAuki) haeTulokset(); }
 });
 // Klikkaus paneeliin ei mene huoneeseen eikä vie fokusta chat-kentästä.
@@ -381,7 +395,7 @@ const nappain = ev => {
   const syo = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
   if (ev.repeat && ev.key === syoty) return syo();   // pohjaan jäänyt näppäin ei valu chattiin
   syoty = null;
-  if (juuri.style.display === 'none' || !(data && data.nyt)) return;
+  if (suljettu || juuri.style.display === 'none' || !(data && data.nyt)) return;
   const tyhjaChat = el => el.id === CHAT && el.value === '' && !data.oma && arvioitu !== data.nyt.nimi;
   for (const el of [document.activeElement, ev.target]) if (el && el.closest && (el.isContentEditable || el.closest(KENTTA)) && !tyhjaChat(el)) return;
   syo();
@@ -396,7 +410,7 @@ const sijoita = () => {
   if (!paalla) return;
   raf = requestAnimationFrame(sijoita);
   if (juuri.style.display === 'none') return;   // piilossa ei myöskään pyöritetä
-  if (data && data.nyt) { paivitaHahmo(); pyorita(); }   // asu voi vaihtua vasta virran viestin jälkeen
+  if (!suljettu && data && data.nyt) { paivitaHahmo(); pyorita(); }   // asu voi vaihtua vasta virran viestin jälkeen
   const W = window.innerWidth, H = window.innerHeight;
   const laatikko = s => [...document.querySelectorAll(s)].map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
   let vasen = VALI, ala = VALI;
@@ -410,7 +424,7 @@ const sijoita = () => {
     if (r.left >= vasen + leveys || r.right <= vasen) continue;
     if ((r.top + r.bottom) / 2 > H / 2) ala = Math.max(ala, H - r.top + VALI); else ylä = Math.max(ylä, r.bottom);
   }
-  const uusi = { left: vasen + 'px', bottom: ala + 'px', width: leveys + 'px', maxHeight: Math.max(0, H - ala - ylä - VALI) + 'px' };
+  const uusi = { left: vasen + 'px', bottom: ala + 'px', width: suljettu ? 'auto' : leveys + 'px', maxHeight: Math.max(0, H - ala - ylä - VALI) + 'px' };
   for (const k in uusi) if (juuri.style[k] !== uusi[k]) juuri.style[k] = uusi[k];
 };
 
