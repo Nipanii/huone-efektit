@@ -26,6 +26,7 @@ let ohitus = null;                 // nayta(): { avain, figure, sp }
 let klankku = false, klankkuAika = -Infinity;
 let piirretty = null;              // mitä hahmolle on viimeksi asetettu
 let verhoOma = null, verhoOikea = null;   // verhoOma = tila jonka itse asetimme (null = emme ole koskeneet)
+let odota = false;                 // Klankku oli paikalla: feikki palaa vasta verhon takaa, ei keskelle kävelyä
 
 const klankkuHuoneessa = () => {
   try { return e._roomSessionManager.getSession(HUONE).userDataManager.getRoomUserListSnapshot().some(u => u.name === MALLI && u.roomIndex >= 0); } catch (x) { return false; }
@@ -34,19 +35,28 @@ const vektori = () => { const o = e.getRoomObject(HUONE, VERHO, 10) || (e.getRoo
 const korkeus = (x, y) => { const m = e.getFurnitureStackingHeightMap(HUONE); return m ? m.getTileHeight(x, y) : 0; };
 
 // ---- verho (vain omassa näkymässä) ----
+// Hotellin verhopäivitykset kulkevat RoomEngine.updateRoomObjectFloor-kutsun kautta (client RoomMessageHandler.ts). Kääre lukee
+// niistä verhon oikean tilan ja pitää näytöksen tilan voimassa; pelkkä tilan vertailu ei huomaisi, jos hotelli asettaa saman arvon.
+const alkup = e.updateRoomObjectFloor, omaOminaisuus = Object.prototype.hasOwnProperty.call(e, 'updateRoomObjectFloor');
+const kaare = function (roomId, objectId, location, direction, state, ...muut) {
+  if (paalla && verhoOma !== null && roomId === HUONE && objectId === VERHO) { verhoOikea = state; return alkup.call(this, roomId, objectId, location, direction, verhoOma, ...muut); }
+  return alkup.apply(this, arguments);
+};
+e.updateRoomObjectFloor = kaare;
+const aseta = tila => alkup.call(e, HUONE, VERHO, null, null, tila, null);
 const verho = haluttu => {
   const o = e.getRoomObject(HUONE, VERHO, 10);
   if (!o) return;
-  const nyt = o.getState(0);
-  if (verhoOma === null || nyt !== verhoOma) verhoOikea = nyt;   // muu kuin oma arvo tuli palvelimelta
-  if (nyt !== haluttu) e.updateRoomObjectFloor(HUONE, VERHO, null, null, haluttu, null);
+  if (verhoOma === null) verhoOikea = o.getState(0);
   verhoOma = haluttu;
+  if (o.getState(0) !== haluttu) aseta(haluttu);
 };
 const verhoPalauta = () => {
   if (verhoOma === null) return;
   const o = e.getRoomObject(HUONE, VERHO, 10);
-  if (o && o.getState(0) === verhoOma && verhoOikea !== verhoOma) e.updateRoomObjectFloor(HUONE, VERHO, null, null, verhoOikea, null);
-  verhoOma = verhoOikea = null;
+  verhoOma = null;
+  if (o && o.getState(0) !== verhoOikea) aseta(verhoOikea);
+  verhoOikea = null;
 };
 
 // ---- hahmo ----
@@ -99,7 +109,10 @@ const piirra = () => {
     const nytMs = performance.now();
     if (nytMs - klankkuAika > 500) { klankku = klankkuHuoneessa(); klankkuAika = nytMs; }   // 500 ms: sama väli kuin 1161.js:n kartta
     const h = hetki();
+    if (klankku || (naytos && naytos.oikea)) odota = true;
     if (!h) return vaisty();
+    // Väistymisen jälkeen feikki palaa vasta kun sen paikka on verhon takana: ennen ensimmäistä askelta tai verhon sulkeuduttua.
+    if (odota) { const j = h.seg.jana; if (h.t >= j.ruudut.find(r => r.asento === 'mv').t && h.t < j.verho[1][0]) return vaisty(); odota = false; }
     let auki = 0;
     for (const [t, tila] of h.seg.jana.verho) if (h.t >= t) auki = tila;
     verho(auki);
@@ -134,17 +147,18 @@ function pois() {
   cancelAnimationFrame(raf); clearTimeout(uusinta);
   if (virta) virta.close();
   try { if (Number(e.activeRoomId) === HUONE) vaisty(); } catch (x) {}
+  if (e.updateRoomObjectFloor === kaare) { if (omaOminaisuus) e.updateRoomObjectFloor = alkup; else delete e.updateRoomObjectFloor; }
   if (window.naytos1161 === api) delete window.naytos1161;
 }
 
 const api = window.naytos1161 = {
   // Lavalla oleva feikkiasu tai null (ei näytöstä, tai Klankku hoitaa sen: silloin paneeli lukee Klankun hahmon kuten ennen).
-  // { id (feikin huoneolio, kuten Klankun roomIndex), avain, nimi, nro, yht, sija (finaalissa 1-5), tekija, sukupuoli, figure (näytöllä nyt), versiot: {ihminen, robo} }
+  // { id (feikin huoneolio, kuten Klankun roomIndex), avain, nimi, nro, yht, sija (finaalissa 1-5), tekija, sukupuoli, figure (näytöllä nyt), oletus (ilman nayta()-ohitusta), versiot: {ihminen, robo} }
   asu: () => {
     const h = hetki(); if (!h) return null;
     const s = h.seg, oma = ohitus && ohitus.avain === s.avain ? ohitus : null;
     return { id: ID, avain: s.avain, nimi: s.nimi, nro: s.nro, yht: s.yht, sija: s.sija, tekija: s.tekija || null,
-      sukupuoli: oma ? oma.sp : s.sp, figure: oma ? oma.figure : s.figure.oletus, versiot: { ihminen: s.figure.ihminen, robo: s.figure.robo } };
+      sukupuoli: oma ? oma.sp : s.sp, figure: oma ? oma.figure : s.figure.oletus, oletus: s.figure.oletus, versiot: { ihminen: s.figure.ihminen, robo: s.figure.robo } };
   },
   // Pukee feikin lavalla olevan asun toiseen versioon (robo/ihminen), vain tällä katsojalla. Koskee vain tätä asua.
   // nayta(null) palauttaa oletuksen. -> false jos feikki ei ole lavalla.
