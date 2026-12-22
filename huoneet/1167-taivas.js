@@ -1,6 +1,6 @@
 // Huone 1167 (robon Minecraft-huone): Minecraftin taivas huoneen takana ja Minecraftin valot.
 // Zombipelille: window.mcValo1167.taso(x, y, z) -> { lohko, taivas, sisainen } · window.mcValo1167.lahde(tunnus, { x, y, z, taso } | null)
-// Valot pois: taivas1167.asetus.valot = false · tasot ja sävyt taivas1167.asetus.valo
+// Valot pois: taivas1167.asetus.valot = false · tasot ja sävyt taivas1167.asetus.valo (sävymuutos voimaan: valot = false ja takaisin true)
 // kp 22.12.2026 06:33: "Saisko scriptillä oikeestaan tehtyy taivaan niinku minessö ja aurinko/kuu" · "Ja lamppu efektit niinku minessä?"
 // Vain katsojan omassa näkymässä: ei chattia, ei komentoja eikä paketteja.
 // @peili  (huonechat-sivun huonekuva, re-lab nitro/mobiili-peili.html, ajaa tämän skriptin samasta osoitteesta kuin peli)
@@ -542,7 +542,7 @@ const paivitaValot = () => {
 const puraValot = () => {
   valotPaalla = false;
   for (const r of [...tietueet.values(), ...hahmot.values()]) { try { palautaVarit(r); irrotaKaari(r); } catch (x) { kirjaaVirhe('valojen purku', x); } }
-  tietueet.clear(); hahmot.clear(); ruudussa.clear(); kentat.clear(); M = null; maailmaVanha = true; viimeK = -1; skannattu = -1e9;
+  tietueet.clear(); hahmot.clear(); ruudussa.clear(); kentat.clear(); variMuisti.clear(); M = null; maailmaVanha = true; viimeK = -1; skannattu = -1e9;
 };
 
 // ---- rajapinta muille skripteille (zombipeli) ----
