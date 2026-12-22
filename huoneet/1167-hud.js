@@ -24,7 +24,7 @@ const kuuntele = (nimi, fn) => { addEventListener(nimi, fn, true); siivoukset.pu
 
 // ---- DOM
 const luo = (tag, nimi, tyyli, isa) => {
-  const d = document.createElement(tag); if (nimi) d.dataset.mc5 = nimi; if (tyyli) d.style.cssText = tyyli; if (isa) isa.appendChild(d); return d;
+  const d = document.createElement(tag); if (nimi) d.setAttribute('data-mc5', nimi); if (tyyli) d.style.cssText = tyyli; if (isa) isa.appendChild(d); return d;
 };
 const nayta = (d, v, tapa) => { d.style.display = v ? (tapa || 'block') : 'none'; };
 const juuri = luo('div', 'hud', 'pointer-events:none', mc5.ui());
@@ -63,9 +63,9 @@ const tynkaKuva = (g, nimi) => {
 };
 const piirra = (c, nimi) => {
   const P = window.mc5piirto, kuva = (P && P.kuvake && P.kuvake(nimi)) || null, avain = nimi + (kuva ? ':arkki' : ':tynka');
-  if (c.dataset.piirretty === avain) return;
-  c.dataset.piirretty = avain; c.dataset.kuva = nimi;
-  const g = c.getContext('2d'); g.clearRect(0, 0, 16, 16); g.imageSmoothingEnabled = false;
+  if (c.getAttribute('data-piirretty') === avain) return;
+  c.setAttribute('data-piirretty', avain); c.setAttribute('data-kuva', nimi);
+  const g = c.getContext('2d'); if (!g) return; g.clearRect(0, 0, 16, 16); g.imageSmoothingEnabled = false;
   if (kuva) g.drawImage(kuva, 0, 0, 16, 16); else tynkaKuva(g, nimi);
 };
 // arvo 0..20 -> 10 kuvaketta; ylöspäin kokonaiseen pisteeseen (Health.wiki "Health bar")
@@ -76,7 +76,7 @@ const palkki = (lista, arvo, nimi) => {
 
 // ---- tila
 const oma = () => mc5.oma() || {};
-const peli = () => (mc5.tila() || {}).peli || {};
+const kaatuneet = () => new Set(((mc5.tila() || {}).elama || []).filter(q => q[3]).map(q => q[0]));
 const kadessa = () => { const o = oma(), q = o.paikat && o.paikat[o.valittu]; return q ? q.t : null; };
 const onRuokaa = () => (oma().paikat || []).some(q => q && q.n > 0 && RUOAT.includes(q.t));
 
@@ -102,9 +102,9 @@ const paivita = () => {
 const makaavat = new Map();   // käyttäjä-id -> roomIndex
 const asento = (i, a) => { try { e.updateRoomObjectUserPosture(huone, i, a, ''); } catch (x) {} };
 const asennot = () => {
-  const P = peli(), id0 = mc5.omaId();
+  const K = kaatuneet(), id0 = mc5.omaId();
   for (const q of mc5.pelaajat()) {
-    const kuollut = (P[q.id] && P[q.id].kuollut) || (q.id === id0 && oma().kuollut);
+    const kuollut = K.has(q.id) || (q.id === id0 && !!oma().kuollut);
     if (kuollut) { asento(q.i, 'lay'); makaavat.set(q.id, q.i); }
     else if (makaavat.delete(q.id)) asento(q.i, 'std');
   }
@@ -154,9 +154,9 @@ const tarjoaja = (nimi, jarjestys, kohde) => siivoukset.push(mc5.klikki.lisaa({ 
 // kaverin herätys: viereltä, paistettu ruoka mukana
 tarjoaja('mc5-herata', 5, ev => {   // ennen lyöntiä: mobi voi seistä kaatuneen päällä
   if (!toimii() || !onRuokaa()) return null;
-  const P = peli(), mina = mc5.pelaajat().find(p => p.id === mc5.omaId()); if (!mina) return null;
+  const K = kaatuneet(), mina = mc5.pelaajat().find(p => p.id === mc5.omaId()); if (!mina) return null;
   for (const q of mc5.pelaajat()) {
-    if (q.id === mina.id || !(P[q.id] && P[q.id].kuollut) || !mc5.vierella(mina, [q]) || !mc5.osuu(ev, q.i, 100)) continue;
+    if (q.id === mina.id || !K.has(q.id) || !mc5.vierella(mina, [q]) || !mc5.osuu(ev, q.i, 100)) continue;
     return { niele: true, teko: () => mc5.laheta({ laji: 'herata', kohde: q.id }) };
   }
   return null;

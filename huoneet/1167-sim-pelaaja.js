@@ -1,6 +1,6 @@
 // Huone 1167, peli v5: pelaajan sääntö-osa (hp, nälkä, lyönti ja jousi, vahinko, kuolema ja herätys, sängyt ja aamu, tulostaulu).
 // Isomorfinen (node require / huoneskripti). Omistaja: työ 5. Suunnitelma: re-lab tmp/minecraft/v5-suunnitelma.md (P4-P6, 3.1).
-// Julkinen tila: peli = { id: { hp, kuollut } } (vain liittyneet paikalla), tulostaulu = null | { n, kaadot: [[id, nimi, n]], alku }.
+// Julkinen tila: elama = [[id, 1, hp, kuollut 0|1]] (vain liittyneet paikalla; rungon muoto), tulostaulu = null | { n, kaadot: [[id, nimi, n]], alku }.
 // Oma tila: liittynyt, hp, nalka, kylla, kuollut.
 // Tapahtumat: { e:'osuma', id, pelaaja:true, maara, hp, syy } · { e:'kuoli', id, pelaaja:true, maassa, syy } · { e:'herasi', id, syy } ·
 //   { e:'tulostaulu', n, kaadot }.
@@ -243,9 +243,9 @@
       api, teot, tikki, aamu,
       poistui: (c, p) => poistuPelista(p.id),   // huoneesta lähtö = pois pelistä (suunnitelma P5)
       tila: () => {
-        const peli = {};
-        for (const [id, r] of tietueet) if (r.liittynyt && paikalla(ctx.pelaajat.get(id))) peli[id] = { hp: r.hp, kuollut: r.kuollut };
-        return { peli, tulostaulu: taulu };
+        const elama = [];
+        for (const [id, r] of tietueet) if (r.liittynyt && paikalla(ctx.pelaajat.get(id))) elama.push([id, 1, r.hp, r.kuollut ? 1 : 0]);
+        return { elama, tulostaulu: taulu };
       },
       oma: (c, id) => {
         const r = tietueet.get(id);
