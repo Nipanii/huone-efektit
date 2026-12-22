@@ -198,9 +198,12 @@
         if (!ovet.length) throw new Error('maailma: kartan paikka ovi puuttuu');
         const nahty = new Uint8Array(N), jono = [];
         for (const q of ovet) {
-          if (!sisalla(q.x, q.y) || !(q.z >= 0 && q.z < Z) || aine(q.x, q.y, q.z) === 1) throw new Error('maailma: kartan paikalta ovi puuttuu kelvollinen x, y, z');
-          nahty[idx(q.x, q.y, q.z)] = 1; jono.push({ x: q.x, y: q.y, z: q.z });
+          if (!sisalla(q.x, q.y) || !(q.z >= 0 && q.z < Z)) throw new Error('maailma: kartan paikalta ovi puuttuu kelvollinen x, y, z');
+          let z = q.z; while (z < Z && aine(q.x, q.y, z) === 1) z++;   // ruudun päälle on rakennettu (22.12. 11:46 hiekka 34,25): lähtöpiste nousee pinnan päälle
+          if (z >= Z) continue;   // koko pylväs täynnä: muut lähtöpisteet riittävät
+          nahty[idx(q.x, q.y, z)] = 1; jono.push({ x: q.x, y: q.y, z });
         }
+        if (!jono.length) throw new Error('maailma: kartan paikalta ovi puuttuu kelvollinen x, y, z');
         for (let n = 0; n < jono.length; n++) for (const q of naapurit(jono[n], s)) { const i = idx(q.x, q.y, q.z); if (!nahty[i]) { nahty[i] = 1; jono.push(q); } }
         alueet[laji] = nahty;
       }
