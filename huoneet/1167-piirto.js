@@ -185,7 +185,7 @@ const olio = (avain, p, piirra, varjo = false) => {
 // ---- pelin tila (palvelimelta)
 const mobit = new Map();   // id -> { id, laji, x,y,z, tx,ty,tz, alku, kesto, tila, suunta, hp, tilaAlku, osumaAsti, laukaisuAsti }
 let soihdut = [], asetetut = [], pelaajat = [], piilotetut = [], aika = null;
-const elaimet = new Set();   // tapahtuma 'elain' { kaluste, piiloon } (1167-sim-mobit.js)
+const elaimet = new Set();   // tila piilotetutElaimet ja tapahtuma 'elain' { kaluste, piiloon } (1167-sim-mobit.js)
 const nuolet = new Map(), rajahdykset = new Map(), halkeamat = new Map(), kohot = new Map();
 let juokseva = 0;
 
@@ -231,6 +231,7 @@ const ota = m => {
   if (Array.isArray(m.asetetut)) asetetut = m.asetetut;
   if (Array.isArray(m.pelaajat)) { pelaajat = m.pelaajat; for (const id of [...kohot.keys()]) if (!pelaajat.some(p => p.id === id)) kohot.delete(id); }
   if (Array.isArray(m.piilotetut)) { piilotetut = m.piilotetut; piilota(); }
+  if (Array.isArray(m.piilotetutElaimet)) { elaimet.clear(); for (const id of m.piilotetutElaimet) elaimet.add(id); piilota(); }   // mobit-moduulin oma avain (koko lista)
   if (m.tapahtumat) tapahtumat(m.tapahtumat);
 };
 
