@@ -271,6 +271,62 @@
   "hunger_empty": [
    6,
    6
+  ],
+  "pufferfish": [
+   7,
+   6
+  ],
+  "tropical_fish": [
+   8,
+   6
+  ],
+  "lily_pad": [
+   9,
+   6
+  ],
+  "bowl": [
+   0,
+   7
+  ],
+  "leather": [
+   1,
+   7
+  ],
+  "leather_boots": [
+   2,
+   7
+  ],
+  "tripwire_hook": [
+   3,
+   7
+  ],
+  "water_bottle": [
+   4,
+   7
+  ],
+  "ink_sac": [
+   5,
+   7
+  ],
+  "enchanted_book": [
+   6,
+   7
+  ],
+  "name_tag": [
+   7,
+   7
+  ],
+  "nautilus_shell": [
+   8,
+   7
+  ],
+  "saddle": [
+   9,
+   7
+  ],
+  "charcoal": [
+   0,
+   8
   ]
  }
 }
