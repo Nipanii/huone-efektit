@@ -90,6 +90,12 @@
         "huoneet/1161.js"
       ]
     },
+    "1167": {
+      "nimi": "Robon huone (Minecraft)",
+      "skriptit": [
+        "huoneet/1167-taivas.js"
+      ]
+    },
     "1177": {
       "nimi": "Frostfront (tower defense)",
       "skriptit": [
