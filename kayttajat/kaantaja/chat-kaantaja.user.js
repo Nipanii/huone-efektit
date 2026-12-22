@@ -4,7 +4,7 @@
 // @match        https://kupla.cc/*
 // @run-at       document-idle
 // @grant        none
-// @version      1.0.0
+// @version      1.0.1
 // @description  :translate toggles translating Finnish room chat to English, locally in your own browser (Chrome Translator API). Nothing is sent to the server.
 // @author       re-lab
 // ==/UserScript==
@@ -14,7 +14,7 @@
 // (vain on/off localStoragessa; kaannokset muistissa sivun ajan).
 (() => {
   'use strict';
-  const VERSIO = '1.0.0';
+  const VERSIO = '1.0.1';
   const AVAIN = 'kupla-chat-translator';
   const KENTTA = 'input.nitro-chat-input-control';
   const KIELET = { sourceLanguage: 'fi', targetLanguage: 'en' };
@@ -39,6 +39,12 @@
   const solmut = new WeakMap();        // tekstisolmu -> { alku, kaannos }
   const kaannokset = new Map();        // lahdeteksti -> kaannos tai Promise
   const suomiko = new Map();           // koko viesti -> boolean tai Promise
+
+  // Kaannetyn rivin alussa "Translation: " (pyynto 22.12.2026 03:18). Vain tyyli, ei uusia elementteja eika tekstia kuplaan.
+  const tyyli = document.createElement('style');
+  tyyli.id = 'kupla-translator-tyyli';
+  tyyli.textContent = 'span.message[data-kk-tr]::before{content:"Translation: "}';
+  document.head.appendChild(tyyli);
 
   const tallenna = v => { try { localStorage.setItem(AVAIN, v); } catch (e) {} };
   const haluttu = () => { try { return localStorage.getItem(AVAIN) === 'on'; } catch (e) { return false; } };
@@ -216,7 +222,7 @@
       removeEventListener('keydown', kuule, true);
       sammuta();
       cancelAnimationFrame(ruutu); ruutu = 0;
-      clearTimeout(ajastin); ilmoitus?.remove();
+      clearTimeout(ajastin); ilmoitus?.remove(); tyyli.remove();
       try { kaantaja?.destroy(); tunnistin?.destroy(); } catch (e) {}
       delete window.__kuplaChatKaantaja;
     },
