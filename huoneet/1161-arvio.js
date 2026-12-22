@@ -1,11 +1,14 @@
 // Huone 1161 (Robon Catwalk): arviopaneeli, yleisö antaa lavalla olevalle asulle 1-5 (Res 22.12. 11:14 "saisko gui missä
 // klikkaa 1234 tai 5" · "deadlock feedback survey tyylillä" · "tai painaa ite 1-5" · "näppiksestä"; kp "hyvä idea").
-// Näppäimet 1-5 = arvosana, 0 = ohita tämä asu. Ne toimivat vain kun paneeli näkyy eikä mikään tekstikenttä ole fokuksessa.
+// Näppäimet 1-5 = arvosana, 0 = ohita tämä asu. Ne toimivat kun paneeli näkyy eikä mikään tekstikenttä ole fokuksessa. Poikkeus:
+// hotellin chattikenttä on lähes aina fokuksessa (Res 22.12. 12:15 "miksei toi arviointi nappaa 012345 inputteja"), joten TYHJÄSTÄ
+// chattikentästä numero menee paneelille, kunnes asu on arvioitu. Muuten numero kirjoittuu chattiin.
 // Palvelin: re-lab vps/kupla-arvio.js. Sinne lähtee vain oma käyttäjä-id ja arvosana. Ei paketteja hotellin palvelimelle.
 // Toimii moottorissa (new Function('kupla', koodi)(api)): palauttaa siivousfunktion. Konsolissa: arvio1161.pois()
 
 const HUONE = 1161, PALVELIN = 'https://49-12-45-218.sslip.io/arvio/1161';
 const MALLI = 'Klankku';          // näytöksen mannekiini, jonka pää näytetään paneelissa
+const CHAT = 'darkui-chat-input';   // hotellin chattikentän id (client DarkUI ChatInputView.tsx:928, sama työpöydällä ja puhelimella)
 const UUSINTA_MS = 3000;          // Chromen EventSourcen oma oletusväli; tarvitaan vain kun selain luovuttaa (ei-200-vastaus, esim. palvelin alhaalla)
 const VALI = 8;                   // ulkoasu: paneelin rako reunoihin ja alapalkkiin, px
 const KOKO = 0.8;                 // ulkoasu: paneelin koko, yksi luku muuttaa leveyden, fontit ja välit (Res 22.12. 12:06 "sais olla vähän pienempi")
@@ -17,7 +20,7 @@ const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && k
 if (!e || huone !== HUONE) { console.warn('arvio1161: toimii vain huoneessa ' + HUONE + ' (nyt ' + huone + ')'); return () => {}; }
 const omaId = e._sessionDataManager && e._sessionDataManager.userId;
 
-let paalla = true, suljettu = false, ohitettu = null, listaAuki = false, data = null, tulokset = [], virta = null, uusinta = 0, raf = 0, haku = 0;
+let paalla = true, suljettu = false, ohitettu = null, listaAuki = false, data = null, tulokset = [], virta = null, uusinta = 0, raf = 0, haku = 0, arvioitu = null, syoty = null;
 
 const tyyli = document.createElement('style');
 tyyli.textContent = `
@@ -144,6 +147,7 @@ const haeTulokset = async () => {
 
 const ota = uusi => {
   data = uusi;
+  if (arvioitu !== null && (!data.nyt || data.nyt.nimi !== arvioitu)) arvioitu = null;
   if (ohitettu !== null && (!data.nyt || data.nyt.nimi !== ohitettu)) ohitettu = null;
   piirra();
   if (!data.nyt || listaAuki) haeTulokset();
@@ -163,13 +167,14 @@ const aanesta = async arvo => {
   const nyt = data && data.nyt;
   if (!nyt) return;
   huomio('');
+  arvioitu = nyt.nimi;   // heti, ettei seuraava numero (esim. "10") jää paneelille ennen palvelimen vastausta
   try {
     const r = await fetch(PALVELIN + '/aani', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, arvo, nimi: nyt.nimi }) });
-    if (r.status === 409) return;   // asu ehti vaihtua, virta tuo uuden
+    if (r.status === 409) { arvioitu = null; return; }   // asu ehti vaihtua, virta tuo uuden
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
     if (paalla && data.nyt && d.nyt && data.nyt.nimi === d.nyt.nimi) { data = d; piirra(); }
-  } catch (x) { if (paalla) huomio('Ääni ei mennyt perille, yritä uudestaan.'); }
+  } catch (x) { arvioitu = null; if (paalla) huomio('Ääni ei mennyt perille, yritä uudestaan.'); }
 };
 
 const ohita = () => { if (data && data.nyt) { ohitettu = data.nyt.nimi; piirra(); } };
@@ -192,10 +197,15 @@ juuri.addEventListener('mousedown', ev => ev.preventDefault());
 const KENTTA = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="dialog"],[aria-modal="true"],[data-kuplafix-keyboard-block="true"]';
 const nappain = ev => {
   if (ev.defaultPrevented || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey || ev.isComposing || !/^[0-5]$/.test(ev.key)) return;
+  const syo = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+  if (ev.repeat && ev.key === syoty) return syo();   // pohjaan jäänyt näppäin ei valu chattiin
+  syoty = null;
   if (juuri.style.display === 'none' || !(data && data.nyt)) return;
-  for (const el of [document.activeElement, ev.target]) if (el && el.closest && (el.isContentEditable || el.closest(KENTTA))) return;
-  ev.preventDefault(); ev.stopImmediatePropagation();
+  const tyhjaChat = el => el.id === CHAT && el.value === '' && !data.oma && arvioitu !== data.nyt.nimi;
+  for (const el of [document.activeElement, ev.target]) if (el && el.closest && (el.isContentEditable || el.closest(KENTTA)) && !tyhjaChat(el)) return;
+  syo();
   if (ev.repeat) return;
+  syoty = ev.key;
   if (ev.key === '0') ohita(); else aanesta(Number(ev.key));
 };
 window.addEventListener('keydown', nappain, true);
