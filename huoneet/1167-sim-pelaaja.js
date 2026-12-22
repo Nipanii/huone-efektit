@@ -15,6 +15,9 @@
     nalka: 20,               // Food.wiki rivi 465: foodLevel alussa ja respawnissa 20
     kylla: 5,                // Food.wiki rivi 466: foodSaturationLevel alussa ja respawnissa 5
     ruokaMs: 4000,           // Food.wiki rivit 28 ja 36: parantuminen ja nälkävahinko 4 s (80 tikkiä) välein
+    kyllaMs: 500,            // Food.wiki rivi 79: saturation boost, täydellä nälällä (20) ja kylläisyydellä 1 hp 0,5 s (10 tikkiä) välein, kuluttaa 1,5 kylläisyyttä (= 6 uupumusta)
+    lahelleVaaka: 8, lahelleKorkeus: 5,   // Bed.wiki rivi 183: hirviö 8 palikan sisällä vaakaan ja 5 pystyyn -> ei voi nukkua
+    uupumusLouhinta: 0.005,  // Food.wiki uupumustaulukko: "Breaking a block" 0,005 per palikka
     parannusRaja: 18,        // Food.wiki rivi 28: nälkä >= 18 tai kylläisyys > 0
     nalkaPohja: 1,           // Food.wiki rivi 38: Normal, nälkävahinko pysähtyy 1 hp:hen
     uupumusKynnys: 4,        // Food.wiki rivi 468: 4 uupumusta -> -1 kylläisyys (tai nälkä)
@@ -41,6 +44,22 @@
   };
   // Bow.wiki rivit 12-13, 82-88: vetoaika -> vahinko; 1 s = kriittinen 6..11 (rivi 64).
   const jousiPerus = ms => (ms >= 900 ? 6 : ms >= 200 ? 5 : 1);
+
+  // Näköyhteys lyönnille (orkku 22.12.): palikkaruudut pisteestä a pisteeseen b, este = aine 1 (0 ilma, 2 vesi ja 3 varjokatto eivät estä).
+  //   Sama ruutukulku kuin 1167-sim-mobit.js vapaa(); maailma-moduulissa ei ole näköfunktiota.
+  const nakyy = (M, a, b) => {
+    const p = [a.x + 0.5, a.y + 0.5, a.z], q = [b.x + 0.5, b.y + 0.5, b.z];
+    const c = p.map(Math.floor), loppu = q.map(Math.floor), askel = [0, 0, 0], seur = [Infinity, Infinity, Infinity], vali = [Infinity, Infinity, Infinity];
+    for (let i = 0; i < 3; i++) { const d = q[i] - p[i]; if (!d) continue; askel[i] = d > 0 ? 1 : -1; vali[i] = Math.abs(1 / d); seur[i] = (d > 0 ? c[i] + 1 - p[i] : p[i] - c[i]) * vali[i]; }
+    for (;;) {
+      if (M.aine(c[0], c[1], c[2]) === 1) return false;
+      if (c[0] === loppu[0] && c[1] === loppu[1] && c[2] === loppu[2]) return true;
+      const i = seur[0] <= seur[1] ? (seur[0] <= seur[2] ? 0 : 2) : (seur[1] <= seur[2] ? 1 : 2);
+      if (seur[i] > 1) return true;
+      c[i] += askel[i]; seur[i] += vali[i];
+    }
+  };
+  const SILMA = 1.5;   // 1167-sim-mobit.js ASETUS.nuoli.silma (Player.wiki 1,62; ruutumallissa ylemmän ruudun keskikohta)
 
   MC5SIM.moduulit.pelaaja = ctx => {
     const tietueet = new Map();   // id -> pelitila
@@ -77,8 +96,10 @@
       const T = talous(); if (!T) return;
       for (const a of Object.keys(A.vahinko)) if (a.endsWith('_sword')) { const n = T.maara(id, a); if (n > 0) T.ota(id, a, n); }
     };
+    // Päivällä kuollut nousee heti (myös luolassa), kuten v4 1167.js kuolemaTick: dawn ja day -> nouse (orkku 22.12.).
+    const paivalla = () => { const n = ctx.vaihe().nimi; return n === 'day' || n === 'dawn'; };
     const kuole = (id, syy) => {
-      const r = t(id), maassa = auttajia(id);
+      const r = t(id), maassa = auttajia(id) && !paivalla();
       pudotaMiekat(id);
       r.hp = 0; r.kuollut = true;
       ctx.tapahtuma({ e: 'kuoli', id, pelaaja: true, maassa, syy });
@@ -101,6 +122,7 @@
       r.suojaMaara = maara;
       uuvuta(r, A.uupumusVahinko);
       osuma(id, d, syy);
+      { const p = ctx.pelaajat.get(id); if (p && sangyssaNyt(p)) { r.heratty = true; nukkuuAlkaen = 0; } }   // Bed.wiki rivi 219: vahinko herättää
       if (r.hp <= 0) kuole(id, syy);
       return true;
     };
@@ -141,6 +163,7 @@
         const m = teko.elain != null ? ctx.mobit && ctx.mobit.elain(teko.elain) : mobi(teko.kohde);
         if (!m) return { ok: false, syy: 'tuntematon_kohde' };
         if (Math.hypot(m.x - p.x, m.y - p.y, m.z - p.z) > A.kantama) return { ok: false, syy: 'liian_kaukana' };
+        if (ctx.maailma && typeof ctx.maailma.aine === 'function' && ![0.5, 1.5].some(h => nakyy(ctx.maailma, { x: p.x, y: p.y, z: p.z + SILMA }, { x: m.x, y: m.y, z: m.z + h }))) return { ok: false, syy: 'ei_nakyvissa' };   // mobin ala- tai yläruutu
         const r = t(p.id), dmg = lyontiVahinko(r, seuraaAsetta(p.id, r));
         r.lyontiAt = ctx.nyt;
         if (ctx.mobit.vahinko(m.id, dmg, p.id)) uuvuta(r, A.uupumusIsku);
@@ -151,6 +174,7 @@
         if (kasi(p.id) !== 'bow') return { ok: false, syy: 'ei_kadessa' };
         const veto = Number(teko.vetoMs);
         if (!(veto >= A.vetoMinMs)) return { ok: false, syy: 'virhe_parametri' };
+        { const r0 = t(p.id); if (r0.ammuttuAt != null && ctx.nyt - r0.ammuttuAt < veto) return { ok: false, syy: 'liian_aikaisin' }; }   // veto alkaa aikaisintaan edellisestä laukauksesta (palvelin valvoo)
         const s = teko.suunta, suuntaOk = s && [s.x, s.y, s.z].every(Number.isFinite);
         if (teko.kohde != null ? !mobi(teko.kohde) : !suuntaOk) return { ok: false, syy: 'tuntematon_kohde' };
         if (!talous().ota(p.id, 'arrow', 1)) return { ok: false, syy: 'aineet_puuttuu' };
@@ -161,7 +185,7 @@
           nopeus: perus / 2,   // palikkaa/tikki: Arrow.wiki rivi 220 (vahinko = 2 x nopeus), rivi 87 (täysi veto 3)
         };
         if (teko.kohde != null) nuoli.kohde = teko.kohde; else nuoli.suunta = { x: s.x, y: s.y, z: s.z };
-        ctx.mobit.nuoli(nuoli);
+        ctx.mobit.nuoli(nuoli); t(p.id).ammuttuAt = ctx.nyt;
         return { ok: true };
       },
       herata: (c, p, teko) => {
@@ -178,15 +202,28 @@
     // ---- nukkuminen: kaikki sängyt käytössä TAI kaikki hereillä olevat (ei idle) liittyneet sängyssä (kp 22.12. 06:01)
     const sangyt = () => (ctx.maailma ? ctx.maailma.paikat('sanky') : []);
     const sangyssa = (p, s) => p.x >= s.x && p.x < s.x + (s.sx || 1) && p.y >= s.y && p.y < s.y + (s.sy || 1);
+    // Vahinko herättää (Bed.wiki rivi 219): herätetty ei nuku ennen kuin on käynyt pois sängystä ja palannut (= sängyn klikkaus uudelleen).
+    const sangyssaNyt = p => sangyt().some(s => sangyssa(p, s));
+    const nukkuu = (p, s) => sangyssa(p, s) && !t(p.id).heratty;
+    // Hirviö lähellä (Bed.wiki rivi 183): 8 vaakaan, 5 pystyyn. Kaikki ctx.mobit.kaikki():n mobit ovat hirviöitä (eläimet ovat kalusteita).
+    const hirvioLahella = p => (ctx.mobit && ctx.mobit.kaikki ? ctx.mobit.kaikki() : []).some(m =>
+      Math.abs(m.x - p.x) <= A.lahelleVaaka && Math.abs(m.y - p.y) <= A.lahelleVaaka && Math.abs(m.z - p.z) <= A.lahelleKorkeus);
     const nukkuvat = () => {
       const S = sangyt(), P = mukana().filter(sijaittu);
       if (!S.length || !P.length) return false;
-      if (S.every(s => P.some(p => sangyssa(p, s)))) return true;
+      if (S.every(s => P.some(p => nukkuu(p, s)))) return true;
       const hereilla = P.filter(p => !p.idle);
-      return hereilla.length > 0 && hereilla.every(p => S.some(s => sangyssa(p, s)));
+      return hereilla.length > 0 && hereilla.every(p => S.some(s => nukkuu(p, s)));
     };
     const nukkumisTikki = () => {
+      for (const p of mukana()) { const r = t(p.id); if (r.heratty && !sangyssaNyt(p)) r.heratty = false; }
       if (ctx.vaihe().nimi !== 'night' || !nukkuvat()) { nukkuuAlkaen = 0; return; }   // Bed.wiki rivi 177: vain yöllä
+      const estetyt = mukana().filter(p => sijaittu(p) && sangyssaNyt(p) && hirvioLahella(p));
+      if (estetyt.length) {   // "You may not rest now; there are monsters nearby" (Bed.wiki rivi 183), kerran per sänkyyn meno
+        for (const p of estetyt) { const r = t(p.id); if (!r.eiLepoa) { r.eiLepoa = true; ctx.yksityinen(p.id, { e: 'ei_lepoa', syy: 'monsters_nearby' }); } }
+        nukkuuAlkaen = 0; return;
+      }
+      for (const p of mukana()) t(p.id).eiLepoa = false;
       if (!nukkuuAlkaen) { nukkuuAlkaen = ctx.nyt; return; }
       if (ctx.nyt - nukkuuAlkaen < A.nukkuuMs) return;
       nukkuuAlkaen = 0;
@@ -196,10 +233,11 @@
     // ---- nälkä ja luonnollinen parantuminen (Food.wiki)
     const ruokaTikki = (id, r, dt) => {
       const paranee = r.hp < A.hp && (r.nalka >= A.parannusRaja || r.kylla > 0);
+      const kylla = paranee && r.nalka >= A.nalka && r.kylla > 0;   // saturation boost (Food.wiki rivi 79)
       const nalkii = r.nalka <= 0 && r.hp > A.nalkaPohja;
       if (!paranee && !nalkii) { r.ajastin = 0; return; }
       r.ajastin += dt;
-      if (r.ajastin < A.ruokaMs) return;
+      if (r.ajastin < (kylla ? A.kyllaMs : A.ruokaMs)) return;
       r.ajastin = 0;
       if (paranee) { r.hp = Math.min(A.hp, r.hp + 1); uuvuta(r, A.uupumusParannus); ctx.merkitse(); }
       else osuma(id, 1, 'nalka');
@@ -209,7 +247,7 @@
       for (const p of ctx.pelaajat.values()) {
         const r = tietueet.get(p.id); if (!r || !r.liittynyt || !p.yhteys) continue;
         const dt = r.edellinen == null ? 0 : ctx.nyt - r.edellinen; r.edellinen = ctx.nyt;
-        if (r.kuollut) { if (!auttajia(p.id)) nouse(p.id, 'ei muita'); continue; }
+        if (r.kuollut) { if (paivalla()) nouse(p.id, 'aamu'); else if (!auttajia(p.id)) nouse(p.id, 'ei muita'); continue; }
         seuraaAsetta(p.id, r);
         ruokaTikki(p.id, r, dt);
       }
@@ -236,12 +274,16 @@
         const p = ctx.pelaajat.get(id), k = kaadot.get(id) || { nimi: (p && p.nimi) || ('player ' + id), n: 0 };
         k.n++; kaadot.set(id, k); ctx.merkitse();
       },
+      // Uupumus muiden moduulien teoista (Food.wiki uupumustaulukko); laji, ei lukua, jotta luvut pysyvät tässä tiedostossa.
+      uuvuta: (id, laji) => { const n = { louhinta: A.uupumusLouhinta }[laji]; if (n == null) throw new Error('pelaaja.uuvuta: tuntematon laji ' + laji); if (elossa(id)) { uuvuta(t(id), n); ctx.merkitse(); } },
       tietue: id => t(id),
     };
 
     return {
       api, teot, tikki, aamu,
-      poistui: (c, p) => poistuPelista(p.id),   // huoneesta lähtö = pois pelistä (suunnitelma P5)
+      // Yhteyden katkeaminen (poistui) EI lopeta peliä: lyhyt verkkokatko tai palvelimen uudelleenkäynnistys ei pudota pelistä,
+      //   ja paikalla() jättää yhteydettömän jo pois kohteista ja tilasta. Huoneesta lähtö = teko 'poistu' (1167-ydin.js lähettää sen).
+      //   v5-suunnitelma kohta 6, testi-runko.js R8 ja R8b.
       tila: () => {
         const elama = [];
         for (const [id, r] of tietueet) if (r.liittynyt && paikalla(ctx.pelaajat.get(id))) elama.push([id, 1, r.hp, r.kuollut ? 1 : 0]);
@@ -253,11 +295,11 @@
           : { liittynyt: false, hp: r ? r.hp : A.hp, nalka: r ? r.nalka : A.nalka, kylla: r ? r.kylla : A.kylla, kuollut: false };
       },
       tallenne: () => ({
-        p: [...tietueet].map(([id, r]) => [id, r.hp, r.nalka, r.kylla, r.uupumus]),
+        p: [...tietueet].map(([id, r]) => [id, r.hp, r.nalka, r.kylla, r.uupumus, r.liittynyt ? 1 : 0]),
         k: [...kaadot].map(([id, k]) => [id, k.nimi, k.n]),
       }),
       palauta: (c, d) => {
-        for (const [id, hp, nalka, kylla, uupumus] of (d && d.p) || []) Object.assign(t(id), { hp, nalka, kylla, uupumus });
+        for (const [id, hp, nalka, kylla, uupumus, l] of (d && d.p) || []) Object.assign(t(id), { hp, nalka, kylla, uupumus, liittynyt: !!l });
         for (const [id, nimi, n] of (d && d.k) || []) kaadot.set(id, { nimi, n });
       },
     };

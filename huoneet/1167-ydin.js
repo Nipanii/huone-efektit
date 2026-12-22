@@ -22,6 +22,9 @@ const PAIKAT = Object.assign({
   uuninSuu: { x: 17, y: 26 },          // bc_lavarock
   jarvi: { x: 20, y: 55 },
   ovi: { x: 3, y: 29 },
+  // Pelialueen siemenet (kartan paikat.ovi, 1167-sim-maailma.js pelialue): maastopisteitä, koska ovi 3,29 on elävänä z 6 ja kopiossa
+  //   z 0 (ontto kerros maaston alla). Orkku 22.12. (työ 2): oven vieressä maa (4,29)-(4,31) z 7; toinen siemen mökin edessä.
+  pelialue: [{ x: 4, y: 30, z: 7 }, { x: 34, y: 25, z: 7 }],
   // Varjokatot (orkku 22.12., työn 2 löytö): maanalaisen luolan, sinne vievän käytävän ja portaiden päällä on maanpinnan tasossa
   //   katto, joka pysäyttää taivaan valon mutta ei liikettä (kartan aine 3). Luola on pimeä myös päivällä kuten Minecraftissa.
   //   1167-taivas.js lukee samat alueet tästä (taivas1167.asetus.katot), jos mc5.paikat on olemassa.
@@ -137,7 +140,7 @@ const rakennaKartta = () => {
   // varjokatot: aine 3 maanpinnan alimpaan ilmakerrokseen (z = maanpinta - 1) katto-alueilla, jos ruutu on ilmaa
   const zk = Number(PAIKAT.maanpinta) - 1;
   if (zk >= 0 && zk < Z) for (const [x0, y0, x1, y1] of PAIKAT.katot || []) for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) { const i = idx(x, y, zk); if (aine[i] === 0) aine[i] = 3; }
-  paikat.ovi = [{ x: PAIKAT.ovi.x, y: PAIKAT.ovi.y, z: Number(hm.getTileHeight(PAIKAT.ovi.x, PAIKAT.ovi.y)) || 0 }];
+  paikat.ovi = PAIKAT.pelialue.map(q => ({ x: q.x, y: q.y, z: q.z }));
   // vesiruudut, joiden yllä on ilmaa (kalastus)
   paikat.vesi = [];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let z = Z - 2; z >= 0; z--) { const a = aine[idx(x, y, z)]; if (a === 1 || a === 3) break; if (a === 2) { paikat.vesi.push({ x, y, z }); break; } }
@@ -195,7 +198,7 @@ const palvelinKanava = () => {
     let m; try { m = JSON.parse(ev.data); } catch (x) { return; }
     if (m.t === 'tila' && yhteysTila !== 'palvelin') {
       if (oliYksin && yksinTeot) ilmoita('Server is back. Single-player progress was not saved.');   // orkku 22.12. K7
-      lopetaYksin(); kanava = k; ero = -Infinity; yhteysTila = 'palvelin'; oliYksin = false; emit('yhteys', { tila: yhteysTila });
+      lopetaYksin(); kanava = k; ero = -Infinity; yhteysTila = 'palvelin'; oliYksin = false; emit('yhteys', { tila: yhteysTila }); sijaintiUudelleen();
     }
     vastaanota(m);
   };
@@ -226,7 +229,7 @@ const aloitaYksin = () => {
   }, S.ASETUS.tikkiMs);
   yksin = { sim, ajo, kanava: k };
   if (!kanava) kanava = k;
-  vastaanota(alku);
+  vastaanota(alku); sijaintiUudelleen();
   ilmoita('Server offline: single player');
 };
 const lopetaYksin = () => { if (!yksin) return; clearInterval(yksin.ajo); if (kanava === yksin.kanava) kanava = null; yksin = null; };
@@ -239,7 +242,8 @@ const yhdista = () => {
   k.laheta = o => (k.auki ? vanhaLaheta(o) : (yksin ? yksin.kanava.laheta(o) : false));
   kanava = k;
 };
-const laheta = teko => { const n = ++nro; const o = Object.assign({}, teko, { t: 'teko', nro: n }); if (!kanava || !kanava.laheta(o)) merkitse({ eiLahetetty: teko.laji }); return n; };
+const laheta = teko => { if (teko && teko.laji === 'arkku') sijaintiUudelleen();   // liittyminen
+  const n = ++nro; const o = Object.assign({}, teko, { t: 'teko', nro: n }); if (!kanava || !kanava.laheta(o)) merkitse({ eiLahetetty: teko.laji }); return n; };
 
 // ---- oma sijainti palvelimelle kun ruutu, idle tai sänky muuttuu
 let lahetettySijainti = '';
@@ -249,6 +253,9 @@ const sijaintiTick = () => {
   const s = { t: 'sijainti', x: p.x, y: p.y, z: p.z, idle: p.idle ? 1 : 0, sanky: sankyRuudussa(p) }, a = JSON.stringify(s);
   if (a !== lahetettySijainti && kanava.laheta(s)) lahetettySijainti = a;
 };
+// Uusi vastaanottaja (yksin-simulaatio käynnistyi, palvelin vastasi, liittyminen): sijainti lähtee heti, vaikka pelaaja seisoo
+//   paikallaan (työ 6: muuten jokainen teko kaatuu syyhyn ei_sijaintia).
+const sijaintiUudelleen = () => { lahetettySijainti = ''; sijaintiTick(); };
 
 // ---- ilmoitus ja UI-juuri (lyhyt, häipyy itse; v4 1167.js ilmoita)
 const ilmoitukset = new Set();

@@ -46,7 +46,12 @@
     };
 
     const moduulit = [];
-    const asetaKartta = k => { ctx.maailma = k && typeof MC5SIM.maailma === 'function' ? MC5SIM.maailma(k) : null; };
+    const asetaKartta = k => {
+      const vanha = ctx.maailma, valot = vanha && vanha.lahteet ? vanha.lahteet() : [];
+      ctx.maailma = k && typeof MC5SIM.maailma === 'function' ? MC5SIM.maailma(k) : null;
+      // liikkuvat valot (soihdut kädessä ja maassa) perii uusi maailma (1167-sim-maailma.js lahteet)
+      if (ctx.maailma && ctx.maailma.lahde) for (const l of valot) ctx.maailma.lahde(l.tunnus, l);
+    };
     asetaKartta(kartta);
     for (const nimi of ASETUS.jarjestys) {
       const tehdas = MC5SIM.moduulit[nimi]; if (typeof tehdas !== 'function') continue;

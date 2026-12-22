@@ -186,11 +186,12 @@
     const soihtuValo = s => { if (ctx.maailma) ctx.maailma.lahde('soihtu:' + s.x + ',' + s.y, { x: s.x, y: s.y, z: s.z, taso: SOIHDUN_VALO }); };
 
     // ---- kalastus
-    const vedenPinta = (x, y) => { for (let z = korkeus() - 1; z >= 0; z--) if (ctx.maailma.aine(x, y, z) === 2 && ctx.maailma.aine(x, y, z + 1) === 0) return z; return null; };   // ylin vesiruutu, jonka yllä ilmaa (myös katon alla)
-    const taivasNakyy = k => { for (let z = k.z + 1; z < korkeus(); z++) if (ctx.maailma.aine(k.x, k.y, z) === 1) return false; return true; };
+    const ilmaa = a => a === 0 || a === 3;   // kartan aine: 0 ilma, 3 varjokatto (liikkeelle ilmaa; v5-suunnitelma kohta 5)
+    const vedenPinta = (x, y) => { for (let z = korkeus() - 1; z >= 0; z--) if (ctx.maailma.aine(x, y, z) === 2 && ilmaa(ctx.maailma.aine(x, y, z + 1))) return z; return null; };   // ylin vesiruutu, jonka yllä ilmaa (myös katon alla)
+    const taivasNakyy = k => { for (let z = k.z + 1; z < korkeus(); z++) { const a = ctx.maailma.aine(k.x, k.y, z); if (a === 1 || a === 3) return false; } return true; };   // 3 varjokatto: ei taivasta
     const avovesi = k => {
       for (let dz = -(AVOVESI_SADE - 1); dz <= AVOVESI_SADE; dz++) for (let dx = -AVOVESI_SADE; dx <= AVOVESI_SADE; dx++) for (let dy = -AVOVESI_SADE; dy <= AVOVESI_SADE; dy++)
-        if (ctx.maailma.aine(k.x + dx, k.y + dy, k.z + dz) !== (dz > 0 ? 0 : 2)) return false;
+        { const a = ctx.maailma.aine(k.x + dx, k.y + dy, k.z + dz); if (dz > 0 ? !ilmaa(a) : a !== 2) return false; }
       return true;
     };
     const uusiOdotus = k => { k.vaihe = 'odottaa'; delete k.asti; k.t = ctx.nyt + (ODOTUS_MIN_S + ctx.rnd() * (ODOTUS_MAX_S - ODOTUS_MIN_S)) * 1000 * (taivasNakyy(k) ? 1 : EI_TAIVASTA_KERROIN); };
@@ -205,8 +206,9 @@
 
     // ---- teot
     const teko = (fn, vaatiiLiittymisen = true) => (c, p, t) => {
-      if (!elossa(p.id)) return { ok: false, syy: 'kuollut' };
+      // ctx.pelaaja.elossa = liittynyt ja ei kuollut (1167-sim-pelaaja.js), joten liittymätön ei ole "kuollut" (arkku = liittyminen)
       if (vaatiiLiittymisen && !liittynyt(p.id)) return { ok: false, syy: 'ei_liittynyt' };
+      if (liittynyt(p.id) && !elossa(p.id)) return { ok: false, syy: 'kuollut' };
       if (p.x == null || p.y == null) return { ok: false, syy: 'ei_sijaintia' };
       const syy = fn(p, t);
       if (syy) return { ok: false, syy };
@@ -339,6 +341,7 @@
         saa(id, l.b.tavara, a + Math.floor(ctx.rnd() * (b - a + 1)));
       }
       if (l.b.katoaa) { louhitut.add(l.kaluste); if (ctx.maailma) ctx.maailma.piilota(l.kaluste, true); }
+      if (ctx.pelaaja && ctx.pelaaja.uuvuta) ctx.pelaaja.uuvuta(id, 'louhinta');   // Food.wiki uupumus: palikan rikkominen
       ctx.tapahtuma({ e: 'louhittu', id, kaluste: l.kaluste, piiloon: l.b.katoaa });
       ctx.merkitse();
     };

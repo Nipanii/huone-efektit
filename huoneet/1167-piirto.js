@@ -178,6 +178,7 @@ const olio = (avain, p, piirra, varjo = false) => {
       e.updateRoomObjectUserLocation(HUONE, q.g, new V(p.x, p.y, p.z), null, false, 0, new V(90), 90, true, false, 16);   // v4 olioTick; skipLocationFix = z pysyy
     }
     if (o) koukuta(q, o.visualization);
+    if (o && o.model && /^[scr]:/.test(avain)) o.model.setValue('mc1167_itsevalo', 1);   // soihdut ja räjähdys omaa valoaan: 1167-taivas.js ei tummenna (orkku 22.12.)
   } catch (x) {}
   return q;
 };

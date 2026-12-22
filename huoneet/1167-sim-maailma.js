@@ -59,7 +59,7 @@
 
   // ---- maailma ------------------------------------------------------------------------------------------------------------
   const maailma = kartta => {
-    const k = kartta.aine instanceof Uint8Array ? kartta : pura(kartta);
+    const k = ArrayBuffer.isView(kartta.aine) ? kartta : pura(kartta);   // isView: Uint8Array toisesta vm-kontekstista (valjas, iframe) ei ole instanceof
     tarkistaKoko(k, k.aine.length);
     const { W, H, Z } = k, A = k.aine, N = W * H * Z, idx = (x, y, z) => x + W * (y + H * z);
     const sisalla = (x, y) => x >= 0 && y >= 0 && x < W && y < H;

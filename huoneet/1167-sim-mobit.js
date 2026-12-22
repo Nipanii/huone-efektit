@@ -37,8 +37,9 @@
     immuuniMs: 500,      // Damage.wiki "Invulnerability timer": 10 tikkiä
     lyontiMs: 1000,      // Melee_attack.wiki rivi 413: "Most mobs perform one melee attack per second"
     lyontiEtaisyys: 1,   // viereinen ruutu, kuten v4 1167.js ASETUS.viereen
-    jousi: { jannitysMs: 1000, valiMs: 3000, kantama: 15, nopeus: 3 },
-    //       Bow.wiki rivi 13: täysi veto 1 s · Skeleton.wiki rivi 95: 15 palikkaa, 3 s välein · Arrow.wiki rivi 87: jousi enintään 3 palikkaa/tikki
+    jousi: { jannitysMs: 1000, valiMs: 3000, kantama: 15, nopeus: 1.6 },
+    //       Bow.wiki rivi 13: täysi veto 1 s · Skeleton.wiki rivi 95: 15 palikkaa, 3 s välein · nopeus 1,6 palikkaa/tikki: Java AbstractSkeleton
+    //       performRangedAttack shoot(..., 1.6F, ...) (orkku 22.12.; Arrow.wiki rivi 87:n 3 on pelaajan täysi veto)
     nuoli: { vastus: 0.99, silma: 1.5 },   // Arrow.wiki rivi 79 drag · Player.wiki: silmät 1,62 palikkaa (ruutumallissa ylemmän ruudun keskikohta)
     creeper: { sade: 3, peru: 7, sytytysMs: 1500, voima: 3 },   // Creeper.wiki rivit 72, 254-255
     pelaaja: { korkeusP: 1.8, leveys: 0.6, korkeus: 2 },        // Player.wiki rivi 27
