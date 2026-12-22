@@ -21,13 +21,16 @@ if (!e || huone !== HUONE) { console.warn('arvio1161: toimii vain huoneessa ' + 
 const omaId = e._sessionDataManager && e._sessionDataManager.userId;
 
 let paalla = true, suljettu = false, ohitettu = null, listaAuki = false, data = null, tulokset = [], virta = null, uusinta = 0, raf = 0, haku = 0, arvioitu = null, syoty = null;
+let avattu = null, jarjestys = null;   // top-listan auki oleva rivi ja sen aikana lukittu järjestys
 
 const tyyli = document.createElement('style');
 tyyli.textContent = `
-#arvio1161{--a-koko:${KOKO};position:fixed;left:calc(8px*var(--a-koko));bottom:calc(80px*var(--a-koko));z-index:30;box-sizing:border-box;width:calc(360px*var(--a-koko));overflow-y:auto;padding:calc(8px*var(--a-koko)) calc(10px*var(--a-koko)) calc(9px*var(--a-koko));pointer-events:auto;
+#arvio1161{--a-koko:${KOKO};position:fixed;left:calc(8px*var(--a-koko));bottom:calc(80px*var(--a-koko));z-index:30;box-sizing:border-box;width:calc(360px*var(--a-koko));display:flex;flex-direction:column;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#4d8a6c transparent;padding:calc(8px*var(--a-koko)) calc(10px*var(--a-koko)) calc(9px*var(--a-koko));pointer-events:auto;
   background:linear-gradient(115deg,rgba(33,66,62,.97),rgba(30,48,60,.97));color:#e9e0cc;border:1px solid #35594d;border-radius:calc(5px*var(--a-koko));
   box-shadow:0 calc(6px*var(--a-koko)) calc(20px*var(--a-koko)) rgba(0,0,0,.55);font:calc(13px*var(--a-koko))/1.3 Ubuntu,system-ui,sans-serif;user-select:none;touch-action:manipulation}
 #arvio1161 [hidden]{display:none!important}
+#arvio1161>*{flex-shrink:0}
+#arvio1161>[data-o="lista"]{display:flex;flex-direction:column;flex-shrink:1;min-height:calc(100px*var(--a-koko))}
 #arvio1161 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 #arvio1161 .a-ylä{display:flex;align-items:center;gap:calc(8px*var(--a-koko));font-size:calc(11px*var(--a-koko));font-weight:700;letter-spacing:.6px;color:#5fae82}
 #arvio1161 .a-ylä b{flex:1}
@@ -51,16 +54,28 @@ tyyli.textContent = `
 #arvio1161 .a-nappi{padding:calc(3px*var(--a-koko)) calc(9px*var(--a-koko));border:1px solid #4d8a6c;border-radius:calc(4px*var(--a-koko));color:#a5f0c6;font-size:calc(12px*var(--a-koko))}
 #arvio1161 .a-huomio{margin-top:calc(5px*var(--a-koko));font-size:calc(12px*var(--a-koko));color:#ffcb78}
 #arvio1161 .a-otsikko{margin-top:calc(8px*var(--a-koko));font-weight:700;color:#6ff0a6}
-#arvio1161 ol{margin:calc(4px*var(--a-koko)) 0 0;padding:0;list-style:none;max-height:calc(200px*var(--a-koko));overflow-y:auto;overscroll-behavior:contain}
-#arvio1161 li{display:flex;gap:calc(8px*var(--a-koko));height:calc(20px*var(--a-koko));line-height:calc(20px*var(--a-koko));white-space:nowrap}
-#arvio1161 li i{width:calc(24px*var(--a-koko));text-align:right;font-style:normal;color:#5fae82}
-#arvio1161 li span{flex:1;overflow:hidden;text-overflow:ellipsis}
-#arvio1161 li small{font-size:calc(11px*var(--a-koko));color:#9db8ad}
+#arvio1161 ol{margin:calc(4px*var(--a-koko)) 0 0;padding:0;list-style:none;max-height:calc(220px*var(--a-koko));min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#4d8a6c transparent}
+#arvio1161 li{border-left:3px solid transparent}
+#arvio1161 .a-tulos{display:flex;align-items:center;gap:calc(8px*var(--a-koko));width:100%;height:calc(22px*var(--a-koko));text-align:left;white-space:nowrap}
+#arvio1161 .a-tulos:hover{background:rgba(99,189,140,.18)}
+#arvio1161 .a-tulos i{width:calc(24px*var(--a-koko));text-align:right;font-style:normal;color:#5fae82}
+#arvio1161 .a-tulos span{flex:1;overflow:hidden;text-overflow:ellipsis}
+#arvio1161 .a-tulos small{min-width:calc(48px*var(--a-koko));font-size:calc(11px*var(--a-koko));color:#9db8ad}
+#arvio1161 .a-kulta{border-left-color:#ffd24a}
+#arvio1161 .a-kulta i,#arvio1161 .a-kulta span,#arvio1161 .a-kulta b{color:#ffd24a;font-weight:700}
+#arvio1161 .a-hopea{border-left-color:#cfd8e6}
+#arvio1161 .a-hopea i,#arvio1161 .a-hopea span,#arvio1161 .a-hopea b{color:#cfd8e6;font-weight:700}
+#arvio1161 .a-pronssi{border-left-color:#d9955a}
+#arvio1161 .a-pronssi i,#arvio1161 .a-pronssi span,#arvio1161 .a-pronssi b{color:#d9955a;font-weight:700}
+#arvio1161 .a-ryhma{margin-top:calc(6px*var(--a-koko));font-size:calc(11px*var(--a-koko));font-weight:700;color:#5fae82}
+#arvio1161 .a-muokkaa{display:flex;justify-content:center;gap:calc(6px*var(--a-koko));padding:calc(4px*var(--a-koko)) 0}
 /* Kosketusnäytöllä numeronapit pysyvät täysikokoisina (sormi), ja asteikko saa koko paneelin leveyden. */
 @media (pointer:coarse){
 #arvio1161 .a-näppäin{min-width:24px;height:26px;line-height:22px;font-size:13px}
 #arvio1161 .a-arvo{width:30px;height:32px;line-height:28px;font-size:15px}
 #arvio1161 .a-asteikko{grid-column:1/-1;justify-content:center}
+#arvio1161 .a-tulos{height:32px}
+#arvio1161 ol{max-height:320px}
 }
 `;
 document.head.appendChild(tyyli);
@@ -79,7 +94,7 @@ juuri.innerHTML = `
   </div>
   <div class="a-rivi" data-o="ka"></div>
 </div>
-<div class="a-ala"><span data-o="edellinen"></span><button type="button" class="a-nappi" data-o="listaNappi">Tulokset</button></div>
+<div class="a-ala"><span data-o="edellinen"></span><button type="button" class="a-nappi" data-o="listaNappi">Top-lista</button></div>
 <div class="a-huomio" data-o="huomio" hidden></div>
 <div data-o="lista" hidden><div class="a-otsikko" data-o="listaOtsikko"></div><ol data-o="rivit"></ol></div>`;
 const osa = {};
@@ -118,27 +133,62 @@ const piirra = () => {
   const ed = nyt && data.edellinen;
   osa.edellinen.textContent = ed ? 'Edellinen: ' + ed.nimi + ' ' + (ed.n ? luku(ed.ka) : '(ei ääniä)') : '';
   osa.listaNappi.hidden = !nyt;
-  osa.listaNappi.textContent = listaAuki ? 'Piilota tulokset' : 'Tulokset';
+  osa.listaNappi.textContent = listaAuki ? 'Sulje top-lista' : 'Top-lista';
   const lista = !nyt || listaAuki;
   osa.lista.hidden = !lista;
   if (lista) {
-    osa.listaOtsikko.textContent = 'Tulokset';
-    const avain = JSON.stringify(tulokset);
-    if (osa.rivit.dataset.avain !== avain) {
-      osa.rivit.dataset.avain = avain;
-      osa.rivit.replaceChildren(...tulokset.map((t, i) => {
-        const li = document.createElement('li'), n = document.createElement('i'), nimi = document.createElement('span'), ka = document.createElement('b'), aanet = document.createElement('small');
-        n.textContent = (i + 1) + '.'; nimi.textContent = t.nimi; ka.textContent = t.n ? luku(t.ka) : '–'; aanet.textContent = aania(t.n);
-        li.append(n, nimi, ka, aanet); return li;
-      }));
-    }
+    osa.listaOtsikko.textContent = 'Top-lista';
+    piirraLista();
   }
+};
+
+// Järjestys tulee palvelimelta (paras ensin, äänettömät lopussa). Kun rivi on auki, rivit pysyvät paikallaan vaikka oma ääni muuttaa järjestystä.
+const piirraLista = () => {
+  const avain = JSON.stringify([tulokset, avattu, jarjestys]);
+  if (osa.rivit.dataset.avain === avain) return;
+  osa.rivit.dataset.avain = avain;
+  let lista = tulokset;
+  if (jarjestys) { const paikka = t => { const i = jarjestys.findIndex(j => j.nimi === t.nimi); return i < 0 ? jarjestys.length : i; }; lista = [...tulokset].sort((a, b) => paikka(a) - paikka(b)); }
+  const aaneton = t => { const j = jarjestys && jarjestys.find(x => x.nimi === t.nimi); return j ? j.aaneton : !t.n; };
+  const luo = (laji, luokka, teksti) => { const el = document.createElement(laji); if (luokka) el.className = luokka; if (teksti !== undefined) el.textContent = teksti; return el; };
+  const rivit = [];
+  let ryhma = false;
+  lista.forEach((t, i) => {
+    if (aaneton(t) && !ryhma) { ryhma = true; rivit.push(luo('li', 'a-ryhma', 'Ei vielä ääniä')); }
+    const li = luo('li', ryhma ? '' : ['a-kulta', 'a-hopea', 'a-pronssi'][i] || '');
+    const rivi = luo('button', 'a-tulos');
+    rivi.type = 'button'; rivi.dataset.asu = t.nimi; rivi.setAttribute('aria-expanded', String(avattu === t.nimi));
+    rivi.append(luo('i', '', ryhma ? '' : (i + 1) + '.'), luo('span', '', t.nimi), luo('b', '', t.n ? luku(t.ka) : '–'), luo('small', '', aania(t.n)));
+    li.append(rivi);
+    if (avattu === t.nimi) {
+      const napisto = luo('div', 'a-muokkaa');
+      for (const n of [1, 2, 3, 4, 5]) {
+        const b = luo('button', 'a-näppäin a-arvo', String(n));
+        b.type = 'button'; b.dataset.asu = t.nimi; b.dataset.aani = n; b.setAttribute('aria-pressed', String(t.oma === n));
+        napisto.append(b);
+      }
+      li.append(napisto);
+    }
+    rivit.push(li);
+  });
+  const vieritys = osa.rivit.scrollTop;
+  osa.rivit.replaceChildren(...rivit);
+  osa.rivit.scrollTop = vieritys;
+};
+
+const avaaRivi = nimi => {
+  avattu = avattu === nimi ? null : nimi;
+  if (!avattu) jarjestys = null;
+  else if (!jarjestys) jarjestys = tulokset.map(t => ({ nimi: t.nimi, aaneton: !t.n }));
+  piirra();
+  const nakyviin = avattu && osa.rivit.querySelector('.a-muokkaa');
+  if (nakyviin && nakyviin.scrollIntoView) nakyviin.scrollIntoView({ block: 'nearest' });
 };
 
 const haeTulokset = async () => {
   const oma = ++haku;
   try {
-    const r = await fetch(PALVELIN + '/tulokset');
+    const r = await fetch(PALVELIN + '/tulokset' + (omaId ? '?id=' + omaId : ''));
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const t = await r.json();
     if (paalla && oma === haku) { tulokset = t; piirra(); }
@@ -163,17 +213,19 @@ const yhdista = () => {
   };
 };
 
-const aanesta = async arvo => {
-  const nyt = data && data.nyt;
-  if (!nyt) return;
+// nimi = lavalla oleva asu, tai top-listan riviltä mikä tahansa jo nähty asu
+const aanesta = async (arvo, nimi = data && data.nyt && data.nyt.nimi) => {
+  if (!nimi) return;
   huomio('');
-  arvioitu = nyt.nimi;   // heti, ettei seuraava numero (esim. "10") jää paneelille ennen palvelimen vastausta
+  if (data.nyt && data.nyt.nimi === nimi) arvioitu = arvo ? nimi : null;   // heti, ettei seuraava numero (esim. "10") jää paneelille ennen palvelimen vastausta
   try {
-    const r = await fetch(PALVELIN + '/aani', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, arvo, nimi: nyt.nimi }) });
+    const r = await fetch(PALVELIN + '/aani', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, arvo, nimi }) });
     if (r.status === 409) { arvioitu = null; return; }   // asu ehti vaihtua, virta tuo uuden
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
-    if (paalla && data.nyt && d.nyt && data.nyt.nimi === d.nyt.nimi) { data = d; piirra(); }
+    if (!paalla) return;
+    if (data.nyt && d.nyt && data.nyt.nimi === d.nyt.nimi) { data = d; piirra(); }
+    if (!data.nyt || listaAuki) haeTulokset();
   } catch (x) { arvioitu = null; if (paalla) huomio('Ääni ei mennyt perille, yritä uudestaan.'); }
 };
 
@@ -184,9 +236,11 @@ juuri.addEventListener('click', ev => {
   const b = ev.target.closest('button');
   if (!b) return;
   if (b.dataset.arvo) aanesta(Number(b.dataset.arvo));
+  else if (b.dataset.aani) { const t = tulokset.find(x => x.nimi === b.dataset.asu); aanesta(t && t.oma === Number(b.dataset.aani) ? 0 : Number(b.dataset.aani), b.dataset.asu); }   // oman äänen painaminen peruu
+  else if (b.dataset.asu !== undefined) avaaRivi(b.dataset.asu);
   else if (b === osa.ohita) ohita();
   else if (b === osa.x) sulje();
-  else if (b === osa.listaNappi) { listaAuki = !listaAuki; piirra(); if (listaAuki) haeTulokset(); }
+  else if (b === osa.listaNappi) { listaAuki = !listaAuki; avattu = jarjestys = null; piirra(); if (listaAuki) haeTulokset(); }
 });
 // Klikkaus paneeliin ei mene huoneeseen eikä vie fokusta chat-kentästä.
 for (const laji of ['pointerdown', 'mousedown', 'click', 'touchstart', 'wheel']) juuri.addEventListener(laji, ev => ev.stopPropagation(), { passive: true });
