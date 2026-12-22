@@ -502,17 +502,19 @@ kuuntele('keydown', ev => {
   if (ev.key === 'Escape') { if (avoin) { syo(); sulje(); } return; }
   if (!mukana()) return;
   const a = document.activeElement, peliTila = kolmeD() || wasdPaalla();
-  // Lähetetty viesti vapauttaa kentän 3D:ssä ja WASD-tilassa (Minecraftin tapa); client tyhjentää kentän lähettäessään.
+  // Lähetetty viesti vapauttaa kentän (Minecraftin tapa), jolloin E ja 1-9 ovat heti taas pelin; client tyhjentää kentän lähettäessään.
+  //   Kenttä jää valituksi, jos siihen jäi tekstiä (kuiskauksen kohde, hylätty vastaus) tai lainaus on yhä valittuna (.nitro-chat-reply-card).
   if (ev.key === 'Enter' && onChat(a)) {
-    if (peliTila) { const vapauta = () => { if (a.disabled) myohemmin(vapauta, 0); else if (!a.value) a.blur(); }; myohemmin(vapauta, 0); }   // disabled = vastaus on lähdössä
+    const vapauta = () => { if (a.disabled) myohemmin(vapauta, 0); else if (!a.value && !document.querySelector('.nitro-chat-reply-card')) a.blur(); };   // disabled = vastaus on lähdössä
+    myohemmin(vapauta, 0);
     return;
   }
   // WASD-tilassa KuplaFix pitää chat-kentänkin näppäimiä pelin näppäiminä, joten siellä E ja 1-9 ovat pelin.
   if (kirjoittaa() && !(wasdPaalla() && onChat(a))) return;
   if (e1 && avoin === 'reppu' && /^\p{L}$/u.test(ev.key) && ev.key !== 'e' && ev.key !== 'E' && chattiin(e1 + ev.key)) { syo(); sulje(); return; }
   if (ev.shiftKey) return;
-  // T ja Enter vievät chat-kenttään, kun näppäimet ovat pelin (2D:ssä ilman WASD-tilaa client vie kirjoituksen sinne itse).
-  if (peliTila && !avoin && !kirjoittaa() && (ev.key === 't' || ev.key === 'T' || (ev.key === 'Enter' && !(a && a.closest && a.closest('button, a'))))) {
+  // Enter vie chat-kenttään (numerolla alkavaa viestiä varten); T vain 3D:ssä ja WASD-tilassa, muualla client vie kirjaimen kenttään itse.
+  if (!avoin && !kirjoittaa() && ((peliTila && (ev.key === 't' || ev.key === 'T')) || (ev.key === 'Enter' && !(a && a.closest && a.closest('button, a'))))) {
     const i = chatKentta(); if (i) { syo(); i.focus(); }
     return;
   }
