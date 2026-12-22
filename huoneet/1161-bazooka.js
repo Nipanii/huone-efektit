@@ -1,7 +1,7 @@
 // Huone 1161 (Robon Catwalk): bazooka. Huoneskripti (moottori.js: new Function('kupla', koodi), palautus = siivous).
 // kp 22.12.2026 01:32 "laita agentti tekee tänne custom asetta ja laita se päälle huonescriptil" · Shorp 01:33 "tee bazooka".
 // - Oletuksena EI kädessä. Nappi "Ota bazooka" / "Laske bazooka". Kuuntelijat klikkauksille ovat olemassa VAIN aseen ollessa kädessä.
-// - Kädessä: vasen klikkaus tai napautus lattiaan ampuu (ei kävele). Shift+klikkaus menee pelille ILMAN Shiftiä (kävely, ei kierrä kalustetta). Chattiin ei kosketa.
+// - Kädessä: vasen klikkaus tai napautus lattiaan ampuu (ei kävele), raahaus liikuttaa kameraa. Shift+klikkaus menee pelille ILMAN Shiftiä (kävely, ei kierrä kalustetta). Chattiin ei kosketa.
 // - VAIN ULKONÄKÖÄ: ei paketteja pelaajan nimissä. Ainoa lähtevä liikenne on skriptidatakanava window.kuplaScripts.
 // - Piirto omalle kanvakselle (z-index 2: valoskriptin pimeys z-index 1 jää alle, chat z-index 20 päälle).
 const HUONE = 1161;
@@ -243,7 +243,7 @@ document.body.appendChild(nappi);
 
 // ---------- ampuminen (kuuntelijat vain kun ase kädessä) ----------
 const TAPAHTUMAT = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'pointercancel', 'touchstart', 'touchend'];
-let syo = false;        // hiiri: tämän klikkauksen loput tapahtumat syödään
+let hiiri = false;      // hiiri: painallus lattiaan menossa. Kaikki menee pelille (kameran raahaus), vain click syödään ja ammutaan
 let kosketus = false;   // kosketus/kynä: napautus lattiaan menossa, laukaus vasta selaimen click-tapahtumasta
 let nipistys = false;   // kaksi sormea: kaikki pelille (zoom)
 let syoty = false;      // edellinen click syötiin -> myös sitä seuraava dblclick
@@ -269,28 +269,32 @@ const ammu = (px, py) => {
 const klikki = e => {
   if (e.type === 'touchstart') { if (e.touches.length >= 2) nipistys = true; return; }   // yksi sormi menee pelille: kameran raahaus toimii
   if (e.type === 'touchend') { if (kosketus && !nipistys) e.stopImmediatePropagation(); return; }   // pelin klikkaus (kävely) syntyy touchendistä
-  if (e.type === 'pointercancel') { syo = kosketus = false; return; }
+  if (e.type === 'pointercancel') { hiiri = kosketus = false; return; }
   const kanvaksella = pelikanvaksella(e.target);
-  if (e.type === 'pointerup' && !kanvaksella) syo = kosketus = false;   // hiiri päästetty kanvaksen ulkopuolella: clickiä ei tule
+  if (e.type === 'pointerup' && !kanvaksella) hiiri = kosketus = false;   // hiiri päästetty kanvaksen ulkopuolella: clickiä ei tule
   if (e.type === 'pointerdown') {
     if (e.isPrimary === false) return;
-    syo = kosketus = nipistys = syoty = false;
+    hiiri = kosketus = nipistys = syoty = false;
   }
   // Shift+klikkaus = kävely. Peli saa saman tapahtuman ilman Shiftiä, muuten se myös kiertäisi kalusteen.
-  if (kanvaksella && e.button === 0 && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) { Object.defineProperty(e, 'shiftKey', { configurable: true, get: () => false }); return; }
+  if (kanvaksella && e.button === 0 && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) { if (e.type === 'click') hiiri = false; Object.defineProperty(e, 'shiftKey', { configurable: true, get: () => false }); return; }
   if (e.type === 'pointerdown') {
     if (e.button !== 0 || e.shiftKey || !kanvaksella) return;
-    if (e.pointerType && e.pointerType !== 'mouse') { kosketus = !!tahtain(e.clientX, e.clientY); return; }
-    syo = ammu(e.clientX, e.clientY);
+    const osuu = !!tahtain(e.clientX, e.clientY);
+    if (e.pointerType && e.pointerType !== 'mouse') kosketus = osuu; else hiiri = osuu;
+    return;
   }
-  if (!(syo || kosketus || (syoty && e.type === 'dblclick')) || e.button !== 0 || !kanvaksella) return;
-  if (kosketus && (e.type === 'pointerdown' || e.type === 'pointerup')) return;   // pelin raahaus päättyy pointerupiin
+  if (!(kosketus || (hiiri && e.type === 'click') || (syoty && e.type === 'dblclick')) || e.button !== 0 || !kanvaksella) return;
+  if (e.type === 'pointerup') return;   // pelin raahaus päättyy pointerupiin
+  // Hiiren raahauksen jälkeenkin selain lähettää clickin. Sama tila, jolla peli itse ohittaa sen: RoomEngine.ts:2855
+  // (handleRoomDragging), asetetaan RoomEngine.ts:2832-2846, raja DRAG_THRESHOLD = 15 px (RoomEngine.ts:54). Peli kuluttaa sen.
+  if (hiiri && RE()._activeRoomWasDragged) { hiiri = false; return; }
   e.preventDefault(); e.stopImmediatePropagation();
-  if (e.type === 'click') { if (kosketus) ammu(e.clientX, e.clientY); syoty = true; syo = kosketus = false; }
+  if (e.type === 'click') { ammu(e.clientX, e.clientY); syoty = true; hiiri = kosketus = false; }
 };
 const aseta = paalle => {
   if (paalle === kadessa || suljettu) return;
-  kadessa = paalle; syo = kosketus = nipistys = syoty = false; vastattu.clear();
+  kadessa = paalle; hiiri = kosketus = nipistys = syoty = false; vastattu.clear();
   for (const t of TAPAHTUMAT) window[paalle ? 'addEventListener' : 'removeEventListener'](t, klikki, true);
   nappi.textContent = paalle ? '🚀 Laske bazooka' : '🚀 Ota bazooka';
   nappi.title = paalle ? 'Klikkaa tai napauta lattiaa ampuaksesi. Shift+klikkaus kävelee.' : (window.kuplaScripts ? '' : 'Datakanava puuttuu: muut eivät näe');
