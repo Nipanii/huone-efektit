@@ -6,7 +6,7 @@
 // Hahmo: pelin oma RoomEngine.addRoomObjectUser tunnuksella < -10000000, jonka client itse ohittaa klikkauksissa ja infotaulussa
 //   (Nitro_Render_V3 RoomObjectEventHandler.ts handleRoomObjectMouseEvent, RoomEngine.selectRoomObject, DarkUI useAvatarInfoWidget.ts).
 // Valot (1161.js) seuraavat sitä kuten muitakin hahmoja. Toimii moottorissa: palauttaa siivousfunktion.
-// Rajapinta paneelille: window.naytos1161 = { asu(), nayta(figure, sukupuoli), pois() } (kuvaus alempana).
+// Rajapinta paneelille: window.naytos1161 = { asu(), nayta(versio), pois() } (kuvaus alempana).
 
 const HUONE = 1161;
 const VERHO = 882459;              // verhokaluste; tila 1 = auki, 0 = kiinni (show.js)
@@ -21,8 +21,10 @@ const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && k
 if (!e || huone !== HUONE) { console.warn('naytos1161: toimii vain huoneessa ' + HUONE + ' (nyt ' + huone + ')'); return () => {}; }
 
 let paalla = true, virta = null, osoite = 0, toimi = false, yhteys = false, uusinta = 0, raf = 0;
-let naytos = null, ero = 0;        // ero = palvelimen kello - oma kello
-let ohitus = null;                 // nayta(): { avain, figure, sp }
+// ero = palvelimen kello - performance.now(). Myöhässä tullut viesti antaa liian pienen eron, joten yhteyden ajan pidetään suurin näyte
+// (pienin viive). Koneen kellon siirto ei vaikuta.
+let naytos = null, ero = -Infinity, uusiNayte = false;
+let versio = null;                 // nayta(): 'ihminen' | 'robo' | null (oletus); koskee kaikkia asuja
 let klankku = false, klankkuAika = -Infinity;
 let piirretty = null;              // mitä hahmolle on viimeksi asetettu
 let verhoOma = null, verhoOikea = null;   // verhoOma = tila jonka itse asetimme (null = emme ole koskeneet)
@@ -89,16 +91,28 @@ const piirraHahmo = (k, figure, sp) => {
     if (vanha[kentta] !== k[kentta]) { e.updateRoomObjectUserAction(HUONE, ID, nimi, k[kentta]); vanha[kentta] = k[kentta]; }
 };
 
+// Virran figure-viittaukset auki: lavalla olevan asun versiot ovat nyt.versiot-kentässä (figure lähtee virtaan vain kerran).
+const avaaFigure = (figure, versiot) => {
+  const ihminen = (versiot || figure).ihminen, robo = (versiot || figure).robo || ihminen;
+  const o = figure.oletus || 'ihminen';
+  return { ihminen, robo, oletus: o === 'ihminen' ? ihminen : o === 'robo' ? robo : o };
+};
+const avaaNaytos = d => {
+  const n = d.naytos;
+  if (!n || n.oikea || !n.seg) return n || null;
+  return { ...n, seg: { ...n.seg, figure: avaaFigure(n.seg.figure, d.nyt && d.nyt.versiot) },
+    seuraava: n.seuraava && { ...n.seuraava, figure: avaaFigure(n.seuraava.figure) } };
+};
+const valittu = asu => (versio && asu.figure[versio]) || asu.figure.oletus;
 // Lavalla juuri nyt: null = feikki ei ole käytössä.
 const hetki = () => {
   if (!naytos || naytos.oikea || !naytos.seg || klankku) return null;
-  const seg = naytos.seg, t = Math.max(0, Date.now() + ero - seg.alku);
+  const seg = naytos.seg, t = Math.max(0, performance.now() + ero - seg.alku);
   if (t >= seg.jana.kesto && !yhteys) return null;   // palvelin ei enää vastaa: ei jäädytetä verhoa kiinni
   // Verhon takana vaihdetaan jo seuraavan asun vaatteet, jotta ne ovat ladattuina kun verho aukeaa.
   const takana = t >= seg.jana.vaihto && naytos.seuraava;
   const asu = takana ? naytos.seuraava : seg;
-  const oma = ohitus && ohitus.avain === asu.avain ? ohitus : null;
-  return { seg, asu, t, figure: oma ? oma.figure : asu.figure.oletus, sp: oma ? oma.sp : asu.sp };
+  return { seg, asu, t, figure: valittu(asu), sp: asu.sp };
 };
 
 const piirra = () => {
@@ -127,12 +141,13 @@ const yhdista = () => {
     if (oma !== virta) return;
     let d; try { d = JSON.parse(ev.data); } catch (x) { return; }
     toimi = yhteys = true;
-    naytos = d.naytos || null;
-    if (naytos) ero = naytos.aika - Date.now();
+    naytos = avaaNaytos(d);
+    if (naytos) { const n = naytos.aika - performance.now(); ero = uusiNayte ? n : Math.max(ero, n); uusiNayte = false; }
   };
   oma.onerror = () => {
     if (oma !== virta) return;
     yhteys = false;
+    uusiNayte = true;   // uusi yhteys (esim. palvelin käynnistyi): näytteet alusta seuraavasta viestistä
     if (!toimi) {   // ensimmäinen yhteys: toinen osoite heti, sitten uusi yritys
       oma.close(); osoite = (osoite + 1) % OSOITTEET.length;
       if (osoite) return yhdista();
@@ -153,21 +168,15 @@ function pois() {
 
 const api = window.naytos1161 = {
   // Lavalla oleva feikkiasu tai null (ei näytöstä, tai Klankku hoitaa sen: silloin paneeli lukee Klankun hahmon kuten ennen).
-  // { id (feikin huoneolio, kuten Klankun roomIndex), avain, nimi, nro, yht, sija (finaalissa 1-5), tekija, sukupuoli, figure (näytöllä nyt), oletus (ilman nayta()-ohitusta), versiot: {ihminen, robo} }
+  // { id (feikin huoneolio, kuten Klankun roomIndex), asu, nimi, nro, yht, sija (finaalissa 1-5), tekija, sukupuoli, figure (näytöllä nyt), oletus (ilman versiovalintaa), versiot: {ihminen, robo} }
   asu: () => {
     const h = hetki(); if (!h) return null;
-    const s = h.seg, oma = ohitus && ohitus.avain === s.avain ? ohitus : null;
-    return { id: ID, avain: s.avain, nimi: s.nimi, nro: s.nro, yht: s.yht, sija: s.sija, tekija: s.tekija || null,
-      sukupuoli: oma ? oma.sp : s.sp, figure: oma ? oma.figure : s.figure.oletus, oletus: s.figure.oletus, versiot: { ihminen: s.figure.ihminen, robo: s.figure.robo } };
+    const s = h.seg;
+    return { id: ID, asu: s.asu, nimi: s.nimi, nro: s.nro, yht: s.yht, sija: s.sija, tekija: s.tekija || null,
+      sukupuoli: s.sp, figure: valittu(s), oletus: s.figure.oletus, versiot: { ihminen: s.figure.ihminen, robo: s.figure.robo } };
   },
-  // Pukee feikin lavalla olevan asun toiseen versioon (robo/ihminen), vain tällä katsojalla. Koskee vain tätä asua.
-  // nayta(null) palauttaa oletuksen. -> false jos feikki ei ole lavalla.
-  nayta: (figure, sukupuoli) => {
-    if (!figure) { ohitus = null; return !!hetki(); }
-    const h = hetki(); if (!h) return false;
-    ohitus = { avain: h.seg.avain, figure, sp: sukupuoli || h.seg.sp };
-    return true;
-  },
+  // Katsojan versiovalinta 'ihminen' | 'robo' (vain tällä ruudulla), muistissa asusta toiseen; muu arvo palauttaa oletuksen.
+  nayta: v => { versio = v === 'ihminen' || v === 'robo' ? v : null; },
   pois,
   virhe: null,
 };

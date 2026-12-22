@@ -38,6 +38,8 @@ let avattu = null, jarjestys = null;   // top-listan auki oleva rivi ja sen aika
 let omaAuki = false, omat = null, omaMax = null, omaViesti = '', omaKysely = null;   // oma asu -osio; omaKysely = kesken oleva pyyntö
 let pukuNro = 0, pukuViesti = '', kopioitu = null;   // viimeisin kopiointi/palautus ja sen asu
 const VERSIO_AVAIN = 'arvio1161.versio';
+const POISTO_AVAIN = 'arvio1161.poisto.' + omaId;   // { nro: poistotunnus } omille lähetetyille asuille
+let raaka = null, klankkuLavalla = false, omaSuljettu = false;
 let versio = null, aito = '', lavalla = null;   // valittu versio (muistissa selaimessa), mannekiinin oikea figure, puvulle annettu lavahahmo
 try { const v = localStorage.getItem(VERSIO_AVAIN); if (v === 'ihminen' || v === 'robo') versio = v; } catch (x) {}
 let ohjeAuki = false;   // "?"-osio (kp 22.12. 16:13 "info nappi mis kerrotaan säännöt ja toiminnallisuus")
@@ -236,14 +238,18 @@ const pari = () => { const v = data && data.nyt && data.nyt.versiot; return v &&
 const kelpaa = v => { const kaikki = new Set([...osat(v.ihminen), ...osat(v.robo)]); return !!aito && osat(aito).every(o => kaikki.has(o)); };
 // Feikkihahmo (1161-naytos.js) näyttää näytöksen, kun Klankku ei ole huoneessa: null = ei käytössä.
 const feikki = () => { if (kayttajat().some(x => x.name === MALLI)) return null; try { return (window.naytos1161 && window.naytos1161.asu()) || null; } catch (x) { return null; } };
-// Lavahahmo vain tällä ruudulla (feikki: window.naytos1161, Klankku: window.puku1161). null = oikea asu takaisin. Kutsutaan vain kun valinta muuttuu.
+// Lavahahmo vain tällä ruudulla. Klankulle puetaan figure (window.puku1161, null = oikea asu takaisin), feikille (window.naytos1161)
+// annetaan versio, jonka se muistaa asusta toiseen. Kutsutaan vain kun valinta muuttuu.
 const naytaLavalla = (fig, sp) => {
-  const p = fig === null && lavalla ? lavalla.p : feikki() ? window.naytos1161 : window.puku1161;
+  if (fig === null) feikinVersio(null);
+  const p = window.puku1161;
   if (!p) { lavalla = null; return; }
   if (lavalla === null ? fig === null : lavalla.p === p && lavalla.fig === fig) return;
   lavalla = fig === null ? null : { p, fig };
   try { if (fig === null) p.nayta(null); else p.nayta(fig, sp); } catch (x) {}
 };
+const klankkuPaikalla = () => kayttajat().some(x => x.name === MALLI);
+const feikinVersio = v => { try { if (window.naytos1161) window.naytos1161.nayta(v); } catch (x) {} };
 const piirraVersiot = () => {
   const v = pari();
   osa.versiot.hidden = !v;
@@ -252,14 +258,16 @@ const piirraVersiot = () => {
   for (const b of osa.versiot.children) b.setAttribute('aria-pressed', String(b.dataset.versio === nakyva));
 };
 const paivitaHahmo = () => {
-  const u = kayttajat().find(x => x.name === MALLI), f0 = u ? null : feikki();
+  const u = kayttajat().find(x => x.name === MALLI);
+  if (!u) feikinVersio(versio);
+  const f0 = u ? null : feikki();
   aito = (u ? u.figure : f0 && f0.oletus) || '';
   if (u) { mallinIndeksi = u.roomIndex; sukupuoli = u.sex || 'M'; }
   else if (f0) { mallinIndeksi = f0.id; sukupuoli = f0.sukupuoli; }
   const v = versio && pari();
-  const valittu = v && kelpaa(v) ? v[versio] : null;
+  const valittu = f0 ? (v ? v[versio] : null) : (v && kelpaa(v) ? v[versio] : null);
   if (valittu) sukupuoli = data.nyt.sukupuoli || sukupuoli;
-  naytaLavalla(valittu, sukupuoli);
+  if (u) naytaLavalla(valittu, sukupuoli);
   const f = valittu || aito;
   if (f === figure) return;
   tyhjennaHahmo();
@@ -305,7 +313,7 @@ const piirra = () => {
     if (kohde === null) { const v = kommentoidut.get(asu) || ''; if (osa.teksti.value !== v) osa.teksti.value = v; }
   } else osa.teksti.value = '';
   osa.kysely.hidden = !nyt;
-  osa.nro.textContent = nyt ? 'ASU ' + nyt.nro + ' / ' + nyt.yht : 'NÄYTÖS PÄÄTTYI';
+  osa.nro.textContent = nyt ? (nyt.sija ? 'FINAALI · SIJA ' + nyt.sija : 'ASU ' + nyt.nro + ' / ' + nyt.yht) : klankkuTauolla() ? '' : 'NÄYTÖS PÄÄTTYI';
   if (nyt) {
     osa.nimi.textContent = naytaNimi(nyt.nimi, nyt.tekija);
     for (const b of napit) b.setAttribute('aria-pressed', String(Number(b.dataset.arvo) === data.oma));
@@ -340,7 +348,7 @@ const piirra = () => {
 const OMA_VIESTI = { 'lisätty': 'Asusi on rosterissa ja tulee lavalle kohta.', 'poistettu': 'Asu poistettu.', 'sama': 'Tämä asu on jo listalla.',
   'täynnä': 'Listalla ei ole enää tilaa. Poista ensin yksi.', 'ei-asua': 'Asuasi ei saatu luettua. Kokeile hetken päästä uudestaan.',
   'ei-huoneessa': 'Näytös ei näe sinua huoneessa. Kokeile hetken päästä uudestaan.', 'väärä-numero': 'Sitä asua ei enää ole listalla.',
-  'ei-omia': 'Sinulla ei ole asuja listalla.', 'lista': '', 'virhe': 'Jokin meni pieleen. Kokeile uudestaan.' };
+  'ei-omia': 'Sinulla ei ole asuja listalla.', 'lista': '', 'suljettu': '', 'ei-tunnusta': 'Tämän asun voi poistaa, kun Klankku on paikalla.', 'virhe': 'Jokin meni pieleen. Kokeile uudestaan.' };
 const piirraOma = () => {
   const taynna = !!omat && omat.length >= omaMax;
   osa.omaOtsikko.textContent = omat ? 'Omat asusi ' + omat.length + '/' + omaMax : 'Omat asusi';
@@ -354,9 +362,9 @@ const piirraOma = () => {
     }));
   }
   for (const b of osa.omaRivit.querySelectorAll('button')) b.disabled = !!omaKysely;
-  osa.omaLisaa.hidden = taynna;
+  osa.omaLisaa.hidden = taynna || omaSuljettu;
   osa.omaLisaa.disabled = !!omaKysely;
-  osa.omaViestiRivi.textContent = omaKysely ? 'Odotetaan näytöstä…' : omaViesti || (taynna ? 'Poista ensin yksi, niin voit lähettää uuden.' : '');
+  osa.omaViestiRivi.textContent = omaKysely ? 'Odotetaan näytöstä…' : omaViesti || (omaSuljettu ? 'Oman asun voi lähettää, kun Klankku on paikalla.' : taynna ? 'Poista ensin yksi, niin voit lähettää uuden.' : '');
 };
 // Yksi pyyntö kerrallaan (tuplaklikkaus ei lähetä kahta). Vastausta odotetaan ilman aikarajaa; osion sulkeminen katkaisee odotuksen.
 const omaPyynto = async (teko, nro) => {
@@ -364,14 +372,16 @@ const omaPyynto = async (teko, nro) => {
   const oma = omaKysely = new AbortController();
   omaViesti = ''; piirra();
   let viesti;
+  const tunnukset = () => { try { return JSON.parse(localStorage.getItem(POISTO_AVAIN)) || {}; } catch (x) { return {}; } };
   try {
-    // Lisäykseen oma asu, sukupuoli ja nimi mukaan: kun näytöskone ei ole yhteydessä, palvelin tallentaa ne itse.
-    const s = e._sessionDataManager || {}, omaAsu = teko === 'lisää' ? { figure: s.figure, sp: s.gender, nimi: s.userName } : {};
-    const r = await fetch(OSOITTEET[osoite] + '/oma', { method: 'POST', signal: oma.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, teko, nro, ...omaAsu }) });
+    const avain = teko === 'pois' ? tunnukset()[nro] : undefined;
+    const r = await fetch(OSOITTEET[osoite] + '/oma', { method: 'POST', signal: oma.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, teko, nro, tunnus: avain }) });
     if (r.status === 503) viesti = 'Näytös ei ole nyt käynnissä.';
     else if (!r.ok) throw new Error('HTTP ' + r.status);
     else {
       const d = await r.json();
+      if (d.tunnus) { try { localStorage.setItem(POISTO_AVAIN, JSON.stringify({ ...tunnukset(), [d.nro]: d.tunnus })); } catch (x) {} }
+      omaSuljettu = !!d.suljettu;
       if (d.omat && d.tulos !== 'ei-huoneessa') { omat = d.omat; omaMax = d.max; }
       viesti = OMA_VIESTI[d.tulos] ?? OMA_VIESTI.virhe;
     }
@@ -414,7 +424,8 @@ const piirraPuku = () => {
 const haeAsu = async nimi => {
   const oma = asuTieto = { nimi, haettu: false, figure: '', sp: 'M', url: '', valmis: false };
   try {
-    const r = await fetch(OSOITTEET[osoite] + '/asu?nimi=' + encodeURIComponent(nimi));
+    const t = tunnus(nimi);
+    const r = await fetch(OSOITTEET[osoite] + '/asu?' + (t ? 'asu=' + encodeURIComponent(t) : 'nimi=' + encodeURIComponent(nimi)));
     if (r.ok) { const d = await r.json(), v = d.versiot || {}; oma.figure = v[versio] || v.ihminen || v.robo || ''; oma.sp = d.sukupuoli || 'F'; }   // F: näytöksen asut ovat naisen asuja (show.js), pelaajan asulla on oma tieto
   } catch (x) {}
   oma.haettu = true;
@@ -514,7 +525,11 @@ const haeTulokset = async () => {
   } catch (x) { if (paalla && oma === haku && (listaAuki || !(data && data.nyt))) huomio('Tuloksia ei saatu haettua.'); }
 };
 
-const ota = uusi => {
+// Kun Klankku on huoneessa mutta näytös ei pyöri, lavalla ei näy aikataulun asua: sitä ei pyydetä äänestämään.
+const klankkuTauolla = () => !!(raaka && raaka.naytos && !raaka.naytos.oikea && klankkuLavalla);
+const ota = saatu => {
+  raaka = saatu; klankkuLavalla = klankkuPaikalla();
+  const uusi = klankkuTauolla() ? { ...saatu, nyt: null, oma: null, ka: null, n: 0, sija: null } : saatu;
   if (!data || !data.nyt || !uusi.nyt || data.nyt.nimi !== uusi.nyt.nimi) { osa.kiitos.hidden = true; pukuViesti = ''; }
   data = uusi;
   if (arvioitu !== null && (!data.nyt || data.nyt.nimi !== arvioitu)) arvioitu = null;
@@ -539,18 +554,20 @@ const yhdista = () => {
   };
 };
 
+// Asun julkinen tunnus nimelle (lavalla oleva tai top-listan rivi); ilman sitä palvelin ratkaisee nimellä.
+const tunnus = nimi => (data && data.nyt && data.nyt.nimi === nimi ? data.nyt : tulokset.find(t => t.nimi === nimi) || {}).asu;
 // nimi = lavalla oleva asu, tai top-listan riviltä mikä tahansa jo nähty asu
 const aanesta = async (arvo, nimi = data && data.nyt && data.nyt.nimi) => {
   if (!nimi) return;
   huomio('');
   if (data.nyt && data.nyt.nimi === nimi) arvioitu = arvo ? nimi : null;   // heti, ettei seuraava numero (esim. "10") jää paneelille ennen palvelimen vastausta
   try {
-    const r = await fetch(OSOITTEET[osoite] + '/aani', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, arvo, nimi }) });
+    const r = await fetch(OSOITTEET[osoite] + '/aani', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, arvo, nimi, asu: tunnus(nimi) }) });
     if (r.status === 409) { arvioitu = null; return; }   // asu ehti vaihtua, virta tuo uuden
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
     if (!paalla) return;
-    if (data.nyt && d.nyt && data.nyt.nimi === d.nyt.nimi) { data = d; piirra(); }
+    if (data.nyt && d.nyt && data.nyt.nimi === d.nyt.nimi) { raaka = d; data = d; piirra(); }
     if (!data.nyt || listaAuki) haeTulokset();
   } catch (x) { arvioitu = null; if (paalla) huomio('Ääni ei mennyt perille, yritä uudestaan.'); }
 };
@@ -561,7 +578,7 @@ const lahetaPalaute = async () => {
   const teksti = osa.teksti.value.trim();
   huomio('');
   try {
-    const r = await fetch(OSOITTEET[osoite] + '/palaute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, nimi, teksti }) });
+    const r = await fetch(OSOITTEET[osoite] + '/palaute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, nimi, asu: tunnus(nimi), teksti }) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     if (!paalla) return;
     kommentoidut.set(nimi, teksti);
@@ -637,6 +654,7 @@ window.addEventListener('keydown', nappain, true);
 const sijoita = () => {
   if (!paalla) return;
   raf = requestAnimationFrame(sijoita);
+  if (raaka && raaka.naytos && klankkuPaikalla() !== klankkuLavalla) ota(raaka);   // Klankku tuli tai lähti ilman uutta virran viestiä
   if (juuri.style.display === 'none') return;   // piilossa ei myöskään pyöritetä
   if (!suljettu && data && data.nyt) { const oli = figure; paivitaHahmo(); pyorita(); if (figure !== oli) piirraPuku(); }   // asu voi vaihtua vasta virran viestin jälkeen
   if (!suljettu && !osa.lista.hidden) piirraRiviKuva();
