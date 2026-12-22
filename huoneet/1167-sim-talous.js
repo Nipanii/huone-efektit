@@ -159,13 +159,15 @@
     const lattia = (x, y, pz) => { const z0 = Math.floor(pz); for (let d = 0; d <= korkeus(); d++) for (const z of d ? [z0 + d, z0 - d] : [z0]) if (z >= 0 && ctx.maailma.seisoo(x, y, z, 1)) return z; return null; };
     const varattu = (x, y) => soihdut.some(s => s.x === x && s.y === y) || asetetut.some(a => a.x === x && a.y === y) ||
       ['malmi', 'kivi', 'puu', 'uuni', 'arkku', 'sanky', 'elain', 'hamahakki', 'soihtu'].some(l => ctx.maailma.paikat(l).some(k => x >= k.x && x < k.x + (k.sx || 1) && y >= k.y && y < k.y + (k.sy || 1)));
+    // Ruudussa tai sen yllä on vettä ennen ensimmäistä palikkaa: lattia() löytää veden alta onton tason, jossa esine ei näy (soihtu 31,11).
+    const vedenAlla = (x, y, z) => { for (let k = z; k < korkeus(); k++) { const a = ctx.maailma.aine(x, y, k); if (a === 1) break; if (a === 2) return true; } return false; };
     const uusiRuutu = (p, t) => {   // viereinen (ei oma) vapaa ruutu, jossa on lattia -> { x, y, z } tai syy
       const x = Number(t.x), y = Number(t.y);
       if (!Number.isInteger(x) || !Number.isInteger(y)) return { syy: 'virhe_parametri' };
       if (Math.max(Math.abs(x - p.x), Math.abs(y - p.y)) > VIEREEN || (x === p.x && y === p.y)) return { syy: 'ei_vieressa' };
       if (varattu(x, y)) return { syy: 'ruutu_varattu' };
       const z = lattia(x, y, p.z);
-      if (z != null && ctx.maailma.aine(x, y, z) === 2) return { syy: 'ruutu_varattu' };   // Wiki "Torch": ei veteen; pöytä ja uuni samoin
+      if (z != null && vedenAlla(x, y, z)) return { syy: 'vedessa' };   // Wiki "Torch": ei veteen; pöytä ja uuni samoin
       return z == null ? { syy: 'ruutu_varattu' } : { x, y, z };
     };
 
@@ -369,6 +371,11 @@
         return;
       }
       lopetaLouhinta(id);
+      if (!l.saaliin) {   // syy heti, kun palikka hajoaa ilman saalista (kp 22.12. 21.56); hakku ja nimi louhintataulukoista
+        const hakku = l.b.taso > 1 ? Object.keys(TYOKALUT).find(t => TYOKALUT[t].taso === l.b.taso) : 'pickaxe';
+        const nimi = l.a ? l.a.tavara : l.b.katoaa ? l.b.tavara.replace(/^raw_/, '') + ' ore' : l.b.tavara;
+        ctx.yksityinen(id, { e: 'tyokalu_puuttuu', tyokalu: hakku, nimi });
+      }
       if (l.a) {
         const tavarat = poiminnanTavarat(l.a, l.saaliin);
         if (!mahtuu(id, tavarat)) { for (const q of tavarat) ctx.yksityinen(id, { e: 'taynna', tavara: q.t, n: q.n }); return; }   // mitään ei katoa: palikka jää paikalleen
@@ -396,7 +403,12 @@
         const M = ctx.maailma, nyt = ctx.nyt;
         if (M !== tunnettuMaailma) {   // uusi kartta (tai tallenteen jälkeen ensimmäinen tikki): piilot ja valot takaisin
           tunnettuMaailma = M; kadenValot.clear();
-          if (M) { for (const id of louhitut) M.piilota(id, true); soihdut.forEach(soihtuValo); }
+          if (M) {
+            // aiemmin veden alle asetetut pois (omistajaa ei ole tallessa, joten niitä ei voi palauttaa kenellekään)
+            const kuivat = q => !vedenAlla(q.x, q.y, q.z);
+            if (!soihdut.every(kuivat) || !asetetut.every(kuivat)) { soihdut = soihdut.filter(kuivat); asetetut = asetetut.filter(kuivat); ctx.merkitse(); }
+            for (const id of louhitut) M.piilota(id, true); soihdut.forEach(soihtuValo);
+          }
         }
         for (const [id, l] of [...louhinnat]) jatkaLouhintaa(id, l);
         for (const u of uunit.values()) edista(u, nyt);

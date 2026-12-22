@@ -183,7 +183,12 @@
         const m = teko.elain != null ? ctx.mobit && ctx.mobit.elain(teko.elain) : mobi(teko.kohde);
         if (!m) return { ok: false, syy: 'tuntematon_kohde' };
         if (MC5SIM.etaisyys(p, MC5SIM.mobit.hitbox(m.laji, m.x, m.y, m.z)) > MC5SIM.YLTYY.lyonti) return { ok: false, syy: 'liian_kaukana' };
-        if (ctx.maailma && typeof ctx.maailma.aine === 'function' && ![0.5, 1.5].some(h => nakyy(ctx.maailma, { x: p.x, y: p.y, z: p.z + SILMA }, { x: m.x, y: m.y, z: m.z + h }))) return { ok: false, syy: 'ei_nakyvissa' };   // mobin ala- tai yläruutu
+        // Mobin ala- tai yläruutu silmästä, tai mobin oma hyökkäyssäde (1167-sim-mobit.js nakee): jos se näkee lyödä pelaajaa, pelaaja yltää
+        //   siihen (kp 22.12. hämähäkit). Täsmälleen särmän kautta kulkeva jana käy eri ruudut eri suunnista (ulokkeen alla oleva hämähäkki).
+        const L = MC5SIM.mobit.ASETUS.lajit[m.laji];   // eläimillä ei ole hyökkäystä
+        const nakyvissa = () => [0.5, 1.5].some(h => nakyy(ctx.maailma, { x: p.x, y: p.y, z: p.z + SILMA }, { x: m.x, y: m.y, z: m.z + h }))
+          || !!L && nakyy(ctx.maailma, { x: m.x, y: m.y, z: m.z + L.korkeus - 0.5 }, { x: Math.round(p.x), y: Math.round(p.y), z: Math.floor(p.z + 0.01) + SILMA });
+        if (ctx.maailma && typeof ctx.maailma.aine === 'function' && !nakyvissa()) return { ok: false, syy: 'ei_nakyvissa' };
         const r = t(p.id), dmg = lyontiVahinko(r, seuraaAsetta(p.id, r));
         r.lyontiAt = ctx.nyt;
         if (ctx.mobit.vahinko(m.id, dmg, p.id, { x: p.x, y: p.y })) {   // neljäs: lyöjän paikka työntöä varten

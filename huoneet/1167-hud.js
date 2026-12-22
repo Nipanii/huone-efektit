@@ -337,7 +337,8 @@ const jousiveto = (kohde, suora) => ({   // suora = 3D: hotellin kameran raahaus
 tarjoaja('mc5-mobi', 10, ev => {
   if (!toimii()) return null;
   const P = window.mc5piirto, m = P && P.mobiPisteessa && P.mobiPisteessa(ev); if (!m) return null;
-  if (kadessa() === 'bow') return jousiveto({ kohde: m.id }, !!ev.kohde3d);
+  // jousi jännitetään oikealla (sormella pitämällä); vasen lyö kuten muutkin
+  if (kadessa() === 'bow' && ev.nappi !== 0) return jousiveto({ kohde: m.id }, !!ev.kohde3d || ev.nappi === 2);
   const kaukana = kaukanaOlevaMobi(m.id); if (kaukana) return mc5.liianKaukana(kaukana, 'lyonti');
   return { niele: true, tapa: 'isku', teko: () => mc5.laheta({ laji: 'lyo', kohde: m.id }) };
 });
@@ -346,9 +347,9 @@ tarjoaja('mc5-mobi', 10, ev => {
 tarjoaja('mc5-elain', 40, ev => {
   if (!toimii()) return null;
   const osuvat = mc5.klikatut(ev, 'elain', new Set((mc5.tila() || {}).piilotetutElaimet || []));
-  if (kadessa() === 'bow') {   // nuoli lentää: ei kantamarajaa
+  if (kadessa() === 'bow' && ev.nappi !== 0) {   // nuoli lentää: ei kantamarajaa
     const k = osuvat[0];
-    return k ? jousiveto({ elain: k.id }, !!ev.kohde3d) : null;
+    return k ? jousiveto({ elain: k.id }, !!ev.kohde3d || ev.nappi === 2) : null;
   }
   const p = mc5.pelaajat().find(q => q.id === mc5.omaId()); if (!p) return null;
   const S = window.MC5SIM; let kaukana = null;

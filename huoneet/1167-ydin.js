@@ -40,8 +40,8 @@ const PAIKAT = Object.assign({
 }, window.__mc5Paikat || {});
 // Luokkanimet ja typeId:t (spec v5, robo 22.12.; huonekopio nitro/data/huoneet/1167-kopio.json). Laji -> kartan paikat.
 const LUOKAT = {
-  arkku: ['nest_dragon'], sanky: ['bed_budget_one'], uuni: ['bc_lavarock'], hamahakki: ['hp_spider'], soihtu: ['Yvess5_Mine_Torche'],
-  elain: ['easter_c17_chickens', 'hween13_sheep', 'kasja_sghibli_pig', 'bsstonino_furni1002'],   // viimeinen = lehmät 903486, 903487 (robo 22.12. 08:58)
+  arkku: ['nest_dragon'], sanky: ['bed_budget_one'], uuni: ['bc_lavarock'], hamahakki: [], soihtu: ['Yvess5_Mine_Torche'],
+  elain: ['easter_c17_chickens', 'hween13_sheep', 'kasja_sghibli_pig', 'bsstonino_furni1002', 'hp_spider'],   // lehmät = bsstonino_furni1002 903486, 903487 (robo 22.12. 08:58); hp_spider = koristehämähäkit
   puu: ['woodblock_color'],
   lasi: ['bc_block_glass'],   // ikkunat: päästävät valon (ei kiintea), mutta pysäyttävät näön ja ammukset (1167-sim-maailma.js este)
   aita: ['habbox_breana_barriere2'],   // hirviöt eivät pääse yli (1167-sim-maailma.js)
@@ -357,6 +357,7 @@ const laheta = teko => {
   }
   if (teko.laji === 'arkku') sijaintiUudelleen();
   if (!kanava || !kanava.laheta(o)) merkitse({ eiLahetetty: teko.laji });
+  emit('teko', o);   // aloitusohje: mitä pelaaja on jo tehnyt
   if (teko.laji === 'poistu') {
     liittymassa = null; jonossa = null;
     // yksin-tilassa lopettaminen sammuttaa myös simulaation
@@ -526,15 +527,41 @@ const peliklikkaus = ev => ev.target && ev.target === kanvas() && !ev.shiftKey &
 const kohde = ev => {
   const p = oma(); if (!p) return null;
   const k = { p, oma: omaTila, tila, liittynyt: !!omaTila.liittynyt };
-  // tapa (vain suora kohde, jolla on nappi): 'isku' = vasen nappi (lyö, louhi), 'kaytto' = oikea (aseta, käytä), puuttuu = kumpikin.
-  //   2D-klikkauksella ei ole ev.nappi-kenttää, joten sille kaikki käyvät kuten ennen.
+  // tapa (kun tapahtumalla on nappi): 'isku' = vasen nappi (lyö, louhi), 'kaytto' = oikea (aseta, käytä), puuttuu = kumpikin.
+  //   ev.nappi on hiirellä 0 tai 2 (2D ja 3D); sormella sitä ei ole, joten sille kaikki käyvät.
   for (const t of tarjoajat) { let r = null; try { r = t.kohde(ev, k); } catch (x) { merkitse({ tarjoajaVirhe: t.nimi, x: String(x && x.message || x) }); } if (r && !(ev.nappi === 0 && r.tapa === 'kaytto') && !(ev.nappi === 2 && r.tapa === 'isku')) { r.nimi = t.nimi; return r; } }
   return null;
 };
 // Kohde suoraan (3D): sama vaiheistus kuin hiirellä, kutsuja ajaa palautetun olion alas / ylos / peru / teko. nappi: 0, 2 tai puuttuu (sormi).
 const suoraKohde = (kohde3d, nappi) => (e.isDecorating || siirtaa() ? null : kohde({ kohde3d, nappi }));
 let odottaa = null, kosketus = false, nipistys = false;
+// Hiiren oikea nappi 2D:ssä (käytä ja aseta). Luetaan mousedown/mouseup-tapahtumista: toinen nappi toisen ollessa pohjassa ei tee
+//   pointerdown-tapahtumaa. Kun peli käyttää painalluksen, hotelli ei saa sitä eikä contextmenua (main-live SurfaceWalkMenuView avaisi
+//   siitä kävelyvalikon sängyn tai soihdun päälle).
+let oikea = null, valikkoNielty = false;
+const oikeaKlikki = ev => {
+  if (ev.type === 'mousedown') {
+    if (oikea && oikea.peru) oikea.peru();
+    oikea = null; valikkoNielty = false;
+    if (!peliklikkaus(ev)) return;
+    ev.nappi = 2;
+    const r = kohde(ev); if (!r || !r.niele) return;
+    oikea = r; valikkoNielty = true;
+    ev.stopImmediatePropagation();
+    if (r.alas && !r.teko) r.alas();   // jousen jännitys
+    return;
+  }
+  if (!oikea) return;
+  const q = oikea; oikea = null;
+  ev.stopImmediatePropagation();
+  if (ev.target !== kanvas()) { if (q.peru) q.peru(); return; }
+  if (q.teko) q.teko(); else if (q.ylos) q.ylos();
+};
 const klikki = ev => {
+  if (ev.type === 'contextmenu') { if (valikkoNielty) { valikkoNielty = false; ev.preventDefault(); ev.stopImmediatePropagation(); } return; }
+  if (ev.button === 2 && (ev.type === 'mousedown' || ev.type === 'mouseup')) { oikeaKlikki(ev); return; }
+  if (ev.type === 'pointerdown') valikkoNielty = false;
+  if (ev.type === 'pointercancel' && oikea) { if (oikea.peru) oikea.peru(); oikea = null; }
   if (ev.type === 'touchstart') { if (ev.touches && ev.touches.length >= 2) nipistys = true; return; }
   if (ev.type === 'touchend') { if (kosketus && odottaa && odottaa.niele && !nipistys) ev.stopImmediatePropagation(); return; }
   if (ev.type === 'pointercancel') { if (odottaa && odottaa.peru) odottaa.peru(); odottaa = null; kosketus = false; return; }
@@ -543,6 +570,7 @@ const klikki = ev => {
     if (ev.isPrimary === false) return;
     odottaa = null; kosketus = nipistys = false;
     if (ev.button !== 0 || !peliklikkaus(ev)) return;
+    if (ev.pointerType === 'mouse') ev.nappi = 0;
     odottaa = kohde(ev); kosketus = !!(ev.pointerType && ev.pointerType !== 'mouse');
     if (odottaa && odottaa.alas) odottaa.alas();   // painallus pohjassa -tekojen alku (louhinta)
     return;
@@ -554,7 +582,7 @@ const klikki = ev => {
   if (odottaa.niele && (kosketus || ev.type === 'click')) { ev.preventDefault(); ev.stopImmediatePropagation(); }
   if (ev.type === 'click') { const q = odottaa; odottaa = null; kosketus = false; if (q.teko) q.teko(); }
 };
-const TAPAHTUMAT = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'pointercancel', 'touchstart', 'touchend'];
+const TAPAHTUMAT = ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'contextmenu', 'pointercancel', 'touchstart', 'touchend'];
 for (const t of TAPAHTUMAT) addEventListener(t, klikki, true);
 
 // ---- hotellin kalustekortti (Siirrä, Käännä, Poimi) pois pelin ajaksi (robon pelitesti 22.12.): liittyneen omassa näkymässä huoneen kalusteet

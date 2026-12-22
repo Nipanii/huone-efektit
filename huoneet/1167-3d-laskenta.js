@@ -119,6 +119,29 @@ const muutokset = (vanha, uusi) => {
   return { lisatty, muuttunut, poistettu, n: lisatty.length + muuttunut.length + poistettu.length };
 };
 
+// Maaston onttojen kohtien paikkaus (vain 3D:n piirto). Huone on rakennettu yhdestä suunnasta katsottavaksi: maaston pinnan alla ei ole
+//   mitään. palikat = [{ x, y, z (kokonaisluku), typeId, nimi, vesi }]. Pohja = yleisin vesipalikan korkeus (merenpinta).
+//   Sarakkeen alin palikka täytetään alaspäin pohjaan asti. Sarakkeet, joissa on alempana jotain (lattia, maa, vesi), jäävät ennalleen:
+//   rakennusten sisätilat, ovet, kaaret, sillat veden päällä, puiden latvukset maan päällä ja luola. Lähteeksi eivät kelpaa
+//   lehdet (FurnitureData: bc_block_grass*2, *3, *4 = typeId 5583, 5584, 5585). Lehtien alle, joiden kohdalta maa puuttuu kokonaan, tulee vain maanpinta
+//   pohjan tasolle ({ pinta: true }). Palauttaa [{ x, y, z, lahde: palikka, pinta? }].
+const LEHDET = [5583, 5584, 5585];
+const eiTayta = p => LEHDET.includes(p.typeId);
+const taytot = palikat => {
+  const vedet = new Map(), alin = new Map();
+  for (const p of palikat) {
+    if (p.vesi) vedet.set(p.z, (vedet.get(p.z) || 0) + 1);
+    const k = p.x + ',' + p.y, a = alin.get(k); if (!a || p.z < a.z) alin.set(k, p);
+  }
+  let pohja = null, n = 0; for (const [z, m] of vedet) if (m > n) { pohja = z; n = m; }
+  const ulos = []; if (pohja === null) return ulos;
+  for (const p of alin.values()) {
+    if (!eiTayta(p)) for (let z = pohja; z < p.z; z++) ulos.push({ x: p.x, y: p.y, z, lahde: p });
+    else if (p.z > pohja) ulos.push({ x: p.x, y: p.y, z: pohja, lahde: p, pinta: true });   // latvus jää, maanpinta sen alle
+  }
+  return ulos;
+};
+
 // Huonekalun laji 3D:ssä luokkanimen mukaan (demon build.py, 22.12.).
 const laji = nimi => {
   const n = String(nimi || '').split('*')[0];
@@ -130,6 +153,6 @@ const laji = nimi => {
   return 'levy';
 };
 
-const api = { maailmaan, ilmansuunta, kuvanSuunta, sade, klikRuutu, askelSuunta, suoraanKohde, kameranKierto, valitseKuva, tahkoMuunnos, kuutionTahkot, pakkaaja, muutokset, laji, NOUSU };
+const api = { maailmaan, ilmansuunta, kuvanSuunta, sade, klikRuutu, askelSuunta, suoraanKohde, kameranKierto, valitseKuva, tahkoMuunnos, kuutionTahkot, pakkaaja, muutokset, taytot, laji, NOUSU };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 return api;

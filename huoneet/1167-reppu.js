@@ -25,7 +25,7 @@ const SYYT = {   // talous-rajapinta.md "syy-koodit"
   tuntematon_kohde: 'Nothing to use there', tuntematon_resepti: 'Unknown recipe', aineet_puuttuu: 'Missing items',
   tyopoyta_puuttuu: 'You need a crafting table', reppu_taynna: 'Your inventory is full', ei_kadessa: 'Hold the right item first',
   ei_voi: "That can't go there", ruutu_varattu: 'That spot is taken', louhittu: 'Already mined', nalka_taynna: "You're not hungry",
-  ei_vetta: 'No water there', liian_kaukana: 'Too far away', koho_vedessa: 'Your line is already out', ei_kohoa: 'Nothing to reel in',
+  vedessa: "You can't place that in water", ei_vetta: 'No water there', liian_kaukana: 'Too far away', koho_vedessa: 'Your line is already out', ei_kohoa: 'Nothing to reel in',
   virhe_parametri: "That didn't work", vain_yolla: 'You can only sleep at night', hirvioita: 'You may not rest now; there are monsters nearby',
 };
 
@@ -99,6 +99,7 @@ tyyli.textContent = `
 .mc5r-uuni .mc5r-tulos{width:calc(var(--s) * 1.4);height:calc(var(--s) * 1.4)}
 .mc5r-ylla{position:fixed;left:50%;bottom:calc(132px + var(--mc5-nousu,0px));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 16px);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
 .mc5r-ylla[data-ylos="1"]{bottom:auto;top:8px}
+.mc5r-vihje{max-width:calc(100vw - 16px);box-sizing:border-box;padding:4px 10px;background:rgba(0,0,0,.6);color:#fff;font:bold 12px monospace;border-radius:4px;text-align:center}
 .mc5r-viesti{padding:6px 12px;background:rgba(0,0,0,.78);color:#ff8a8a;font:bold 14px monospace;border-radius:4px;text-align:center}
 .mc5r-nimi{color:#fff;font:bold 14px monospace;text-shadow:2px 2px 0 #000}
 .mc5r .mc5r-syo{position:relative;overflow:hidden;min-width:120px}
@@ -148,7 +149,7 @@ const palkki = Array.from({ length: PIKAPALKKI }, (_, i) => {
   return q;
 });
 const reppunappi = luo('button', 'reppunappi', 'mc5r-nappi', rivi);
-reppunappi.setAttribute('aria-label', 'Inventory'); reppunappi.title = 'Inventory (Tab)';
+reppunappi.setAttribute('aria-label', 'Inventory'); reppunappi.title = 'Inventory (E)';
 for (const vasen of ['18%', '43%', '68%']) luo('span', null, null, reppunappi).style.left = vasen;   // kolme pistettä (Minecraft Bedrockin reppunappi)
 let rullattu = 0;
 const rulla = ev => {
@@ -269,7 +270,7 @@ const mittarit = () => {
 
 // ---- ikkunoiden avaus ja sulku
 const sulje = () => { if (avoin) mc5.emit('ikkuna', false); siirretty = null; avoin = null; valittuPaikka = null; osoitettu = null; uuniKohde = null; lopetaRaahaus(); nayta(reppu, false); nayta(uuniIkkuna, false); paivita(); };
-const avaaReppu = () => { if (!mukana()) return; sulje(); avoin = 'reppu'; nayta(reppu, true); mc5.emit('ikkuna', true); paivita(); };
+const avaaReppu = () => { if (!mukana()) return; tehty('reppu'); sulje(); avoin = 'reppu'; nayta(reppu, true); mc5.emit('ikkuna', true); paivita(); };
 const avaaUuni = kohde => {
   if (!mukana()) return;
   sulje(); avoin = 'uuni'; uuniKohde = kohde; liekkiLoppu = null; nayta(uuniIkkuna, true); mc5.emit('ikkuna', true);
@@ -342,6 +343,31 @@ kuuntele('pointercancel', () => lopetaRaahaus());
 
 // ---- viestit, kädessä olevan nimi, syönti ja onki (pikapalkin yläpuolella)
 const ylla = luo('div', 'ylla', 'mc5r-ylla', juuri);
+// Aloitusohje Minecraftin tapaan (minecraft.wiki "Tutorial hints"): yksi vihje kerrallaan, poistuu kun teko on tehty kerran; muistetaan selaimessa.
+const VIHJEET = [   // [teko, hiiri ja näppäimistö, kosketus]
+  ['louhi', 'Left click: hit \u00b7 Hold left click on a block: mine it', 'Tap: hit \u00b7 Press and hold a block: mine it'],
+  ['reppu', 'Press E to open your inventory', 'Tap the inventory button by the hotbar'],
+  ['kaytto', 'Right click: use or place', 'Tap: use or place'],
+];
+const KAYTTOTEOT = ['aseta', 'soihtu', 'uuni', 'nuku', 'syo', 'onki'];
+const vihjeD = luo('div', 'aloitusohje', 'mc5r-vihje', ylla);
+const vihjeAvain = () => 'mc1167-vihjeet-' + mc5.omaId();
+const tehdyt = () => { try { return JSON.parse(localStorage.getItem(vihjeAvain())) || {}; } catch (x) { return {}; } };
+let tehdytNyt = null;
+const paivitaVihje = () => {
+  if (!tehdytNyt) tehdytNyt = tehdyt();
+  const v = VIHJEET.find(q => !tehdytNyt[q[0]]), sormi = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  kirjoita(vihjeD, v ? (kolmeD() ? (sormi ? 'Drag: look \u00b7 ' : 'WASD: walk \u00b7 ') : '') + v[sormi ? 2 : 1] : '');
+  nayta(vihjeD, !!v && !oma().kuollut);
+};
+const tehty = teko => {
+  if (!mukana()) return;
+  if (!tehdytNyt) tehdytNyt = tehdyt();
+  if (tehdytNyt[teko]) return;
+  tehdytNyt[teko] = 1;
+  try { localStorage.setItem(vihjeAvain(), JSON.stringify(tehdytNyt)); } catch (x) {}
+  paivitaVihje();
+};
 const viestiD = luo('div', 'viesti', 'mc5r-viesti', ylla);
 const nimiD = luo('div', 'kadessa-nimi', 'mc5r-nimi', ylla);
 const syoNappi = luo('button', 'syo', 'mc5r-syo', ylla);
@@ -381,6 +407,7 @@ const paivita = () => {
   if (avoin === 'uuni') { const r = uuniRuudut(), p = mc5.omaPelaaja(); if (!r || (p && !mc5.yltaa(p, r, 'kaytto'))) { sulje(); return; } }
   nayta(rivi, m, 'flex'); nayta(ylla, m, 'flex');
   if (!m) return;
+  paivitaVihje();
   const v = valittu();
   palkki.forEach((q, i) => { const s = paikat()[i]; q.aseta(s && s.t, s && s.n, s && s.kulunut); aseta(q.el, 'data-valittu', i === v ? '1' : ''); });
   const t = paikat()[v] ? paikat()[v].t : null, avain = v + ':' + (t || '');
@@ -434,14 +461,69 @@ const kirjoittaa = () => {
   const a = document.activeElement;
   return !!a && (['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) || !!a.isContentEditable);
 };
+// Clientin chat-kenttä (main-live ChatInputView.tsx, id darkui-chat-input).
+const chatKentta = () => document.querySelector('.nitro-chat-input-control');
+const onChat = a => !!(a && a.closest && a.closest('.nitro-chat-input-control'));
+// KuplaFixin WASD-tila päällä: clientin oma valintaruutu (KuplaFixGameModeController.tsx), näkyy vain kun tila on käytössä.
+const wasdRuutu = () => document.querySelector('.kuplafix-game-mode-toggle input');
+const wasdPaalla = () => { const r = wasdRuutu(); return !!r && !!r.checked; };
+const kolmeD = () => !!(window.mc3d && window.mc3d.nakyma);
+// KuplaFix kuuntelee keydownia ikkunan kaappausvaiheessa ja on rekisteröitynyt ennen tätä skriptiä, joten se veisi E:n ja numerot
+//   chattiin. Se rekisteröi kuuntelijansa uudestaan (eli tämän perään), kun tilan päällä-arvo vaihtuu: vaihdetaan se ja heti takaisin.
+let vaihdossa = false;
+const kuplaFixPeraan = () => {
+  const r = wasdRuutu(); if (!r || vaihdossa) return;
+  const oli = !!r.checked, aseta = armed => window.dispatchEvent(new CustomEvent('kuplafix.game-mode.toggle', { detail: { armed } }));
+  // ruutu kertoo, että client on piirtänyt vaihdon; vasta sitten takaisin, muuten client yhdistää nämä kaksi eikä rekisteröi uudestaan
+  const takaisin = () => { if (r.isConnected !== false && !!r.checked === oli) { myohemmin(takaisin, 0); return; } vaihdossa = false; aseta(oli); };
+  vaihdossa = true; aseta(!oli); myohemmin(takaisin, 0);
+};
+// 3D:n omat näppäinkuuntelijat (WASD) rekisteröityvät avauksessa, joten KuplaFix siirretään silloinkin niiden perään.
+siivoukset.push(mc5.on('3d', () => { if (kolmeD()) kuplaFixPeraan(); }));
+// 2D:ssä chattiin voi alkaa kirjoittaa klikkaamatta kenttää: jos E avasi repun ja heti perään tulee muu kirjain, pelaaja kirjoitti
+//   sanaa ("ei", "että"). Silloin reppu kiinni ja E ja kirjain chat-kenttään. Klikkaus tai muu näppäin unohtaa E:n.
+let avausE = null;
+const chattiin = teksti => {
+  const i = chatKentta(); if (!i || i.disabled) return false;
+  const arvo = i.value + teksti, proto = window.HTMLInputElement && window.HTMLInputElement.prototype;
+  const aseta = proto && Object.getOwnPropertyDescriptor(proto, 'value');
+  if (aseta) aseta.set.call(i, arvo); else i.value = arvo;   // Reactin kenttä huomaa vain prototyypin asettimen
+  i.dispatchEvent(new Event('input', { bubbles: true }));
+  i.focus(); if (i.setSelectionRange) i.setSelectionRange(arvo.length, arvo.length);
+  return true;
+};
+kuuntele('pointerdown', () => { avausE = null; });
 kuuntele('keydown', ev => {
   if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
   const syo = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+  const e1 = avausE;
+  if (!ev.repeat && ev.key !== 'Shift' && ev.key !== 'CapsLock') avausE = null;
   if (ev.key === 'Escape') { if (avoin) { syo(); sulje(); } return; }
-  if (!mukana() || kirjoittaa() || ev.shiftKey) return;
-  if (ev.key === 'Tab') { syo(); if (avoin) sulje(); else avaaReppu(); return; }
+  if (!mukana()) return;
+  const a = document.activeElement, peliTila = kolmeD() || wasdPaalla();
+  // Lähetetty viesti vapauttaa kentän 3D:ssä ja WASD-tilassa (Minecraftin tapa); client tyhjentää kentän lähettäessään.
+  if (ev.key === 'Enter' && onChat(a)) {
+    if (peliTila) { const vapauta = () => { if (a.disabled) myohemmin(vapauta, 0); else if (!a.value) a.blur(); }; myohemmin(vapauta, 0); }   // disabled = vastaus on lähdössä
+    return;
+  }
+  // WASD-tilassa KuplaFix pitää chat-kentänkin näppäimiä pelin näppäiminä, joten siellä E ja 1-9 ovat pelin.
+  if (kirjoittaa() && !(wasdPaalla() && onChat(a))) return;
+  if (e1 && avoin === 'reppu' && /^\p{L}$/u.test(ev.key) && ev.key !== 'e' && ev.key !== 'E' && chattiin(e1 + ev.key)) { syo(); sulje(); return; }
+  if (ev.shiftKey) return;
+  // T ja Enter vievät chat-kenttään, kun näppäimet ovat pelin (2D:ssä ilman WASD-tilaa client vie kirjoituksen sinne itse).
+  if (peliTila && !avoin && !kirjoittaa() && (ev.key === 't' || ev.key === 'T' || (ev.key === 'Enter' && !(a && a.closest && a.closest('button, a'))))) {
+    const i = chatKentta(); if (i) { syo(); i.focus(); }
+    return;
+  }
+  // E avaa ja sulkee repun (Minecraft Java -oletus); Tab toimii niille, jotka oppivat sen. Pohjassa pitäminen ei vilkuta ikkunaa.
+  if (ev.key === 'Tab' || ev.key === 'e' || ev.key === 'E') {
+    syo(); if (ev.repeat) return;
+    if (avoin) sulje(); else { avaaReppu(); if (ev.key !== 'Tab' && !peliTila) avausE = ev.key; }
+    return;
+  }
   if (/^[1-9]$/.test(ev.key)) { syo(); valitse(Number(ev.key) - 1); }
 });
+kuplaFixPeraan();
 
 // ---- klikkaukset huoneessa
 const toimii = k => k.liittynyt && !oma().kuollut;
@@ -532,18 +614,15 @@ tarjoaja('mc5r-onki', 31, (ev, k) => {
 // sänky: klikkaus viereltä tai lyöntimatkan päästä; hahmon ei tarvitse päästä sängyn ruutuun
 const sankyTeko = (ev, k) => {
   if (!toimii(k)) return null;
-  const s = mc5.klikatut(ev, 'sanky')[0];
+  // 3D: sängyn kuvan läpi osuva säde osuu sen alla olevan palikan yläpintaan: koko sängyn ala kelpaa
+  const r = ev.kohde3d && ev.kohde3d.tahko && ev.kohde3d.tahko[2] > 0 ? ev.kohde3d.ruutu : null;
+  const s = mc5.klikatut(ev, 'sanky')[0] || (r && mc5.kalusteet('sanky').find(q => Math.abs(q.z - r.z) < 1 && q.ruudut.some(t => t.x === r.x && t.y === r.y)));
   if (!s) return null;
   if (!mc5.yltaa(k.p, s, 'sanky')) return mc5.liianKaukana(s, 'sanky');
   return { niele: true, teko: () => laheta({ laji: 'nuku', sanky: s.id }) };
 };
-// Hiirellä sänkyyn mennään oikealla (2D ja 3D), sormella napauttamalla. 2D:n oikea nappi ei tee click-tapahtumaa: se tulee contextmenuna.
-tarjoaja('mc5r-sanky', 35, (ev, k) => ((ev.kohde3d ? ev.nappi === 0 : ev.pointerType === 'mouse') ? null : sankyTeko(ev, k)));
-kuuntele('contextmenu', ev => {
-  if (ev.pointerType === 'touch' || ev.button !== 2 || ev.target !== mc5.kanvas() || ev.shiftKey || ev.ctrlKey || ev.altKey || ev.metaKey) return;
-  const p = mc5.omaPelaaja(), r = p && sankyTeko(ev, { p, liittynyt: !!oma().liittynyt });
-  if (r) { ev.preventDefault(); r.teko(); }
-});
+// Hiirellä sänkyyn mennään oikealla (2D ja 3D), sormella napauttamalla. Vasen klikkaus sänkyyn on tavallinen klikkaus.
+tarjoaja('mc5r-sanky', 35, (ev, k) => (ev.nappi === 0 ? null : sankyTeko(ev, k)));
 // miekka-arkku (liittyminen; myös liittymättömälle)
 tarjoaja('arkku', 100, (ev, k) => {
   for (const a of mc5.klikatut(ev, 'arkku')) {
@@ -553,9 +632,9 @@ tarjoaja('arkku', 100, (ev, k) => {
   return null;
 });
 
-// 3D:n oikea nappi ruoka kädessä syö (sama ehto ja viesti kuin Eat-napilla); 2D:ssä ja sormella syödään napista kuten ennen.
+// Hiiren oikea nappi ruoka kädessä syö (2D ja 3D, sama ehto ja viesti kuin Eat-napilla); sormella syödään napista.
 tarjoaja('mc5r-syo', 200, (ev, k) => {
-  if (!ev.kohde3d || ev.nappi !== 2 || !toimii(k)) return null;
+  if (ev.nappi !== 2 || !toimii(k)) return null;
   const o = oma(), t = kadessa();
   if (!o.syonti && !(t && S.RUUAT[t] && o.nalka < NALKA_TAYSI)) return null;
   return { niele: true, tapa: 'kaytto', teko: () => laheta(oma().syonti ? { laji: 'syo', loppu: true } : { laji: 'syo' }) };
@@ -573,6 +652,12 @@ siivoukset.push(
     const t = SYYT[m.syy] || (omani ? "That didn't work" : null);
     if (t) viesti(t);
     paivita();
+  }),
+  mc5.on('teko', t => { if (KAYTTOTEOT.includes(t.laji) && !t.pois) tehty('kaytto'); }),
+  mc5.on('tapahtuma', q => { if (q && q.e === 'louhittu' && q.id === mc5.omaId()) tehty('louhi'); }),
+  mc5.on('3d', paivita),
+  mc5.on('omaTapahtuma', q => {
+    if (q && q.e === 'tyokalu_puuttuu') viesti('You need ' + (/^[aeiou]/.test(q.tyokalu) ? 'an ' : 'a ') + q.tyokalu.replace(/_/g, ' ') + ' to get ' + q.nimi.replace(/_/g, ' '));
   }),
   mc5.on('omaTapahtuma', q => { if (q && q.e === 'taynna') viesti(SYYT.reppu_taynna); if (q && q.e === 'ei_lepoa') viesti(SYYT.hirvioita); }),
   // kuolema sulkee ikkunat (myös kun nousee heti eikä jää maahan)
