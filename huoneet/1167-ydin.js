@@ -36,7 +36,8 @@ const PAIKAT = Object.assign({
 // Luokkanimet ja typeId:t (spec v5, robo 22.12.; huonekopio nitro/data/huoneet/1167-kopio.json). Laji -> kartan paikat.
 const LUOKAT = {
   arkku: ['nest_dragon'], sanky: ['bed_budget_one'], uuni: ['bc_lavarock'], hamahakki: ['hp_spider'], soihtu: ['Yvess5_Mine_Torche'],
-  elain: ['easter_c17_chickens', 'hween13_sheep', 'kasja_sghibli_pig'], puu: ['woodblock_color'],
+  elain: ['easter_c17_chickens', 'hween13_sheep', 'kasja_sghibli_pig', 'bsstonino_furni1002'],   // viimeinen = lehmät 903486, 903487 (robo 22.12. 08:58)
+  puu: ['woodblock_color'],
 };
 const MALMIT = { 5656: 'coal', 5652: 'iron', 5658: 'gold', 5661: 'redstone', 5654: 'lapis', 5655: 'diamond', 5664: 'emerald', 5653: 'amethyst' };
 const MUKULAKIVI = 5657;
@@ -86,7 +87,7 @@ const kaikkiKalusteet = () => {
   if (kalusteMuisti && Date.now() - kalusteMuisti.t < ASETUS.kalusteMuistiMs) return kalusteMuisti.l;
   const l = [];
   for (const o of e.getRoomObjects(huone, 10) || []) {
-    const L = o && o.getLocation && o.getLocation(); if (!L) continue;
+    const L = o && o.getLocation && o.getLocation(); if (!L || o.id < 0) continue;   // id < 0 = kaluste vain omassa näkymässä (sisustusluonnos)
     const k = koko(o), x = Math.round(L.x), y = Math.round(L.y), ruudut = [];
     for (let i = 0; i < k.sx; i++) for (let j = 0; j < k.sy; j++) ruudut.push({ x: x + i, y: y + j });
     l.push({ o, id: o.id, luokka: luokka(o), typeId: Number(mallista(o, 'furniture_type_id')) || 0, x, y, z: Math.floor((Number(L.z) || 0) + 0.01), ...k, ruudut });
@@ -150,6 +151,37 @@ const rakennaKartta = () => {
   return (karttaMuisti = k);
 };
 const kartta = () => karttaMuisti || rakennaKartta();
+// Kartan seuranta: huone latautuu pala kerrallaan, ja omistaja voi siirtää kalusteita kesken pelin. Kalusteiden tunniste luetaan kerran
+//   sekunnissa (kalusteMuistiMs); kartta rakennetaan uudelleen, kun tunniste on muuttunut ja kaksi peräkkäistä lukua ovat samat.
+let kartanTunniste = null, edellinenTunniste = null, tunnisteLuettu = 0;
+const kalusteTunniste = () => {
+  let h = 0, n = 0;
+  for (const o of e.getRoomObjects(huone, 10) || []) {
+    const L = o && o.id >= 0 && o.getLocation && o.getLocation(); if (!L) continue;
+    n++; h = (h + Math.imul((o.id * 31 + Math.round(L.x) * 4099 + Math.round(L.y) * 65537 + Math.round(L.z * 100) * 257) | 0, 0x9E3779B1)) | 0;   // summa: järjestys ei vaikuta
+  }
+  return n + ':' + h;
+};
+// Jokainen (oma, palvelimen) tiivistepari lähetetään kerran: kaksi clientiä, joiden näkymä eroaa pysyvästi, eivät jää lähettämään karttaa edestakaisin.
+//   Uusi yhteys aloittaa alusta (palvelin on voinut käynnistyä ilman karttaa).
+const lahetetytKartat = new Set();
+const sovitaKartta = () => {
+  if (!kanava || kanava.laji !== 'palvelin' || kartanTunniste === null) return;
+  const k = kartta(); if (!k || !k.tiiviste || tila.kartta === k.tiiviste) return;
+  const pari = k.tiiviste + '>' + tila.kartta; if (lahetetytKartat.has(pari)) return;
+  lahetetytKartat.add(pari); kanava.lahetaKartta();
+};
+const karttaTick = () => {
+  if (Date.now() - tunnisteLuettu < ASETUS.kalusteMuistiMs) return;
+  tunnisteLuettu = Date.now();
+  const t = kalusteTunniste(), vakaa = t === edellinenTunniste; edellinenTunniste = t;
+  if (!vakaa || t === kartanTunniste) return;
+  const vanha = karttaMuisti && karttaMuisti.tiiviste;
+  kalusteMuisti = null; const k = rakennaKartta(); if (!k) return;
+  kartanTunniste = t;
+  if (k.tiiviste !== vanha) { merkitse({ kartta: k.tiiviste }); if (yksin) yksin.sim.asetaKartta(k); }
+  sovitaKartta();
+};
 
 // ---- tilan peili ja kello
 let tila = {}, omaTila = {}, ero = -Infinity, yhteysTila = 'yhdistaa', pakotettu = null;
@@ -173,12 +205,12 @@ const vastaanota = m => {
     for (const [k, v] of Object.entries(m)) if (k !== 't' && k !== 'nyt' && k !== 'k' && k !== 'tapahtumat') tila[k] = v;
     emit('muutos', m);
     for (const q of m.tapahtumat || []) emit('tapahtuma', q);
-    if (m.kartta !== undefined && kartta() && m.kartta !== kartta().tiiviste && kanava) kanava.lahetaKartta();
+    if (m.kartta !== undefined) sovitaKartta();
     return;
   }
   if (m.t === 'oma') { for (const [k, v] of Object.entries(m)) if (k !== 't' && k !== 'nyt' && k !== 'tapahtumat') omaTila[k] = v; emit('oma', m); for (const q of m.tapahtumat || []) emit('omaTapahtuma', q); return; }
   if (m.t === 'virhe') { merkitse({ virhe: m.syy, nro: m.nro }); emit('virhe', m); return; }
-  if (m.t === 'tarvitsen' && m.mita === 'kartta' && kanava) kanava.lahetaKartta();
+  if (m.t === 'tarvitsen' && m.mita === 'kartta') sovitaKartta();   // jos kalusteet vielä latautuvat, karttaTick lähettää
 };
 
 // ---- kanava: palvelin (WebSocket) tai yksin-tila (sama simulaatio selaimessa)
@@ -193,12 +225,12 @@ const palvelinKanava = () => {
     lahetaKartta: () => { const kk = kartta(), M = window.MC5SIM && window.MC5SIM.maailma; if (kk && M && M.koodaa) k.laheta(Object.assign({ t: 'kartta' }, M.koodaa(kk))); },
     sulje: () => { k.suljettu = true; try { ws.close(); } catch (x) {} },
   };
-  ws.onopen = () => { k.auki = true; const kk = kartta(); k.laheta({ t: 'hei', v: 5, id: omaId(), nimi: omaNimi(), kartta: kk ? kk.tiiviste : null }); merkitse({ yhteys: 'auki' }); };
+  ws.onopen = () => { k.auki = true; const kk = kartanTunniste === null ? null : kartta(); k.laheta({ t: 'hei', v: 5, id: omaId(), nimi: omaNimi(), kartta: kk ? kk.tiiviste : null }); merkitse({ yhteys: 'auki' }); };
   ws.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch (x) { return; }
     if (m.t === 'tila' && yhteysTila !== 'palvelin') {
       if (oliYksin && yksinTeot) ilmoita('Server is back. Single-player progress was not saved.');   // orkku 22.12. K7
-      lopetaYksin(); kanava = k; ero = -Infinity; yhteysTila = 'palvelin'; oliYksin = false; emit('yhteys', { tila: yhteysTila }); sijaintiUudelleen();
+      lopetaYksin(); kanava = k; lahetetytKartat.clear(); ero = -Infinity; yhteysTila = 'palvelin'; oliYksin = false; emit('yhteys', { tila: yhteysTila }); sijaintiUudelleen();
     }
     vastaanota(m);
   };
@@ -338,6 +370,7 @@ for (const t of TAPAHTUMAT) addEventListener(t, klikki, true);
 
 // ---- kehys: sijainti, vaihe ja 'kehys'-tapahtuma muille moduuleille
 const kehys = () => {
+  karttaTick();
   sijaintiTick();
   const v = vaihe();
   if (v.nimi !== edellinenVaihe) { edellinenVaihe = v.nimi; emit('vaihe', v); merkitse({ vaihe: v.nimi }); }

@@ -17,6 +17,7 @@
     ruokaMs: 4000,           // Food.wiki rivit 28 ja 36: parantuminen ja nälkävahinko 4 s (80 tikkiä) välein
     kyllaMs: 500,            // Food.wiki rivi 79: saturation boost, täydellä nälällä (20) ja kylläisyydellä 1 hp 0,5 s (10 tikkiä) välein, kuluttaa 1,5 kylläisyyttä (= 6 uupumusta)
     lahelleVaaka: 8, lahelleKorkeus: 5,   // Bed.wiki rivi 183: hirviö 8 palikan sisällä vaakaan ja 5 pystyyn -> ei voi nukkua
+    uupumusHyppy: 0.05,       // Food.wiki uupumustaulukko: "Jumping" 0,05; askel ylös palikalle on hyppy (orkku 22.12.)
     uupumusLouhinta: 0.005,  // Food.wiki uupumustaulukko: "Breaking a block" 0,005 per palikka
     parannusRaja: 18,        // Food.wiki rivi 28: nälkä >= 18 tai kylläisyys > 0
     nalkaPohja: 1,           // Food.wiki rivi 38: Normal, nälkävahinko pysähtyy 1 hp:hen
@@ -275,7 +276,7 @@
         k.n++; kaadot.set(id, k); ctx.merkitse();
       },
       // Uupumus muiden moduulien teoista (Food.wiki uupumustaulukko); laji, ei lukua, jotta luvut pysyvät tässä tiedostossa.
-      uuvuta: (id, laji) => { const n = { louhinta: A.uupumusLouhinta }[laji]; if (n == null) throw new Error('pelaaja.uuvuta: tuntematon laji ' + laji); if (elossa(id)) { uuvuta(t(id), n); ctx.merkitse(); } },
+      uuvuta: (id, laji) => { const n = { louhinta: A.uupumusLouhinta, hyppy: A.uupumusHyppy }[laji]; if (n == null) throw new Error('pelaaja.uuvuta: tuntematon laji ' + laji); if (elossa(id)) { uuvuta(t(id), n); ctx.merkitse(); } },
       tietue: id => t(id),
     };
 

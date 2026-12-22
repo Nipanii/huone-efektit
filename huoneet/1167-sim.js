@@ -75,8 +75,11 @@
       poistu: (id, nyt) => { nytMs = nyt; const p = pelaajat.get(id); if (!p) return; p.yhteys = false; for (const m of moduulit) if (m.poistui) m.poistui(ctx, p); likainen = true; },
       sijainti: (id, s, nyt) => {
         nytMs = nyt; const p = pelaajat.get(id); if (!p || !s) return;
+        const e = { x: p.x, y: p.y, z: p.z };
         for (const k of ['x', 'y', 'z']) if (Number.isFinite(Number(s[k]))) p[k] = Number(s[k]);
         p.idle = !!s.idle; p.sanky = s.sanky == null ? null : s.sanky;
+        // Askel viereiseen ruutuun yli 0,6 palikkaa ylemmäs on hyppy (Wiki "Player": 0,6 palikkaa noustaan hyppäämättä).
+        if (e.x != null && Math.max(Math.abs(p.x - e.x), Math.abs(p.y - e.y)) === 1 && p.z - e.z > 0.6 && ctx.pelaaja && ctx.pelaaja.uuvuta) ctx.pelaaja.uuvuta(id, 'hyppy');
       },
       teko: (id, teko, nyt) => {
         nytMs = nyt; const p = pelaajat.get(id);

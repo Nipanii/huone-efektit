@@ -54,7 +54,7 @@
       [/chicken/i, 'kana', 4, ['raw_chicken', 1, 1]],
       [/sheep/i, 'lammas', 8, ['raw_mutton', 1, 2]],
       [/pig/i, 'sika', 10, ['raw_porkchop', 1, 3]],
-      [/(^|_)cow/i, 'lehma', 10, ['raw_beef', 1, 3]],
+      [/(^|_)cow|^bsstonino_furni1002$/i, 'lehma', 10, ['raw_beef', 1, 3]],
     ],
     // vaiheiden pituudet tikin laskentaan: Wiki "Daylight cycle" (sama kuin 1167-sim.js)
     kierto: [['day', 600], ['dusk', 90], ['night', 420], ['dawn', 90]],

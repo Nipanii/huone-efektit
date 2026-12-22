@@ -1,14 +1,523 @@
-// Huone 1167, peli v5: reppu- ja crafting-ikkuna, pikapalkki ja tavaroiden klikkaukset. TYNKÄ: rungon versio, jonka työ 6b korvaa
-//   (re-lab tmp/minecraft/v5-tyo-6-talous.md kohdat 8-9). Tynkä tekee vain arkun klikkauksen (liittyminen + puumiekka, suunnitelma P5).
+// Huone 1167, peli v5: pikapalkki, reppu- ja crafting-ikkuna, uuni-ikkuna, syönti ja tavaroiden klikkaukset (työ 6b).
+//   Säännöt päättää simulaatio (1167-sim-talous.js, sopimus re-lab tmp/minecraft/v5/talous-rajapinta.md); tämä näyttää tilan ja lähettää teot.
+// Vaatii window.mc5 (1167-ydin.js) ja MC5SIM.talous (vakiot); window.mc5piirto antaa kuvakkeet, window.mc5hud pikapalkin paikan,
+//   window.mc5aanet mykistyksen. Ei chattia, ei komentoja, ei kävelyä eikä kalustepaketteja pelaajan nimissä.
+
+const HUONE = 1167;
 const e = window.NitroDevTools && window.NitroDevTools.roomEngine;
 const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && kupla.roomId()) || (e && e.activeRoomId));
 const mc5 = window.mc5;
-if (!e || huone !== 1167 || !mc5) return () => {};
-const pura = mc5.klikki.lisaa({ nimi: 'arkku', jarjestys: 100, kohde: (ev, k) => {
+if (!e || huone !== HUONE || !mc5) return () => {};
+const S = (window.MC5SIM && window.MC5SIM.talous) || null;
+if (!S) return () => {};
+
+const PIKAPALKKI = S.PIKAPALKKI, PAIKKOJA = S.PAIKKOJA;   // talous-rajapinta.md: paikat 0..8 = pikapalkki, 9..35 = varasto
+const NALKA_TAYSI = 20;         // Food.wiki: nälän enimmäisarvo 20; rivi 17: täydellä nälällä ei voi syödä
+const SULATUS_MS = 10000;       // talous-rajapinta.md: "kesto 10000 ms" (Smelting.wiki rivi 9)
+const VIESTI_MS = 2500;         // ulkonäköarvo: virheviesti näkyvissä
+const NIMI_MS = 2000;           // ulkonäköarvo: kädessä olevan tavaran nimi näkyvissä (kuten Minecraftissa)
+const TYOKALUTAVARAT = ['torch', 'crafting_table', 'furnace'];
+// sim-talous uusiRuutu/varattu: näiden päälle ei voi asettaa
+const VARAAVAT = ['malmi', 'kivi', 'puu', 'uuni', 'arkku', 'sanky', 'elain', 'hamahakki', 'soihtu'];
+const SYYT = {   // talous-rajapinta.md "syy-koodit"
+  ei_liittynyt: 'Click the chest to play', kuollut: 'You are dead', ei_sijaintia: 'Move one step first', ei_vieressa: 'Stand next to it',
+  tuntematon_kohde: 'Nothing to use there', tuntematon_resepti: 'Unknown recipe', aineet_puuttuu: 'Missing items',
+  tyopoyta_puuttuu: 'You need a crafting table', reppu_taynna: 'Your inventory is full', ei_kadessa: 'Hold the right item first',
+  ei_voi: "That can't go there", ruutu_varattu: 'That spot is taken', louhittu: 'Already mined', nalka_taynna: "You're not hungry",
+  ei_vetta: 'No water there', liian_kaukana: 'Too far away', koho_vedessa: 'Your line is already out', ei_kohoa: 'Nothing to reel in',
+  virhe_parametri: "That didn't work",
+};
+
+let suljettu = false;
+const siivoukset = [], ajastimet = new Set();
+const myohemmin = (fn, ms) => { const a = setTimeout(() => { ajastimet.delete(a); if (!suljettu) fn(); }, ms); ajastimet.add(a); return a; };
+const peru = a => { if (a != null) { clearTimeout(a); ajastimet.delete(a); } };
+const kuuntele = (nimi, fn) => { addEventListener(nimi, fn, true); siivoukset.push(() => removeEventListener(nimi, fn, true)); };
+
+// ---- tila
+const oma = () => mc5.oma() || {};
+const tila = () => mc5.tila() || {};
+const mukana = () => !!oma().liittynyt;
+const paikat = () => oma().paikat || [];
+const kadessa = () => { const q = paikat()[oma().valittu]; return q ? q.t : null; };
+const maara = t => paikat().reduce((s, q) => s + (q && q.t === t ? q.n : 0), 0);
+const nimeksi = t => String(t || '').split('_').map(s => s.charAt(0).toUpperCase() + s.slice(1)).join(' ');
+const omatNrot = new Set();
+const laheta = teko => { const n = mc5.laheta(teko); omatNrot.add(n); return n; };
+
+// ---- DOM ja tyyli (ulkonäköarvot: Minecraftin inventaarion harmaat viistetyt ruudut, ei Mojangin kuvia)
+const luo = (tag, nimi, luokka, isa) => {
+  const d = document.createElement(tag); if (nimi) d.setAttribute('data-mc5', nimi); if (luokka) d.setAttribute('class', luokka); if (isa) isa.appendChild(d); return d;
+};
+const nayta = (d, v, tapa) => { d.style.display = v ? (tapa || '') : 'none'; };
+const aseta = (d, k, v) => { if (d.getAttribute(k) !== v) d.setAttribute(k, v); };
+const kirjoita = (d, t) => { if (d.textContent !== t) d.textContent = t; };
+const juuri = luo('div', 'reppu-juuri', 'mc5r', mc5.ui());
+const tyyli = luo('style', null, null, juuri);
+tyyli.textContent = `
+.mc5r{--s:min(40px,calc((100vw - 34px) / 9));font-family:monospace;-webkit-user-select:none;user-select:none}
+.mc5r button{font:bold 13px monospace;cursor:pointer;pointer-events:auto;color:#fff;background:#6f6f6f;border:2px solid #000;box-shadow:inset 2px 2px 0 #a8a8a8,inset -2px -2px 0 #464646;text-shadow:1px 1px 0 #333;padding:7px 14px;touch-action:manipulation}
+.mc5r button:hover{background:#7b86b8}
+.mc5r-ikkuna{position:fixed;left:0;top:0;right:0;bottom:0;margin:auto;width:max-content;height:max-content;max-width:calc(100vw - 8px);max-height:calc(100vh - 8px);overflow:auto;box-sizing:border-box;padding:8px;pointer-events:auto;background:#c6c6c6;color:#3f3f3f;border:2px solid #000;border-radius:4px;box-shadow:inset 3px 3px 0 #fff,inset -3px -3px 0 #555}
+.mc5r-otsake{display:flex;justify-content:space-between;align-items:center;margin:0 0 6px;font:bold 15px monospace}
+.mc5r .mc5r-x{padding:2px 10px}
+.mc5r-sarakkeet{display:flex;flex-wrap:wrap;justify-content:center;align-items:flex-start;gap:12px}
+.mc5r-sarake{width:calc(9 * var(--s))}
+.mc5r-rivi{display:flex;flex-wrap:wrap;width:calc(9 * var(--s))}
+.mc5r-teksti{font:bold 13px monospace;min-height:18px;margin:2px 0}
+.mc5r-s{position:relative;width:var(--s);height:var(--s);box-sizing:border-box;flex:none;background:#8b8b8b;border:2px solid;border-color:#373737 #fff #fff #373737;pointer-events:auto;cursor:pointer;touch-action:none}
+.mc5r-s>*{pointer-events:none}
+.mc5r-s canvas{position:absolute;left:10%;top:10%;width:80%;height:80%;image-rendering:pixelated}
+.mc5r-s .mc5r-lyhenne{position:absolute;left:0;top:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;text-align:center;font:bold 7px/8px monospace;letter-spacing:-.3px;color:#fff;text-shadow:1px 1px 0 #000}
+.mc5r-s .mc5r-maara{position:absolute;right:1px;bottom:0;font:bold 13px/13px monospace;color:#fff;text-shadow:2px 2px 0 #3f3f3f}
+@media (hover:hover){.mc5r-s:hover{background:#a9a9a9}.mc5r-pp .mc5r-s:hover{background:rgba(90,90,90,.7)}}
+.mc5r-s[data-valittu="1"]{background:#c9c9a0;border-color:#fff}
+.mc5r-pp{position:absolute;left:0;top:0;width:100%;height:100%;display:flex;pointer-events:none}
+.mc5r-pp .mc5r-s{width:10%;height:100%;background:rgba(40,40,40,.62);border-color:#8b8b8b}
+.mc5r-pp .mc5r-s[data-valittu="1"]{background:rgba(120,120,120,.7);border:3px solid #fff;box-shadow:0 0 0 2px #000;z-index:1}
+.mc5r-pp .mc5r-nappi{width:10%;height:100%;box-sizing:border-box;padding:0;margin:0;position:relative}
+.mc5r-nappi span{position:absolute;top:43%;width:14%;height:14%;pointer-events:none;background:#fff;box-shadow:2px 2px 0 #222}
+.mc5r-kirja .mc5r-s[data-voi="0"]{opacity:.38}
+.mc5r-kirja .mc5r-s[data-valittu="1"]{opacity:1;background:#c9c9a0;border-color:#fff}
+.mc5r-tiedot{min-height:128px;margin-top:6px;padding:6px;box-sizing:border-box;background:#b0b0b0;border:2px solid;border-color:#373737 #fff #fff #373737;font:bold 13px monospace}
+.mc5r-aine{display:flex;align-items:center;gap:8px;margin:3px 0}
+.mc5r-aine .mc5r-s{width:28px;height:28px;cursor:default}
+.mc5r-puute{color:#a40000}
+.mc5r-poyta{color:#a40000;min-height:16px;margin:3px 0}
+.mc5r-alanapit{display:flex;justify-content:space-between;gap:8px;margin-top:8px}
+.mc5r-uuni{display:flex;justify-content:center;align-items:center;gap:18px;margin:4px 0 12px}
+.mc5r-pysty{display:flex;flex-direction:column;align-items:center;gap:4px}
+.mc5r-mittari{position:relative;background:#8b8b8b;overflow:hidden}
+.mc5r-mittari div{position:absolute;left:0;bottom:0}
+.mc5r-liekki{width:28px;height:28px;clip-path:polygon(50% 0,66% 30%,80% 18%,100% 62%,84% 100%,16% 100%,0 62%,22% 22%,34% 42%)}
+.mc5r-liekki div{width:100%;background:linear-gradient(#ffd21f,#ff6a00)}
+.mc5r-nuoli{width:48px;height:32px;clip-path:polygon(0 32%,60% 32%,60% 0,100% 50%,60% 100%,60% 68%,0 68%)}
+.mc5r-nuoli div{height:100%;background:#fff}
+.mc5r-uuni .mc5r-tulos{width:calc(var(--s) * 1.4);height:calc(var(--s) * 1.4)}
+.mc5r-ylla{position:fixed;left:50%;bottom:132px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 16px);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+.mc5r-ylla[data-ylos="1"]{bottom:auto;top:8px}
+.mc5r-viesti{padding:6px 12px;background:rgba(0,0,0,.78);color:#ff8a8a;font:bold 14px monospace;border-radius:4px;text-align:center}
+.mc5r-nimi{color:#fff;font:bold 14px monospace;text-shadow:2px 2px 0 #000}
+.mc5r .mc5r-syo{position:relative;overflow:hidden;min-width:120px}
+.mc5r-syo span{position:relative;z-index:1;pointer-events:none}
+.mc5r-syo div{position:absolute;left:0;top:0;bottom:0;background:#3f8f2f;pointer-events:none}
+.mc5r-haamu{position:fixed;width:32px;height:32px;margin:-16px 0 0 -16px;pointer-events:none}
+.mc5r-haamu canvas{width:100%;height:100%;image-rendering:pixelated}
+`;
+
+// ---- kuvakkeet ja ruudut
+const piirra = (c, t) => {
+  const P = window.mc5piirto, kuva = (t && P && P.kuvake && P.kuvake(t)) || null, avain = (t || '') + (kuva ? ':1' : ':0');
+  if (c.getAttribute('data-piirretty') === avain) return !!kuva;
+  c.setAttribute('data-piirretty', avain);
+  const g = c.getContext('2d');
+  if (g) { g.clearRect(0, 0, 16, 16); g.imageSmoothingEnabled = false; if (kuva) g.drawImage(kuva, 0, 0, 16, 16); }
+  return !!kuva;
+};
+// Ruutu: kuvake (tai nimi tekstinä, kun arkissa ei ole kuvaa) ja määrä oikeassa alakulmassa.
+const uusiRuutu = (nimi, luokka, isa, tag) => {
+  const el = luo(tag || 'div', nimi, 'mc5r-s' + (luokka ? ' ' + luokka : ''), isa);
+  const c = luo('canvas', null, null, el); c.width = 16; c.height = 16;
+  const lyhenne = luo('span', null, 'mc5r-lyhenne', el), luku = luo('span', 'maara', 'mc5r-maara', el);
+  return { el, aseta: (t, n) => {
+    aseta(el, 'data-tavara', t || '');
+    const kuva = piirra(c, t);
+    nayta(c, kuva); kirjoita(lyhenne, t && !kuva ? nimeksi(t) : ''); kirjoita(luku, t && n > 1 ? String(n) : '');
+    el.title = t ? nimeksi(t) : '';
+  } };
+};
+
+// ---- pikapalkki (HUDin pikapalkin paikkaan): 9 paikkaa ja repun nappi kymmenentenä, mahtuu kapeaankin näyttöön
+const hudAlue = window.mc5hud && window.mc5hud.alue();
+const rivi = luo('div', 'pp-rivi', 'mc5r mc5r-pp', hudAlue || juuri);
+let pyydetty = null;   // lähetetty valinta, jota palvelin ei ole vielä vahvistanut (rulla etenee ilman odotusta)
+const valittu = () => (pyydetty != null ? pyydetty : oma().valittu || 0);
+const valitse = i => { if (!mukana()) return; pyydetty = i; laheta({ laji: 'valitse', paikka: i }); paivita(); };
+const palkki = Array.from({ length: PIKAPALKKI }, (_, i) => {
+  const q = uusiRuutu('pp', null, rivi);
+  q.el.addEventListener('click', () => valitse(i));
+  return q;
+});
+const reppunappi = luo('button', 'reppunappi', 'mc5r-nappi', rivi);
+reppunappi.setAttribute('aria-label', 'Inventory'); reppunappi.title = 'Inventory (Tab)';
+for (const vasen of ['18%', '43%', '68%']) luo('span', null, null, reppunappi).style.left = vasen;   // kolme pistettä (Minecraft Bedrockin reppunappi)
+let rullattu = 0;
+const rulla = ev => {
+  if (!mukana() || !ev.deltaY) return;
+  ev.preventDefault(); ev.stopPropagation();
+  // Yksi pykälä = 120 (Windows WHEEL_DELTA, wheelDeltaY ei riipu zoomista); kosketuslevy antaa pieniä osia, jotka lasketaan yhteen. Ilman wheelDeltaY:tä 100 px.
+  rullattu += ev.wheelDeltaY ? -ev.wheelDeltaY / 120 : ev.deltaY / 100;
+  const n = Math.trunc(rullattu); if (!n) return; rullattu -= n;
+  valitse((((valittu() + n) % PIKAPALKKI) + PIKAPALKKI) % PIKAPALKKI);
+};
+rivi.addEventListener('wheel', rulla, { passive: false });
+
+// ---- reppu-ikkuna
+const ikkunaPohja = (nimi, otsikko) => {
+  const w = luo('div', nimi, 'mc5r-ikkuna', juuri), o = luo('div', null, 'mc5r-otsake', w);
+  luo('span', null, null, o).textContent = otsikko;
+  const x = luo('button', 'sulje', 'mc5r-x', o); x.textContent = 'X'; x.setAttribute('aria-label', 'Close');
+  x.addEventListener('click', () => sulje());
+  nayta(w, false);
+  return w;
+};
+let avoin = null;         // null | 'reppu' | 'uuni'
+let valittuPaikka = null; // repussa valittu paikka (odottaa toista klikkausta)
+let osoitettu = null;     // osoittimen alla olevan tavaran nimi
+let uuniKohde = null;     // avoimen uunin id (huoneen kaluste: numero, asetettu: merkkijono)
+const ruutuTieto = new Map();   // elementti -> { paikka } | { uuni }
+const nimirivit = [];
+const reppuruudut = isa => {   // 27 varastopaikkaa, väli, 9 pikapalkin paikkaa
+  const lista = [], varasto = luo('div', null, 'mc5r-rivi', isa), alin = luo('div', null, 'mc5r-rivi', isa);
+  alin.style.marginTop = '6px';
+  const yksi = (i, isa2) => {
+    const q = uusiRuutu('ruutu', null, isa2); q.el.setAttribute('data-paikka', String(i)); lista[i] = q;
+    ruutuTieto.set(q.el, { paikka: i }); hover(q.el, () => { const s = paikat()[i]; return s ? s.t : null; });
+  };
+  for (let i = PIKAPALKKI; i < PAIKKOJA; i++) yksi(i, varasto);
+  for (let i = 0; i < PIKAPALKKI; i++) yksi(i, alin);
+  return lista;
+};
+const hover = (el, mika) => {
+  el.addEventListener('pointerenter', () => { osoitettu = mika(); paivitaNimet(); });
+  el.addEventListener('pointerleave', () => { osoitettu = null; paivitaNimet(); });
+};
+const paivitaNimet = () => {
+  const s = valittuPaikka != null && paikat()[valittuPaikka], t = osoitettu || (s ? s.t : null);
+  for (const d of nimirivit) kirjoita(d, t ? nimeksi(t) : 'Inventory');
+};
+
+const reppu = ikkunaPohja('reppu', 'Crafting');
+const sarakkeet = luo('div', null, 'mc5r-sarakkeet', reppu);
+const vasen = luo('div', null, 'mc5r-sarake', sarakkeet), oikea = luo('div', null, 'mc5r-sarake', sarakkeet);
+luo('div', null, 'mc5r-teksti', vasen).textContent = 'Recipe book';
+const kirja = luo('div', null, 'mc5r-rivi mc5r-kirja', vasen);
+let resepti = null;   // valittu resepti
+const tee = () => { if (resepti) laheta({ laji: 'tee', resepti: resepti.id }); };
+const reseptit = S.RESEPTIT.map(r => {
+  const q = uusiRuutu('resepti', null, kirja); q.el.setAttribute('data-resepti', r.id);
+  q.el.addEventListener('click', () => { if (resepti === r) tee(); else { resepti = r; paivita(); } });   // uusi klikkaus tekee
+  return { r, q };
+});
+const tiedot = luo('div', 'resepti-tiedot', 'mc5r-tiedot', vasen);
+const tOtsikko = luo('div', null, null, tiedot);
+const aineRivit = Array.from({ length: Math.max(...S.RESEPTIT.map(r => Object.keys(r.aineet).length)) }, () => {
+  const d = luo('div', null, 'mc5r-aine', tiedot);
+  return { d, kuva: uusiRuutu(null, null, d), nimi: luo('span', null, null, d), luku: luo('span', null, null, d) };
+});
+const poytaTeksti = luo('div', null, 'mc5r-poyta', tiedot);
+const craft = luo('button', 'craft', null, tiedot); craft.textContent = 'Craft';
+craft.addEventListener('click', tee);
+const reppuNimi = luo('div', 'nimi', 'mc5r-teksti', oikea); nimirivit.push(reppuNimi);
+const repunRuudut = reppuruudut(oikea);
+const alanapit = luo('div', null, 'mc5r-alanapit', oikea);
+const mute = luo('button', 'mute', null, alanapit);
+mute.addEventListener('click', () => { const a = window.mc5aanet; if (a) { a.mykista(!a.mykistetty()); paivita(); } });
+const leave = luo('button', 'leave', null, alanapit); leave.textContent = 'Leave game';
+leave.addEventListener('click', () => { laheta({ laji: 'poistu' }); sulje(); });
+
+// ---- uuni-ikkuna
+const uuniIkkuna = ikkunaPohja('uuni', 'Furnace');
+const uuniYla = luo('div', null, 'mc5r-uuni', uuniIkkuna), pysty = luo('div', null, 'mc5r-pysty', uuniYla);
+const uuniRuutu = (osa, isa, luokka) => {
+  const q = uusiRuutu('u-' + osa, luokka, isa); ruutuTieto.set(q.el, { uuni: osa });
+  hover(q.el, () => { const s = uuniTila()[osa]; return s ? s.t : null; });
+  return q;
+};
+const uSisaan = uuniRuutu('sisaan', pysty);
+const liekki = luo('div', 'liekki', 'mc5r-mittari mc5r-liekki', pysty), liekkiTaytto = luo('div', null, null, liekki);
+const uPoltto = uuniRuutu('polttoaine', pysty);
+const nuoli = luo('div', 'nuoli', 'mc5r-mittari mc5r-nuoli', uuniYla), nuoliTaytto = luo('div', null, null, nuoli);
+const uTulos = uuniRuutu('tulos', uuniYla, 'mc5r-tulos');
+const uuniNimi = luo('div', 'nimi', 'mc5r-teksti', uuniIkkuna); nimirivit.push(uuniNimi);
+const uunisarake = luo('div', null, 'mc5r-sarake', uuniIkkuna);
+const uuninRuudut = reppuruudut(uunisarake);
+const uuniTila = () => (uuniKohde != null && (oma().uunit || {})[String(uuniKohde)]) || {};
+const uuniRuudut = () => {   // uunin ruudut huoneessa; null = uunia ei ole
+  if (typeof uuniKohde === 'string') { const a = (tila().asetetut || []).find(q => q.id === uuniKohde); return a ? [a] : null; }
+  const k = mc5.kalusteet('uuni').find(q => q.id === uuniKohde); return k ? k.ruudut : null;
+};
+const uuniin = (paikka, osa) => {   // repun paikasta uuniin; osa puuttuu = sulatettava tai polttoaine tavaran mukaan
+  const s = paikat()[paikka]; if (!s) return;
+  const kohta = osa || (S.SULATUS[s.t] ? 'sisaan' : S.POLTTO[s.t] ? 'polttoaine' : null);
+  if (!kohta || kohta === 'tulos') return viesti(SYYT.ei_voi);
+  const siella = uuniTila()[kohta];
+  const n = Math.min(s.n, S.PINO(s.t) - (siella && siella.t === s.t ? siella.n : 0));
+  if (n <= 0 || (siella && siella.t !== s.t)) return viesti(SYYT.ei_voi);
+  laheta({ laji: 'uuni', kohde: uuniKohde, [kohta]: { tavara: s.t, n } });
+};
+let liekkiLoppu = null, liekkiKesto = 0;   // mittarin täysi = pisin havaittu jäljellä oleva aika tälle palolle
+const mittarit = () => {
+  const u = uuniTila(), nyt = mc5.nyt();
+  const jaljella = u.loppuu ? Math.max(0, u.loppuu - nyt) : 0;
+  if (u.loppuu !== liekkiLoppu) { liekkiLoppu = u.loppuu; liekkiKesto = jaljella; }
+  const l = liekkiKesto ? Math.min(1, jaljella / liekkiKesto) : 0, a = u.valmis ? Math.max(0, Math.min(1, 1 - (u.valmis - nyt) / SULATUS_MS)) : 0;
+  aseta(liekki, 'data-osa', l.toFixed(3)); liekkiTaytto.style.height = (l * 100).toFixed(1) + '%';
+  aseta(nuoli, 'data-osa', a.toFixed(3)); nuoliTaytto.style.width = (a * 100).toFixed(1) + '%';
+};
+
+// ---- ikkunoiden avaus ja sulku
+const sulje = () => { avoin = null; valittuPaikka = null; osoitettu = null; uuniKohde = null; lopetaRaahaus(); nayta(reppu, false); nayta(uuniIkkuna, false); paivita(); };
+const avaaReppu = () => { if (!mukana()) return; sulje(); avoin = 'reppu'; nayta(reppu, true); paivita(); };
+const avaaUuni = kohde => {
+  if (!mukana()) return;
+  sulje(); avoin = 'uuni'; uuniKohde = kohde; liekkiLoppu = null; nayta(uuniIkkuna, true);
+  laheta({ laji: 'uuni', kohde }); paivita(); animoi();
+};
+reppunappi.addEventListener('click', () => (avoin ? sulje() : avaaReppu()));
+
+// ---- repun klikkaus ja raahaus (pointer-tapahtumat: hiiri ja kosketus samalla koodilla)
+let raahaus = null;   // { el, tieto, id, haamu }
+const lopetaRaahaus = () => { if (raahaus && raahaus.haamu) raahaus.haamu.remove(); raahaus = null; };
+const ruutuKohdassa = ev => {
+  let el = document.elementFromPoint ? document.elementFromPoint(ev.clientX, ev.clientY) : ev.target;   // kosketus: kohde jää aloitusruutuun
+  while (el && !ruutuTieto.has(el)) el = el.parentNode;
+  return el || null;
+};
+const tavaraRuudussa = tieto => { const s = tieto.uuni ? uuniTila()[tieto.uuni] : paikat()[tieto.paikka]; return s ? s.t : null; };
+const napautus = tieto => {
+  if (tieto.uuni) { if (tavaraRuudussa(tieto)) laheta({ laji: 'uuni', kohde: uuniKohde, ota: tieto.uuni }); return; }
+  if (avoin === 'uuni') { uuniin(tieto.paikka); return; }
+  if (valittuPaikka == null) { if (paikat()[tieto.paikka]) valittuPaikka = tieto.paikka; }
+  else { if (valittuPaikka !== tieto.paikka) laheta({ laji: 'siirra', mista: valittuPaikka, mihin: tieto.paikka }); valittuPaikka = null; }
+};
+kuuntele('pointerdown', ev => {
+  const el = ruutuTieto.has(ev.target) ? ev.target : null;
+  if (!el || ev.button > 0 || !avoin) return;
+  ev.preventDefault();
+  raahaus = { el, tieto: ruutuTieto.get(el), id: ev.pointerId, haamu: null };
+});
+kuuntele('pointermove', ev => {
+  if (!raahaus || ev.pointerId !== raahaus.id) return;
+  const t = tavaraRuudussa(raahaus.tieto); if (!t) return;
+  if (!raahaus.haamu) {
+    if (ruutuKohdassa(ev) === raahaus.el) return;
+    raahaus.haamu = luo('div', 'haamu', 'mc5r-haamu', juuri);
+    const c = luo('canvas', null, null, raahaus.haamu); c.width = 16; c.height = 16;
+    if (!piirra(c, t)) kirjoita(raahaus.haamu, nimeksi(t));
+  }
+  raahaus.haamu.style.left = ev.clientX + 'px'; raahaus.haamu.style.top = ev.clientY + 'px';
+});
+kuuntele('pointerup', ev => {
+  if (!raahaus || ev.pointerId !== raahaus.id) return;
+  const { el, tieto } = raahaus, loppu = ruutuKohdassa(ev);
+  lopetaRaahaus();
+  if (loppu === el) napautus(tieto);
+  else if (loppu && tavaraRuudussa(tieto)) {
+    const k = ruutuTieto.get(loppu);
+    if (!tieto.uuni && !k.uuni) { laheta({ laji: 'siirra', mista: tieto.paikka, mihin: k.paikka }); valittuPaikka = null; }
+    else if (!tieto.uuni) uuniin(tieto.paikka, k.uuni);
+    else if (!k.uuni) laheta({ laji: 'uuni', kohde: uuniKohde, ota: tieto.uuni });
+  }
+  paivita();
+});
+kuuntele('pointercancel', () => lopetaRaahaus());
+
+// ---- viestit, kädessä olevan nimi, syönti ja onki (pikapalkin yläpuolella)
+const ylla = luo('div', 'ylla', 'mc5r-ylla', juuri);
+const viestiD = luo('div', 'viesti', 'mc5r-viesti', ylla);
+const nimiD = luo('div', 'kadessa-nimi', 'mc5r-nimi', ylla);
+const syoNappi = luo('button', 'syo', 'mc5r-syo', ylla);
+const syoTeksti = luo('span', null, null, syoNappi), syoTaytto = luo('div', null, null, syoNappi);
+const vedaNappi = luo('button', 'veda', null, ylla);
+nayta(viestiD, false); nayta(nimiD, false);
+let viestiAjastin = null, nimiAjastin = null, nimiAvain = '';
+const viesti = t => {
+  if (suljettu) return;
+  kirjoita(viestiD, t); nayta(viestiD, true); peru(viestiAjastin);
+  viestiAjastin = myohemmin(() => { nayta(viestiD, false); kirjoita(viestiD, ''); }, VIESTI_MS);
+};
+syoNappi.addEventListener('click', () => laheta(oma().syonti ? { laji: 'syo', loppu: true } : { laji: 'syo' }));
+vedaNappi.addEventListener('click', () => laheta({ laji: 'onki', veda: true }));
+const edistyminen = () => {
+  const s = oma().syonti, osa = s ? Math.max(0, Math.min(1, (mc5.nyt() - s.alku) / s.kesto)) : 0;
+  aseta(syoNappi, 'data-osa', osa.toFixed(3)); syoTaytto.style.width = (osa * 100).toFixed(1) + '%';
+};
+let rafId = null;
+const animoi = () => {   // mittarit vain silloin kun jotain etenee
+  if (rafId !== null || suljettu) return;
+  rafId = requestAnimationFrame(() => {
+    rafId = null;
+    if (oma().syonti) edistyminen();
+    if (avoin === 'uuni') mittarit();
+    if (oma().syonti || avoin === 'uuni') animoi();
+  });
+};
+
+// ---- näkymän päivitys tilasta
+const poytaVieressa = () => { const p = mc5.omaPelaaja(); return !!p && (tila().asetetut || []).some(a => a.tavara === 'crafting_table' && mc5.vierella(p, [a])); };
+const paivita = () => {
+  if (suljettu) return;
+  const o = oma(), m = !!o.liittynyt;
+  if (avoin && (!m || o.kuollut)) { sulje(); return; }
+  if (avoin === 'uuni') { const r = uuniRuudut(), p = mc5.omaPelaaja(); if (!r || (p && !mc5.vierella(p, r))) { sulje(); return; } }
+  nayta(rivi, m, 'flex'); nayta(ylla, m, 'flex');
+  if (!m) return;
+  const v = valittu();
+  palkki.forEach((q, i) => { const s = paikat()[i]; q.aseta(s && s.t, s && s.n); aseta(q.el, 'data-valittu', i === v ? '1' : ''); });
+  const t = paikat()[v] ? paikat()[v].t : null, avain = v + ':' + (t || '');
+  if (avain !== nimiAvain) {
+    nimiAvain = avain; peru(nimiAjastin); kirjoita(nimiD, t ? nimeksi(t) : ''); nayta(nimiD, !!t);
+    if (t) nimiAjastin = myohemmin(() => nayta(nimiD, false), NIMI_MS);
+  }
+  aseta(ylla, 'data-ylos', avoin ? '1' : '');
+  if (avoin) nayta(nimiD, false);   // ikkunassa nimi näkyy ruudukon otsikossa
+  const kasi = kadessa(), ruoka = !!(kasi && S.RUUAT[kasi]);
+  nayta(syoNappi, !avoin && (!!o.syonti || (ruoka && o.nalka < NALKA_TAYSI)));
+  kirjoita(syoTeksti, o.syonti ? 'Eating... (stop)' : 'Eat');
+  edistyminen(); if (o.syonti) animoi();
+  nayta(vedaNappi, !avoin && !!o.kalastus);
+  kirjoita(vedaNappi, o.kalastus && o.kalastus.vaihe === 'nykays' ? 'Reel in!' : 'Reel in');
+  if (!avoin) return;
+  const ruudut = avoin === 'reppu' ? repunRuudut : uuninRuudut;
+  if (valittuPaikka != null && !paikat()[valittuPaikka]) valittuPaikka = null;
+  ruudut.forEach((q, i) => { const s = paikat()[i]; q.aseta(s && s.t, s && s.n); aseta(q.el, 'data-valittu', i === valittuPaikka ? '1' : ''); });
+  paivitaNimet();
+  if (avoin === 'uuni') {
+    const u = uuniTila();
+    for (const [q, s] of [[uSisaan, u.sisaan], [uPoltto, u.polttoaine], [uTulos, u.tulos]]) q.aseta(s && s.t, s && s.n);
+    mittarit(); return;
+  }
+  const voi = o.voi || [];
+  for (const { r, q } of reseptit) {
+    const k = voi.includes(r.id);
+    q.aseta(r.ulos, r.n); q.el.title = nimeksi(r.ulos);
+    aseta(q.el, 'data-voi', k ? '1' : '0'); aseta(q.el, 'data-valittu', resepti === r ? '1' : '');
+    q.el.style.order = k ? '0' : '1';   // nyt tehtävissä olevat ensin
+  }
+  kirjoita(tOtsikko, resepti ? nimeksi(resepti.ulos) + (resepti.n > 1 ? ' x' + resepti.n : '') : 'Pick a recipe');
+  const aineet = resepti ? Object.entries(resepti.aineet) : [];
+  aineRivit.forEach((a, i) => {
+    const [at, an] = aineet[i] || [null, 0];
+    nayta(a.d, !!at, 'flex'); a.kuva.aseta(at, 0);
+    kirjoita(a.nimi, at ? nimeksi(at) : ''); kirjoita(a.luku, at ? maara(at) + '/' + an : '');
+    aseta(a.luku, 'class', at && maara(at) < an ? 'mc5r-puute' : '');
+  });
+  kirjoita(poytaTeksti, resepti && resepti.poyta && !poytaVieressa() ? 'Needs a crafting table' : '');
+  nayta(craft, !!resepti);
+  if (resepti) craft.style.opacity = voi.includes(resepti.id) ? '1' : '.5';
+  const a = window.mc5aanet;
+  nayta(mute, !!a); if (a) kirjoita(mute, a.mykistetty() ? 'Unmute' : 'Mute');
+};
+
+// ---- näppäimet (capture): kupla-client ohjaa näppäilyn chattiin, joten käytetyt näppäimet pysäytetään tässä. Vain liittyneenä.
+const kirjoittaa = () => {
+  const a = document.activeElement;
+  return !!a && (['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) || !!a.isContentEditable);
+};
+kuuntele('keydown', ev => {
+  if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
+  const syo = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+  if (ev.key === 'Escape') { if (avoin) { syo(); sulje(); } return; }
+  if (!mukana() || kirjoittaa() || ev.shiftKey) return;
+  if (ev.key === 'Tab') { syo(); if (avoin) sulje(); else avaaReppu(); return; }
+  if (/^[1-9]$/.test(ev.key)) { syo(); valitse(Number(ev.key) - 1); }
+});
+
+// ---- klikkaukset huoneessa
+const toimii = k => k.liittynyt && !oma().kuollut;
+const tarjoaja = (nimi, jarjestys, kohde) => siivoukset.push(mc5.klikki.lisaa({ nimi, jarjestys, kohde }));
+// Onko osoitin kuution kuvan (kuusikulmio) päällä: laatikon kulmat eivät kuulu kuutioon.
+const kuutiossa = (ev, id) => {
+  const p = mc5.kanvasPiste(ev); if (!p) return false;
+  const b = e.getRoomObjectBoundingRectangle(HUONE, id, 10, 1); if (!b || !(b.width > 0)) return false;
+  const dx = Math.abs(p.x - (b.x + b.width / 2)), dy = Math.abs(p.y - (b.y + b.height / 2));
+  return dx <= b.width / 2 && dy <= b.height / 2 - dx * b.height / (2 * b.width);
+};
+// Etummainen käytettävä kohde osoittimen alla: { laji, x, y, z, ruudut, id }
+const kohdeKohdassa = ev => {
+  let paras = null, syvyys = -Infinity;
+  const ehdokas = q => { const d = q.x + q.y + q.z; if (d > syvyys) { syvyys = d; paras = q; } };
+  const piilossa = new Set(tila().piilotetut || []);
+  for (const laji of ['malmi', 'kivi', 'puu', 'uuni']) for (const k of mc5.kalusteet(laji)) if (!piilossa.has(k.id) && kuutiossa(ev, k.id)) ehdokas({ laji, id: k.id, x: k.x, y: k.y, z: k.z, ruudut: k.ruudut });
+  const ruudussa = (q, korkeudet) => mc5.ruutuNaytolla(ev, korkeudet.map(h => ({ x: q.x, y: q.y, z: q.z + h })));
+  for (const a of tila().asetetut || []) if (ruudussa(a, [0, 0.5, 1])) ehdokas({ laji: a.tavara === 'furnace' ? 'uuni' : 'poyta', id: a.id, x: a.x, y: a.y, z: a.z + 0.1, ruudut: [a] });
+  for (const s of tila().soihdut || []) if (ruudussa(s, [0, 0.5])) ehdokas({ laji: 'soihtu', x: s.x, y: s.y, z: s.z + 0.1, ruudut: [s] });
+  return paras;
+};
+
+// louhinta: painallus pohjassa; irrotus, osoittimen siirto pois, raahaus, nipistys tai ikkunan jättö lopettaa
+let louhinta = null;   // { kaluste, id }
+const aloitaLouhinta = id => { louhinta = { kaluste: id }; laheta({ laji: 'louhi', kaluste: id, alku: true }); };
+const lopetaLouhinta = () => { if (!louhinta) return; louhinta = null; laheta({ laji: 'louhi', loppu: true }); };
+kuuntele('pointermove', ev => {
+  if (!louhinta) return;
+  const k = !e._activeRoomWasDragged && ev.target === mc5.kanvas() ? kohdeKohdassa(ev) : null;
+  if (!k || k.id !== louhinta.kaluste) lopetaLouhinta();
+});
+kuuntele('pointerdown', ev => { if (ev.isPrimary === false) lopetaLouhinta(); });
+kuuntele('pointerup', () => lopetaLouhinta());
+kuuntele('touchstart', ev => { if (ev.touches && ev.touches.length >= 2) lopetaLouhinta(); });
+kuuntele('blur', () => lopetaLouhinta());
+kuuntele('contextmenu', ev => { if (louhinta) ev.preventDefault(); });
+
+tarjoaja('mc5r-kohde', 20, (ev, k) => {
+  if (!toimii(k)) return null;
+  const q = kohdeKohdassa(ev); if (!q || !mc5.vierella(k.p, q.ruudut)) return null;   // kaukaa: client hoitaa klikkauksen itse
+  if (q.laji === 'soihtu') return { niele: true, teko: () => laheta({ laji: 'soihtu', x: q.x, y: q.y, pois: true }) };
+  if (q.laji === 'uuni') return { niele: true, teko: () => avaaUuni(q.id) };
+  if (q.laji === 'poyta') return { niele: true, teko: avaaReppu };
+  return { niele: true, alas: () => aloitaLouhinta(q.id), ylos: lopetaLouhinta, peru: lopetaLouhinta };
+});
+// soihdun isku ja työpöydän tai uunin asetus viereiseen vapaaseen ruutuun
+tarjoaja('mc5r-aseta', 30, (ev, k) => {
+  const t = kadessa(); if (!toimii(k) || !TYOKALUTAVARAT.includes(t)) return null;
+  const naapurit = [];
+  for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) if (dx || dy) naapurit.push({ x: k.p.x + dx, y: k.p.y + dy });
+  const q = mc5.ruutuNaytolla(ev, naapurit); if (!q) return null;
+  const tassa = r => r.x === q.x && r.y === q.y;
+  if ((tila().soihdut || []).some(tassa) || (tila().asetetut || []).some(tassa) || mc5.kalusteet(f => f.ruudut.some(tassa) && VARAAVAT.some(l => mc5.luokat[l] ? mc5.luokat[l].includes(f.luokka) : false)).length) return null;
+  return { niele: true, teko: () => laheta(t === 'torch' ? { laji: 'soihtu', x: q.x, y: q.y } : { laji: 'aseta', tavara: t, x: q.x, y: q.y }) };
+});
+// onki: klikkaus veteen heittää, uusi klikkaus veteen vetää
+tarjoaja('mc5r-onki', 31, (ev, k) => {
+  if (!toimii(k) || kadessa() !== 'fishing_rod') return null;
+  const kk = mc5.kartta(), vesi = (kk && kk.paikat.vesi) || [];
+  const q = mc5.ruutuNaytolla(ev, vesi.map(v => ({ x: v.x, y: v.y, z: v.z + 1 }))); if (!q) return null;
+  return { niele: true, teko: () => laheta(oma().kalastus ? { laji: 'onki', veda: true } : { laji: 'onki', heita: { x: q.x, y: q.y } }) };
+});
+// miekka-arkku (liittyminen; myös liittymättömälle)
+tarjoaja('arkku', 100, (ev, k) => {
   for (const a of mc5.kalusteet('arkku')) {
     if (mc5.paikat.miekkaArkku != null && a.id !== mc5.paikat.miekkaArkku) continue;
-    if (mc5.vierella(k.p, a.ruudut) && mc5.osuu(ev, a.id, 10)) return { niele: false, teko: () => mc5.laheta({ laji: 'arkku', kaluste: a.id }) };
+    if (mc5.vierella(k.p, a.ruudut) && mc5.osuu(ev, a.id, 10)) return { niele: false, teko: () => laheta({ laji: 'arkku', kaluste: a.id }) };
   }
   return null;
-} });
-return () => { pura(); };
+});
+
+// ---- tapahtumat ytimeltä
+siivoukset.push(
+  mc5.on('tila', () => { pyydetty = null; louhinta = null; paivita(); }),
+  mc5.on('oma', m => { if (m && m.valittu === pyydetty) pyydetty = null; paivita(); }),
+  mc5.on('muutos', paivita),
+  mc5.on('kehys', paivita),
+  mc5.on('virhe', m => {
+    const omani = omatNrot.delete(m.nro);
+    if (omani) { pyydetty = null; }
+    const t = SYYT[m.syy] || (omani ? "That didn't work" : null);
+    if (t) viesti(t);
+    paivita();
+  }),
+  mc5.on('omaTapahtuma', q => { if (q && q.e === 'taynna') viesti(SYYT.reppu_taynna); }),
+  // lohko, joka ei katoa (puu, mukulakivi): painallus pohjassa jatkaa seuraavaan, kuten Minecraftissa
+  mc5.on('tapahtuma', q => {
+    if (!louhinta || !q || q.e !== 'louhittu' || q.id !== mc5.omaId() || q.kaluste !== louhinta.kaluste) return;
+    if (q.piiloon) louhinta = null; else aloitaLouhinta(q.kaluste);
+  }),
+);
+paivita();
+
+const pois = () => {
+  if (suljettu) return;
+  lopetaLouhinta(); lopetaRaahaus();
+  suljettu = true;
+  for (const a of ajastimet) clearTimeout(a);
+  ajastimet.clear();
+  if (rafId !== null) cancelAnimationFrame(rafId);
+  for (const f of siivoukset.splice(0).reverse()) { try { f(); } catch (x) {} }
+  rivi.removeEventListener('wheel', rulla, { passive: false });
+  rivi.remove(); juuri.remove();
+  ruutuTieto.clear(); omatNrot.clear();
+};
+if (mc5.siivous) mc5.siivous(pois);
+return pois;

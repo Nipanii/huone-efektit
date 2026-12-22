@@ -142,6 +142,7 @@
       if (Math.max(Math.abs(x - p.x), Math.abs(y - p.y)) > VIEREEN || (x === p.x && y === p.y)) return { syy: 'ei_vieressa' };
       if (varattu(x, y)) return { syy: 'ruutu_varattu' };
       const z = lattia(x, y, p.z);
+      if (z != null && ctx.maailma.aine(x, y, z) === 2) return { syy: 'ruutu_varattu' };   // Wiki "Torch": ei veteen; pöytä ja uuni samoin
       return z == null ? { syy: 'ruutu_varattu' } : { x, y, z };
     };
 
