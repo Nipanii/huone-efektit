@@ -218,7 +218,8 @@ const HUONEET = {
     huomaaVali: [35, 35],   // Minecraft Wiki Zombie: "pursue the player on sight from 35 blocks away"
     kuoliTeksti: 'YOU DIED',
     zombiAsut: ['hd-180-1362.ch-210-81.lg-270-82.sh-290-64.hr-100-45'],   // Steve-zombi: vihreä iho, sinivihreä paita, siniset housut
-    synkka: { aihe: 'z1167.synk', url: null },
+    synkka: { aihe: 'z1167.synk', url: 'wss://49-12-45-218.sslip.io/r/z1167' },   // varakanava jos window.kuplaScripts puuttuu (sama VPS-välitys kuin 684:llä)
+    nousuMs: 1000,   // zombi nousee maasta tämän ajan eikä liiku (zombit-jaettu alkuTaukoMs = 1000)
   },
 };
 // Huone 817 "Rata 6 B" = 811 levennettynä (kp 31.10. 16:10-17:31 "valmistele siirto 817:ään eli samat scriptit toimimaan siellä"): sama peli, kaikki ruudut x+12, y+12
@@ -1300,7 +1301,7 @@ const eiZombeja = (x, y) => {
   return lista.some(r => Array.isArray(r) && x >= r[0] && y >= r[1] && x <= r[2] && y <= r[3]);
 };
 const kaukainen = (P, rnd, varattu) => {
-  if (ASETUS.vaiheet) { const r = LZ() && LZ().syntyRuutu(ruudukko, rnd, varattu); if (r) return r; }
+  if (ASETUS.vaiheet) return (LZ() && LZ().syntyRuutu(ruudukko, rnd, varattu)) || null;   // 1167: vain pimeä ruutu
   const { W, H, ok, ruudut, ovi, dOvi } = ruudukko, a = ansaRuutu(), minOvi = Math.max(1, Number(ASETUS.oviEtaisyys) || 0);
   let ehdokkaat = ruudut.filter(i => {
     const x = i % W, y = (i - x) / W;
@@ -1422,6 +1423,7 @@ const laskeMaara = (P) => {
 const luoPerusZombi = (n, eSynty, P, k0, tMs, tikki, s0, varattu) => {
   const { W } = ruudukko;
   const r = kaukainen(P, arpa(s0 * 7919 + eSynty * 101 + n), varattu);
+  if (!r) return null;
   varattu.add(r.y * W + r.x);
   return rakennaPerusZombi(n, eSynty, r, tMs, tikki, s0);
 };
@@ -1478,13 +1480,13 @@ const sopeutaMaara = (Z, P, k) => {
   if (ASETUS.vaiheet) {   // 1167: päivällä ei zombeja; yöllä uusia vain kun joku on ulkona; seuraaja noudattaa vain johtajan snapshotia
     if (SYNK.seuraa()) return;
     const lz = LZ();
-    if (!lz || !lz.yo()) { Z.length = 0; SAILO.lammikot = []; tila.lammikot = SAILO.lammikot; return; }
+    if (!lz || !lz.yo()) { if (lz && lz.palaa && lz.palaa()) return; Z.length = 0; SAILO.lammikot = []; tila.lammikot = SAILO.lammikot; return; }   // 1167: aamulla zombit palavat ennen katoamista
     if (!(P || []).some(onKohde)) return;
     const tavoite = laskeMaara(P), tikki0 = Math.max(50, Number(ASETUS.tikki) || 250), varattu = new Set();
     ASETUS.maara = tavoite;
     for (const z of Z) if (z && z.kuoli < 0) varattu.add(z.y * ruudukko.W + z.x);
     const kaytossa = new Set(Z.map(z => z.n));
-    for (let n = 0; Z.length < tavoite; n++) if (!kaytossa.has(n)) Z.push(luoPerusZombi(n, k, P, k, (k ?? 0) * tikki0, tikki0, perusSiemen(), varattu));
+    for (let n = 0; Z.length < tavoite; n++) if (!kaytossa.has(n)) { const uz = luoPerusZombi(n, k, P, k, (k ?? 0) * tikki0, tikki0, perusSiemen(), varattu); if (!uz) break; Z.push(uz); }   // 1167: ei pimeää ruutua -> ei syntyä
     return;
   }
   if (ASETUS.aallot) { if (AMMUNTA) AMMUNTA.aaltoTick(Z, P, k); return; }   // 811: L4K-aallot määräävät zombit
@@ -1655,12 +1657,17 @@ const askel = (k, Z, P) => {
       if (!SYNK.seuraa() && (k - z.kuoli) * tikki >= (Number(ASETUS.ase.ruumisMs) || 1400)) { const iz = Z.indexOf(z); if (iz >= 0) Z.splice(iz, 1); }
       continue;
     }
+    // 1167: maasta nouseva tai auringossa palava zombi ei liiku eikä nappaa ketään
+    if (ASETUS.vaiheet && z.kuoli < 0 && (tMs - (z.syntyMs ?? 0) < (Number(ASETUS.nousuMs) || 0) || (LZ() && LZ().palaa && LZ().palaa()))) {
+      z.px = z.x; z.py = z.y; z.viimeAskelMs = tMs; z.seuraavaAskelMs = tMs + tikki; z.piirtoAskelMs = tikki; z.kontaktit = {}; varattu.add(z.y * W + z.x); continue;
+    }
     if (!z.muuttunut && z.kuoli >= 0 && ASETUS.aallot && z.ammuttu) {   // 811 aallot: ammuttu zombi poistuu (L4K: aallon zombi ei synny uudelleen)
       const iz = Z.indexOf(z); if (iz >= 0) Z.splice(iz, 1);
       continue;
     }
     if (!z.muuttunut && z.kuoli >= 0) {
       const r = kaukainen(P, arpa(s0 * 31 + Math.floor(k / 16) * 101 + z.n), varattu);
+      if (!r) { const iz = Z.indexOf(z); if (!SYNK.seuraa() && iz >= 0) Z.splice(iz, 1); continue; }   // 1167
       z.x = z.px = r.x; z.y = z.py = r.y; z.kuoli = -1; z.syo = false; z.syoId = null; z.syoAstiMs = 0; z.synty = k; z.syntyMs = tMs; z.odottaaSynkkaa = null; if (ASETUS.vaiheet) delete z.hp;
       z.huomaa = arvoHuomaa(s0, k, z.n); z.luovutus = arvoLuovutus(s0, k, z.n); z.meneta = z.huomaa + hystereesiVali(z); z.kuulo = arvoKuulo(s0, k, z.n);
       z.reaktio = 0; z.reaktioMs = 0; z.reaktioAsti = 0;
@@ -2452,6 +2459,7 @@ const piirra = () => {
       if (!e.addRoomObjectUser(huone, g, new V(x, y, zz), new V(sd), sd, 1, asu)) continue;
       piirretyt.set(z.n, g);
       SAILO.piirretytIdt.add(g);
+      if (ASETUS.vaiheet) { const lz = LZ(); if (lz && lz.piirretty) lz.piirretty(z, g); }   // 1167: oma kuva
     }
     try {
       e.updateRoomObjectUserLocation(huone, g, new V(x, y, zz), null, false, 0, new V(sd), sd, true, false, 16);
