@@ -201,9 +201,15 @@ const sijoita = () => {
   let vasen = VALI, ala = VALI;
   for (const r of laatikko('.hud-rail.is-rail')) vasen = Math.max(vasen, r.right + VALI);
   const leveys = Math.min(360, W - vasen - VALI);
-  for (const r of laatikko('.hud-rail:not(.is-rail), .nitro-toolbar, #toolbar-chat-input-container, .nitro-chat-input-container'))
-    if (r.top > H / 2 && r.left < vasen + leveys && r.right > vasen) ala = Math.max(ala, H - r.top + VALI);
-  const uusi = { left: vasen + 'px', bottom: ala + 'px', width: leveys + 'px', maxHeight: Math.max(0, H - ala - VALI) + 'px' };
+  // Esteet (client main-live: hud/HudViews.tsx, hud/Hud.scss): alapalkki, chat-kenttä ja huoneen tietokortti palkin yläpuolella.
+  // Pienennettynä kortti on display:none ja tilalla reunakieleke (__reveal); auki sen oikealla puolella on kieleke (__hide).
+  // Puhelimella kortti ja kukkaro ovat ylhäällä, jolloin ne rajaavat vain paneelin korkeutta.
+  let ylä = 0;
+  for (const r of laatikko('.hud-rail:not(.is-rail), .nitro-toolbar, #toolbar-chat-input-container, .nitro-chat-input-container, .hud-room-card, .hud-room-card__hide, .hud-room-card__reveal, .hud-purse')) {
+    if (r.left >= vasen + leveys || r.right <= vasen) continue;
+    if ((r.top + r.bottom) / 2 > H / 2) ala = Math.max(ala, H - r.top + VALI); else ylä = Math.max(ylä, r.bottom);
+  }
+  const uusi = { left: vasen + 'px', bottom: ala + 'px', width: leveys + 'px', maxHeight: Math.max(0, H - ala - ylä - VALI) + 'px' };
   for (const k in uusi) if (juuri.style[k] !== uusi[k]) juuri.style[k] = uusi[k];
 };
 
