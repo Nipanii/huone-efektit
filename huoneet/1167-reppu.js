@@ -530,12 +530,19 @@ tarjoaja('mc5r-onki', 31, (ev, k) => {
   return { niele: true, tapa: 'kaytto', teko: () => laheta(oma().kalastus ? { laji: 'onki', veda: true } : { laji: 'onki', heita: { x: q.x, y: q.y } }) };
 });
 // sänky: klikkaus viereltä tai lyöntimatkan päästä; hahmon ei tarvitse päästä sängyn ruutuun
-tarjoaja('mc5r-sanky', 35, (ev, k) => {
+const sankyTeko = (ev, k) => {
   if (!toimii(k)) return null;
   const s = mc5.klikatut(ev, 'sanky')[0];
   if (!s) return null;
   if (!mc5.yltaa(k.p, s, 'sanky')) return mc5.liianKaukana(s, 'sanky');
   return { niele: true, teko: () => laheta({ laji: 'nuku', sanky: s.id }) };
+};
+// Hiirellä sänkyyn mennään oikealla (2D ja 3D), sormella napauttamalla. 2D:n oikea nappi ei tee click-tapahtumaa: se tulee contextmenuna.
+tarjoaja('mc5r-sanky', 35, (ev, k) => ((ev.kohde3d ? ev.nappi === 0 : ev.pointerType === 'mouse') ? null : sankyTeko(ev, k)));
+kuuntele('contextmenu', ev => {
+  if (ev.pointerType === 'touch' || ev.button !== 2 || ev.target !== mc5.kanvas() || ev.shiftKey || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+  const p = mc5.omaPelaaja(), r = p && sankyTeko(ev, { p, liittynyt: !!oma().liittynyt });
+  if (r) { ev.preventDefault(); r.teko(); }
 });
 // miekka-arkku (liittyminen; myös liittymättömälle)
 tarjoaja('arkku', 100, (ev, k) => {

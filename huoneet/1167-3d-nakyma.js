@@ -12,7 +12,6 @@ const SC = 1 / 39;              // spriten pikseli palikoina (demo build.py: lev
 const LUKU_MS = 250;            // huoneen ja pelin luku (1167-ydin.js ASETUS.kehysMs)
 const TYO_MS = 8;               // hahmokuvien piirto kehystä kohti; jatkuu seuraavassa (1167-ydin.js PALA_MS: puolet 60 Hz:n kehyksestä)
 const RAAHAUS_PX = 15;          // tätä pidempi liike on raahaus eikä klikkaus (main-live RoomEngine.ts:54 DRAG_THRESHOLD)
-const KUPLA_NOUSU_MS = 6000, KUPLA_NOUSU_PX = 15;   // hotellin kuplat: useChatWidget.ts:167 oletusväli ja ChatWidgetView.tsx:411 moveAllChatsUp(15)
 const KAVELYKUVA_MS = 125;      // kävelyn 4 kuvaa yhtä 500 ms askelta kohden (hotellin ruutuaskel)
 const KUVAT = (window.__mc3dPohja || 'https://nipanii.github.io/huone-efektit/') + 'kuvat/';
 const VALO = (window.taivas1167 && window.taivas1167.asetus && window.taivas1167.asetus.valo) ||
@@ -945,9 +944,11 @@ const aloitaTeko = (x, y, nappi, avain = nappi) => {
 // Vasen ja sormi kuten 2D:n klikkaus (alas, ylos, teko); oikealla pelkkä teko (avaus), tai alas/ylos kun tekoa ei ole (jousi).
 const lopetaTeko = avain => {
   const q = teot.get(avain); if (!q) return; teot.delete(avain);
-  if (!q.r) { if (q.nappi !== 0 && q.o.kavely) kavele(q.o.kavely.x, q.o.kavely.y); return; }   // ei tekoa: oikea ja sormi kävelevät
+  const sormi = avain === 'sormi';   // hiiri ei koskaan kävelytä 3D:ssä (WASD), sormella ei ole näppäimistöä
+  if (!q.r) { if (sormi && q.o.kavely) kavele(q.o.kavely.x, q.o.kavely.y); return; }
   if (q.pidossa && q.r.ylos) q.r.ylos();
-  if (q.r.teko) q.r.teko();
+  const teko = (!sormi && q.r.ilmanKavelya) || q.r.teko;
+  if (teko) teko();
 };
 function peruTeko() { for (const q of teot.values()) if (q.pidossa && q.r.peru) q.r.peru(); teot.clear(); }
 
@@ -961,15 +962,15 @@ kuuntele(dom, 'pointerdown', ev => {
   sormet.set(ev.pointerId, { x: ev.clientX, y: ev.clientY, x0: ev.clientX, y0: ev.clientY, b: ev.button }); nipistys = 0;
   if (sormet.size > 1) { raahattu = true; peruTeko(); return; }
   if (!hiiri) aloitaTeko(ev.clientX, ev.clientY, undefined, 'sormi');
-  else if (cam.silmat) silmaTeko(ev);
-  else if (ev.button === 0) aloitaTeko(ev.clientX, ev.clientY, undefined, 0);   // kiertotila: hiiren klikkaus = napautus ja 2D-klikkaus
+  else hiiriTeko(ev);
 });
-const silmaTeko = ev => { if (ev.button !== 0 && ev.button !== 2) return; const [x, y] = lukossa() ? keskikohta() : [ev.clientX, ev.clientY]; aloitaTeko(x, y, ev.button); };
+// vasen = lyö ja louhi, oikea = käytä ja aseta (kiertotila ja silmätila)
+const hiiriTeko = ev => { if (ev.button !== 0 && ev.button !== 2) return; const [x, y] = lukossa() ? keskikohta() : [ev.clientX, ev.clientY]; aloitaTeko(x, y, ev.button); };
 const kaanna = (dx, dy) => { cam.kulma += dx * 0.006; cam.korkeus = Math.max(-1.5, Math.min(1.5, cam.korkeus + dy * 0.005)); };   // demo.js herkkyys; 1,5 rad = ei navan yli
 kuuntele(dom, 'pointermove', ev => {
   // toinen nappi toisen ollessa pohjassa: selain ei lähetä pointerdown/up-tapahtumaa, vaan pointermoven, jossa button on muuttunut nappi
-  if (ev.pointerType === 'mouse' && cam.silmat && (ev.button === 0 || ev.button === 2) && sormet.has(ev.pointerId)) {
-    if (ev.buttons & (ev.button === 0 ? 1 : 2)) silmaTeko(ev); else lopetaTeko(ev.button);
+  if (ev.pointerType === 'mouse' && (ev.button === 0 || ev.button === 2) && sormet.has(ev.pointerId)) {
+    if (ev.buttons & (ev.button === 0 ? 1 : 2)) hiiriTeko(ev); else lopetaTeko(ev.button);
   }
   if (lukossa()) { kaanna(ev.movementX || 0, ev.movementY || 0); return; }
   const p = sormet.get(ev.pointerId); if (!p) return;
@@ -988,6 +989,7 @@ const irti = ev => {
   if (ev.type !== 'pointerup' || raahattu || sormet.size) { peruTeko(); return; }
   if (teot.size) { for (const avain of [...teot.keys()]) lopetaTeko(avain); return; }
   if (p.b > 0 || cam.silmat) return;
+  if (ev.pointerType === 'mouse') return;
   const k = L.klikRuutu(poimi(ev.clientX, ev.clientY));   // ilman pelin kohderajapintaa (mc5 puuttuu): vain kävely
   if (k) kavele(k.x, k.y);
 };
@@ -998,62 +1000,76 @@ const zoomaa = k => {
 };
 kuuntele(dom, 'wheel', ev => { ev.preventDefault(); ev.stopPropagation(); zoomaa(Math.exp(ev.deltaY * 0.001)); }, { passive: false });
 
-// ---- puhekuplat: saapuvat puheviestit (sama kaappaus kuin 1167-lemmikit.js), kupla puhujan pään päällä --------------------------
-const kuplat = [];
-const lisaaKupla = (ri, teksti) => {
-  const s = istunto(), ud = s && s.userDataManager, u = ud && ud.getUserDataByIndex && ud.getUserDataByIndex(ri);
-  if (!u || Number(u.type) === 2) return;   // lemmikit hiljaa (1167-lemmikit.js)
-  const d = document.createElement('div'); d.setAttribute('data-mc3d', 'kupla');
-  d.style.cssText = 'position:absolute;left:0;top:0;width:max-content;max-width:240px;padding:3px 9px;font:13px/1.3 sans-serif;color:#000;background:#fff;border:2px solid #000;border-radius:8px;white-space:pre-wrap;overflow-wrap:anywhere';
-  const n = document.createElement('b'); n.textContent = (u.name || '') + ': '; d.append(n, document.createTextNode(teksti));
-  kuplaKerros.appendChild(d); kuplat.push({ ri, d, alku: nyt() });
-};
-const yhteys = () => {
-  const nahty = new Set(); let c = null;
-  const etsi = (o, d) => { if (!o || c || d > 4 || typeof o !== 'object' || nahty.has(o)) return; nahty.add(o);
-    if (Object.getOwnPropertyDescriptor(o, '_cryptoState')) { c = o; return; }
-    for (const k of Object.getOwnPropertyNames(o)) { const x = Object.getOwnPropertyDescriptor(o, k); if (x && !x.get && x.value && typeof x.value === 'object') etsi(x.value, d + 1); } };
-  etsi(dv(e, '_roomSessionManager'), 0); return c;
-};
-let koukussa = null, alkup = null, koukku = null;
-const kytkeChat = () => {
-  const c = yhteys(); if (!c || typeof c.handleMessages !== 'function' || c === koukussa) return;
-  irrotaChat();
-  const a = c.handleMessages;
-  const o = function (...viestit) {
-    // yhden kutsun alkiot ovat saman paketin kuuntelijat (puheella clientissa kaksi): yksi kutsu = yksi kupla
-    if (!kiinni) try { const v = viestit.find(q => q && q.parser && typeof q.parser.message === 'string' && typeof q.parser.roomIndex === 'number'); if (v) lisaaKupla(v.parser.roomIndex, v.parser.message); } catch (x) { virhe('chat', x); }
-    return a.apply(this, viestit);
-  };
-  c.handleMessages = o; koukussa = c; alkup = a; koukku = o;
-};
-const irrotaChat = () => { if (koukussa && koukussa.handleMessages === koukku) koukussa.handleMessages = alkup; koukussa = null; };
-siivoukset.push(irrotaChat);
+// ---- puhekuplat ovat hotellin omat: 3D:n ajan ne saavat vain vaakapaikan 3D-kamerasta -------------------------------------------
+// Uusi viesti: client kysyy puhujan paikan roomEngine.getRoomObjectScreenLocation-funktiolta (useChatWidget.ts CHAT_EVENT) ja
+//   pinoaa kuplan sen mukaan. Näkyvät kuplat: kuplan paikka huoneessa (chat.roomX) asetetaan kameran mukaan ja clientille ilmoitetaan
+//   ROOM_ZOOMED, jolloin sen oma koodi siirtää ja pinoaa (ChatWidgetView.tsx, FollowSpeakers + LiftOlderChats). Kuten 2D:ssä, kupla
+//   pysyy siinä huoneen kohdassa, jossa puhuja oli, kun kupla nähtiin ensi kerran; se ei seuraa kävelevää puhujaa.
 const apuV = new T.Vector3();
-const paivitaKuplat = t => {
-  if (!kuplat.length) return;
-  const w = dom.clientWidth, h = dom.clientHeight, pinot = new Map();
-  for (let i = kuplat.length - 1; i >= 0; i--) {   // uusin alimpana, vanhemmat työntyvät ylös
-    const k = kuplat[i], p = hahmot.get(k.ri);
-    if (!p) { k.d.remove(); kuplat.splice(i, 1); continue; }
-    apuV.set(p.x + 0.5, p.z + p.korkeus + 0.15, p.y + 0.5).project(kamera);
-    const takana = apuV.z > 1, pino = pinot.get(k.ri) || 0;
-    let x = (apuV.x + 1) / 2 * w, y = (1 - apuV.y) / 2 * h;
-    if (p === oma && cam.silmat) { x = w / 2; y = h * 0.7; }
-    const nousu = Math.floor((t - k.alku) / KUPLA_NOUSU_MS) * KUPLA_NOUSU_PX, ala = y - pino - nousu, kh = k.d.offsetHeight, kw = k.d.offsetWidth;
-    if (!takana && ala < 0) { k.d.remove(); kuplat.splice(i, 1); continue; }   // noussut ruudun yli, kuten hotellissa
-    k.d.style.display = takana && !(p === oma && cam.silmat) ? 'none' : 'block';
-    k.d.style.transform = 'translate(' + Math.round(x - kw / 2) + 'px,' + Math.round(ala - kh) + 'px)';
-    pinot.set(k.ri, pino + kh + 3);
-  }
+const paikkaNyt = ri => {
+  const h = hahmot.get(ri); if (h) return { x: h.x, y: h.y, z: h.z, korkeus: h.korkeus, oma: h === oma };
+  const o = e.getRoomObject && e.getRoomObject(HUONE, ri, 100), l = o && o.getLocation && o.getLocation();
+  return l ? { x: l.x, y: l.y, z: l.z, korkeus: 0, oma: false } : null;
 };
+const ruutuX = a => {
+  const w = dom.clientWidth;
+  if (a.oma && cam.silmat) return w / 2;
+  apuV.set(a.x + 0.5, a.z + a.korkeus + 0.15, a.y + 0.5).applyMatrix4(kamera.matrixWorldInverse);
+  if (apuV.z >= 0) return apuV.x >= 0 ? w : 0;   // kameran takana: sen puolen reunaan (hotelli pysäyttää kuplan reunaan)
+  return (apuV.applyMatrix4(kamera.projectionMatrix).x + 1) / 2 * w;
+};
+const kuplaOliot = () => {
+  const tulos = [];
+  for (const el of document.querySelectorAll('.nitro-chat-widget:not(.chat-dragout-layer) .bubble-container')) {
+    const k = Object.keys(el).find(n => n.startsWith('__reactFiber$'));
+    for (let f = k && el[k]; f; f = f.return) {
+      const c = f.memoizedProps && f.memoizedProps.chat;
+      if (c) { if (c.roomId === HUONE && c.senderCategory === 100 && c.elementRef === el && Number.isFinite(c.roomX)) tulos.push(c); break; }
+    }
+  }
+  return tulos;
+};
+const ankkurit = new WeakMap(), ennen3d = new WeakMap(kuplaOliot().map(c => [c, c.roomX]));
+const siirraHotellinKuplat = () => { if (e.events && e.events.dispatchEvent) e.events.dispatchEvent({ type: 'REE_ROOM_ZOOMED', roomId: HUONE }); };
+const paivitaKuplat = () => {
+  const oliot = kuplaOliot(); if (!oliot.length) return;
+  const rc = e.getRoomInstanceRenderingCanvas(HUONE, 1); if (!rc || !(rc.scale > 0)) return;
+  let G = e.getRoomInstanceRenderingCanvasScale ? e.getRoomInstanceRenderingCanvasScale(HUONE, 1) / rc.scale : 1;
+  if (!(G > 0 && G <= 1.000001)) G = 1;   // clientin GetShrinkFactor (ChatCameraFollow.ts)
+  const S = rc.scale * G, C = (rc.width / 2 + rc.screenOffsetX) * G;
+  kamera.updateMatrixWorld();
+  let siirtyi = false;
+  for (const c of oliot) {
+    let a = ankkurit.get(c); if (!a) { a = paikkaNyt(c.senderId); if (!a) continue; ankkurit.set(c, a); }
+    const x = Math.round(ruutuX(a));
+    if (Math.round(x - c.width / 2) === c.left) continue;
+    c.roomX = (x - C) / S; siirtyi = true;
+  }
+  if (siirtyi) siirraHotellinKuplat();
+};
+siivoukset.push(() => {   // takaisin 2D-paikoille
+  const g = e.getRoomInstanceGeometry && e.getRoomInstanceGeometry(HUONE, 1);
+  let siirtyi = false;
+  for (const c of kuplaOliot()) {
+    const a = ankkurit.get(c), p = a && !ennen3d.has(c) && g && g.getScreenPoint && g.getScreenPoint(a);
+    if (ennen3d.has(c)) c.roomX = ennen3d.get(c); else if (p) c.roomX = p.x; else continue;
+    siirtyi = true;
+  }
+  if (siirtyi) siirraHotellinKuplat();
+});
+if (typeof e.getRoomObjectScreenLocation === 'function') {
+  const alku = e.getRoomObjectScreenLocation, omaOminaisuus = Object.prototype.hasOwnProperty.call(e, 'getRoomObjectScreenLocation');
+  const kaare = function (huone, id, kategoria) {
+    const p = alku.apply(this, arguments);
+    if (p && !kiinni && huone === HUONE && kategoria === 100) try { const a = paikkaNyt(id); if (a) p.x = ruutuX(a); } catch (x) { virhe('kupla', x); }
+    return p;
+  };
+  e.getRoomObjectScreenLocation = kaare;
+  siivoukset.push(() => { if (e.getRoomObjectScreenLocation === kaare) { if (omaOminaisuus) e.getRoomObjectScreenLocation = alku; else delete e.getRoomObjectScreenLocation; } });
+}
 
-// ---- hotellin piirto kevyeksi ja omat DOM-kuplat piiloon; sulkiessa täsmälleen ennalleen ----------------------------------------
+// ---- hotellin piirto kevyeksi; sulkiessa täsmälleen ennalleen -----------------------------------------------------------------
 const piilotetut = new Map();   // olio -> aiempi arvo
-// Kuplan .visible-luokka (visibility: visible !important) voittaa widgetin oman piilotuksen, joten sääntö osuu myös lapsiin.
-const kuplaPiilo = document.createElement('style');
-kuplaPiilo.textContent = '.nitro-chat-widget:not(.chat-dragout-layer),.nitro-chat-widget:not(.chat-dragout-layer) *{visibility:hidden!important}';
-siivoukset.push(() => kuplaPiilo.remove());
 // Huonekankaan spritekierros (RoomSpriteCanvas.render -> renderFrame/renderObject, tuhansia spritejä) ajetaan 3D:n aikana vain
 //   LUKU_MS välein: kuva on peitossa, ja ainoa sen tulosten käyttäjä 3D:n aikana on lue(), joka ajaa samaan tahtiin (tahti siis
 //   johdettu lukijasta). update = true (RoomRenderer.update pakottaa) menee läpi aina. Hahmojen liike tulee logiikasta eikä tästä.
@@ -1077,11 +1093,9 @@ kuuntele(renderer.domElement, 'webglcontextlost', () => sulje());
 const kevenna = () => {
   const rc = e.getRoomInstanceRenderingCanvas(HUONE, 1), m = rc && rc.master;
   if (!document.hidden) harvenna(rc);
-  if (!kuplaPiilo.isConnected) document.head.appendChild(kuplaPiilo);
   if (m && m.visible !== false) { if (!piilotetut.has(m)) piilotetut.set(m, m.visible); m.visible = false; }
-  for (const d of document.querySelectorAll('.nitro-chat-widget:not(.chat-dragout-layer)')) if (d.style.visibility !== 'hidden') { if (!piilotetut.has(d)) piilotetut.set(d, d.style.visibility); d.style.visibility = 'hidden'; }
 };
-siivoukset.push(() => { for (const [o, v] of piilotetut) { if (o.style) o.style.visibility = v; else o.visible = v; } piilotetut.clear(); });
+siivoukset.push(() => { for (const [o, v] of piilotetut) o.visible = v; piilotetut.clear(); });
 
 // ---- silmukka -----------------------------------------------------------------------------------------------------------------
 const paivita = () => {
@@ -1096,7 +1110,7 @@ const paivita = () => {
     pohjataso.scale.set(W, H, 1); pohjataso.position.set(W / 2, -0.02, H / 2);
   }
   paivitaValo(geom);
-  kevenna(); kytkeChat(); kytkePeli(); varmista(); haeKatkotut();
+  kevenna(); kytkePeli(); varmista(); haeKatkotut();
 };
 let raf = 0, luettu = 0, mitta = nyt(), kehyksia = 0, leveys = 0, korkeus = 0;
 const kehys = () => {
@@ -1114,7 +1128,7 @@ const kehys = () => {
     paivitaHahmot(cx, cy, t); paivitaElaimet(cx, cy); paivitaMobit(cx, cy); paivitaPeliesineet(); paivitaElavat(); paivitaEfektit(cx, cy);
     for (const [avain, m] of spritet) if (!nahdyt.has(avain)) { world.remove(m); spritet.delete(avain); }
     tyoHahmot(); laskeValoa(TYO_MS);
-    sijoitaKamera(); taivas(); paivitaKuplat(t); paivitaTahtain();
+    sijoitaKamera(); taivas(); paivitaKuplat(); paivitaTahtain();
     const p0 = nyt(); renderer.render(scene, kamera); mittaus.piirtoMs = nyt() - p0;
     kehyksia++; if (t - mitta >= 1000) { mittaus.fps = kehyksia * 1000 / (t - mitta); kehyksia = 0; mitta = t; }
   } catch (x) { virhe('kehys', x); palautaPiirto(); }   // seuraava paivita() harventaa uudestaan, jos näkymä toimii
@@ -1133,9 +1147,12 @@ function sulje() {
   mittaus.avausMs = nyt() - t0;
   kehys();
 }
+// ohjerivi 3D:hen tultaessa pelin ilmoitustavalla (kp 22.12. 21.14 "mites täs lyödään")
+if (window.mc5 && window.mc5.ilmoita) window.mc5.ilmoita(matchMedia('(pointer: coarse)').matches ? 'Tap: walk, hit, use \u00b7 Hold: mine \u00b7 Drag: look' : 'WASD: walk \u00b7 Left click: hit, mine \u00b7 Right click: use, place');
+
 return {
-  sulje, lisaaKupla,
-  tila: () => Object.assign({ chat: !!koukussa, harvennettu: !!harvennettu, kalusteita: kalusteet.size, palikoita: solut.size, tyyppeja: tyypit.size, ilmanKuvaa: [...kalusteet.values()].filter(r => r.tyyppi ? !(tyypit.get(r.tyyppi) || {}).tahkot : !r.kuva).length, atlas: atlasKoko, spriteja: spritet.size, hahmokuvia: hahmoKuvat.size, jonossa: jono.size,
+  sulje,
+  tila: () => Object.assign({ harvennettu: !!harvennettu, kalusteita: kalusteet.size, palikoita: solut.size, tyyppeja: tyypit.size, ilmanKuvaa: [...kalusteet.values()].filter(r => r.tyyppi ? !(tyypit.get(r.tyyppi) || {}).tahkot : !r.kuva).length, atlas: atlasKoko, spriteja: spritet.size, hahmokuvia: hahmoKuvat.size, jonossa: jono.size,
     piirtokutsut: renderer.info.render.calls, kolmiot: renderer.info.render.triangles, tekstuurit: renderer.info.memory.textures, geometriat: renderer.info.memory.geometries, leivottu, virheet: virheet.slice() }, mittaus),
   // testit ja vaiheen 2 rajapinta
   cam, oma: () => oma, kavely, poimi, kohdista, vaihdaSilmat, piste: (x, y, z) => { const v = new T.Vector3(x, y, z).project(kamera), r = dom.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; },

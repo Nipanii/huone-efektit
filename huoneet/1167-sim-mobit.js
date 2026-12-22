@@ -100,7 +100,7 @@
       askel[i] = d > 0 ? 1 : -1; vali[i] = Math.abs(1 / d); seur[i] = (d > 0 ? c[i] + 1 - p[i] : p[i] - c[i]) * vali[i];
     }
     for (let t = 0;;) {
-      if (M.este ? M.este(c[0], c[1], c[2]) : M.aine(c[0], c[1], c[2]) === 1) return t;
+      if (M.peittaa ? M.peittaa(c[0], c[1], c[2], p, q) : M.aine(c[0], c[1], c[2]) === 1) return t;
       if (c[0] === loppu[0] && c[1] === loppu[1] && c[2] === loppu[2]) return null;
       const i = seur[0] <= seur[1] ? (seur[0] <= seur[2] ? 0 : 2) : (seur[1] <= seur[2] ? 1 : 2);
       if (seur[i] > 1) return null;
@@ -311,6 +311,7 @@
       // vain pelialueelle (työ 2): maaston alle jäävään onttoon tasoon syntyneet söisivät ylärajan näkymättöminä
       // Kaikki lajit kävelijän alueelle: hämähäkin oma alue sisältää onton z0-tason (rajaton laskeutuminen, raportti-maailma.md).
       if (!W.pelialue(p.x, p.y, p.z)) return false;
+      if (W.talossa && W.talossa(p.x, p.y, p.z)) return false;   // taloon ei synny (kp 22.12.: talo suojaa; Minecraftissa valaistu talo ei synnytä)
       if (laji === 'hamahakki') {   // Spider.wiki rivi 15: 3x1x3 tila, rivi 27: yläpuolella ei täyttä palikkaa
         for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const a = W.aine(p.x + dx, p.y + dy, p.z); if (a === 1 || a === 2) return false; }
         if (W.aine(p.x, p.y, p.z + 1) === 1) return false;

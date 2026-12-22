@@ -54,7 +54,7 @@
     const c = p.map(Math.floor), loppu = q.map(Math.floor), askel = [0, 0, 0], seur = [Infinity, Infinity, Infinity], vali = [Infinity, Infinity, Infinity];
     for (let i = 0; i < 3; i++) { const d = q[i] - p[i]; if (!d) continue; askel[i] = d > 0 ? 1 : -1; vali[i] = Math.abs(1 / d); seur[i] = (d > 0 ? c[i] + 1 - p[i] : p[i] - c[i]) * vali[i]; }
     for (;;) {
-      if (M.este ? M.este(c[0], c[1], c[2]) : M.aine(c[0], c[1], c[2]) === 1) return false;   // palikka tai lasi
+      if (M.peittaa ? M.peittaa(c[0], c[1], c[2], p, q) : M.aine(c[0], c[1], c[2]) === 1) return false;   // palikka, lasi tai talon seinä
       if (c[0] === loppu[0] && c[1] === loppu[1] && c[2] === loppu[2]) return true;
       const i = seur[0] <= seur[1] ? (seur[0] <= seur[2] ? 0 : 2) : (seur[1] <= seur[2] ? 1 : 2);
       if (seur[i] > 1) return true;

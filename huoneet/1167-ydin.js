@@ -32,6 +32,9 @@ const PAIKAT = Object.assign({
   //   1167-taivas.js lukee samat alueet tästä (taivas1167.asetus.katot), jos mc5.paikat on olemassa.
   //   Käytävän x-väli (62-63) on oletettu portaiden x:stä: robon tarkistettava (spec: "portaat 62-63,31-35, käytävä y 36-44").
   maanpinta: 7,
+  // Talot [x0, y0, x1, y1, lattiataso]: ulkoseinät kartan palikoista (huonekopio 22.12.). Pelin säännöissä talon seinäpalikka on
+  //   täyskorkuinen ja sisälle ei synny vihollisia (kp 22.12. "zombi tuli talon läpi"); ovi = kohta, jossa lattiatasolla ei ole palikkaa.
+  talot: [[33, 19, 39, 23, 9], [7, 18, 14, 23, 9], [54, 21, 59, 25, 8], [33, 50, 39, 56, 8]],   // mökki, sauna, kylätalo, iglu
   katot: [[52, 45, 63, 60], [62, 36, 63, 44], [62, 31, 63, 35]],   // [x0, y0, x1, y1]: luola, käytävä, portaat
   alueet: { mokki: [32, 18, 39, 24], sauna: [7, 17, 14, 23], kylatalo: [54, 21, 59, 25], vuorenLuola: [32, 5, 35, 8], metsa: [4, 1, 30, 25], maanalainen: [52, 45, 63, 60], iglu: [36, 54, 36, 54], mesa: [58, 5, 58, 5] },
 }, window.__mc5Paikat || {});
@@ -155,6 +158,7 @@ function* karttaVaiheet() {
   if (zk >= 0 && zk < Z) for (const [x0, y0, x1, y1] of PAIKAT.katot || []) for (let y = Math.max(0, y0); y <= Math.min(H - 1, y1); y++) for (let x = Math.max(0, x0); x <= Math.min(W - 1, x1); x++) { const i = idx(x, y, zk); if (aine[i] === 0) aine[i] = 3; }
   yield;
   paikat.ovi = PAIKAT.pelialue.map(q => ({ x: q.x, y: q.y, z: q.z }));
+  paikat.talo = (PAIKAT.talot || []).map(([x0, y0, x1, y1, z]) => ({ x: x0, y: y0, z, sx: x1 - x0 + 1, sy: y1 - y0 + 1 })).filter(q => q.x + q.sx <= W && q.y + q.sy <= H && q.z < Z);
   // vesiruudut, joiden yllä on ilmaa (kalastus)
   paikat.vesi = [];
   for (let y = 0; y < H; y++) { for (let x = 0; x < W; x++) for (let z = Z - 2; z >= 0; z--) { const a = aine[idx(x, y, z)]; if (a === 1 || a === 3) break; if (a === 2) { paikat.vesi.push({ x, y, z }); break; } } yield; }
@@ -512,7 +516,7 @@ const kavelyRuutu = (k, matka) => {
   }
   return paras && { x: paras.x, y: paras.y };
 };
-const liianKaukana = (k, matka) => ({ niele: true, teko: () => {
+const liianKaukana = (k, matka) => ({ niele: true, ilmanKavelya: () => ilmoita('Too far away'), teko: () => {   // ilmanKavelya: 3D:n hiiri ei kävelytä
   ilmoita('Too far away');
   const q = kavelyRuutu(k, matka), h = e.objectEventHandler;
   if (q && h && typeof h.sendWalkUpdate === 'function') h.sendWalkUpdate(q.x, q.y);

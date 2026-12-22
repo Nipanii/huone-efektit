@@ -105,14 +105,22 @@
       for (let i = 0; i < (q.sx || 1); i++) for (let j = 0; j < (q.sy || 1); j++) { const z = Math.floor(q.z + 0.01); if (z < Z) lasit.add(idx(q.x + i, q.y + j, z)); }
     const lasi = (x, y, z) => sisalla(x, y) && z >= 0 && z < Z && lasit.has(idx(x, y, z));
     const este = (x, y, z) => aine(x, y, z) === 1 || lasi(x, y, z);
-    const vapaa = (x, y, z0, z1) => { for (let z = z0; z <= z1; z++) if (!onIlma(aine(x, y, z)) || aita(x, y, z)) return false; return true; };
-    const jalansija = (x, y, z, kor) => sisalla(x, y) && z >= 0 && z < Z && aine(x, y, z - 1) === 1 && vapaa(x, y, z, z + kor - 1);
+    // Talot (kartan paikat.talo): talon suorakaiteen lattiatason palikka tai lasi on seinä, joka jatkuu ylös asti (muuri). Huoneen etu- ja
+    //   oikea seinä ovat kameran takia yhden palikan korkuisia; ilman tätä zombi hyppäsi ja nuoli lensi niiden yli.
+    const talot = (k.paikat && k.paikat.talo) || [], muurit = new Map();
+    for (const t of talot) { const z = Math.floor(t.z + 0.01); for (let x = t.x; x < t.x + t.sx; x++) for (let y = t.y; y < t.y + t.sy; y++) if (este(x, y, z)) muurit.set(x + W * y, z); }
+    const muuri = (x, y, z) => sisalla(x, y) && z >= muurit.get(x + W * y);
+    const talossa = (x, y, z) => talot.some(t => x >= t.x && x < t.x + t.sx && y >= t.y && y < t.y + t.sy && z >= Math.floor(t.z + 0.01));
+    // Näkö- ja ammuseste janalla a-b: päätepisteiden omassa pystyrivissä muuri ei peitä (pelaaja matalan seinän päällä näkee ja näkyy).
+    const peittaa = (x, y, z, a, b) => este(x, y, z) || (muuri(x, y, z) && !(x === Math.floor(a[0]) && y === Math.floor(a[1])) && !(x === Math.floor(b[0]) && y === Math.floor(b[1])));
+    const vapaa = (x, y, z0, z1) => { for (let z = z0; z <= z1; z++) if (!onIlma(aine(x, y, z)) || aita(x, y, z) || lasi(x, y, z) || muuri(x, y, z)) return false; return true; };
+    const jalansija = (x, y, z, kor) => sisalla(x, y) && z >= 0 && z < Z && (z === 0 || este(x, y, z - 1)) && vapaa(x, y, z, z + kor - 1);
     const seisoo = (x, y, z, korkeus) => jalansija(x, y, z, korkeusRuutuina(korkeus));
     // hämähäkin seinä: kiinteä palikka jollakin neljästä sivusta
-    const seina = (x, y, z) => z >= 0 && SIVUT.some(([dx, dy]) => sisalla(x + dx, y + dy) && aine(x + dx, y + dy, z) === 1);
+    const seina = (x, y, z) => z >= 0 && SIVUT.some(([dx, dy]) => sisalla(x + dx, y + dy) && este(x + dx, y + dy, z));
     // kiipeäjä pysyy ruudussa: jalansija, seinä vieressä tai seinän yläreuna (josta astutaan seinän päälle)
     const pitaa = (x, y, z, kor) => sisalla(x, y) && z >= 0 && z < Z && vapaa(x, y, z, z + kor - 1)
-      && (aine(x, y, z - 1) === 1 || seina(x, y, z) || seina(x, y, z - 1));
+      && (z === 0 || este(x, y, z - 1) || seina(x, y, z) || seina(x, y, z - 1));
 
     const naapurit = (p, o = {}) => {
       const kor = korkeusRuutuina(o.korkeus), out = [], { x: px, y: py, z: pz } = p;
@@ -131,14 +139,14 @@
         if (!sisalla(x, y)) continue;
         // kiipeäjä astuu reunan yli seinälle ja laskeutuu sitä pitkin mihin tahansa syvyyteen (orkku 22.12.)
         if (o.kiipeaa && !jalansija(x, y, pz, kor) && pitaa(x, y, pz, kor)) out.push({ x, y, z: pz });
-        if (aine(x, y, pz) === 1) {   // hyppy: kohde yhtä ylempänä ja lähtöruudussa tilaa pään yläpuolella
+        if (este(x, y, pz)) {   // hyppy: kohde yhtä ylempänä ja lähtöruudussa tilaa pään yläpuolella
           const z = pz + ASKEL_YLOS;
           if (jalansija(x, y, z, kor) && vapaa(px, py, pz + kor, z + kor - 1)) out.push({ x, y, z });
           continue;
         }
         if (!vapaa(x, y, pz, pz + kor - 1)) continue;
         for (let z = pz; z >= pz - ASKEL_ALAS && z >= 0 && vapaa(x, y, z, z); z--) {   // ensimmäinen pohja alaspäin
-          if (aine(x, y, z - 1) === 1) { out.push({ x, y, z }); break; }
+          if (z === 0 || este(x, y, z - 1)) { out.push({ x, y, z }); break; }
         }
       }
       // viistoaskel vain tasaisella: kohde ja molemmat sivuruudut seisontapaikkoja samalla korkeudella (ei kulmien läpi)
@@ -340,7 +348,7 @@
     const piilotetut = new Set();
     return {
       W, H, Z, tiiviste: k.tiiviste || tiiviste(k), kartta: k,
-      aine, aita, este, seisoo, naapurit, reitti, pelialue, valo, lahde, lahteet, pinta,
+      aine, aita, este, muuri, talossa, peittaa, seisoo, naapurit, reitti, pelialue, valo, lahde, lahteet, pinta,
       paikat: laji => (k.paikat && k.paikat[laji]) || [],
       piilota: (id, v) => { if (v) piilotetut.add(id); else piilotetut.delete(id); },   // ei muuta kiinteyttä
       piilossa: id => piilotetut.has(id),
