@@ -90,7 +90,15 @@
 
     // ---- seisontapaikat ja askel ----
     const korkeusRuutuina = k2 => { if (!(k2 > 0)) throw new Error('maailma: korkeus puuttuu'); return Math.ceil(k2); };
-    const vapaa = (x, y, z0, z1) => { for (let z = z0; z <= z1; z++) if (!onIlma(aine(x, y, z))) return false; return true; };
+    // Aidat (kartan paikat.aita): este vain liikkumiselle, ei valolle eikä näköyhteydelle. Jumping.wiki rivi 62: aita on 1,5 palikkaa korkea ja
+    //   hyppy 1,25, joten sen yli ei pääse; ruutumallissa aita varaa oman tasonsa ja sen yläpuolisen.
+    const aidat = new Set();
+    for (const q of (k.paikat && k.paikat.aita) || [])
+      for (let i = 0; i < (q.sx || 1); i++) for (let j = 0; j < (q.sy || 1); j++) for (let dz = 0; dz < 2; dz++) {
+        const z = Math.floor(q.z + 0.01) + dz; if (z < Z) aidat.add(idx(q.x + i, q.y + j, z));
+      }
+    const aita = (x, y, z) => sisalla(x, y) && z >= 0 && z < Z && aidat.has(idx(x, y, z));
+    const vapaa = (x, y, z0, z1) => { for (let z = z0; z <= z1; z++) if (!onIlma(aine(x, y, z)) || aita(x, y, z)) return false; return true; };
     const jalansija = (x, y, z, kor) => sisalla(x, y) && z >= 0 && z < Z && aine(x, y, z - 1) === 1 && vapaa(x, y, z, z + kor - 1);
     const seisoo = (x, y, z, korkeus) => jalansija(x, y, z, korkeusRuutuina(korkeus));
     // hämähäkin seinä: kiinteä palikka jollakin neljästä sivusta
@@ -122,7 +130,7 @@
           continue;
         }
         if (!vapaa(x, y, pz, pz + kor - 1)) continue;
-        for (let z = pz; z >= pz - ASKEL_ALAS && z >= 0 && onIlma(aine(x, y, z)); z--) {   // ensimmäinen pohja alaspäin
+        for (let z = pz; z >= pz - ASKEL_ALAS && z >= 0 && vapaa(x, y, z, z); z--) {   // ensimmäinen pohja alaspäin
           if (aine(x, y, z - 1) === 1) { out.push({ x, y, z }); break; }
         }
       }
@@ -325,7 +333,7 @@
     const piilotetut = new Set();
     return {
       W, H, Z, tiiviste: k.tiiviste || tiiviste(k), kartta: k,
-      aine, seisoo, naapurit, reitti, pelialue, valo, lahde, lahteet, pinta,
+      aine, aita, seisoo, naapurit, reitti, pelialue, valo, lahde, lahteet, pinta,
       paikat: laji => (k.paikat && k.paikat[laji]) || [],
       piilota: (id, v) => { if (v) piilotetut.add(id); else piilotetut.delete(id); },   // ei muuta kiinteyttä
       piilossa: id => piilotetut.has(id),

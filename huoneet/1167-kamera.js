@@ -1,5 +1,5 @@
-// Huone 1167, peli v5: kameralukko. Peliin LIITTYNEEN oma hahmo pysyy ruudun keskellä; Alt+K vaihtaa (localStorage 'mc5.kamera', oletus päällä).
-//   Ei liittyneillä kamera toimii kuten ennen. Kopio huoneet/zombit-jaettu.js kameralukosta (kameraLukitse, kameraKaari, kameraRuutu, siivous),
+// Huone 1167, peli v5: kameralukko. Oma hahmo pysyy ruudun keskellä; HUDin kameranappi ja Alt+K vaihtavat (localStorage 'mc5.kamera').
+//   Ilman omaa valintaa liittyneellä päällä ja muilla pois (kp 22.12.: "optionaalisena mc huoneeseen"). Kopio huoneet/zombit-jaettu.js kameralukosta (kameraLukitse, kameraKaari, kameraRuutu, siivous),
 //   kp:n hyväksymä: kp 31.10. 17:01 "eiks meil ollu robo shooteris kameran keskitys pelaajaa" (shooter-1.15.2 :1994-2034). 1167: Res 22.12. "tähän sopis se
 //   kamera lock", kp "joo nii sopis". Jalkapiste ruudun keskelle (opittu jalka->laatikon keskusero per huone+zoom), ajo moottorin _roomManager.update-kääreessä
 //   ennen piirtoa, clientin oma updateRoomCameras ohitetaan kun lukko on päällä.
@@ -16,7 +16,8 @@ const MUISTI = 'mc5.kamera';
 const alusta = () => {
 const mc5 = window.mc5;
 let suljettu = false, raf = null;
-let paalla = true; try { paalla = localStorage.getItem(MUISTI) !== 'off'; } catch (x) {}
+let valinta = null; try { valinta = localStorage.getItem(MUISTI); } catch (x) {}
+const paalla = () => valinta === 'on' || (valinta !== 'off' && !!(mc5.oma() || {}).liittynyt);   // ei valintaa: oletus roolin mukaan
 const opittu = {};
 const dv = (o, k) => { const d = o && Object.getOwnPropertyDescriptor(o, k); return d && !d.get ? d.value : undefined; };
 // istunnon ownRoomIndex kelpaa vain jos sen käyttäjä on oma id (zombit F9: vanhentunut indeksi); muuten haku käyttäjälistasta
@@ -25,7 +26,7 @@ const omaIndeksi = () => {
   if (i != null && i >= 0) { const u = ud && ud.getUserDataByIndex && ud.getUserDataByIndex(i); if (u && Number(u.webID) === mc5.omaId()) return i; }
   const p = mc5.omaPelaaja(); return p ? p.i : null;
 };
-const aktiivinen = () => !suljettu && paalla && !!(mc5.oma() || {}).liittynyt && Number(e.activeRoomId) === HUONE;
+const aktiivinen = () => !suljettu && paalla() && Number(e.activeRoomId) === HUONE;
 const lukitse = () => {
   if (!aktiivinen()) return;
   try {
@@ -56,14 +57,17 @@ const ruutu = () => { if (suljettu) return; raf = requestAnimationFrame(ruutu); 
 if (typeof requestAnimationFrame === 'function') raf = requestAnimationFrame(ruutu);
 
 const vaihda = () => {
-  paalla = !paalla; try { localStorage.setItem(MUISTI, paalla ? 'on' : 'off'); } catch (x) {}
-  mc5.ilmoita('Camera lock ' + (paalla ? 'on' : 'off') + ' (Alt+K)');
-  return paalla;
+  valinta = paalla() ? 'off' : 'on'; try { localStorage.setItem(MUISTI, valinta); } catch (x) {}
+  mc5.ilmoita('Camera lock ' + valinta + ' (Alt+K)');
+  mc5.emit('kamera');
+  return paalla();
 };
+const rajapinta = window.mc5kamera = { paalla, vaihda };   // HUDin kameranappi (1167-hud.js)
+mc5.emit('kamera');
 const kirjoittaa = () => { const a = document.activeElement; return !!a && (['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) || !!a.isContentEditable); };   // sama kuin 1167-reppu.js
 const nappain = ev => {
   if (!ev.altKey || ev.ctrlKey || ev.metaKey || String(ev.key || '').toLowerCase() !== 'k') return;   // ctrl+alt = AltGr
-  if (!(mc5.oma() || {}).liittynyt || kirjoittaa()) return;
+  if (kirjoittaa()) return;
   ev.preventDefault(); ev.stopImmediatePropagation();
   if (!ev.repeat) vaihda();
 };
@@ -75,6 +79,7 @@ const pois = () => {
   if (window.__mc5KameraFn === lukitse) { window.__mc5KameraFn = null; window.__mc5KameraAkt = null; }   // kääre jää, mutta ei tee mitään
   if (raf !== null) cancelAnimationFrame(raf);
   removeEventListener('keydown', nappain, true);
+  if (window.mc5kamera === rajapinta) { delete window.mc5kamera; mc5.emit('kamera'); }
 };
 if (mc5.siivous) mc5.siivous(pois);
 return pois;
