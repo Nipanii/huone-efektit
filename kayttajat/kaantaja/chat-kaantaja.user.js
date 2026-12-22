@@ -4,7 +4,7 @@
 // @match        https://kupla.cc/*
 // @run-at       document-idle
 // @grant        none
-// @version      1.0.6
+// @version      1.0.7
 // @description  :translate toggles translating Finnish room chat to English, locally in your own browser (Chrome Translator API). Nothing is sent to the server.
 // @author       re-lab
 // ==/UserScript==
@@ -14,7 +14,7 @@
 // (vain on/off localStoragessa; kaannokset muistissa sivun ajan).
 (() => {
   'use strict';
-  const VERSIO = '1.0.6';
+  const VERSIO = '1.0.7';
   const AVAIN = 'kupla-chat-translator';
   const KENTTA = 'input.nitro-chat-input-control';
   const KIELET = { sourceLanguage: 'fi', targetLanguage: 'en' };
@@ -77,6 +77,7 @@
   tyyli.id = 'kupla-translator-tyyli';
   // kuvio eika kirjaimet: kursiivi ja fontin pyoristys eivat vaikuta (kp 22.12. 03:45); 14x10 px, kirjaimet 6 px, marginaali 2 px ylos ja alas
   tyyli.textContent = 'span.message[data-kk-tr]::after{content:"";display:inline-block;width:14px;height:10px;margin-left:4px;border-radius:3px;vertical-align:-1px;background:rgba(0,0,0,.45) url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2014%2010%22%20shape-rendering%3D%22crispEdges%22%3E%3Cpath%20fill%3D%22%23fff%22%20d%3D%22M3%202h5v2H5v1h2v1H5v2H3zM9%202h2v6H9z%22%2F%3E%3C%2Fsvg%3E") 0 0/14px 10px no-repeat}';
+  tyyli.textContent += '.bubble-container[data-kk-alku] span.message[data-kk-tr]::after{opacity:.25}';
   document.head.appendChild(tyyli);
 
   const tallenna = v => { try { localStorage.setItem(AVAIN, v); } catch (e) {} };
@@ -114,6 +115,142 @@
     return muistista(suomiko, teksti, () => tunnistin.detect(teksti).then(r => r[0]?.detectedLanguage === 'fi'));
   };
 
+  // Hiiri kaannetyn kuplan paalle: alkuperainen nakyviin 3 s ajaksi (kp 22.12.2026 04:02, "kun hiiri menee paalle nakee original
+  // 3s ajan"). LEPO = mita kuplassa nakyy muuten; 'alku' kaantaisi suunnan (idea I389, ei pyydetty).
+  const LEPO = 'kaannos';
+  const HOVER_MS = 3000;
+  const HOVER = LEPO === 'alku' ? 'kaannos' : 'alku';
+  const nakyma = new WeakMap();        // kupla -> 'alku' | 'kaannos'
+  const hoverit = new Map();           // kupla -> ajastin
+  const varattavat = new Set();
+  let varausRuutu = 0;
+  const kaannetyt = kupla => [...kupla.querySelectorAll('[data-kk-tr]')].flatMap(tekstisolmut).filter(n => solmut.has(n));
+  const aseta = (kupla, mika) => {
+    for (const n of kaannetyt(kupla)) {
+      const s = solmut.get(n), toinen = mika === 'alku' ? 'kaannos' : 'alku';
+      if (n.nodeValue === s[toinen]) n.nodeValue = s[mika];
+    }
+  };
+  const nayta = (kupla, mika) => {
+    nakyma.set(kupla, mika);
+    aseta(kupla, mika);
+    kupla.toggleAttribute('data-kk-alku', mika === 'alku');   // FI-merkki himmenee
+  };
+  // Varataan kuplalle isomman tekstin koko heti kaannettaessa, joten vaihto ei liikuta mitaan (client asettelee kuplat
+  // uudestaan aina kun koko muuttuu). Kaikki odottavat kuplat kerralla: kaksi asettelua, ei kahta per kupla.
+  const varaa = () => {
+    varausRuutu = 0;
+    const lista = [...varattavat].filter(k => k.isConnected).map(k => ({ k, b: k.querySelector('.chat-bubble') })).filter(x => x.b);
+    varattavat.clear();
+    for (const x of lista) { x.b.style.minWidth = x.b.style.minHeight = ''; }
+    const mitta = mika => {
+      lista.forEach(x => aseta(x.k, mika));
+      return lista.map(x => { const c = getComputedStyle(x.b); return [parseFloat(c.width) || 0, parseFloat(c.height) || 0]; });
+    };
+    const a = mitta('alku'), b = mitta('kaannos');
+    lista.forEach((x, i) => {
+      aseta(x.k, nakyma.get(x.k) || LEPO);
+      const w = Math.max(a[i][0], b[i][0]), h = Math.max(a[i][1], b[i][1]);
+      if (w && h) { x.b.style.minWidth = Math.ceil(w) + 'px'; x.b.style.minHeight = Math.ceil(h) + 'px'; }
+    });
+    if (lista.some(x => x.k.closest('.nitro-chat-pulldown'))) asetteleHistoria();
+  };
+  // :translate POIS: kupla suomeksi, hiiri nayttaa kaannoksen 3 s (kp 22.12.2026 04:08). Kaannetaan vasta hoverista, ja
+  // levossa kuplaan ei jaa mitaan. Pidempi kaannos kasvattaa kuplaa nuo 3 s: tilaa ei voi varata kaantamatta etukateen.
+  const kurkistukset = new Map();      // kupla -> { ajastin, solmut: [[el, n, alku, kaannos]] }
+  let odottaaElea = false;
+  const tue = () => 'Translator' in self && 'LanguageDetector' in self;
+  const hae = () => Promise.all([
+    kaantaja || LUO(() => Translator.create(KIELET)),
+    tunnistin || LUO(() => LanguageDetector.create()),
+  ]).then(([a, b]) => { kaantaja = kaantaja || a; tunnistin = tunnistin || b; });
+  // Mallin lataus vaatii kayttajan eleen, hiiren vienti ei kelpaa: ladataan seuraavasta klikkauksesta tai nappaimesta.
+  const ele = () => {
+    if (navigator.userActivation && !navigator.userActivation.isActive) return;
+    eleKuuntelu(false);
+    hae().catch(e => console.warn('[translator]', e));
+  };
+  const eleKuuntelu = paalle => {
+    if (paalle === odottaaElea) return;
+    odottaaElea = paalle;
+    for (const t of ['mousedown', 'keydown']) (paalle ? addEventListener : removeEventListener)(t, ele, true);
+  };
+  const mallitValmiina = async () => {
+    if (kaantaja && tunnistin) return true;
+    const tila = await Promise.all([Translator.availability(KIELET), LanguageDetector.availability()]);
+    if (tila.every(t => t === 'available')) { await hae(); return true; }
+    return tila.includes('unavailable') ? false : null;
+  };
+  const kurkistusPois = kupla => {
+    const k = kurkistukset.get(kupla);
+    if (!k) return;
+    kurkistukset.delete(kupla);
+    clearTimeout(k.ajastin);
+    for (const [el, n, alku, kaannos] of k.solmut) {
+      if (n.nodeValue === kaannos) n.nodeValue = alku;
+      solmut.delete(n);
+      el.removeAttribute('data-kk-tr');
+    }
+  };
+  const kurkistuksetPois = () => [...kurkistukset.keys()].forEach(kurkistusPois);
+  const kurkkaa = async kupla => {
+    if (!tue()) return;
+    const vanha = kurkistukset.get(kupla);
+    if (vanha) {
+      if (vanha.ajastin) { clearTimeout(vanha.ajastin); vanha.ajastin = setTimeout(kurkistusPois, HOVER_MS, kupla); }
+      return;
+    }
+    const osat = [...kupla.querySelectorAll(TEKSTIT)].flatMap(el => tekstisolmut(el).map(n => [el, n, n.nodeValue]));
+    const koko = osat.map(o => o[2]).join(' ').trim();
+    if (!koko) return;
+    const k = { ajastin: 0, solmut: [] };
+    kurkistukset.set(kupla, k);
+    const voimassa = () => !poissa && !paalla && kurkistukset.get(kupla) === k && kupla.isConnected;
+    try {
+      const valmiina = await mallitValmiina();
+      if (valmiina === null) {
+        // malli puuttuu: vain selvasti suomenkielinen kupla pyytaa latauksen
+        const sanat = koko.toLowerCase().match(/\p{L}+/gu) || [];
+        if (voimassa() && (/[äö]/i.test(koko) || sanat.some(s => SANAT.has(s)))) eleKuuntelu(true);
+      }
+      if (!valmiina || !voimassa() || !await onSuomea(koko)) { if (kurkistukset.get(kupla) === k) kurkistukset.delete(kupla); return; }
+      const kaannetyt = await Promise.all(osat.map(([, , alku]) => muistista(kaannokset, alku.trim(), () => kaantaja.translate(yleiskieli(alku.trim())))));
+      if (!voimassa()) return;
+      osat.forEach(([el, n, alku], i) => {
+        const valmis = alku.match(/^\s*/)[0] + kaannetyt[i].trim() + alku.match(/\s*$/)[0];
+        if (n.nodeValue !== alku || runko(valmis) === runko(alku)) return;
+        el.setAttribute('data-kk-tr', 'ei');
+        solmut.set(n, { alku, kaannos: valmis });
+        n.nodeValue = valmis;
+        k.solmut.push([el, n, alku, valmis]);
+      });
+      if (k.solmut.length) k.ajastin = setTimeout(kurkistusPois, HOVER_MS, kupla);
+      else kurkistukset.delete(kupla);
+    } catch (e) {
+      kurkistukset.delete(kupla);
+      console.warn('[translator] hover', e);
+    }
+  };
+  const hiiri = ev => {
+    const kupla = ev.target.closest?.('.bubble-container');
+    if (!kupla || !kupla.closest(ALUE) || kupla.contains(ev.relatedTarget)) return;
+    if (!paalla) { kurkkaa(kupla); return; }
+    if (!kupla.querySelector('[data-kk-tr]')) return;
+    clearTimeout(hoverit.get(kupla));
+    nayta(kupla, HOVER);
+    hoverit.set(kupla, setTimeout(() => { hoverit.delete(kupla); nayta(kupla, LEPO); }, HOVER_MS));
+  };
+  const hoveritPois = () => {
+    cancelAnimationFrame(varausRuutu); varausRuutu = 0; varattavat.clear();
+    hoverit.forEach(clearTimeout); hoverit.clear();
+    for (const kupla of document.querySelectorAll('.bubble-container')) {
+      nakyma.delete(kupla); kupla.removeAttribute('data-kk-alku');
+      const b = kupla.querySelector('.chat-bubble');
+      if (b) b.style.minWidth = b.style.minHeight = '';
+    }
+  };
+  addEventListener('mouseover', hiiri, true);
+
   // Kuplan korkeus muuttui historiassa: clientin pulldown asettelee uudelleen kun siella latautuu kuva
   // (ChatHistoryPulldownView.tsx:905-937). Live-kuplat hoitaa clientin oma ResizeObserver.
   const asetteleHistoria = () => {
@@ -136,23 +273,34 @@
 
   const runko = t => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
   const vaihda = (el, n, alku, kaannos) => {
+    const kupla = el.closest('.bubble-container');
     if (n.nodeValue !== alku) return;
     const valmis = alku.match(/^\s*/)[0] + kaannos.trim() + alku.match(/\s*$/)[0];
     if (runko(valmis) === runko(alku)) return;   // vain isot kirjaimet tai valimerkit muuttuivat: rivi jatetaan rauhaan
+    if (!el.hasAttribute('data-kk-tr') && kupla) el.setAttribute('data-kk-tr', 'ei');
     if (!el.hasAttribute('data-kk-tr')) {
       el.setAttribute('data-kk-tr', el.hasAttribute('title') ? 'title' : '');
       if (el.hasAttribute('title')) el.setAttribute('data-kk-title', el.getAttribute('title'));
       el.setAttribute('title', el.textContent);
     }
     solmut.set(n, { alku, kaannos: valmis });
-    n.nodeValue = valmis;
+    if (!kupla || (nakyma.get(kupla) || LEPO) === 'kaannos') n.nodeValue = valmis;
+    if (kupla) {
+      varattavat.add(kupla);
+      if (!varausRuutu) varausRuutu = requestAnimationFrame(varaa);
+      return;
+    }
     if (el.closest('.nitro-chat-pulldown')) asetteleHistoria();
   };
 
   const kasittele = el => {
     if (!paalla) return;
     const lista = tekstisolmut(el);
-    const uudet = lista.filter(n => solmut.get(n)?.kaannos !== n.nodeValue);
+    const kupla = el.closest('.bubble-container');
+    const uudet = lista.filter(n => {
+      const s = solmut.get(n);
+      return !s || (s.kaannos !== n.nodeValue && !(s.alku === n.nodeValue && nakyma.get(kupla) === 'alku'));
+    });
     if (!uudet.length) return;
     // React kirjoitti sisallon uudestaan: vihje otetaan uudesta alkuperaisesta
     if (uudet.length === lista.length && el.hasAttribute('data-kk-tr')) palautaVihje(el);
@@ -189,6 +337,7 @@
   });
 
   function palautaVihje(el) {
+    if (el.getAttribute('data-kk-tr') === 'ei') { el.removeAttribute('data-kk-tr'); return; }
     if (el.getAttribute('data-kk-tr') === 'title') el.setAttribute('title', el.getAttribute('data-kk-title'));
     else el.removeAttribute('title');
     el.removeAttribute('data-kk-tr'); el.removeAttribute('data-kk-title');
@@ -197,6 +346,7 @@
   const sammuta = () => {
     paalla = false; sukupolvi++;
     havainnoija.disconnect();
+    hoveritPois();
     let historia = false;
     for (const el of document.querySelectorAll('[data-kk-tr]')) {
       for (const n of tekstisolmut(el)) n.nodeValue = lahde(n);
@@ -209,6 +359,7 @@
   // Kutsuttava suoraan nappainpainalluksesta: ensimmainen create() lataa mallin ja vaatii kayttajan eleen.
   const kaynnista = hiljaa => {
     if (!('Translator' in self) || !('LanguageDetector' in self)) { ilmoita('Translator: Needs desktop Chrome', 7000); return; }
+    kurkistuksetPois(); eleKuuntelu(false);
     paalla = true; const oma = ++sukupolvi;
     const seuranta = nimi => m => m.addEventListener('downloadprogress', e => {
       if (!hiljaa && paalla && oma === sukupolvi && e.loaded < 1) ilmoita('Translator: downloading ' + nimi + ' ' + Math.round(e.loaded * 100) + '%');
@@ -250,6 +401,8 @@
     pois() {
       poissa = true;
       removeEventListener('keydown', kuule, true);
+      removeEventListener('mouseover', hiiri, true);
+      kurkistuksetPois(); eleKuuntelu(false);
       sammuta();
       cancelAnimationFrame(ruutu); ruutu = 0;
       clearTimeout(ajastin); ilmoitus?.remove(); tyyli.remove();
