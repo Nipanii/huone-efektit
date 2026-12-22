@@ -25,7 +25,7 @@ if (!e || huone !== HUONE) { console.warn('arvio1161: toimii vain huoneessa ' + 
 const omaId = e._sessionDataManager && e._sessionDataManager.userId;
 
 let paalla = true, suljettu = false, ohitettu = null, listaAuki = false, data = null, tulokset = [], virta = null, uusinta = 0, raf = 0, haku = 0, arvioitu = null, syoty = null;
-let figure = '', suunta = 2, askelAika = 0;
+let figure = '', sukupuoli = 'M', mallinIndeksi = null, suunta = 2, askelAika = 0;
 let osoite = 0, toimi = false, yhteysvirhe = false;   // toimi = virrasta on tullut viesti; sen jälkeen osoite ei enää vaihdu
 let kohde = null;                   // asu jonka kommenttia kirjoitetaan; lukittuu kun kenttään mennään, ettei asun vaihto siirrä tekstiä
 const kommentoidut = new Map();     // omat lähetetyt kommentit tällä käynnillä (palvelin ei palauta niitä)
@@ -132,32 +132,52 @@ const luku = x => x.toFixed(1).replace('.', ',');
 const aania = n => n + (n === 1 ? ' ääni' : ' ääntä');
 const huomio = t => { osa.huomio.textContent = t; osa.huomio.hidden = !t; };
 
-// Koko hahmo kaikista kahdeksasta suunnasta (Res 22.12. 12:08 "koko figure", 12:27). Kuvat ovat päällekkäin valmiiksi ladattuina,
-// joten pyöriminen ei välky. Asun vaihtuessa vanhat kuvat poistetaan heti.
+// Koko hahmo kaikista kahdeksasta suunnasta (Res 22.12. 12:08 "koko figure", 12:27), piirrettynä pelin omalla avatar-renderöijällä
+// (resepti: re-lab nitro/avatar-kuva.js; hotellin /avatarimage vastasi 503, kun kaikki pyysivät 8 kuvaa kerralla, 22.12. 13:11).
+// Suunta piirretään vasta kun sitä tarvitaan ja valmis kuva pidetään muistissa asun ajan. Renderöijän olio vapautetaan heti piirron jälkeen.
 const vahemmanLiiketta = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-const naytaSuunta = () => { [...osa.hahmo.children].forEach((k, i) => { k.style.visibility = i === suunta ? '' : 'hidden'; }); };
+const naytaSuunta = () => { [...osa.hahmo.children].forEach((k, i) => { k.hidden = !k.dataset.valmis; k.style.visibility = i === suunta ? '' : 'hidden'; }); };
+const piirraSuunta = d => {   // true = suunnan valmis kuva on muistissa
+  const k = osa.hahmo.children[d];
+  if (!k) return false;
+  if (k.dataset.valmis) return true;
+  let kuva = null;
+  try {
+    const rm = e.getRoomObject(HUONE, mallinIndeksi, 100).visualization._avatarImage._assets._avatarRenderManager;
+    kuva = rm.createAvatarImage(figure, 'h', sukupuoli);
+    if (!kuva || (kuva.isPlaceholder && kuva.isPlaceholder())) return false;   // vaatteiden grafiikka vielä latautuu: uusi yritys seuraavalla kierroksella
+    kuva.setDirection('full', d); kuva.initActionAppends(); kuva.appendAction('posture', 'std'); kuva.endActionAppends();
+    const url = kuva.processAsImageUrl('full', 1);
+    if (!url) return false;
+    k.src = url; k.dataset.valmis = '1';
+    return true;
+  } catch (x) { return false; }
+  finally { try { if (kuva && kuva.dispose) kuva.dispose(); } catch (x) {} }
+};
+const tyhjennaHahmo = () => { figure = ''; osa.hahmo.replaceChildren(); };
 const paivitaHahmo = () => {
-  let f = '';
-  try { const s = e._roomSessionManager.getSession(HUONE); const u = s.userDataManager.getRoomUserListSnapshot().find(x => x.name === MALLI); f = (u && u.figure) || ''; } catch (x) {}
+  let u = null;
+  try { u = e._roomSessionManager.getSession(HUONE).userDataManager.getRoomUserListSnapshot().find(x => x.name === MALLI); } catch (x) {}
+  const f = (u && u.figure) || '';
+  if (u) { mallinIndeksi = u.roomIndex; sukupuoli = u.sex || 'M'; }
   if (f === figure) return;
-  figure = f; suunta = 2;
+  tyhjennaHahmo();
+  figure = f; suunta = 2; askelAika = performance.now();
   osa.hahmo.hidden = !f;
-  osa.hahmo.replaceChildren(...(f ? [0, 1, 2, 3, 4, 5, 6, 7].map(d => {
-    const k = document.createElement('img');
-    k.alt = ''; k.onload = () => { k.dataset.valmis = '1'; };
-    k.src = '/avatarimage?size=m&direction=' + d + '&head_direction=' + d + '&figure=' + encodeURIComponent(f);
-    return k;
-  }) : []));
+  if (!f) return;
+  osa.hahmo.replaceChildren(...[0, 1, 2, 3, 4, 5, 6, 7].map(() => { const k = document.createElement('img'); k.alt = ''; k.hidden = true; return k; }));
+  if (!document.hidden) piirraSuunta(suunta);
   naytaSuunta();
 };
-const pyorita = t => {
-  if (t - askelAika < ASKEL_MS) return;
+const pyorita = () => {
+  const t = performance.now();
+  if (document.hidden || !figure || t - askelAika < ASKEL_MS) return;
   askelAika = t;
-  if (document.hidden || (vahemmanLiiketta && vahemmanLiiketta.matches)) return;
-  for (let i = 1; i < 8; i++) {   // seuraava jo latautunut suunta
-    const k = osa.hahmo.children[(suunta + i) % 8];
-    if (k && k.dataset.valmis) { suunta = (suunta + i) % 8; return naytaSuunta(); }
+  if (piirraSuunta(suunta) && !(vahemmanLiiketta && vahemmanLiiketta.matches)) {
+    const seuraava = (suunta + 1) % 8;
+    if (piirraSuunta(seuraava)) suunta = seuraava;
   }
+  naytaSuunta();
 };
 
 const piirra = () => {
@@ -333,7 +353,7 @@ for (const laji of ['keydown', 'keypress', 'keyup']) osa.teksti.addEventListener
 });
 
 const ohita = () => { if (data && data.nyt) { ohitettu = data.nyt.nimi; piirra(); } };
-const sulje = () => { suljettu = true; clearTimeout(uusinta); if (virta) virta.close(); piirra(); };
+const sulje = () => { suljettu = true; clearTimeout(uusinta); if (virta) virta.close(); tyhjennaHahmo(); piirra(); };
 
 juuri.addEventListener('click', ev => {
   const b = ev.target.closest('button');
@@ -371,11 +391,11 @@ const nappain = ev => {
 window.addEventListener('keydown', nappain, true);
 
 // Paikka: vasen alakulma alapalkin ja chat-kentän yläpuolella; jos työkalupalkki on vasempana pystypalkkina, sen viereen.
-const sijoita = t => {
+const sijoita = () => {
   if (!paalla) return;
   raf = requestAnimationFrame(sijoita);
   if (juuri.style.display === 'none') return;   // piilossa ei myöskään pyöritetä
-  if (data && data.nyt) { paivitaHahmo(); pyorita(t); }   // asu voi vaihtua vasta virran viestin jälkeen
+  if (data && data.nyt) { paivitaHahmo(); pyorita(); }   // asu voi vaihtua vasta virran viestin jälkeen
   const W = window.innerWidth, H = window.innerHeight;
   const laatikko = s => [...document.querySelectorAll(s)].map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
   let vasen = VALI, ala = VALI;
@@ -396,7 +416,7 @@ const sijoita = t => {
 function pois() {
   if (!paalla) return;
   paalla = false;
-  cancelAnimationFrame(raf); clearTimeout(uusinta);
+  cancelAnimationFrame(raf); clearTimeout(uusinta); tyhjennaHahmo();
   if (virta) virta.close();
   window.removeEventListener('keydown', nappain, true);
   juuri.remove(); tyyli.remove();
