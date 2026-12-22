@@ -24,7 +24,7 @@ const AANET = {
   molskahdus: [['kohina', 2000, 300, 0.4, 0.35]],
   nykays: [['sine', 300, 700, 0.12, 0.35], ['kohina', 1500, 800, 0.15, 0.2, 0.05]],
 };
-const MOBIAANI = { zombi: 'zombi', luuranko: 'luuranko', creeper: null, hamahakki: 'hamahakki' };   // creeper on hiljaa ennen sihinää (Creeper.wiki)
+const MOBIAANI = { zombi: 'zombi', vauvazombi: 'zombi', luuranko: 'luuranko', creeper: null, hamahakki: 'hamahakki' };   // creeper on hiljaa ennen sihinää (Creeper.wiki)
 const YMPARI_MS = [4000, 12000];   // ulkonäköarvo: mobin satunnaisen äännähdyksen väli
 
 let suljettu = false, ac = null, puskuri = null;
