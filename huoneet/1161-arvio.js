@@ -8,6 +8,8 @@ const HUONE = 1161, PALVELIN = 'https://49-12-45-218.sslip.io/arvio/1161';
 const MALLI = 'Klankku';          // näytöksen mannekiini, jonka pää näytetään paneelissa
 const UUSINTA_MS = 3000;          // Chromen EventSourcen oma oletusväli; tarvitaan vain kun selain luovuttaa (ei-200-vastaus, esim. palvelin alhaalla)
 const VALI = 8;                   // ulkoasu: paneelin rako reunoihin ja alapalkkiin, px
+const KOKO = 0.8;                 // ulkoasu: paneelin koko, yksi luku muuttaa leveyden, fontit ja välit (Res 22.12. 12:06 "sais olla vähän pienempi")
+const LEVEYS = 360;               // ulkoasu: paneelin leveys koossa 1, px
 
 if (window.arvio1161) window.arvio1161.pois();   // uudelleenlataus korvaa vanhan
 const e = window.NitroDevTools && window.NitroDevTools.roomEngine;
@@ -19,37 +21,44 @@ let paalla = true, suljettu = false, ohitettu = null, listaAuki = false, data = 
 
 const tyyli = document.createElement('style');
 tyyli.textContent = `
-#arvio1161{position:fixed;left:8px;bottom:80px;z-index:30;box-sizing:border-box;width:360px;overflow-y:auto;padding:8px 10px 9px;pointer-events:auto;
-  background:linear-gradient(115deg,rgba(33,66,62,.97),rgba(30,48,60,.97));color:#e9e0cc;border:1px solid #35594d;border-radius:5px;
-  box-shadow:0 6px 20px rgba(0,0,0,.55);font:13px/1.3 Ubuntu,system-ui,sans-serif;user-select:none;touch-action:manipulation}
+#arvio1161{--a-koko:${KOKO};position:fixed;left:calc(8px*var(--a-koko));bottom:calc(80px*var(--a-koko));z-index:30;box-sizing:border-box;width:calc(360px*var(--a-koko));overflow-y:auto;padding:calc(8px*var(--a-koko)) calc(10px*var(--a-koko)) calc(9px*var(--a-koko));pointer-events:auto;
+  background:linear-gradient(115deg,rgba(33,66,62,.97),rgba(30,48,60,.97));color:#e9e0cc;border:1px solid #35594d;border-radius:calc(5px*var(--a-koko));
+  box-shadow:0 calc(6px*var(--a-koko)) calc(20px*var(--a-koko)) rgba(0,0,0,.55);font:calc(13px*var(--a-koko))/1.3 Ubuntu,system-ui,sans-serif;user-select:none;touch-action:manipulation}
 #arvio1161 [hidden]{display:none!important}
 #arvio1161 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
-#arvio1161 .a-ylä{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:700;letter-spacing:.6px;color:#5fae82}
+#arvio1161 .a-ylä{display:flex;align-items:center;gap:calc(8px*var(--a-koko));font-size:calc(11px*var(--a-koko));font-weight:700;letter-spacing:.6px;color:#5fae82}
 #arvio1161 .a-ylä b{flex:1}
-#arvio1161 .a-x{font-size:17px;line-height:1;width:22px;height:22px;color:#8fc9a8}
-#arvio1161 .a-kysymys{display:flex;align-items:center;gap:8px;margin-top:2px}
-#arvio1161 .a-kysymys b{flex:1;font-size:15px;color:#6ff0a6}
-#arvio1161 .a-ohita{display:flex;align-items:center;gap:6px;padding:4px 8px;background:rgba(95,174,130,.2);font-size:11px;font-weight:700;color:#8fc9a8}
-#arvio1161 .a-näppäin{display:inline-block;box-sizing:border-box;min-width:24px;height:26px;line-height:22px;text-align:center;border:2px solid #63bd8c;border-radius:5px;color:#a5f0c6;font-weight:700}
-#arvio1161 .a-asu{display:flex;gap:10px;align-items:center;margin-top:6px}
-#arvio1161 .a-pää{width:54px;height:62px;object-fit:contain;image-rendering:pixelated;flex:none}
-#arvio1161 .a-oikea{flex:1;min-width:0}
-#arvio1161 .a-nimi{font-size:21px;line-height:1.2;overflow-wrap:anywhere}
-#arvio1161 .a-asteikko{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:10px;font-weight:700;color:#5fae82}
-#arvio1161 .a-arvo{width:30px;height:32px;line-height:28px;font-size:15px}
+#arvio1161 .a-x{font-size:calc(17px*var(--a-koko));line-height:1;width:calc(22px*var(--a-koko));height:calc(22px*var(--a-koko));color:#8fc9a8}
+#arvio1161 .a-kysymys{display:flex;align-items:center;gap:calc(8px*var(--a-koko));margin-top:calc(2px*var(--a-koko))}
+#arvio1161 .a-kysymys b{flex:1;font-size:calc(15px*var(--a-koko));color:#6ff0a6}
+#arvio1161 .a-ohita{display:flex;align-items:center;gap:calc(6px*var(--a-koko));padding:calc(4px*var(--a-koko)) calc(8px*var(--a-koko));background:rgba(95,174,130,.2);font-size:calc(11px*var(--a-koko));font-weight:700;color:#8fc9a8}
+#arvio1161 .a-näppäin{display:inline-block;box-sizing:border-box;min-width:calc(24px*var(--a-koko));height:calc(26px*var(--a-koko));line-height:calc(22px*var(--a-koko));text-align:center;border:calc(2px*var(--a-koko)) solid #63bd8c;border-radius:calc(5px*var(--a-koko));color:#a5f0c6;font-weight:700}
+#arvio1161 .a-asu{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:calc(10px*var(--a-koko));align-items:center;margin-top:calc(6px*var(--a-koko))}
+#arvio1161 .a-pää{grid-column:1;grid-row:1/span 2;width:calc(54px*var(--a-koko));height:calc(62px*var(--a-koko));object-fit:contain;image-rendering:pixelated}
+#arvio1161 .a-oikea{display:contents}
+#arvio1161 .a-nimi,#arvio1161 .a-asteikko{grid-column:2}
+#arvio1161 .a-nimi{font-size:calc(21px*var(--a-koko));line-height:1.2;overflow-wrap:anywhere}
+#arvio1161 .a-asteikko{display:flex;align-items:center;gap:calc(6px*var(--a-koko));margin-top:calc(6px*var(--a-koko));font-size:calc(10px*var(--a-koko));font-weight:700;color:#5fae82}
+#arvio1161 .a-arvo{width:calc(30px*var(--a-koko));height:calc(32px*var(--a-koko));line-height:calc(28px*var(--a-koko));font-size:calc(15px*var(--a-koko))}
 #arvio1161 .a-arvo:hover{background:rgba(99,189,140,.25)}
 #arvio1161 .a-arvo[aria-pressed="true"]{background:#8ff5bd;border-color:#8ff5bd;color:#10281f}
-#arvio1161 .a-rivi{margin-top:6px;color:#a5f0c6}
-#arvio1161 .a-ala{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:12px;color:#9db8ad}
+#arvio1161 .a-rivi{margin-top:calc(6px*var(--a-koko));color:#a5f0c6}
+#arvio1161 .a-ala{display:flex;align-items:center;gap:calc(8px*var(--a-koko));margin-top:calc(6px*var(--a-koko));font-size:calc(12px*var(--a-koko));color:#9db8ad}
 #arvio1161 .a-ala span{flex:1;min-width:0}
-#arvio1161 .a-nappi{padding:3px 9px;border:1px solid #4d8a6c;border-radius:4px;color:#a5f0c6;font-size:12px}
-#arvio1161 .a-huomio{margin-top:5px;font-size:12px;color:#ffcb78}
-#arvio1161 .a-otsikko{margin-top:8px;font-weight:700;color:#6ff0a6}
-#arvio1161 ol{margin:4px 0 0;padding:0;list-style:none;max-height:200px;overflow-y:auto;overscroll-behavior:contain}
-#arvio1161 li{display:flex;gap:8px;height:20px;line-height:20px;white-space:nowrap}
-#arvio1161 li i{width:24px;text-align:right;font-style:normal;color:#5fae82}
+#arvio1161 .a-nappi{padding:calc(3px*var(--a-koko)) calc(9px*var(--a-koko));border:1px solid #4d8a6c;border-radius:calc(4px*var(--a-koko));color:#a5f0c6;font-size:calc(12px*var(--a-koko))}
+#arvio1161 .a-huomio{margin-top:calc(5px*var(--a-koko));font-size:calc(12px*var(--a-koko));color:#ffcb78}
+#arvio1161 .a-otsikko{margin-top:calc(8px*var(--a-koko));font-weight:700;color:#6ff0a6}
+#arvio1161 ol{margin:calc(4px*var(--a-koko)) 0 0;padding:0;list-style:none;max-height:calc(200px*var(--a-koko));overflow-y:auto;overscroll-behavior:contain}
+#arvio1161 li{display:flex;gap:calc(8px*var(--a-koko));height:calc(20px*var(--a-koko));line-height:calc(20px*var(--a-koko));white-space:nowrap}
+#arvio1161 li i{width:calc(24px*var(--a-koko));text-align:right;font-style:normal;color:#5fae82}
 #arvio1161 li span{flex:1;overflow:hidden;text-overflow:ellipsis}
-#arvio1161 li small{font-size:11px;color:#9db8ad}
+#arvio1161 li small{font-size:calc(11px*var(--a-koko));color:#9db8ad}
+/* Kosketusnäytöllä numeronapit pysyvät täysikokoisina (sormi), ja asteikko saa koko paneelin leveyden. */
+@media (pointer:coarse){
+#arvio1161 .a-näppäin{min-width:24px;height:26px;line-height:22px;font-size:13px}
+#arvio1161 .a-arvo{width:30px;height:32px;line-height:28px;font-size:15px}
+#arvio1161 .a-asteikko{grid-column:1/-1;justify-content:center}
+}
 `;
 document.head.appendChild(tyyli);
 
@@ -200,7 +209,7 @@ const sijoita = () => {
   const laatikko = s => [...document.querySelectorAll(s)].map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
   let vasen = VALI, ala = VALI;
   for (const r of laatikko('.hud-rail.is-rail')) vasen = Math.max(vasen, r.right + VALI);
-  const leveys = Math.min(360, W - vasen - VALI);
+  const leveys = Math.min(LEVEYS * KOKO, W - vasen - VALI);
   // Esteet (client main-live: hud/HudViews.tsx, hud/Hud.scss): alapalkki, chat-kenttä ja huoneen tietokortti palkin yläpuolella.
   // Pienennettynä kortti on display:none ja tilalla reunakieleke (__reveal); auki sen oikealla puolella on kieleke (__hide).
   // Puhelimella kortti ja kukkaro ovat ylhäällä, jolloin ne rajaavat vain paneelin korkeutta.
