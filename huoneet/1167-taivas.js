@@ -121,11 +121,13 @@ const kuuKuva = p => kanvasKuva(32, 32, g => {
 });
 // [kohta ylhäältä, horisonttivärin osuus]
 const LIUKUMA = () => [[0, 0], [ASETUS.horisontti * 0.45, 0.12], [ASETUS.horisontti, 1], [1, 0.72]];
-const liukumaKuva = () => kanvasKuva(2, 256, g => {   // valkoinen: läpinäkyvä ylhäällä, täysi horisontissa ja sen alla
-  const gr = g.createLinearGradient(0, 0, 0, 256);
-  for (const [p, a] of LIUKUMA()) gr.addColorStop(p, 'rgba(255,255,255,' + a + ')');
+const heksa = v => '#' + v.toString(16).padStart(6, '0');
+// koko taivas yhtenä 2x256-kuvana: yksi ruudun kokoinen piirto, värit vaihdetaan piirtämällä pikkukuva uudestaan
+const piirraLiukuma = (c, yla, ala) => {
+  const g = c.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 256);
+  for (const [p, a] of LIUKUMA()) gr.addColorStop(p, heksa(sekoita(yla, ala, a)));
   g.fillStyle = gr; g.fillRect(0, 0, 2, 256);
-});
+};
 const tahtiKuva = (W, H) => kanvasKuva(W, H, g => {   // aina samat tähdet: kiinteä siemen
   let s = 1167; const r = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
   const n = Math.round(W * H / ASETUS.tahtiaNeliossa), koko = Math.max(1, Math.round(Math.min(W, H) / 450));
@@ -137,11 +139,19 @@ const tahtiKuva = (W, H) => kanvasKuva(W, H, g => {   // aina samat tähdet: kii
 // master ei liiku kameran mukana (raahaus ja zoom siirtävät vain _display-säiliötä), joten taivas pysyy paikallaan.
 let kerros = null, osat = null, koko = '', viimeAvain = '';
 const tex = c => { const t = osat.Texture.from(c); if (t.source) t.source.scaleMode = 'nearest'; return t; };
+// Pelissä _activeRoomActiveCanvas on -1, kunnes hiiri on käynyt huoneen päällä (mitattu robon clientista); DarkUI:n huonekangas on 1.
+// Huonechat-sivun sovitin antaa oman numeronsa samassa kentässä.
+const kangasId = () => e._activeRoomActiveCanvas >= 0 ? e._activeRoomActiveCanvas : 1;
 const piirtopinta = () => {
-  const rc = e.getRoomInstanceRenderingCanvas(huone, e._activeRoomActiveCanvas === undefined ? 1 : e._activeRoomActiveCanvas);
-  const master = rc && rc.master, display = rc && rc._display;
-  return master && display && display.parent === master ? { rc, master, display } : null;
+  const id = kangasId(), rc = e.getRoomInstanceRenderingCanvas(huone, id);
+  if (!rc) return { syy: 'piirtokangasta ' + id + ' ei ole' };
+  const master = rc.master, display = rc._display;
+  if (!master || !display) return { syy: 'piirtokankaalta puuttuu master tai _display' };
+  if (display.parent !== master) return { syy: '_display ei ole masterin lapsi' };
+  return { rc, master, display };
 };
+// Jos taivasta ei voi piirtää, syy näkyy tilassa ja (kerran per syy) lokissa.
+const eiPiirry = syy => { api.tila = { syy }; const v = 'taivas: ' + syy; if (!virheet.has(v)) { virheet.add(v); loki.push(v); } };
 const puraKerros = () => {
   if (!kerros) return;
   try {
@@ -155,13 +165,16 @@ const rakennaKerros = p => {
   const lapsi = p.display.children.find(c => c && c.texture);
   if (!lapsi) return false;   // huone ei ole vielä piirtänyt mitään
   const Sprite = Object.getPrototypeOf(lapsi.constructor), Container = p.master.constructor;
-  osat = { Texture: lapsi.texture.constructor, Sprite, kaikki: [] };
+  let Texture = lapsi.texture.constructor;   // huoneen spriteillä voi olla Texturen aliluokka
+  while (typeof Object.getPrototypeOf(Texture).from === 'function') Texture = Object.getPrototypeOf(Texture);
+  osat = { Texture, Sprite, kaikki: [] };
   const uusi = c => { const t = tex(c); osat.kaikki.push(t); return t; };
-  const valkoinen = uusi(kanvasKuva(4, 4, (g) => ruutu(g, 0, 0, 4, 4, '#ffffff')));
+  const valkoinen = uusi(kanvasKuva(4, 4, g => ruutu(g, 0, 0, 4, 4, '#ffffff')));
   kerros = new Container(); kerros.label = 'taivas1167'; kerros.eventMode = 'none';
   const lisaa = t => { const s = new Sprite(t); kerros.addChild(s); return s; };
-  osat.pohja = lisaa(valkoinen);
-  osat.liukuma = lisaa(uusi(liukumaKuva()));
+  osat.liukumaKanvas = kanvasKuva(2, 256, () => {});
+  osat.liukuma = lisaa(uusi(osat.liukumaKanvas));
+  osat.liukuma.texture.source.scaleMode = 'linear';
   osat.tahdet = lisaa(valkoinen);
   osat.aurinko = lisaa(uusi(aurinkoKuva()));
   osat.kuut = [0, 1, 2, 3, 4, 5, 6, 7].map(i => uusi(kuuKuva(i)));
@@ -173,9 +186,9 @@ const rakennaKerros = p => {
 const sivunPohja = () => document.querySelector('#vp.roomView-background');
 let sivunTausta = null, sivunCss = '';
 const asettele = () => {
-  const p = piirtopinta(); if (!p) return;
+  const p = piirtopinta(); if (p.syy) return eiPiirry(p.syy);
   if (kerros && kerros.destroyed) { kerros = null; osat = null; koko = viimeAvain = ''; }
-  if (!kerros && !rakennaKerros(p)) return;
+  if (!kerros && !rakennaKerros(p)) return eiPiirry('huonekuvassa ei ole vielä yhtään spriteä');
   // huonekuvan suoraan alle (clientin taustasprite jää taivaan alle)
   if (kerros.parent !== p.master || p.master.getChildIndex(kerros) !== p.master.getChildIndex(p.display) - 1) {
     if (kerros.parent) kerros.parent.removeChild(kerros);
@@ -183,7 +196,7 @@ const asettele = () => {
     viimeAvain = '';
   }
   const W = Math.ceil(p.rc.width / (p.rc.scale || 1)), H = Math.ceil(p.rc.height / (p.rc.scale || 1));
-  if (!(W > 0 && H > 0)) return;
+  if (!(W > 0 && H > 0)) return eiPiirry('kankaan koko ' + W + 'x' + H);
   const t = liukuTikki(), q = Math.floor(t / ASETUS.paivitysTikit) * ASETUS.paivitysTikit, vk = kuunVaihe();
   api.tila = { tikki: Math.round(t), vaihe: vaihe().nimi, kuu: vk, leveys: W, korkeus: H };
   const sp = sivunPohja();
@@ -194,7 +207,7 @@ const asettele = () => {
     if (pinta) {
       if (sivunTausta === null) sivunTausta = sp.style.background;
       const r = pinta.getBoundingClientRect(), v = sp.getBoundingClientRect();
-      const css = 'linear-gradient(to bottom,' + LIUKUMA().map(([p, a]) => '#' + sekoita(c.yla, c.ala, a).toString(16).padStart(6, '0') + ' ' + Math.round(r.top - v.top + p * r.height) + 'px').join(',') + ')';
+      const css = 'linear-gradient(to bottom,' + LIUKUMA().map(([p, a]) => heksa(sekoita(c.yla, c.ala, a)) + ' ' + Math.round(r.top - v.top + p * r.height) + 'px').join(',') + ')';
       if (sivunCss !== css) sp.style.background = sivunCss = css;
       else if (!sp.style.background.startsWith('linear-gradient')) sp.style.background = css;   // sivu vaihtaa taustan uudelleenrakennuksessa
     }
@@ -207,10 +220,11 @@ const asettele = () => {
     osat.tahtiTex = tex(tahtiKuva(W, H)); osat.kaikki.push(osat.tahtiTex); osat.tahdet.texture = osat.tahtiTex;
     if (vanha) { osat.kaikki.splice(osat.kaikki.indexOf(vanha), 1); vanha.destroy(true); }
   }
-  const { pohja, liukuma, tahdet, aurinko, kuu } = osat;
-  pohja.width = W; pohja.height = H; pohja.tint = c.yla;
-  liukuma.width = W; liukuma.height = H; liukuma.tint = c.ala;
-  tahdet.width = W; tahdet.height = H; tahdet.alpha = Math.max(0, 1 - c.k * 1.6);
+  const { liukuma, tahdet, aurinko, kuu } = osat;
+  const vari = [c.yla, c.ala, ASETUS.horisontti].join();
+  if (vari !== osat.vari) { osat.vari = vari; piirraLiukuma(osat.liukumaKanvas, c.yla, c.ala); const src = liukuma.texture.source; if (src.update) src.update(); }
+  liukuma.width = W; liukuma.height = H;
+  tahdet.width = W; tahdet.height = H; tahdet.alpha = Math.max(0, 1 - c.k * 1.6); tahdet.visible = tahdet.alpha > 0;
   const sivu = Math.min(W, H), horY = H * ASETUS.horisontti, lakiY = H * 0.09;
   const paikka = (s, deg, osuus) => {
     const r = deg * Math.PI / 180, korkeus = Math.cos(r);
