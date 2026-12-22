@@ -47,9 +47,9 @@ tyyli.textContent = `
 #arvio1161 .a-kysymys b{flex:1;font-size:calc(15px*var(--a-koko));color:#6ff0a6}
 #arvio1161 .a-ohita{display:flex;align-items:center;gap:calc(6px*var(--a-koko));padding:calc(4px*var(--a-koko)) calc(8px*var(--a-koko));background:rgba(95,174,130,.2);font-size:calc(11px*var(--a-koko));font-weight:700;color:#8fc9a8}
 #arvio1161 .a-näppäin{display:inline-block;box-sizing:border-box;min-width:calc(24px*var(--a-koko));height:calc(26px*var(--a-koko));line-height:calc(22px*var(--a-koko));text-align:center;border:calc(2px*var(--a-koko)) solid #63bd8c;border-radius:calc(5px*var(--a-koko));color:#a5f0c6;font-weight:700}
-#arvio1161 .a-asu{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:calc(8px*var(--a-koko));align-items:center;margin-top:calc(6px*var(--a-koko))}
+#arvio1161 .a-asu{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:calc(8px*var(--a-koko));align-items:center;margin-top:calc(6px*var(--a-koko));min-height:calc(126px*var(--a-koko))}
 #arvio1161 .a-hahmo{grid-column:1;grid-row:1/span 3;align-self:stretch;position:relative;width:calc(60px*var(--a-koko))}
-#arvio1161 .a-hahmo img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:contain;object-position:center bottom}
+#arvio1161 .a-hahmo img{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:calc(90px*var(--a-koko));max-width:none;height:auto;pointer-events:none}   /* pelin kuva on 90x130, jossa leveät tyhjät reunat */
 #arvio1161 .a-oikea{display:contents}
 #arvio1161 .a-nimi,#arvio1161 .a-asteikko,#arvio1161 .a-rivi{grid-column:2}
 #arvio1161 .a-nimi{font-size:calc(21px*var(--a-koko));line-height:1.2;overflow-wrap:anywhere}
@@ -134,10 +134,11 @@ const huomio = t => { osa.huomio.textContent = t; osa.huomio.hidden = !t; };
 
 // Koko hahmo kaikista kahdeksasta suunnasta (Res 22.12. 12:08 "koko figure", 12:27), piirrettynä pelin omalla avatar-renderöijällä
 // (resepti: re-lab nitro/avatar-kuva.js; hotellin /avatarimage vastasi 503, kun kaikki pyysivät 8 kuvaa kerralla, 22.12. 13:11).
-// Suunta piirretään vasta kun sitä tarvitaan ja valmis kuva pidetään muistissa asun ajan. Renderöijän olio vapautetaan heti piirron jälkeen.
+// Suunta piirretään vasta kun sitä tarvitaan, ja se piirretään uudestaan joka kierroksella, kunnes kaksi peräkkäistä piirtoa on samat (kp 22.12. 13:35 "joku retry loop pitää olla"):
+// ensimmäinen piirto voi olla vajaa, vaikka isPlaceholder() on false (mitattu 22.12. 13:39: 3834 -> 5030 merkkiä). Renderöijän olio vapautetaan heti piirron jälkeen.
 const vahemmanLiiketta = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-const naytaSuunta = () => { [...osa.hahmo.children].forEach((k, i) => { k.hidden = !k.dataset.valmis; k.style.visibility = i === suunta ? '' : 'hidden'; }); };
-const piirraSuunta = d => {   // true = suunnan valmis kuva on muistissa
+const naytaSuunta = () => { [...osa.hahmo.children].forEach((k, i) => { k.hidden = !k.getAttribute('src'); k.style.visibility = i === suunta ? '' : 'hidden'; }); };
+const piirraSuunta = d => {   // true = suunnasta on näytettävä kuva
   const k = osa.hahmo.children[d];
   if (!k) return false;
   if (k.dataset.valmis) return true;
@@ -149,7 +150,7 @@ const piirraSuunta = d => {   // true = suunnan valmis kuva on muistissa
     kuva.setDirection('full', d); kuva.initActionAppends(); kuva.appendAction('posture', 'std'); kuva.endActionAppends();
     const url = kuva.processAsImageUrl('full', 1);
     if (!url) return false;
-    k.src = url; k.dataset.valmis = '1';
+    if (k.getAttribute('src') === url) k.dataset.valmis = '1'; else k.src = url;
     return true;
   } catch (x) { return false; }
   finally { try { if (kuva && kuva.dispose) kuva.dispose(); } catch (x) {} }
