@@ -214,7 +214,7 @@ tarjoaja('mc5-elain', 40, ev => {
   if (!toimii() || kadessa() === 'bow') return null;
   const p = mc5.pelaajat().find(q => q.id === mc5.omaId()); if (!p) return null;
   for (const k of mc5.kalusteet('elain')) {
-    if ((k.ruudut || [k]).some(r => Math.hypot(r.x - p.x, r.y - p.y, k.z - p.z) <= KANTAMA) && mc5.osuu(ev, k.id, 10)) return { niele: false, teko: () => mc5.laheta({ laji: 'lyo', elain: k.id }) };
+    if ((k.ruudut || [k]).some(r => Math.hypot(r.x - p.x, r.y - p.y, k.z - p.z) <= KANTAMA) && mc5.osuu(ev, k.id, 10)) return { niele: true, teko: () => mc5.laheta({ laji: 'lyo', elain: k.id }) };   // ei kalustekorttia lyönnin päälle
   }
   return null;
 });

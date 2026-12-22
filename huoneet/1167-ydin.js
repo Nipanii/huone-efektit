@@ -459,8 +459,6 @@ const kehys = () => {
 ajastimet.push(setInterval(kehys, ASETUS.kehysMs));
 
 const lopetaPeli = () => { if (kanava && (omaTila.liittynyt || liittymassa !== null)) laheta({ laji: 'poistu' }); };
-const sivuPois = () => lopetaPeli();
-addEventListener('pagehide', sivuPois);
 
 const pois = () => {
   if (suljettu) return;
@@ -469,11 +467,10 @@ const pois = () => {
   for (const a of ajastimet) { clearInterval(a); clearTimeout(a); }
   for (const a of tyot.values()) clearTimeout(a);
   tyot.clear();
-  removeEventListener('pagehide', sivuPois);
   // Huoneesta lähtö (ei skriptin uudelleenlataus, v4 1167.js:n sama ehto): kerro palvelimelle, että pelaaja lopetti pelin.
   //   Client (RoomEngine.onRoomSessionEvent ENDED) asettaa activeRoomId = -1 ennen removeRoomInstancea, jonka moottori on käärinyt;
-  //   huoneen vaihto ja hotellinäkymä kulkevat samaa reittiä. Sivun sulkeminen ei pysäytä skriptejä: se on sivuPois alla.
-  //   Pelkkä yhteyden katkeaminen ei ole lopetus (palvelin: poistui), joten lyhyt verkkokatko ei pudota pelistä.
+  //   huoneen vaihto ja hotellinäkymä kulkevat samaa reittiä.
+  //   Sivun päivitys (F5) ja verkkokatko eivät ole lopetus: palvelin merkitsee vain yhteyden poikki, ja pelaaja jatkaa samasta (orkku 22.12.).
   if (Number(e.activeRoomId) !== HUONE) lopetaPeli();
   lopetaYksin(); if (kanava) kanava.sulje(); kanava = null;
   for (const t of TAPAHTUMAT) removeEventListener(t, klikki, true);
