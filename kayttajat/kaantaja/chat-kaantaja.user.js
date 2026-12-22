@@ -4,7 +4,7 @@
 // @match        https://kupla.cc/*
 // @run-at       document-idle
 // @grant        none
-// @version      1.0.3
+// @version      1.0.6
 // @description  :translate toggles translating Finnish room chat to English, locally in your own browser (Chrome Translator API). Nothing is sent to the server.
 // @author       re-lab
 // ==/UserScript==
@@ -14,7 +14,7 @@
 // (vain on/off localStoragessa; kaannokset muistissa sivun ajan).
 (() => {
   'use strict';
-  const VERSIO = '1.0.3';
+  const VERSIO = '1.0.6';
   const AVAIN = 'kupla-chat-translator';
   const KENTTA = 'input.nitro-chat-input-control';
   const KIELET = { sourceLanguage: 'fi', targetLanguage: 'en' };
@@ -23,7 +23,7 @@
   const TEKSTIT = 'span.message:not([role="status"]), .chat-reply-quote-text';
   // Tunnistin ei lue lyhyita puhekielen riveja suomeksi (mitattu Chrome 159, 22.12.2026: "moi" ar, "joo" hi, "ei oo" nl,
   // "res tuu tänne" fr, "sa oot paras" en). Jarjestys: 1) yksikin listan sana = suomea, 2) tunnistin: fi = suomea, en = ei,
-  // 3) muu arvaus + a/o-umlaut = suomea. Ei varmuusrajaa. Listalla ei ole sanoja jotka ovat myos englantia (on, no, me, sit, sun).
+  // 3) a/o-umlaut missa tahansa rivissa = suomea (myos kun tunnistin sanoo en: englanti seassa). Ei varmuusrajaa. Listalla ei ole sanoja jotka ovat myos englantia (on, no, me, sit, sun).
   const SANAT = new Set(('moi moikka moro hei heippa terve joo jep jees ei kiitos kiitti kiva ihan sitten nyt kyl kyllä mitä ' +
     'mita mitäs miks miksi missä missa mihin kuka koska miten millon paljon vaan vai ja että etta jos kun ' +
     'niin noin mä sä mun mulla sulla mulle sulle minä sinä minun sinun hän han tää toi tän ton tässä tos ' +
@@ -31,7 +31,39 @@
     'haluun haluutko haluatko voi voin voitko voiko saa saanko annatko anna ostan myyn vaihdan huone ' +
     'huoneeseen kaveri hyvä hyva huono tosi vielä viela taas aina koskaan kanssa kaa nähään öitä huomenta ' +
     'iltaa anteeksi sori jaksa tiiä tiedä emt eiku eikö mut mutta siis nii juuh okei juu odota kerro ' +
-    'anteeks lopeta ihana ootas kauan lisää lisaa tänne tanne').split(' '));
+    'anteeks lopeta ihana ootas kauan lisää lisaa tänne tanne noniin enkuks suomeks suomea ' +
+    // sekakieliset rivit (kp 22.12. 03:35, "toinen mappi on aika mid tier update")
+    'toinen toiset aika se ne jo tuo noi nuo yks yksi kaks kaksi kolme uus uusi uudet vanha iso pieni paras parempi ' +
+    'huonompi hieno siisti melko oikee oikein koko peli mappi kai varmaan ehkä ehka pitää pitaa pitäis pitais ois oisko ' +
+    'olis olisi olla olen olet ole tein teet teki tehdä tehda saada saisko vaikka eli eikä eika meidän meidan teidän ' +
+    'teidan niitä niita tätä tata sitä sita mikä mika mitään mitaan jotain joku kukaan nii ku sitku kyllä tosiaan ' +
+    'aivan liian muuten sentään vähän vahan ihme pelkkä pelkka jälkeen jalkeen ennen ' +
+    'kautta kohta heti joskus yleensä yleensa samaa sama').split(' '));
+
+  // Slangi yleiskieleksi VAIN kaantajalle menevaan tekstiin (kp 22.12.2026 03:57). Kuplassa ja vihjeessa nakyy alkuperainen.
+  // Vain kokonaiset sanat. Jokainen rivi on koeteltu: tmp/chat-kaantaja/esikoe.js.
+  const SLANGI = [
+    ['lagaa ku hell', 'lagaa tosi paljon'],
+    ['emt ihan sama', 'en minä tiedä, ihan sama'],
+    ['emt', 'en minä tiedä'],
+    ['oisko sul', 'olisiko sinulla'],
+    ['oliks sul', 'oliko sinulla'],
+    ['meen nukkuu', 'menen nukkumaan'],
+    ['tosi siisti', 'todella hieno'],
+    ['suomea', 'suomen kieltä'],
+    ['englantia', 'englannin kieltä'],
+    ['enkuks', 'englanniksi'],
+    ['suomeks', 'suomeksi'],
+    ['noniin', 'no niin'],
+    ['mappi', 'kartta'], ['mapin', 'kartan'], ['mappia', 'karttaa'], ['mapissa', 'kartassa'], ['mappiin', 'karttaan'], ['mapit', 'kartat'],
+    ['onks', 'onko'], ['mis', 'missä'], ['sul', 'sinulla'], ['vaik', 'vaikka'], ['emmä', 'en minä'], ['jotenki', 'jotenkin'],
+    ['keru', 'harvinainen esine'], ['kerut', 'harvinaiset esineet'],
+  ];
+  // "aika" on "melko" vain laatusanan edella; muuten se on aikaa (aika menee, hetki aikaa).
+  const AIKA_EDELLA = 'hyvä|hyva|huono|siisti|hieno|kiva|iso|pieni|outo|paha|paljon|vähän|vahan|nopea|hidas|ruma|kaunis|tylsä|hauska|mid|cool|nice|random';
+  const sananen = s => new RegExp('(?<![\\p{L}\\p{N}_/.:;@-])(?:' + s + ')(?![\\p{L}\\p{N}_/@-]|\\.\\p{L})', 'giu');
+  const SAANNOT = SLANGI.map(([a, b]) => [sananen(a), b]).concat([[sananen('aika(?=\\s+(?:' + AIKA_EDELLA + ')(?![\\p{L}]))'), 'melko']]);
+  const yleiskieli = teksti => SAANNOT.reduce((t, [re, b]) => t.replace(re, m => /^\p{Lu}/u.test(m) ? b[0].toUpperCase() + b.slice(1) : b), teksti);
 
   try { if (window.__kuplaChatKaantaja) window.__kuplaChatKaantaja.pois(); } catch (e) { console.warn('[translator]', e); }
 
@@ -43,7 +75,8 @@
   // Kaannetyn rivin lopussa pieni FI-merkki (pyynto 22.12.2026 03:16-03:22). Vain tyyli, ei uusia elementteja eika tekstia kuplaan.
   const tyyli = document.createElement('style');
   tyyli.id = 'kupla-translator-tyyli';
-  tyyli.textContent = 'span.message[data-kk-tr]::after{content:"FI";display:inline-block;margin-left:4px;padding:0 3px;border-radius:3px;background:rgba(0,0,0,.45);color:#fff;font-weight:bold;font-size:.62em;line-height:1.35;vertical-align:.21em}';
+  // kuvio eika kirjaimet: kursiivi ja fontin pyoristys eivat vaikuta (kp 22.12. 03:45); 14x10 px, kirjaimet 6 px, marginaali 2 px ylos ja alas
+  tyyli.textContent = 'span.message[data-kk-tr]::after{content:"";display:inline-block;width:14px;height:10px;margin-left:4px;border-radius:3px;vertical-align:-1px;background:rgba(0,0,0,.45) url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2014%2010%22%20shape-rendering%3D%22crispEdges%22%3E%3Cpath%20fill%3D%22%23fff%22%20d%3D%22M3%202h5v2H5v1h2v1H5v2H3zM9%202h2v6H9z%22%2F%3E%3C%2Fsvg%3E") 0 0/14px 10px no-repeat}';
   document.head.appendChild(tyyli);
 
   const tallenna = v => { try { localStorage.setItem(AVAIN, v); } catch (e) {} };
@@ -77,11 +110,8 @@
   const onSuomea = teksti => {
     const sanat = teksti.toLowerCase().match(/\p{L}+/gu);
     if (!sanat) return false;
-    if (sanat.some(s => SANAT.has(s))) return true;
-    return muistista(suomiko, teksti, () => tunnistin.detect(teksti).then(r => {
-      const kieli = r[0]?.detectedLanguage;
-      return kieli === 'fi' || (kieli !== 'en' && /[äö]/i.test(teksti));
-    }));
+    if (sanat.some(s => SANAT.has(s)) || /[äö]/i.test(teksti)) return true;
+    return muistista(suomiko, teksti, () => tunnistin.detect(teksti).then(r => r[0]?.detectedLanguage === 'fi'));
   };
 
   // Kuplan korkeus muuttui historiassa: clientin pulldown asettelee uudelleen kun siella latautuu kuva
@@ -131,7 +161,7 @@
     const kaanna = () => {
       for (const n of uudet) {
         const alku = n.nodeValue, avain = alku.trim();
-        const t = muistista(kaannokset, avain, () => kaantaja.translate(avain));
+        const t = muistista(kaannokset, avain, () => kaantaja.translate(yleiskieli(avain)));
         if (typeof t === 'string') vaihda(el, n, alku, t);
         else t.then(x => { if (jatka()) vaihda(el, n, alku, x); }, e => console.warn('[translator] translate', e));
       }

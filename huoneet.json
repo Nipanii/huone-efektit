@@ -84,6 +84,12 @@
         "huoneet/zombit-jaettu.js"
       ]
     },
+    "1161": {
+      "nimi": "Robon Catwalk (pimeä, studiolamput)",
+      "skriptit": [
+        "huoneet/1161.js"
+      ]
+    },
     "1167": {
       "nimi": "Minecraft (robo): päivä/yö, zombit, miekka",
       "skriptit": [
