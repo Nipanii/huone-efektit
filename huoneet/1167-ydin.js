@@ -343,6 +343,9 @@ const pois = () => {
   suljettu = true;
   for (const f of siivoukset.splice(0).reverse()) { try { f(); } catch (x) {} }
   for (const a of ajastimet) { clearInterval(a); clearTimeout(a); }
+  // Huoneesta lähtö (ei skriptin uudelleenlataus, v4 1167.js:n sama ehto): kerro palvelimelle, että pelaaja lopetti pelin.
+  //   Pelkkä yhteyden katkeaminen ei ole lopetus (palvelin: poistui), joten lyhyt verkkokatko ei pudota pelistä.
+  if (Number(e.activeRoomId) !== HUONE && kanava && omaTila.liittynyt) laheta({ laji: 'poistu' });
   lopetaYksin(); if (kanava) kanava.sulje(); kanava = null;
   for (const t of TAPAHTUMAT) removeEventListener(t, klikki, true);
   for (const d of ilmoitukset) d.remove();

@@ -65,7 +65,7 @@
 
     const api = {
       asetus: ASETUS, ctx,
-      asetaKartta: k => { asetaKartta(k); likainen = true; },
+      asetaKartta: k => { asetaKartta(k); likainen = true; for (const m of moduulit) if (m.kartta) m.kartta(ctx); },   // moduuli tarkistaa omat paikkansa uutta karttaa vasten
       liity: (id, nimi, nyt) => { nytMs = nyt; pelaaja(id, nimi).yhteys = true; likainen = true; },
       poistu: (id, nyt) => { nytMs = nyt; const p = pelaajat.get(id); if (!p) return; p.yhteys = false; for (const m of moduulit) if (m.poistui) m.poistui(ctx, p); likainen = true; },
       sijainti: (id, s, nyt) => {

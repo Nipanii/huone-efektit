@@ -23,9 +23,9 @@
       teot: { poistu: (c, p) => { t(p.id).liittynyt = false; return { ok: true }; } },
       tila: () => ({ elama: [...tila].filter(([id]) => ctx.pelaajat.get(id) && ctx.pelaajat.get(id).yhteys).map(([id, q]) => [id, q.liittynyt ? 1 : 0, q.hp, q.kuollut ? 1 : 0]) }),
       oma: (c, id) => ({ hp: t(id).hp, liittynyt: api.liittynyt(id) }),
-      poistui: (c, p) => { t(p.id).liittynyt = false; },
-      tallenne: () => [...tila].map(([id, q]) => [id, q.hp]),
-      palauta: (c, d) => { for (const [id, hp] of d || []) t(id).hp = hp; },
+      // poistui (yhteys katkesi) EI lopeta peliä: kohteet() suodattaa yhteydettömät jo pois. Lopetus = teko 'poistu' (ydin lähettää huoneesta lähtiessä).
+      tallenne: () => [...tila].map(([id, q]) => [id, q.hp, q.liittynyt ? 1 : 0]),
+      palauta: (c, d) => { for (const [id, hp, l] of d || []) { t(id).hp = hp; t(id).liittynyt = !!l; } },
     };
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = MC5SIM;
