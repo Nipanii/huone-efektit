@@ -240,7 +240,8 @@ const ota = m => {
 
 // ---- mobin kuva
 const mobiKuva = m => scale => {
-  const t = nyt(), oma = kuvat[m.laji] ? m.laji : (kuvat.zombi ? 'zombi' : null);
+  const vauva = m.laji === 'vauvazombi', laji = vauva ? 'zombi' : m.laji;   // vauvazombi: zombin arkki pienennettynä
+  const t = nyt(), oma = kuvat[laji] ? laji : (kuvat.zombi ? 'zombi' : null);
   if (!oma) return undefined;   // ei yhtään arkkia: hahmo näkyy sellaisenaan
   const liikkuu = m.kesto > 0 && t < m.alku + m.kesto && (m.tx !== m.x || m.ty !== m.y || m.tz !== m.z);
   let sarake = SARAKE.seiso, nakyy = 1, vari = null;
@@ -255,17 +256,23 @@ const mobiKuva = m => scale => {
   } else if (liikkuu) sarake = SARAKE.kavele + Math.min(3, Math.max(0, Math.floor((t - m.alku) / m.kesto * 4)));   // yksi kävelykierros ruutua kohden (v4)
   else if (t < m.laukaisuAsti) sarake = SARAKE.lisa;
   if (nakyy <= 0) return null;
-  if (oma !== m.laji) { vari = ASETUS.korvausVari[m.laji] || null; if (sarake > SARAKE.kaatuu2) sarake = sarake === SARAKE.valahdys ? SARAKE.seiso : SARAKE.toiminto; }
+  if (oma !== laji) { vari = ASETUS.korvausVari[m.laji] || null; if (sarake > SARAKE.kaatuu2) sarake = sarake === SARAKE.valahdys ? SARAKE.seiso : SARAKE.toiminto; }
   if (m.tila === 'palaa') vari = ASETUS.liekki[Math.floor(t / ASETUS.liekkiMs) % 2];
   if (t < m.osumaAsti) vari = ASETUS.osumaVari;
-  const k = arkkiKuva(oma, m.suunta, sarake, nakyy, scale);
+  const k = arkkiKuva(oma, m.suunta, sarake, nakyy, vauva ? scale * 0.98 / 1.95 : scale);   // Zombie.wiki rivit 14 ja 16: korkeudet
   k.vari = vari;
   return k;
 };
 const paikka = (m, t) => {
   const p = m.kesto > 0 ? Math.max(0, Math.min(1, (t - m.alku) / m.kesto)) : 1;
   if (m.tila === 'nousee' || m.tila === 'sihisee' || m.tila === 'kuolee') return { x: m.x, y: m.y, z: m.z };   // näissä kesto ajastaa tilaa, ei askelta
-  return { x: m.x + (m.tx - m.x) * p, y: m.y + (m.ty - m.y) * p, z: m.z + (m.tz - m.z) * p };
+  return { x: m.x + (m.tx - m.x) * p, y: m.y + (m.ty - m.y) * p, z: m.z + (m.tz - m.z) * p + (m.tila === 'hyppaa' ? hypynKorkeus(p * m.kesto / 50) : 0) };
+};
+// Hämähäkin hypyn korkeus palikoina tikin u kohdalla (Entity.wiki rivit 325-358: painovoima 0,08, vastus 0,98; lähtönopeus 0,4 = 1167-sim-mobit.js hyppy).
+const hypynKorkeus = u => {
+  let y = 0, v = 0.4, i = 0;
+  for (; i + 1 <= u; i++) { y += v; v = (v - 0.08) * 0.98; }
+  return Math.max(0, y + v * (u - i));
 };
 
 // ---- kalusteiden piilotus omassa näkymässä (louhittu malmi, kaadettu eläin)

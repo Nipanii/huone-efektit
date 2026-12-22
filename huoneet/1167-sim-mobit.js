@@ -27,7 +27,21 @@
       //           Creeper.wiki rivit 24, 27, 56, 70
       hamahakki:{ hp: 16, speed: 0.3, korkeus: 1, korkeusP: 0.9, leveys: 1.4, paino: 100, seuraa: 16, vahinko: 2, kiipeaa: true, pudotus: [['string', 0, 2]] },
       //           Spider.wiki rivit 9-12, 58, 69, 71
+      // Vauvazombi: Zombie.wiki rivi 16 (korkeus 0,98, leveys 0,49), 17 (speed 0,345), 39 ja 75 (5 % zombeista). Ei omaa painoa: arvotaan zombin tilalle.
+      vauvazombi: { hp: 20, speed: 0.345, korkeus: 1, korkeusP: 0.98, leveys: 0.49, paino: 0, seuraa: 35, vahinko: 3, pudotus: [['rotten_flesh', 0, 2]] },
     },
+    vauva: 0.05,         // Zombie.wiki rivit 39 ja 75
+    // Vaeltelu: Mob.wiki rivi 32 (vaeltelevat, jos pelaaja on 32 palikan sisällä). Luvut, joita Wikissä ei ole: Mojang 1.21.1 -pelijar + viralliset mappingit:
+    //   RandomStrollGoal interval 120 tikkiä, kohde +-10 vaakaan ja +-7 pystyyn; RandomPos 10 arvontaa; Monster.getWalkTargetValue suosii pimeää.
+    //   nopeus = WaterAvoidingRandomStrollGoalin kerroin (Zombie, AbstractSkeleton 1,0; Creeper, Spider 0,8).
+    vaellus: { pelaajaSade: 32, valiTikkeja: 120, vaaka: 10, pysty: 7, arvontoja: 10, nopeus: { zombi: 1, vauvazombi: 1, luuranko: 1, creeper: 0.8, hamahakki: 0.8 } },
+    // Luurangon liike ampuessa: Skeleton.wiki rivi 106 (kiertää; perääntyy, jos pelaaja on alle 4 palikan päässä), rivi 107 (lähestyy, jos >= 14).
+    //   Pelijar 1.21.1: RangedBowAttackGoal aloittaa sivuliikkeen 20 tikin näköyhteyden jälkeen ja kääntää suunnan 20 tikin välein tn 0,3;
+    //   MoveControl.strafe: nopeuskerroin 0,25 ja syöte 0,5 + 0,5 -> askel sqrt(0,5) x kävelyvauhti (speed 0,25).
+    sivuliike: { perauntyy: 4, lahestyy: 14, alkuMs: 1000, kaantoMs: 1000, kaantoTn: 0.3, nopeus: Math.SQRT1_2 },
+    // Hyppy: Spider.wiki rivi 69 (hyppää läheltä). Pelijar 1.21.1: LeapAtTargetGoal etäisyys 2..4, maassa, tn 1/3 joka 2. tikki, vaakanopeus 0,4, pystynopeus 0,4.
+    //   Lentorata: Entity.wiki rivit 325-358 (paikka, painovoima 0,08, vastus pysty 0,98 ja vaaka 0,91; maasta lähtiessä vaaka x kitka 0,6).
+    hyppy: { min: 2, max: 4, tn: 1 / 3, tarkistusMs: 100, vaaka: 0.4, pysty: 0.4, g: 0.08, vastusPysty: 0.98, vastusVaaka: 0.91, kitka: 0.6 },
     ryhma: 4,            // Mob_spawning "Pack spawn size": 4 yritystä ryhmää kohti
     hajonta: 6,          // Mob_spawning "Pack spawning": siirtymä +-5 kolmiojakaumana = rnd(6) - rnd(6)
     syntyEtaisyys: 24,   // Mob_spawning rivi 743: ei pelaajaa 24 palikan sisällä
@@ -58,6 +72,13 @@
     ],
     // vaiheiden pituudet tikin laskentaan: Wiki "Daylight cycle" (sama kuin 1167-sim.js)
     kierto: [['day', 600], ['dusk', 90], ['night', 420], ['dawn', 90]],
+  };
+
+  // Hypyn lento tasamaalla: tikit ja vaakamatka (Entity.wiki rivit 325-358).
+  const lento = () => {
+    const H = ASETUS.hyppy; let x = 0, y = 0, vx = H.vaaka, vy = H.pysty, tikit = 0;
+    do { x += vx; y += vy; vy = (vy - H.g) * H.vastusPysty; vx *= H.vastusVaaka * (tikit ? 1 : H.kitka); tikit++; } while (y > 0);
+    return { tikit, matka: x };
   };
 
   // Päivän tikki 0..24000, päivänvalo-osuus ja taivaankulma: samat kaavat kuin huoneet/1167-taivas.js.
@@ -118,6 +139,10 @@
     // Missä mobi nyt on (ruutuina): askeleen puolivälin jälkeen kohderuudussa.
     const paikka = m => liikkuu(m) && ctx.nyt - m.alku >= m.askelMs / 2 ? { x: m.tx, y: m.ty, z: m.tz } : { x: m.x, y: m.y, z: m.z };
     const elossa = () => [...mobit.values()].filter(m => m.kuoli === null);
+    // Kaksi mobia ei mene päällekkäin (Minecraft työntää ne erilleen: Mob.wiki "pushed"): ruutu on varattu sille, joka seisoo siinä tai on
+    //   menossa siihen. Lähtöruutu vapautuu heti, joten jonossa voi kulkea perässä, mutta paikkoja ei voi vaihtaa läpi.
+    const varattu = (m, laji, p) => elossa().some(o => o !== m && o.tx === p.x && o.ty === p.y
+      && o.tz < p.z + A.lajit[laji].korkeus && p.z < o.tz + A.lajit[o.laji].korkeus);
     const vaiheNyt = () => { const t = tikkiVaiheesta(ctx.vaihe()); return { t, k: valoOsuus(t) }; };
     const valo = (p, k) => M().valo(p.x, p.y, p.z, k);
     const huoneessa = () => [...ctx.pelaajat.values()].filter(p => p.yhteys && p.x !== null).map(ruutu);
@@ -267,7 +292,7 @@
     // ---- synty ----
     const chunkit = () => { const out = []; for (let y = 0; y < M().H; y += 16) for (let x = 0; x < M().W; x += 16) out.push({ x, y }); return out; };
     const arvoLaji = () => {
-      const lista = Object.entries(A.lajit); let r = ctx.rnd() * lista.reduce((s, [, l]) => s + l.paino, 0);
+      const lista = Object.entries(A.lajit).filter(([, l]) => l.paino > 0); let r = ctx.rnd() * lista.reduce((s, [, l]) => s + l.paino, 0);
       for (const [nimi, l] of lista) { if ((r -= l.paino) < 0) return nimi; }
       return lista[lista.length - 1][0];
     };
@@ -282,14 +307,14 @@
         for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const a = W.aine(p.x + dx, p.y + dy, p.z); if (a === 1 || a === 2) return false; }
         if (W.aine(p.x, p.y, p.z + 1) === 1) return false;
       }
-      if (elossa().some(m => { const q = paikka(m); return q.x === p.x && q.y === p.y && q.z === p.z; })) return false;
+      if (varattu(null, laji, p)) return false;
       const v = valo(p, k);
       return v.lohko === 0 && v.sisainen <= rndInt(A.syntyValo + 1);
     };
     const luo = (laji, p) => {
       const m = { id: seuraavaId++, laji, x: p.x, y: p.y, z: p.z, tx: p.x, ty: p.y, tz: p.z, alku: ctx.nyt, kesto: A.nousuMs, askelMs: 0,
         tila: 'nousee', syntyi: ctx.nyt, suunta: rndInt(8), hp: A.lajit[laji].hp, kuoli: null, kohde: null, provosoitu: null,
-        lyontiAika: 0, ampumaAika: null, sihinaAlku: null, palaa: false, paloAika: null, immuuniAsti: 0, viimeVahinko: 0, kaukanaAlku: null };
+        lyontiAika: 0, ampumaAika: null, sihinaAlku: null, seur: null, polku: null, nahty: null, kiertoAika: 0, kierto: 1, hyppy: false, hyppyTarkistus: 0, palaa: false, paloAika: null, immuuniAsti: 0, viimeVahinko: 0, kaukanaAlku: null };
       mobit.set(m.id, m); ctx.merkitse();
       return m;
     };
@@ -305,7 +330,8 @@
         const laji = arvoLaji();
         for (let i = 0; i < A.ryhma && n < A.ylaraja; i++) {
           x += rndInt(A.hajonta) - rndInt(A.hajonta); y += rndInt(A.hajonta) - rndInt(A.hajonta);
-          if (sopii(laji, { x, y, z }, k, pelaajat)) { luo(laji, { x, y, z }); n++; }
+          const yksilo = laji === 'zombi' && ctx.rnd() < A.vauva ? 'vauvazombi' : laji;
+          if (sopii(yksilo, { x, y, z }, k, pelaajat)) { luo(yksilo, { x, y, z }); n++; }
         }
       }
     };
@@ -324,23 +350,111 @@
     // ---- liike ----
     const askelMs = laji => Math.round(ZOMBI_ASKEL_MS * ZOMBI_SPEED / A.lajit[laji].speed);
     const lahella1 = (p, t) => Math.max(Math.abs(p.x - t.x), Math.abs(p.y - t.y)) <= A.lyontiEtaisyys && Math.abs(p.z - t.z) <= 1;
+    const liikeAsetus = m => { const L = A.lajit[m.laji]; return { korkeus: L.korkeus, kiipeaa: !!L.kiipeaa, kantama: L.seuraa }; };
+    // Aloittaa askeleen viereiseen ruutuun; kerroin = osuus lajin kävelyvauhdista.
+    const astu = (m, n, kerroin = 1) => {
+      const a = { x: m.x, y: m.y, z: m.z };
+      m.tx = n.x; m.ty = n.y; m.tz = n.z; m.alku = ctx.nyt;
+      m.askelMs = m.kesto = Math.round(askelMs(m.laji) / kerroin * Math.max(1, Math.hypot(n.x - a.x, n.y - a.y, n.z - a.z)));
+      m.suunta = suuntaan(n.x - a.x, n.y - a.y, m.suunta);
+      return true;
+    };
     const liiku = (m, t) => {
-      const L = A.lajit[m.laji], a = { x: m.x, y: m.y, z: m.z }, asetus = { korkeus: L.korkeus, kiipeaa: !!L.kiipeaa, kantama: L.seuraa, lahin: true };   // lahin: lähin saavutettu paikka, jos kohteeseen ei pääse (työ 2)
+      const a = { x: m.x, y: m.y, z: m.z }, asetus = Object.assign(liikeAsetus(m), { lahin: true });   // lahin: lähin saavutettu paikka, jos kohteeseen ei pääse (työ 2)
       // Kartta ei muutu: jos samasta ruudusta samaan kohteeseen ei päästy liikkeelle, hakua ei toisteta joka tikillä.
       const avain = [a.x, a.y, a.z, t.x, t.y, t.z].join();
       if (m.jumi && m.jumi.avain === avain && m.jumi.maailma === M()) return false;
-      const reitti = M().reitti(a, { x: t.x, y: t.y, z: t.z }, asetus);
       let n = null;
-      if (reitti) n = reitti.find(q => q.x !== a.x || q.y !== a.y || q.z !== a.z) || null;
-      else {   // Spider.wiki rivi 71: jos reittiä ei ole, mennään niin lähelle kuin päästään
-        let paras = etaisyys(a, t);
-        for (const q of M().naapurit(a, asetus)) { const d = etaisyys(q, t); if (d < paras) { paras = d; n = q; } }
+      // Sama haku antaa saman askeleen: toisen mobin takana odottava ei laske reittiä uudestaan joka tikillä.
+      if (m.seur && m.seur.avain === avain && m.seur.maailma === M()) n = m.seur.n;
+      else {
+        const reitti = M().reitti(a, { x: t.x, y: t.y, z: t.z }, asetus);
+        if (reitti) n = reitti.find(q => q.x !== a.x || q.y !== a.y || q.z !== a.z) || null;
+        else {   // Spider.wiki rivi 71: jos reittiä ei ole, mennään niin lähelle kuin päästään
+          let paras = etaisyys(a, t);
+          for (const q of M().naapurit(a, asetus)) { const d = etaisyys(q, t); if (d < paras) { paras = d; n = q; } }
+        }
+        m.seur = { avain, maailma: M(), n };
       }
       if (!n || (n.x === t.x && n.y === t.y && n.z === t.z)) { m.jumi = { avain, maailma: M() }; return false; }
-      m.tx = n.x; m.ty = n.y; m.tz = n.z; m.alku = ctx.nyt;
-      m.askelMs = m.kesto = Math.round(askelMs(m.laji) * Math.max(1, Math.hypot(n.x - a.x, n.y - a.y, n.z - a.z)));
-      m.suunta = suuntaan(n.x - a.x, n.y - a.y, m.suunta);
-      return true;
+      if (varattu(m, m.laji, n)) {   // toinen mobi edessä: kierretään, jos jokin vapaa naapuri vie lähemmäs, muuten odotetaan
+        let paras = etaisyys(a, t); n = null;
+        for (const q of M().naapurit(a, asetus)) { const d = etaisyys(q, t); if (d < paras && (q.x !== t.x || q.y !== t.y) && !varattu(m, m.laji, q)) { paras = d; n = q; } }
+        if (!n) return false;
+      }
+      return astu(m, n);
+    };
+
+    // ---- vaeltelu (Mob.wiki rivi 32) ----
+    const arvoKohde = (m, k) => {
+      const V = A.vaellus, asetus = liikeAsetus(m), W = M(); let paras = null, pimein = Infinity;
+      for (let i = 0; i < V.arvontoja; i++) {
+        const x = m.x + rndInt(2 * V.vaaka + 1) - V.vaaka, y = m.y + rndInt(2 * V.vaaka + 1) - V.vaaka;
+        let z = m.z + rndInt(2 * V.pysty + 1) - V.pysty;
+        if (x < 0 || y < 0 || x >= W.W || y >= W.H || z < 0) continue;
+        while (W.aine(x, y, z) === 1) z++;   // palikan sisällä: noustaan sen päälle
+        if ((x === m.x && y === m.y && z === m.z) || !W.seisoo(x, y, z, asetus.korkeus) || !W.pelialue(x, y, z)) continue;
+        const v = valo({ x, y, z }, k), l = Math.max(v.lohko, v.sisainen);
+        if (l < pimein) { pimein = l; paras = { x, y, z }; }
+      }
+      return paras;
+    };
+    const vaella = (m, pelaajat, k) => {
+      const V = A.vaellus, a = { x: m.x, y: m.y, z: m.z };
+      if (m.polku && m.polku.maailma !== M()) m.polku = null;
+      if (!m.polku) {
+        if (!pelaajat.some(q => etaisyys(q, a) <= V.pelaajaSade) || ctx.rnd() >= 1 / V.valiTikkeja) return false;
+        const kohde = arvoKohde(m, k), reitti = kohde && M().reitti(a, kohde, liikeAsetus(m));
+        if (!reitti) return false;
+        m.polku = { maailma: M(), ruudut: reitti.slice(1) };
+      }
+      const n = m.polku.ruudut.shift();
+      if (!n || varattu(m, m.laji, n)) { m.polku = null; return false; }   // perillä tai toinen mobi edessä
+      return astu(m, n, V.nopeus[m.laji]);
+    };
+
+    // ---- luurangon sivuliike (Skeleton.wiki rivit 106-107) ----
+    const sivuliike = (m, t, d) => {
+      const S = A.sivuliike, nyt = ctx.nyt, a = { x: m.x, y: m.y, z: m.z };
+      if (m.nahty === null) { m.nahty = nyt; m.kiertoAika = nyt + S.alkuMs; }
+      if (nyt - m.nahty < S.alkuMs || d >= S.lahestyy) { if (!lahella1(a, t)) liiku(m, t); }
+      else {
+        if (nyt >= m.kiertoAika) { if (ctx.rnd() < S.kaantoTn) m.kierto = -m.kierto; m.kiertoAika = nyt + S.kaantoMs; }
+        const l = Math.hypot(a.x - t.x, a.y - t.y) || 1, rx = (a.x - t.x) / l, ry = (a.y - t.y) / l;   // poispäin pelaajasta
+        let wx = -ry * m.kierto, wy = rx * m.kierto;   // tangentti
+        if (d < S.perauntyy) { wx += rx; wy += ry; }
+        let paras = 0, n = null;
+        for (const q of M().naapurit(a, liikeAsetus(m))) {
+          const dx = q.x - a.x, dy = q.y - a.y, pit = Math.hypot(dx, dy); if (!pit) continue;
+          const osuvuus = (dx * wx + dy * wy) / pit;
+          if (osuvuus > paras && !varattu(m, m.laji, q)) { paras = osuvuus; n = q; }
+        }
+        if (n) astu(m, n, S.nopeus);
+      }
+      if (liikkuu(m)) m.suunta = suuntaan(t.x - m.x, t.y - m.y, m.suunta);
+    };
+
+    // ---- hämähäkin hyppy (Spider.wiki rivi 69) ----
+    const hyppaa = (m, t) => {
+      const H = A.hyppy, W = M(), a = paikka(m), d = etaisyys(a, t);
+      if (d < H.min || d > H.max || ctx.nyt - m.hyppyTarkistus < H.tarkistusMs) return false;
+      m.hyppyTarkistus = ctx.nyt;
+      if (ctx.rnd() >= H.tn) return false;   // tn 1/3 joka 2. tikki (myös kesken askeleen)
+      if (W.aine(a.x, a.y, a.z - 1) !== 1) return false;   // vain maasta
+      const vaaka = Math.hypot(t.x - a.x, t.y - a.y); if (!vaaka) return false;
+      const L = lento();
+      for (const matka of [L.matka, vaaka - 1]) {   // pelaajan ruutuun ei laskeuduta: silloin ruutu ennen sitä
+        if (!(matka > 0)) continue;
+        const x = Math.round(a.x + (t.x - a.x) / vaaka * matka), y = Math.round(a.y + (t.y - a.y) / vaaka * matka);
+        if ((x === a.x && y === a.y) || (x === t.x && y === t.y)) continue;
+        let z = a.z; if (W.aine(x, y, z) === 1) z++; else while (z > 0 && W.aine(x, y, z - 1) !== 1) z--;
+        const n = { x, y, z };
+        if (!W.seisoo(x, y, z, A.lajit[m.laji].korkeus) || varattu(m, m.laji, n) || !vapaa(W, { x: a.x, y: a.y, z: a.z + 1 }, { x, y, z: z + 1 })) continue;
+        m.x = a.x; m.y = a.y; m.z = a.z; m.tx = x; m.ty = y; m.tz = z; m.alku = ctx.nyt; m.askelMs = m.kesto = L.tikit * 50; m.hyppy = true; m.polku = null;
+        m.suunta = suuntaan(x - a.x, y - a.y, m.suunta);
+        return true;
+      }
+      return false;
     };
 
     // ---- tekoäly ----
@@ -356,15 +470,22 @@
       uudet.sort((a, b) => etaisyys(p, a) - etaisyys(p, b));
       return uudet[0] || null;
     };
-    const ajattele = (m, lista, k) => {
+    const ajattele = (m, lista, pelaajat, k) => {
       const L = A.lajit[m.laji], nyt = ctx.nyt;
+      let liikkeessa = false;
       if (liikkuu(m)) {
-        if (osa(m, nyt) < 1) return 'kavelee';
-        m.x = m.tx; m.y = m.ty; m.z = m.tz; ctx.merkitse();
+        if (osa(m, nyt) < 1) {
+          if (m.hyppy) return 'hyppaa';
+          // hämähäkki voi hypätä kesken askeleen; luuranko ampuu myös liikkuessaan
+          if (m.laji === 'hamahakki' && m.kohde !== null) { const q = lista.find(u => u.id === m.kohde); if (q && nakee(paikka(m), L.korkeus, q) && hyppaa(m, q)) return 'hyppaa'; }
+          if (m.laji !== 'luuranko' || m.kohde === null) return 'kavelee';
+          liikkeessa = true;
+        } else { m.x = m.tx; m.y = m.ty; m.z = m.tz; m.hyppy = false; }
       }
-      const p = { x: m.x, y: m.y, z: m.z };
+      const p = liikkeessa ? paikka(m) : { x: m.x, y: m.y, z: m.z };
       const t = valitseKohde(m, lista, k); m.kohde = t ? t.id : null;
-      if (!t) { m.ampumaAika = null; m.sihinaAlku = null; return 'seisoo'; }
+      if (!t) { m.ampumaAika = null; m.sihinaAlku = null; m.nahty = null; return liikkeessa || vaella(m, pelaajat, k) ? 'kavelee' : 'seisoo'; }
+      m.polku = null;
       const nakyy = nakee(p, L.korkeus, t), d = etaisyys(p, t);
 
       if (m.laji === 'creeper') {
@@ -379,6 +500,7 @@
       } else if (m.laji === 'luuranko') {
         const J = A.jousi;
         if (d <= J.kantama && nakyy) {
+          if (!liikkeessa) sivuliike(m, t, d);
           m.suunta = suuntaan(t.x - m.x, t.y - m.y, m.suunta);
           if (m.ampumaAika === null) m.ampumaAika = nyt + J.jannitysMs;
           if (nyt >= m.ampumaAika) {
@@ -388,18 +510,20 @@
           }
           return 'jannittaa';
         }
-        m.ampumaAika = null;
+        m.ampumaAika = null; m.nahty = null;
+        if (liikkeessa) return 'kavelee';
       } else if (lahella1(p, t) && nakyy) {
         m.suunta = suuntaan(t.x - m.x, t.y - m.y, m.suunta);
         if (nyt >= m.lyontiAika) { ctx.pelaaja.vahinko(t.id, L.vahinko, m.laji); m.lyontiAika = nyt + A.lyontiMs; }
         return 'lyo';
       }
       if (lahella1(p, t) && nakyy) return 'seisoo';
+      if (m.laji === 'hamahakki' && nakyy && hyppaa(m, t)) return 'hyppaa';
       return liiku(m, t) ? 'kavelee' : 'seisoo';
     };
 
     // ---- aurinko ----
-    const palavaLaji = m => m.laji === 'zombi' || m.laji === 'luuranko';   // Creeper ja hämähäkki eivät pala
+    const palavaLaji = m => m.laji === 'zombi' || m.laji === 'vauvazombi' || m.laji === 'luuranko';   // Zombie.wiki rivi 534; Creeper ja hämähäkki eivät pala
     // Suora taivas (taivas 15: ei mitään yläpuolella eikä vettä) ja tarpeeksi päivänvaloa (Skeleton.wiki rivit 131-137)
     const auringossa = (m, k) => { const p = paikka(m), v = valo(p, k); return M().aine(p.x, p.y, p.z) !== 2 && v.taivas === 15; };
     const pala = (m, t, k) => {
@@ -427,10 +551,11 @@
         const tulessa = pala(m, t, k);
         if (m.kuoli !== null) continue;
         let tila = 'nousee';
-        if (nyt - m.syntyi >= A.nousuMs) { tila = ajattele(m, kohteet(), k); if (tila === null) continue; }
+        if (nyt - m.syntyi >= A.nousuMs) { tila = ajattele(m, kohteet(), pelaajat, k); if (tila === null) continue; }
         if (tulessa && (tila === 'kavelee' || tila === 'seisoo')) tila = 'palaa';
-        if (tila !== m.tila) { m.tila = tila; ctx.merkitse(); }
-        if (liikkuu(m)) ctx.merkitse();
+        // Ei ctx.merkitse(): mobeja ei tallenneta (tallenne = eläimet), ja merkintä kirjoitti tallennetiedoston joka tikillä, kun jokin liikkui.
+        //   Muutokset lähtevät clienteille tila()-vertailusta.
+        m.tila = tila;
       }
       synnyta(k);
     };
@@ -473,6 +598,6 @@
     };
   };
 
-  MC5SIM.mobit = { ASETUS, apu: { vapaa, altistus, rajahdysVahinko, askelMsZombi: ZOMBI_ASKEL_MS } };
+  MC5SIM.mobit = { ASETUS, apu: { vapaa, altistus, rajahdysVahinko, lento, askelMsZombi: ZOMBI_ASKEL_MS } };
   if (typeof module !== 'undefined' && module.exports) module.exports = MC5SIM;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
