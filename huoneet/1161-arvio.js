@@ -1,9 +1,11 @@
 // Huone 1161 (Robon Catwalk): arviopaneeli, yleisö antaa lavalla olevalle asulle 1-5 (Res 22.12. 11:14 "saisko gui missä
 // klikkaa 1234 tai 5" · "deadlock feedback survey tyylillä" · "tai painaa ite 1-5" · "näppiksestä"; kp "hyvä idea").
-// Näppäimet 1-5 = arvosana, 0 = ohita tämä asu. Ne toimivat kun paneeli näkyy eikä mikään tekstikenttä ole fokuksessa. Poikkeus:
+// Näppäimet 1-5 = arvosana, 0 = en äänestä tätä asua (vain oma paneeli piiloon; lavalla mitään ei ohiteta, kp 22.12. 15:57). Ne toimivat kun paneeli näkyy eikä mikään tekstikenttä ole fokuksessa. Poikkeus:
 // hotellin chattikenttä on lähes aina fokuksessa (Res 22.12. 12:15 "miksei toi arviointi nappaa 012345 inputteja"), joten TYHJÄSTÄ
 // chattikentästä numero menee paneelille, kunnes asu on arvioitu. Muuten numero kirjoittuu chattiin.
 // "Oma asu": pelaaja lähettää nykyisen asunsa lavalle ja voi poistaa omansa (kp 22.12. 14:59). Näytöskone lukee asun huoneesta itse.
+// "Kopioi asu": näkyvän tai top-listalta valitun asun voi pukea omalle hahmolle ja oman palauttaa (kp 22.12. 15:14). Pukemisen tekee
+// huoneet/1161-puku.js (window.puku1161); ilman sitä napit eivät näy.
 // Palvelin: re-lab vps/kupla-arvio.js. Sinne lähtee vain oma käyttäjä-id, arvosana, vapaaehtoinen kommentti ja oman asun pyyntö
 // (lähetä, poista, listaa). Ei paketteja hotellin palvelimelle.
 // Toimii moottorissa (new Function('kupla', koodi)(api)): palauttaa siivousfunktion. Konsolissa: arvio1161.pois()
@@ -33,6 +35,8 @@ let kohde = null;                   // asu jonka kommenttia kirjoitetaan; lukitt
 const kommentoidut = new Map();     // omat lähetetyt kommentit tällä käynnillä (palvelin ei palauta niitä)
 let avattu = null, jarjestys = null;   // top-listan auki oleva rivi ja sen aikana lukittu järjestys
 let omaAuki = false, omat = null, omaMax = null, omaViesti = '', omaKysely = null;   // oma asu -osio; omaKysely = kesken oleva pyyntö
+let pukuNro = 0, pukuViesti = '', kopioitu = null;   // viimeisin kopiointi/palautus ja sen asu
+let asuTieto = null;   // top-listalta valittu asu: { nimi, haettu, figure, sp, url, valmis }
 
 const tyyli = document.createElement('style');
 tyyli.textContent = `
@@ -94,6 +98,10 @@ tyyli.textContent = `
 #arvio1161 .a-laheta-oma{display:block;width:100%;margin-top:calc(6px*var(--a-koko));padding:calc(5px*var(--a-koko)) calc(9px*var(--a-koko));background:rgba(99,189,140,.22);font-weight:700}
 #arvio1161 .a-oma-viesti{margin-top:calc(5px*var(--a-koko));font-size:calc(12px*var(--a-koko));color:#ffcb78}
 #arvio1161 button:disabled{opacity:.5;cursor:default}
+#arvio1161 .a-puku{display:flex;flex-wrap:wrap;align-items:center;gap:calc(6px*var(--a-koko));margin-top:calc(6px*var(--a-koko))}
+#arvio1161 .a-puku-viesti{margin-top:calc(4px*var(--a-koko));font-size:calc(12px*var(--a-koko));color:#a5f0c6}
+#arvio1161 .a-rivi-asu{display:flex;align-items:center;justify-content:center;gap:calc(12px*var(--a-koko));font-size:calc(12px*var(--a-koko));color:#9db8ad}
+#arvio1161 .a-rivi-asu img{width:calc(90px*var(--a-koko));height:auto;margin:calc(-12px*var(--a-koko)) calc(-16px*var(--a-koko)) 0;pointer-events:none}   /* pelin kuvassa on leveät tyhjät reunat */
 #arvio1161 .a-muokkaa{display:flex;justify-content:center;gap:calc(6px*var(--a-koko));padding:calc(4px*var(--a-koko)) 0}
 /* Ruksi pienentää paneelin napiksi, josta sen saa takaisin (kp 22.12. 14:48 "ei oo tapaa saada sitä ikkunaa takas et voi äänestää"). */
 #arvio1161.a-pieni{padding:0}
@@ -109,7 +117,7 @@ tyyli.textContent = `
 #arvio1161 .a-selite:last-child{text-align:right}
 #arvio1161 .a-tulos{height:32px}
 #arvio1161 .a-auki{padding:9px 16px;font-size:15px}
-#arvio1161 .a-omat .a-nappi,#arvio1161 .a-laheta-oma{min-height:32px}
+#arvio1161 .a-omat .a-nappi,#arvio1161 .a-laheta-oma,#arvio1161 .a-puku .a-nappi,#arvio1161 .a-rivi-asu .a-nappi{min-height:32px}
 #arvio1161 input{font-size:16px}   /* pienempi fontti zoomaa sivun iOS:ssä kenttään mentäessä */
 #arvio1161 input::placeholder{font-size:12px}
 #arvio1161 ol{max-height:320px}
@@ -125,7 +133,7 @@ juuri.innerHTML = `
 <div class="a-virhe" data-o="virhe" hidden><p>Arviointi ei saa yhteyttä palvelimeen. Mainoksenesto tai selaimen suojaus voi estää osoitteen ${new URL(OSOITTEET[0]).host}.</p>
   <div><button type="button" class="a-nappi" data-o="salli">Salli tästä</button><button type="button" class="a-nappi" data-o="uudestaan">Kokeile uudestaan</button></div></div>
 <div data-o="kysely">
-  <div class="a-kysymys"><b>Miten hyvä asu tämä on?</b><button type="button" class="a-ohita" data-o="ohita" title="Ohita tämä asu"><span class="a-näppäin">0</span>OHITA</button></div>
+  <div class="a-kysymys"><b>Miten hyvä asu tämä on?</b><button type="button" class="a-ohita" data-o="ohita" title="Jätä tämä asu äänestämättä (näytös jatkuu)"><span class="a-näppäin">0</span>EN ÄÄNESTÄ</button></div>
   <div class="a-asu"><div class="a-hahmo" data-o="hahmo" hidden></div>
     <div class="a-oikea"><div class="a-nimi" data-o="nimi"></div>
       <div class="a-asteikko"><span class="a-selite">KAMALA</span>${[1, 2, 3, 4, 5].map(n => `<button type="button" class="a-näppäin a-arvo" data-arvo="${n}" aria-pressed="false">${n}</button>`).join('')}<span class="a-selite">UPEA</span></div>
@@ -133,6 +141,8 @@ juuri.innerHTML = `
     </div>
   </div>
 </div>
+<div data-o="pukuOsa" hidden><div class="a-puku"><button type="button" class="a-nappi" data-o="kopioi">Kopioi asu</button><button type="button" class="a-nappi" data-o="palauta">Palauta oma asuni</button></div>
+  <div class="a-puku-viesti" data-o="pukuViesti" role="status"></div></div>
 <div class="a-palaute" data-o="palaute" data-kuplafix-keyboard-block="true" hidden><div class="a-kenelle" data-o="kenelle" hidden></div>
   <div class="a-rivi2"><input type="text" data-o="teksti" maxlength="${TEKSTI_MAX}" placeholder="Kommentti asusta (vapaaehtoinen)" autocomplete="off" enterkeyhint="send"><button type="button" class="a-nappi" data-o="laheta">Lähetä</button></div></div>
 <div class="a-kiitos" data-o="kiitos" hidden>Kiitos!</div>
@@ -157,27 +167,36 @@ const huomio = t => { osa.huomio.textContent = t; osa.huomio.hidden = !t; };
 // ensimmäinen piirto voi olla vajaa, vaikka isPlaceholder() on false (mitattu 22.12. 13:39: 3834 -> 5030 merkkiä). Renderöijän olio vapautetaan heti piirron jälkeen.
 const vahemmanLiiketta = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 const naytaSuunta = () => { [...osa.hahmo.children].forEach((k, i) => { k.hidden = !k.getAttribute('src'); k.style.visibility = i === suunta ? '' : 'hidden'; }); };
+const kayttajat = () => { try { return e._roomSessionManager.getSession(HUONE).userDataManager.getRoomUserListSnapshot(); } catch (x) { return []; } };
+// Renderöijä saadaan mistä tahansa huoneen hahmosta; mannekiini ensin.
+const renderoija = () => {
+  for (const i of [mallinIndeksi, ...kayttajat().map(u => u.roomIndex)]) {
+    try { const rm = e.getRoomObject(HUONE, i, 100).visualization._avatarImage._assets._avatarRenderManager; if (rm) return rm; } catch (x) {}
+  }
+  return null;
+};
+const kuvaUrl = (fig, sp, d) => {   // null = ei vielä kuvaa
+  let kuva = null;
+  try {
+    kuva = renderoija().createAvatarImage(fig, 'h', sp);
+    if (!kuva || (kuva.isPlaceholder && kuva.isPlaceholder())) return null;   // vaatteiden grafiikka vielä latautuu: uusi yritys seuraavalla kierroksella
+    kuva.setDirection('full', d); kuva.initActionAppends(); kuva.appendAction('posture', 'std'); kuva.endActionAppends();
+    return kuva.processAsImageUrl('full', 1) || null;
+  } catch (x) { return null; }
+  finally { try { if (kuva && kuva.dispose) kuva.dispose(); } catch (x) {} }
+};
 const piirraSuunta = d => {   // true = suunnasta on näytettävä kuva
   const k = osa.hahmo.children[d];
   if (!k) return false;
   if (k.dataset.valmis) return true;
-  let kuva = null;
-  try {
-    const rm = e.getRoomObject(HUONE, mallinIndeksi, 100).visualization._avatarImage._assets._avatarRenderManager;
-    kuva = rm.createAvatarImage(figure, 'h', sukupuoli);
-    if (!kuva || (kuva.isPlaceholder && kuva.isPlaceholder())) return false;   // vaatteiden grafiikka vielä latautuu: uusi yritys seuraavalla kierroksella
-    kuva.setDirection('full', d); kuva.initActionAppends(); kuva.appendAction('posture', 'std'); kuva.endActionAppends();
-    const url = kuva.processAsImageUrl('full', 1);
-    if (!url) return false;
-    if (k.getAttribute('src') === url) k.dataset.valmis = '1'; else k.src = url;
-    return true;
-  } catch (x) { return false; }
-  finally { try { if (kuva && kuva.dispose) kuva.dispose(); } catch (x) {} }
+  const url = kuvaUrl(figure, sukupuoli, d);
+  if (!url) return false;
+  if (k.getAttribute('src') === url) k.dataset.valmis = '1'; else k.src = url;
+  return true;
 };
 const tyhjennaHahmo = () => { figure = ''; osa.hahmo.replaceChildren(); };
 const paivitaHahmo = () => {
-  let u = null;
-  try { u = e._roomSessionManager.getSession(HUONE).userDataManager.getRoomUserListSnapshot().find(x => x.name === MALLI); } catch (x) {}
+  const u = kayttajat().find(x => x.name === MALLI);
   const f = (u && u.figure) || '';
   if (u) { mallinIndeksi = u.roomIndex; sukupuoli = u.sex || 'M'; }
   if (f === figure) return;
@@ -209,7 +228,7 @@ const piirra = () => {
   osa.auki.textContent = nyt || yhteysvirhe ? 'Arvioi asu' : 'Top-lista';
   if (!nakyy || suljettu) return;
   osa.virhe.hidden = !yhteysvirhe;
-  if (yhteysvirhe) { for (const k of ['kysely', 'ala', 'lista', 'huomio', 'palaute', 'kiitos', 'oma']) osa[k].hidden = true; osa.nro.textContent = ''; return; }
+  if (yhteysvirhe) { for (const k of ['kysely', 'ala', 'lista', 'huomio', 'palaute', 'kiitos', 'oma', 'pukuOsa']) osa[k].hidden = true; osa.nro.textContent = ''; return; }
   osa.ala.hidden = false;
   // Kommenttikenttä vasta arvioinnin jälkeen (paneeli pysyy pienenä); kesken oleva teksti pysyy vaikka asu vaihtuu.
   const asu = kohde !== null ? kohde : (nyt && data.oma ? nyt.nimi : null);
@@ -229,6 +248,7 @@ const piirra = () => {
     osa.ka.textContent = data.n ? (data.sija ? '#' + data.sija + '/' + data.sijoja + ' · ' : '') + luku(data.ka) + ' · ' + aania(data.n) : 'ei vielä ääniä';
     paivitaHahmo();
   }
+  piirraPuku();
   const ed = nyt && data.edellinen;
   osa.edellinen.textContent = ed ? 'Edellinen: ' + ed.nimi + ' ' + (ed.n ? luku(ed.ka) : '(ei ääniä)') : '';
   osa.omaNappi.hidden = !omaId;
@@ -289,6 +309,55 @@ const omaPyynto = async (teko, nro) => {
 };
 const omaKiinni = () => { omaAuki = false; if (omaKysely) omaKysely.abort(); omaKysely = null; omaViesti = ''; };
 
+// Asun kopiointi (window.puku1161). Uudempi pyyntö voittaa: vanhan vastaus ei kirjoita sen päälle. Nappeja ei lukita odotuksen ajaksi.
+const OSAT = { hd: 'pää', hr: 'hiukset', ha: 'hattu', he: 'päähine', ea: 'silmälasit', fa: 'naamari tai parta', ch: 'paita', cc: 'takki', cp: 'paidan kuvio', ca: 'koru', wa: 'vyö', lg: 'housut', sh: 'kengät' };
+const pukuTeksti = (r, palautus) => {
+  if (r.tulos === 'puettu') return palautus ? 'Oma asusi on taas päälläsi.' : 'Asu on nyt päälläsi.';
+  if (r.tulos === 'osittain') return (r.puuttuu || []).length ? 'Asu on päälläsi, mutta nämä jäivät pois: ' + r.puuttuu.map(t => OSAT[t] || t).join(', ') + '.' : 'Asu on päälläsi osittain: ' + r.syy + '.';
+  return (palautus ? 'Omaa asua ei voitu palauttaa: ' : 'Asua ei voitu pukea: ') + (r.syy || 'tuntematon syy') + '.';
+};
+const puvunTeko = async fig => {   // fig = null: palauta oma
+  const p = window.puku1161;
+  if (!p) return;
+  const oma = ++pukuNro;
+  pukuViesti = ''; piirra();
+  let r;
+  try { r = await (fig ? p.kopioi(fig) : p.palauta()); } catch (x) { r = { tulos: 'ei', puuttuu: [], syy: 'jokin meni pieleen' }; }
+  if (!paalla || oma !== pukuNro) return;
+  if (r.tulos !== 'ei') kopioitu = fig;
+  pukuViesti = pukuTeksti(r, !fig); piirra();
+};
+const piirraPuku = () => {
+  const p = window.puku1161, nyt = data && data.nyt;
+  let vanha = null;
+  try { vanha = p ? p.vanha() : null; } catch (x) {}
+  osa.kopioi.hidden = !p || !nyt || !figure || kopioitu === figure;
+  osa.palauta.hidden = vanha === null;
+  osa.pukuViesti.textContent = pukuViesti;
+  osa.pukuOsa.hidden = osa.kopioi.hidden && osa.palauta.hidden && !pukuViesti;
+};
+
+// Top-listalta valitun asun tiedot haetaan vasta kun rivi valitaan; kuva piirretään kuten paneelin hahmo (kunnes kaksi samaa).
+const haeAsu = async nimi => {
+  const oma = asuTieto = { nimi, haettu: false, figure: '', sp: 'M', url: '', valmis: false };
+  try {
+    const r = await fetch(OSOITTEET[osoite] + '/asu?nimi=' + encodeURIComponent(nimi));
+    if (r.ok) { const d = await r.json(), v = d.versiot || {}; oma.figure = v.ihminen || v.robo || ''; oma.sp = d.sukupuoli || 'F'; }   // F: näytöksen asut ovat naisen asuja (show.js), pelaajan asulla on oma tieto
+  } catch (x) {}
+  oma.haettu = true;
+  if (paalla && asuTieto === oma) { piirraRiviKuva(); piirra(); }
+};
+const piirraRiviKuva = () => {
+  const t = asuTieto;
+  if (!t || !t.figure || t.valmis) return;
+  const url = kuvaUrl(t.figure, t.sp, 2);   // suunta 2 = sama kuin paneelin hahmon alkusuunta
+  if (!url) return;
+  if (t.url === url) { t.valmis = true; return; }
+  t.url = url;
+  const img = osa.rivit.querySelector('.a-rivi-asu img');
+  if (img) { img.src = url; img.hidden = false; }
+};
+
 // Merkit (kp 22.12. 12:44): kiistellyin = suurin keskihajonta (yli 0, tasapelissä enemmän ääniä), eniten ääniä = suurin n.
 // Sama sääntö kuin re-labin nitro/arvio.js:ssä.
 const hajonta = j => { const n = j.reduce((s, x) => s + x, 0); if (!n) return 0; const ka = j.reduce((s, x, i) => s + x * (i + 1), 0) / n; return Math.sqrt(j.reduce((s, x, i) => s + x * (i + 1 - ka) ** 2, 0) / n); };
@@ -304,7 +373,8 @@ const merkit = lista => {
 
 // Järjestys tulee palvelimelta (paras ensin, äänettömät lopussa). Kun rivi on auki, rivit pysyvät paikallaan vaikka oma ääni muuttaa järjestystä.
 const piirraLista = () => {
-  const avain = JSON.stringify([tulokset, avattu, jarjestys]);
+  const t0 = avattu && asuTieto && asuTieto.nimi === avattu ? asuTieto : null;
+  const avain = JSON.stringify([tulokset, avattu, jarjestys, !!window.puku1161, t0 && [t0.haettu, t0.figure, kopioitu === t0.figure]]);
   if (osa.rivit.dataset.avain === avain) return;
   osa.rivit.dataset.avain = avain;
   let lista = tulokset;
@@ -332,6 +402,16 @@ const piirraLista = () => {
         napisto.append(b);
       }
       li.append(napisto);
+      if (t0 && t0.haettu) {
+        const asu = luo('div', 'a-rivi-asu');
+        if (!t0.figure) asu.textContent = 'Tämän asun kuvaa ei ole vielä tallessa.';
+        else {
+          const img = luo('img'); img.alt = ''; img.hidden = !t0.url; if (t0.url) img.src = t0.url;
+          asu.append(img);
+          if (window.puku1161) { const b = luo('button', 'a-nappi', kopioitu === t0.figure ? 'Asu on päälläsi' : 'Kopioi asu'); b.type = 'button'; b.dataset.kopioi = t.nimi; b.disabled = kopioitu === t0.figure; asu.append(b); }
+        }
+        li.append(asu);
+      }
     }
     rivit.push(li);
   });
@@ -344,6 +424,7 @@ const avaaRivi = nimi => {
   avattu = avattu === nimi ? null : nimi;
   if (!avattu) jarjestys = null;
   else if (!jarjestys) jarjestys = tulokset.map(t => ({ nimi: t.nimi, aaneton: !t.n }));
+  if (avattu) haeAsu(avattu); else asuTieto = null;
   piirra();
   const nakyviin = avattu && osa.rivit.querySelector('.a-muokkaa');
   if (nakyviin && nakyviin.scrollIntoView) nakyviin.scrollIntoView({ block: 'nearest' });
@@ -360,7 +441,7 @@ const haeTulokset = async () => {
 };
 
 const ota = uusi => {
-  if (!data || !data.nyt || !uusi.nyt || data.nyt.nimi !== uusi.nyt.nimi) osa.kiitos.hidden = true;
+  if (!data || !data.nyt || !uusi.nyt || data.nyt.nimi !== uusi.nyt.nimi) { osa.kiitos.hidden = true; pukuViesti = ''; }
   data = uusi;
   if (arvioitu !== null && (!data.nyt || data.nyt.nimi !== arvioitu)) arvioitu = null;
   if (ohitettu !== null && (!data.nyt || data.nyt.nimi !== ohitettu)) ohitettu = null;
@@ -445,6 +526,9 @@ juuri.addEventListener('click', ev => {
   else if (b === osa.omaNappi) { if (omaAuki) omaKiinni(); else { omaAuki = true; listaAuki = false; avattu = jarjestys = null; } piirra(); if (omaAuki) omaPyynto('asut'); }
   else if (b === osa.omaLisaa) omaPyynto('lisää');
   else if (b.dataset.poista !== undefined) omaPyynto('pois', Number(b.dataset.poista));
+  else if (b === osa.kopioi) puvunTeko(figure);
+  else if (b === osa.palauta) puvunTeko(null);
+  else if (b.dataset.kopioi !== undefined) { if (asuTieto && asuTieto.nimi === b.dataset.kopioi) puvunTeko(asuTieto.figure); }
 });
 // Klikkaus paneeliin ei mene huoneeseen eikä vie fokusta chat-kentästä.
 for (const laji of ['pointerdown', 'mousedown', 'click', 'touchstart', 'wheel']) juuri.addEventListener(laji, ev => ev.stopPropagation(), { passive: true });
@@ -473,7 +557,8 @@ const sijoita = () => {
   if (!paalla) return;
   raf = requestAnimationFrame(sijoita);
   if (juuri.style.display === 'none') return;   // piilossa ei myöskään pyöritetä
-  if (!suljettu && data && data.nyt) { paivitaHahmo(); pyorita(); }   // asu voi vaihtua vasta virran viestin jälkeen
+  if (!suljettu && data && data.nyt) { const oli = figure; paivitaHahmo(); pyorita(); if (figure !== oli) piirraPuku(); }   // asu voi vaihtua vasta virran viestin jälkeen
+  if (!suljettu && !osa.lista.hidden) piirraRiviKuva();
   const W = window.innerWidth, H = window.innerHeight;
   const laatikko = s => [...document.querySelectorAll(s)].map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
   let vasen = VALI, ala = VALI;
