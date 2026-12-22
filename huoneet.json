@@ -87,7 +87,8 @@
     "1161": {
       "nimi": "Robon Catwalk (pimeä, studiolamput)",
       "skriptit": [
-        "huoneet/1161.js"
+        "huoneet/1161.js",
+        "huoneet/1161-arvio.js"
       ]
     },
     "1167": {
