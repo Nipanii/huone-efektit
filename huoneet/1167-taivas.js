@@ -1,4 +1,6 @@
-// Huone 1167 (robon Minecraft-huone): Minecraftin taivas huoneen takana ja Minecraftin valot.
+// Huone 1167 (robon Minecraft-huone): Minecraftin taivas huoneen takana, liikkuvat pilvet huoneen yllä ja Minecraftin valot.
+// Pilvet pois: taivas1167.asetus.pilvet.paalla = false · säätönupit taivas1167.asetus.pilvet
+// kp 22.12.2026 07:43: "Voitais harkita että pilvet tehtäis kokonaa scriptin" (kalusteet nostaisivat pelaajia)
 // Zombipelille: window.mcValo1167.taso(x, y, z) -> { lohko, taivas, sisainen } · window.mcValo1167.lahde(tunnus, { x, y, z, taso } | null)
 // Valot pois: taivas1167.asetus.valot = false · tasot ja sävyt taivas1167.asetus.valo (sävymuutos voimaan: valot = false ja takaisin true)
 // kp 22.12.2026 06:33: "Saisko scriptillä oikeestaan tehtyy taivaan niinku minessö ja aurinko/kuu" · "Ja lamppu efektit niinku minessä?"
@@ -155,6 +157,7 @@ const piirtopinta = () => {
 // Jos taivasta ei voi piirtää, syy näkyy tilassa ja (kerran per syy) lokissa.
 const eiPiirry = syy => { api.tila = { syy }; const v = 'taivas: ' + syy; if (!virheet.has(v)) { virheet.add(v); loki.push(v); } };
 const puraKerros = () => {
+  puraPilvet();
   if (!kerros) return;
   try {
     if (kerros.parent) kerros.parent.removeChild(kerros);
@@ -239,6 +242,153 @@ const asettele = () => {
   paikka(aurinko, d, ASETUS.aurinko);
   kuu.texture = osat.kuut[vk]; paikka(kuu, d + 180, ASETUS.kuu);
   kuu.alpha *= 1 - c.k * 0.85;   // päivällä kuu vain häivähdys
+};
+
+// ---- pilvet ------------------------------------------------------------------------------------------------------------------
+// Litteät palikkapilvet huoneen YLLÄ (master-säiliössä _display:n päällä; säiliö kopioi kameran siirron ja zoomin). Paikka tulee
+// yhteisestä kellosta (nyt()), joten kaikki näkevät samat pilvet samassa kohdassa. Kenttä on torus, joka toistuu saumatta koko
+// kankaan yli: pilvi tulee ja lähtee vain kankaan reunalta. Huom. isometriassa ei ole perspektiiviä: korkeus vain siirtää kuvaa,
+// näkyvyyden pelaajiin säätävät peitto ja alpha.
+const PILVET = ASETUS.pilvet = {
+  paalla: true,
+  nopeus: 0.6,         // palikkaa sekunnissa: Minecraft Java piirtää pilvet 0,03 palikkaa tikissä (pelin koodi; Wiki "Clouds" ei kerro nopeutta)
+  suunta: [1, 0],      // huoneen ruutuina (x, y): +x = oikealle alas, auringonlaskun puolelle (Wiki "Clouds": pilvet kulkevat aina länteen)
+  korkeus: 40,         // pilven alapinnan z; robon pilvikalusteet olivat z 36-46 (Minecraftissa Y=192, Wiki "Clouds")
+  ruutu: 4,            // pilven pienin pala palikoina: Wiki "Clouds" 16x16 ja 4 korkea, tässä huoneessa neljäsosakoossa
+  paksuus: 1,          // palikoina, sama neljäsosa
+  jakso: 24,           // kenttä toistuu näin monen palan välein (24 x 4 = 96 palikkaa, huone on 64), ulkonäköarvo
+  peitto: 0.16,        // pilvien osuus kentästä, ulkonäköarvo
+  alpha: 0.6,          // läpikuultavuus päivällä (Wiki "Clouds": läpikuultava), ulkonäköarvo
+  yoAlpha: 0.75,       // yöllä alpha kerrotaan tällä (Wiki "Clouds": yöllä läpikuultavampia), ulkonäköarvo
+  sivut: [0xC8CFDC, 0xE2E7F0],     // +x-kylki (oikea) ja +y-kylki (vasen); yläpinta valkoinen, ulkonäköarvo
+  yoVari: 0x2C3148, iltaVari: 0xFFB48A, aamuVari: 0xFFC3A8,   // sävyt, ulkonäköarvo
+};
+
+// Pilvien muodot: suorakulmaisista paloista koottuja laattoja toruksella, välissä aina vähintään yksi tyhjä pala.
+// Sama siemen joka koneella -> sama kenttä. Palauttaa [{ palat: [[i, j]], i, j }].
+const pilviKentta = (N, peitto) => {
+  let s = 1167; const r = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
+  const varattu = new Set(), avain = (i, j) => ((i % N) + N) % N + N * (((j % N) + N) % N);
+  const jarjestys = Array.from({ length: N * N }, (_, n) => n);
+  for (let n = jarjestys.length - 1; n > 0; n--) { const m = Math.floor(r() * (n + 1)); [jarjestys[n], jarjestys[m]] = [jarjestys[m], jarjestys[n]]; }
+  const pilvet = []; let paloja = 0;
+  for (const n of jarjestys) {
+    if (paloja >= peitto * N * N) break;
+    const i0 = n % N, j0 = Math.floor(n / N), palat = new Map();
+    const lisaa = (i, j, w, h) => { for (let a = 0; a < w; a++) for (let b = 0; b < h; b++) palat.set((i + a) + ',' + (j + b), [i + a, j + b]); };
+    const w = 2 + Math.floor(r() * 3), h = 1 + Math.floor(r() * 3);   // runko 2-4 x 1-3 palaa + uloke, ulkonäköarvo
+    lisaa(0, 0, w, h);
+    lisaa(Math.floor(r() * w) - 1, Math.floor(r() * (h + 1)) - 1, 1 + Math.floor(r() * 2), 1 + Math.floor(r() * 2));
+    const lista = [...palat.values()];
+    if (lista.some(([a, b]) => [-1, 0, 1].some(da => [-1, 0, 1].some(db => varattu.has(avain(i0 + a + da, j0 + b + db)))))) continue;
+    for (const [a, b] of lista) varattu.add(avain(i0 + a, j0 + b));
+    paloja += lista.length; pilvet.push({ i: i0, j: j0, palat: lista });
+  }
+  return pilvet;
+};
+
+let pilvi = null;   // { kerros, avain, muodot, tekstuurit, spritet, kanta, viime }
+const puraPilvet = () => {
+  if (!pilvi) return;
+  const p = pilvi; pilvi = null;
+  try {
+    if (p.kerros.parent) p.kerros.parent.removeChild(p.kerros);
+    if (!p.kerros.destroyed) p.kerros.destroy({ children: true });
+    for (const t of p.tekstuurit) t.destroy(true);
+  } catch (x) { kirjaaVirhe('pilvien purku', x); }
+};
+// Maailman (x, y, z) -> _display-säiliön piste; projektio on lineaarinen, joten kolme yksikkövektoria riittää.
+const projektio = (g, W, H) => {
+  const p = (x, y, z) => g.getScreenPosition({ x, y, z });
+  const o = p(0, 0, 0), a = p(1, 0, 0), b = p(0, 1, 0), c = p(0, 0, 1);
+  if (!o || !a || !b || !c) return null;
+  return { x: o.x + Math.trunc(W / 2), y: o.y + Math.trunc(H / 2), ax: a.x - o.x, ay: a.y - o.y, bx: b.x - o.x, by: b.y - o.y, cx: c.x - o.x, cy: c.y - o.y };
+};
+// Yhden pilven kuva: palat takaa eteen, kyljet vain reunoilla. Kuva on läpinäkymätön, joten sprite-alpha ei näytä sisäsaumoja.
+const pilviKuva = (muoto, K) => {
+  const C = PILVET.ruutu, T = PILVET.paksuus, on = new Set(muoto.palat.map(q => q.join(',')));
+  const pt = (x, y, z) => [x * K.ax + y * K.bx + z * K.cx, x * K.ay + y * K.by + z * K.cy];
+  const kulmat = [];
+  for (const [i, j] of muoto.palat) for (const x of [i * C, i * C + C]) for (const y of [j * C, j * C + C]) for (const z of [0, T]) kulmat.push(pt(x, y, z));
+  const x0 = Math.floor(Math.min(...kulmat.map(q => q[0]))) - 1, y0 = Math.floor(Math.min(...kulmat.map(q => q[1]))) - 1;
+  const w = Math.ceil(Math.max(...kulmat.map(q => q[0]))) + 1 - x0, h = Math.ceil(Math.max(...kulmat.map(q => q[1]))) + 1 - y0;
+  const kuva = kanvasKuva(w, h, g => {
+    const tahko = (pisteet, vari) => {
+      g.beginPath(); pisteet.forEach((q, n) => { const [x, y] = pt(...q); if (n) g.lineTo(x - x0, y - y0); else g.moveTo(x - x0, y - y0); }); g.closePath();
+      g.fillStyle = g.strokeStyle = heksa(vari); g.lineWidth = 1; g.fill(); g.stroke();   // viiva peittää palojen väliset hiussaumat
+    };
+    for (const [i, j] of [...muoto.palat].sort((p, q) => p[0] + p[1] - q[0] - q[1])) {
+      const x = i * C, y = j * C, X = x + C, Y = y + C;
+      if (!on.has((i + 1) + ',' + j)) tahko([[X, y, 0], [X, Y, 0], [X, Y, T], [X, y, T]], PILVET.sivut[0]);
+      if (!on.has(i + ',' + (j + 1))) tahko([[x, Y, 0], [X, Y, 0], [X, Y, T], [x, Y, T]], PILVET.sivut[1]);
+      tahko([[x, y, T], [X, y, T], [X, Y, T], [x, Y, T]], 0xFFFFFF);
+    }
+  });
+  return { kuva, x0, y0, w, h };
+};
+const pilvenVari = t => {
+  let v = sekoita(PILVET.yoVari, 0xFFFFFF, valoOsuus(t));
+  const i = iltaRusko(t), a = aamuRusko(t);
+  if (i) v = sekoita(v, PILVET.iltaVari, i);
+  if (a) v = sekoita(v, PILVET.aamuVari, a);
+  return v;
+};
+const piirraPilvet = () => {
+  if (!PILVET.paalla) return puraPilvet();
+  const p = piirtopinta(); if (p.syy || !osat) return;   // syy näkyy jo taivaan tilassa
+  const g = e.getRoomInstanceGeometry && e.getRoomInstanceGeometry(huone, kangasId());
+  const s = p.rc.scale || 1, W = Math.round(p.rc.width / s), H = Math.round(p.rc.height / s);
+  const K = g && projektio(g, W, H);
+  if (!K) { tilasto.pilvet = 'huoneen geometriaa ei saada'; return; }
+  const t0 = performance.now();
+  const avain = [PILVET.ruutu, PILVET.paksuus, PILVET.jakso, PILVET.peitto, PILVET.sivut, K.ax, K.ay, K.bx, K.by, K.cx, K.cy].join();
+  if (pilvi && (pilvi.avain !== avain || pilvi.kerros.destroyed)) puraPilvet();
+  if (!pilvi) {
+    const Container = p.master.constructor, muodot = pilviKentta(PILVET.jakso, PILVET.peitto);
+    pilvi = { kerros: new Container(), avain, muodot: [], tekstuurit: [], spritet: [], viime: '' };
+    pilvi.kerros.label = 'pilvet1167'; pilvi.kerros.eventMode = 'none';   // klikkaukset menevät huoneelle
+    for (const m of muodot) { const k = pilviKuva(m, K), t = tex(k.kuva); pilvi.tekstuurit.push(t); pilvi.muodot.push({ ...m, t, x0: k.x0, y0: k.y0, w: k.w, h: k.h }); }
+  }
+  const kerrosP = pilvi.kerros;
+  if (kerrosP.parent !== p.master || p.master.getChildIndex(kerrosP) !== p.master.getChildIndex(p.display) + 1) {
+    if (kerrosP.parent) kerrosP.parent.removeChild(kerrosP);
+    p.master.addChildAt(kerrosP, p.master.getChildIndex(p.display) + 1);
+  }
+  const dx = p.display.x || 0, dy = p.display.y || 0, ds = (p.display.scale && p.display.scale.x) || 1;
+  // kuljettu matka palikoina yhteisestä kellosta; askel = yksi ruutupikseli, sitä pienempää liikettä ei piirretä
+  const P = PILVET.jakso * PILVET.ruutu, [sx, sy] = PILVET.suunta, pit = Math.hypot(sx, sy) || 1;
+  const pxPalikka = Math.hypot(sx * K.ax + sy * K.bx, sx * K.ay + sy * K.by) / pit * ds || 1;
+  const matka = Math.floor(nyt() / 1000 * PILVET.nopeus * pxPalikka) / pxPalikka;
+  const liikeX = (matka * sx / pit) % P, liikeY = (matka * sy / pit) % P;
+  const tikkiNyt = naytettava === null ? tikki(vaihe()) : naytettava, q = Math.floor(tikkiNyt / ASETUS.paivitysTikit) * ASETUS.paivitysTikit;
+  const uusiAvain = [liikeX, liikeY, dx, dy, ds, W, H, q, PILVET.korkeus, PILVET.alpha, PILVET.yoAlpha, PILVET.yoVari, PILVET.iltaVari, PILVET.aamuVari].join();
+  if (uusiAvain === pilvi.viime) return;
+  pilvi.viime = uusiAvain;
+  if (kerrosP.position) kerrosP.position.set(dx, dy); if (kerrosP.scale) kerrosP.scale.set(ds);
+  // näkyvä alue säiliön omissa koordinaateissa ja sitä vastaava maailman alue pilvien korkeudella
+  const vx0 = -dx / ds, vy0 = -dy / ds, vx1 = (W - dx) / ds, vy1 = (H - dy) / ds;
+  const bx = K.x + PILVET.korkeus * K.cx, by = K.y + PILVET.korkeus * K.cy, det = K.ax * K.by - K.bx * K.ay;
+  const maailma = (u, v) => [((u - bx) * K.by - (v - by) * K.bx) / det, ((v - by) * K.ax - (u - bx) * K.ay) / det];
+  const nurkat = [maailma(vx0, vy0), maailma(vx1, vy0), maailma(vx0, vy1), maailma(vx1, vy1)];
+  const X0 = Math.min(...nurkat.map(n => n[0])), X1 = Math.max(...nurkat.map(n => n[0])), Y0 = Math.min(...nurkat.map(n => n[1])), Y1 = Math.max(...nurkat.map(n => n[1]));
+  const vari = pilvenVari(q), alpha = PILVET.alpha * (PILVET.yoAlpha + (1 - PILVET.yoAlpha) * valoOsuus(q));
+  let n = 0;
+  for (const m of pilvi.muodot) {
+    const ox = m.i * PILVET.ruutu + liikeX, oy = m.j * PILVET.ruutu + liikeY;
+    const laajuus = (Math.max(...m.palat.map(q2 => Math.max(Math.abs(q2[0]), Math.abs(q2[1])))) + 2) * PILVET.ruutu + PILVET.paksuus;
+    for (let kx = Math.floor((X0 - ox - laajuus) / P); ox + kx * P <= X1 + laajuus; kx++) for (let ky = Math.floor((Y0 - oy - laajuus) / P); oy + ky * P <= Y1 + laajuus; ky++) {
+      const X = ox + kx * P, Y = oy + ky * P;
+      const u = Math.round(bx + X * K.ax + Y * K.bx) + m.x0, v = Math.round(by + X * K.ay + Y * K.by) + m.y0;
+      if (u >= vx1 || v >= vy1 || u + m.w <= vx0 || v + m.h <= vy0) continue;
+      let sp = pilvi.spritet[n];
+      if (!sp) { sp = new osat.Sprite(m.t); sp.eventMode = 'none'; pilvi.spritet.push(sp); kerrosP.addChild(sp); }
+      if (sp.texture !== m.t) sp.texture = m.t;
+      sp.position.set(u, v); sp.tint = vari; sp.alpha = alpha; sp.visible = true; n++;
+    }
+  }
+  for (let i = n; i < pilvi.spritet.length; i++) pilvi.spritet[i].visible = false;
+  tilasto.pilvet = { nakyvia: n, muotoja: pilvi.muodot.length, liikeX, liikeY };
+  tilasto.pilviMs = performance.now() - t0; tilasto.pilviPaivityksia = (tilasto.pilviPaivityksia || 0) + 1;
 };
 
 // ---- valot kuten Minecraftissa --------------------------------------------------------------------------------------------
@@ -580,6 +730,7 @@ const piirra = () => {
     if (n !== huone) { if (n > 0 || !istunto()) pois(); return; }
     const t0 = performance.now();
     try { asettele(); } catch (x) { kirjaaVirhe('taivas', x); puraKerros(); }
+    try { piirraPilvet(); } catch (x) { kirjaaVirhe('pilvet', x); puraPilvet(); ASETUS.pilvet.paalla = false; }
     try { paivitaValot(); } catch (x) { kirjaaVirhe('valot', x); puraValot(); ASETUS.valot = false; }   // virheessä värit ennalleen
     const ms = performance.now() - t0; tilasto.ruutuja++; tilasto.ruutuMsYht += ms; if (ms > tilasto.ruutuMsMax) tilasto.ruutuMsMax = ms;
   } catch (x) { kirjaaVirhe('piirto', x); }
