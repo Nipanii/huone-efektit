@@ -34,7 +34,7 @@ if (window.mc5piirto) window.mc5piirto.pois();   // uudelleenlataus korvaa vanha
 
 const puhdistus = [];
 let suljettu = false, ero = 0;
-const nyt = () => Date.now() + ero;   // palvelimen kello
+const nyt = () => (mc5 && mc5.nyt ? mc5.nyt() : Date.now() + ero);   // palvelimen kello (pelissä ytimen arvio)
 const dv = (o, k) => { const d = o && Object.getOwnPropertyDescriptor(o, k); return d && !d.get ? d.value : undefined; };
 
 // ---- kuvat
@@ -185,6 +185,7 @@ const olio = (avain, p, piirra, varjo = false) => {
 // ---- pelin tila (palvelimelta)
 const mobit = new Map();   // id -> { id, laji, x,y,z, tx,ty,tz, alku, kesto, tila, suunta, hp, tilaAlku, osumaAsti, laukaisuAsti }
 let soihdut = [], asetetut = [], pelaajat = [], piilotetut = [], aika = null;
+const elaimet = new Set();   // tapahtuma 'elain' { kaluste, piiloon } (1167-sim-mobit.js)
 const nuolet = new Map(), rajahdykset = new Map(), halkeamat = new Map(), kohot = new Map();
 let juokseva = 0;
 
@@ -216,6 +217,7 @@ const tapahtumat = lista => {
     } else if (q.e === 'rajahdys') rajahdykset.set('r:' + (juokseva++), { x: q.x, y: q.y, z: q.z, alku: t });
     else if (q.e === 'halkeama') { if (q.vaihe === null || q.vaihe === undefined) halkeamat.delete(q.kaluste); else halkeamat.set(q.kaluste, Math.max(0, Math.min(9, q.vaihe | 0))); }   // Breaking.wiki: 10 vaihetta
     else if (q.e === 'koho') { if (q.pois) kohot.delete(q.id); else kohot.set(q.id, { x: q.x, y: q.y, z: q.z, nykaysAsti: 0 }); }
+    else if (q.e === 'elain') { if (q.piiloon) elaimet.add(q.kaluste); else elaimet.delete(q.kaluste); piilota(); }
     else if (q.e === 'nykays') { const k = kohot.get(q.id); if (k) k.nykaysAsti = t + ASETUS.nykaysMs; }
   }
 };
@@ -279,7 +281,7 @@ const paljasta = id => {
   if (r.vis.update === koukku) { if (r.oma) r.vis.update = r.alku; else delete r.vis.update; }
 };
 const piilota = () => {
-  const halutut = new Set(piilotetut);
+  const halutut = new Set([...piilotetut, ...elaimet]);
   for (const id of [...piilossa.keys()]) if (!halutut.has(id)) paljasta(id);
   for (const id of halutut) {
     const o = e.getRoomObject(HUONE, id, 10), vis = o && o.visualization; if (!vis || typeof vis.update !== 'function') continue;
@@ -347,7 +349,7 @@ const paivita = () => {
     for (const a of valoLahteet) if (!valot.has(a)) mv.lahde(a, null);
     valoLahteet = new Set(valot.keys());
   }
-  if (piilotetut.length) piilota();
+  if (piilotetut.length || elaimet.size) piilota();
   tilasto.olioita = oliot.size;
 };
 const ulkoiset = new Map();   // mc5piirto.olio(): muiden töiden omat oliot
@@ -392,20 +394,19 @@ if (!mc5) {
   globalThis.mc1167 = oma;   // 1167-taivas.js lukee vaiheen tästä (window.mc1167 || globalThis.mc1167)
   const osoite = ASETUS.palvelin + '/mc5/' + HUONE;
   let viimeNyt = 0;   // vanhempi vastaus ei saa kumota uudempaa viestiä
-  const vastaanota = m => { if (m && Number.isFinite(m.nyt)) { if (m.nyt < viimeNyt) return; viimeNyt = m.nyt; } ota(m); };
+  const vastaanota = m => { if (m && Number.isFinite(m.nyt)) { if (m.nyt < viimeNyt) return; viimeNyt = m.nyt; } if (m && m.t === 'tila') { halkeamat.clear(); kohot.clear(); elaimet.clear(); } ota(m); };
   const haeTila = () => fetch(osoite, { cache: 'no-store' }).then(v => (v.ok ? v.json() : null)).then(vastaanota).catch(() => {});
   if (typeof EventSource === 'function') {
-    const virta = new EventSource(osoite + '/virta');   // selain yhdistää katkenneen virran itse
-    const viesti = ev => { try { vastaanota(JSON.parse(ev.data)); } catch (x) {} };
-    virta.onmessage = viesti; virta.addEventListener('muutos', viesti);
-    virta.onopen = () => haeTila();   // koko tila aina kun virta aukeaa: ennen avausta tai katkon aikana menetetyt muutokset
+    // vps/kupla-peli5.js: pelkkiä 'data:'-rivejä; virta lähettää koko tilan ('tila') aina avautuessaan, ja selain yhdistää katkenneen itse
+    const virta = new EventSource(osoite + '/virta');
+    virta.onmessage = ev => { try { vastaanota(JSON.parse(ev.data)); } catch (x) {} };
     puhdistus.push(() => virta.close());
   }
   haeTila();
   puhdistus.push(() => { if (globalThis.mc1167 === oma) delete globalThis.mc1167; });
 } else {
   // koko tila (liittyminen, yksin-tila <-> palvelin): vanhat halkeamat ja kohot pois
-  puhdistus.push(mc5.on('tila', m => { halkeamat.clear(); kohot.clear(); ota(m); }), mc5.on('muutos', ota));
+  puhdistus.push(mc5.on('tila', m => { halkeamat.clear(); kohot.clear(); elaimet.clear(); ota(m); }), mc5.on('muutos', ota));
   const t = mc5.tila && mc5.tila();
   if (t) ota(t);
 }
