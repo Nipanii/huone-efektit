@@ -1021,7 +1021,8 @@ const kytkeChat = () => {
   irrotaChat();
   const a = c.handleMessages;
   const o = function (...viestit) {
-    if (!kiinni) try { for (const v of viestit) { const p = v && v.parser; if (p && typeof p.message === 'string' && typeof p.roomIndex === 'number') lisaaKupla(p.roomIndex, p.message); } } catch (x) { virhe('chat', x); }
+    // yhden kutsun alkiot ovat saman paketin kuuntelijat (puheella clientissa kaksi): yksi kutsu = yksi kupla
+    if (!kiinni) try { const v = viestit.find(q => q && q.parser && typeof q.parser.message === 'string' && typeof q.parser.roomIndex === 'number'); if (v) lisaaKupla(v.parser.roomIndex, v.parser.message); } catch (x) { virhe('chat', x); }
     return a.apply(this, viestit);
   };
   c.handleMessages = o; koukussa = c; alkup = a; koukku = o;
