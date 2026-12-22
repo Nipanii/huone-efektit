@@ -148,7 +148,7 @@ const valonlahteet = () => { const out = [];
   }
   return out; };
 
-let raf = 0, paalla = true, viimeAvain = '', ala = '', virheessa = false;
+let raf = 0, paalla = true, viimeAvain = '', ala = '', virheessa = false, edellinenAvain = '';
 const nahdytVirheet = new Set();   // sama virhe kirjataan vain kerran, ei joka ruudulla
 const piirra = () => {
   if (!aktiivinen) return;
@@ -175,7 +175,9 @@ const piirra = () => {
     // Piirretään vain kun jokin näkyvä muuttui (kamera, zoom, ikkuna, valot, kartta, säädöt).
     avain = JSON.stringify([W, H, rc && [rc.scale, rc.width, rc.height, rc.screenOffsetX, rc.screenOffsetY], kerroin, lahteet, tila.tummuus,
       tila.pehmeys, tila.keilaVoima, tila.kupoli, tila.estoKorkeus, tila.seinaKorkeus, tila.sateet]) + karttaAvain;
-    if (avain === viimeAvain) return;
+    const pysahtynyt = avain === edellinenAvain; edellinenAvain = avain;   // sama näkymä kahdella peräkkäisellä ruudulla
+    // Piirtovirheen jälkeen (viimeAvain = kaatunut näkymä) uusi yritys vasta kun näkymä on pysähtynyt ja eri kuin kaatunut.
+    if (avain === viimeAvain || (virheessa && viimeAvain && !pysahtynyt)) return;
     viimeAvain = avain; tila.lahteet = lahteet; tila.piirrot++;
     if (verho.width !== W || verho.height !== H) { verho.width = W; verho.height = H; }
     if (valokartta.width !== W || valokartta.height !== H) { valokartta.width = W; valokartta.height = H; }
@@ -191,7 +193,7 @@ const piirra = () => {
     if (!neutraloi) { neutraloi = true; asetaVari({ color: 0xFFFFFF, light: 0xFF, bgOnly: false }); }   // toivuttu virheestä
     virheessa = false; kerros.style.display = '';
   } catch (x) {   // virheessä pimeys piiloon ja himmennin takaisin (ei jäätynyttä mustaa ruutua)
-    // Piirtovirhe: uusi yritys vasta kun näkymässä jokin muuttuu (ei täyttä piirtoa eikä värin vaihtoa joka ruudulla).
+    // Piirtovirhe: ei täyttä piirtoa eikä värin vaihtoa joka ruudulla, uusi yritys vasta pysähtyneessä, muuttuneessa näkymässä.
     // Virhe ennen avaimen laskentaa (avain ''): seuraava ruutu yrittää uudelleen.
     viimeAvain = avain; virheessa = true; kerros.style.display = 'none';
     if (neutraloi) palautaVari();
