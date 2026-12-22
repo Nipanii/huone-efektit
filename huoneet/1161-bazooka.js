@@ -237,7 +237,8 @@ kanvas.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;poi
 document.body.appendChild(kanvas);
 const nappi = document.createElement('button');
 nappi.id = 'bz1161-nappi'; nappi.type = 'button';
-nappi.style.cssText = 'position:fixed;left:12px;bottom:130px;z-index:30;padding:6px 12px;border-radius:8px;border:2px solid #000;background:#4a5528;color:#fff;font:bold 13px sans-serif;cursor:pointer';
+// Vasen keskikohta: alavasemmalla huoneinfo-paneeli (nitro-toolbar z-index 70) peitti napin kokonaan (elävä testi 22.12.).
+nappi.style.cssText = 'position:fixed;left:12px;top:50%;z-index:30;padding:6px 12px;border-radius:8px;border:2px solid #000;background:#4a5528;color:#fff;font:bold 13px sans-serif;cursor:pointer';
 document.body.appendChild(nappi);
 
 // ---------- ampuminen (kuuntelijat vain kun ase kädessä) ----------
