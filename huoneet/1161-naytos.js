@@ -1,17 +1,17 @@
-// Huone 1161 (Robon Catwalk): näytös ilman Klankkua. Feikkihahmo kävelee lavalla vain katsojan ruudulla (kp 22.12. 15:48 "ois kova
+// Huone 1161 (Robon Catwalk): näytös ilman Klankkua. Feikkihahmot kävelevät lavalla vain katsojan ruudulla (kp 22.12. 15:48 "ois kova
 // jos tää huone toimis vaikka et olis tääl. Niin että feikki hahmo kävelee lavalla. Voi silti äänestää ... Ja verhon avaus voidaan
-// kans feikata?"). Palvelin (re-lab vps/kupla-arvio.js) lähettää lavalla olevan asun aikajanan ja oman kellonsa; tämä vain toistaa
-// sen, joten kaikki näkevät saman kohdan samaan aikaan, myös myöhässä tullut. Ei paketteja hotellin palvelimelle.
-// Feikki väistyy, kun Klankku on huoneessa tai palvelin kertoo oikean näytöksen olevan käynnissä; verho palautuu oikeaan tilaan.
+// kans feikata?"). Seuraava asu tulee lavalle, kun edellinen poistuu, ja esitys pyörii aina kun joku on huoneessa (kp 23.12. 11:11, 12:02). Palvelin (re-lab
+// vps/kupla-arvio.js) lähettää kävelijöiden aikajanat ja oman kellonsa; tämä vain toistaa ne, joten kaikki näkevät saman kohdan samaan aikaan, myös myöhässä tullut. Ei paketteja hotellin palvelimelle.
+// Feikit väistyvät vain, kun palvelin kertoo oikean näytöksen olevan käynnissä (Klankun pelkkä paikallaolo ei haittaa); verho palautuu
+// silloin oikeaan tilaan. Vanhempi palvelin lähettää yhden kävelijän (naytos.seg), ja sekin näytetään.
 // Hahmo: pelin oma RoomEngine.addRoomObjectUser tunnuksella < -10000000, jonka client itse ohittaa klikkauksissa ja infotaulussa
 //   (Nitro_Render_V3 RoomObjectEventHandler.ts handleRoomObjectMouseEvent, RoomEngine.selectRoomObject, DarkUI useAvatarInfoWidget.ts).
 // Valot (1161.js) seuraavat sitä kuten muitakin hahmoja. Toimii moottorissa: palauttaa siivousfunktion.
-// Rajapinta paneelille: window.naytos1161 = { asu(), nayta(versio), pois() } (kuvaus alempana).
+// Rajapinta paneelille: window.naytos1161 = { asu(tunnus), nayta(versio), pois() } (kuvaus alempana).
 
 const HUONE = 1161;
 const VERHO = 882459;              // verhokaluste; tila 1 = auki, 0 = kiinni (show.js)
-const ID = -19161161;              // oma alueensa: Discord-hahmot ovat -10000000 - sid
-const MALLI = 'Klankku';           // näytöksen oikea mannekiini
+const IDT = [-19161161, -19161162, -19161163, -19161164];   // oma alueensa: Discord-hahmot ovat -10000000 - sid. Poistuva, lavalla oleva ja seuraava verhon takana; yksi varalla.
 const OSOITTEET = ['https://49-12-45-218.sslip.io/arvio/1161', 'https://static.218.45.12.49.clients.your-server.de/arvio/1161'];   // sama kuin 1161-arvio.js
 const UUSINTA_MS = 3000;           // Chromen EventSourcen oma oletusväli (kuten 1161-arvio.js)
 
@@ -25,14 +25,11 @@ let paalla = true, virta = null, osoite = 0, toimi = false, yhteys = false, uusi
 // (pienin viive). Koneen kellon siirto ei vaikuta.
 let naytos = null, ero = -Infinity, uusiNayte = false;
 let versio = null;                 // nayta(): 'ihminen' | 'robo' | null (oletus); koskee kaikkia asuja
-let klankku = false, klankkuAika = -Infinity;
-let piirretty = null;              // mitä hahmolle on viimeksi asetettu
+const hahmot = new Map();          // kävelijän avain -> { id, k (kävelijä), piirretty (mitä hahmolle on viimeksi asetettu) }
 let verhoOma = null, verhoOikea = null;   // verhoOma = tila jonka itse asetimme (null = emme ole koskeneet)
-let odota = false;                 // Klankku oli paikalla: feikki palaa vasta verhon takaa, ei keskelle kävelyä
 
-const klankkuHuoneessa = () => {
-  try { return e._roomSessionManager.getSession(HUONE).userDataManager.getRoomUserListSnapshot().some(u => u.name === MALLI && u.roomIndex >= 0); } catch (x) { return false; }
-};
+const OLETUS = { suunta: 4, asento: 'std', tanssi: 0, ele: 0, kyltti: -1 };   // palvelin jättää nämä arvot pois ruuduista (naytos-ohjelma.js)
+
 const vektori = () => { const o = e.getRoomObject(HUONE, VERHO, 10) || (e.getRoomObjects(HUONE, 10) || [])[0]; return o ? o.getLocation().constructor : null; };
 const korkeus = (x, y) => { const m = e.getFurnitureStackingHeightMap(HUONE); return m ? m.getTileHeight(x, y) : 0; };
 
@@ -61,37 +58,87 @@ const verhoPalauta = () => {
   verhoOikea = null;
 };
 
+// ---- nimi (kp 23.12. 11:11 "pelaajan nimi on aina asun nimi") ----
+// Client ohittaa hiiren hahmoilta, joiden tunnus on alle -10000000, mutta hahmon logiikka lähettää tapahtuman väylälle silti
+// (AvatarLogic.ts mouseEvent). Tästä pyydetään pelin oma nimikupla samalla tapahtumalla, jonka oikea pelaaja aiheuttaisi. Client lukee
+// nimen kutsun aikana getUserDataByIndex-funktiosta, joten hahmoa ei lisätä huoneen käyttäjälistaan. Infotaulu ei avaudu.
+const naytaNimi = (nimi, tekija) => {   // sama sääntö kuin 1161-arvio.js:ssä
+  const om = /^(.+), oma asu (\d+)$/.exec(nimi), t = tekija || (om && om[1]);
+  if (!t || nimi.toLowerCase() === t.toLowerCase()) return nimi;
+  return (om && om[1] === t ? 'Oma asu ' + om[2] : nimi) + ' (' + t + ')';
+};
+const vayla = e.events;
+const huoneTapahtuma = (type, id) => vayla.dispatchEvent({ type, roomId: HUONE, objectId: id, category: 100 });
+let nimiVuoro = 0;                 // klikkauksen nimipyyntö; kasvaa, kun katsoja valitsee jotain muuta
+let hiirenAlla = null;             // { id, nimi } jonka kupla on pyydetty
+// Palauttaa tosi, jos peli haki nimen eli kupla tuli näkyviin (infotaulun ollessa auki se ohittaa pyynnön).
+const kerroNimi = (id, nimi) => {
+  let haki = false;
+  const m = e._roomSessionManager.getSession(HUONE).userDataManager, hae = m.getUserDataByIndex, oma = Object.prototype.hasOwnProperty.call(m, 'getUserDataByIndex');
+  m.getUserDataByIndex = function (i) { if (i === id) haki = true; return i === id ? { roomIndex: id, webID: id, name: nimi, type: 3 } : hae.apply(this, arguments); };   // 3 = botti: ei haeta pelaajan tietoja
+  try { huoneTapahtuma('REOE_MOUSE_ENTER', id); hiirenAlla = { id, nimi }; }
+  finally { if (oma) m.getUserDataByIndex = hae; else delete m.getUserDataByIndex; }
+  return haki;
+};
+const nimiPois = () => { if (!hiirenAlla) return; const { id } = hiirenAlla; hiirenAlla = null; huoneTapahtuma('REOE_MOUSE_LEAVE', id); };
+const nimiOn = asu => naytaNimi(asu.nimi, asu.tekija);
+const hiiri = ev => {
+  if (!paalla || Number(e.activeRoomId) !== HUONE || !IDT.includes(ev.objectId)) return;
+  const id = ev.objectId;
+  if (ev.type === 'ROE_MOUSE_LEAVE') { if (hiirenAlla && hiirenAlla.id === id) nimiPois(); return; }
+  const h = [...hahmot.values()].find(x => x.id === id);
+  if (!h || !h.asu) return;
+  if (ev.type === 'ROE_MOUSE_ENTER') return kerroNimi(id, nimiOn(h.asu));
+  // Lattia saisi saman klikkauksen ja katsoja lähtisi kävelemään: merkitään se käsitellyksi kuten client tekee oikean pelaajan kohdalla
+  // (RoomObjectEventHandler.handleRoomObjectMouseClickEvent: ROOM = 0).
+  try { if (ev.eventId) e._roomObjectEventHandler.setMouseEventId(0, 'click', ev.eventId); } catch (x) {}
+  try { if (window.arvio1161 && window.arvio1161.valitse) window.arvio1161.valitse(h.asu.asu); } catch (x) {}   // klikattu asu arvioitavaksi paneeliin
+  huoneTapahtuma('REOE_DESELECTED', -1);   // klikkaus: toisen hahmon infotaulu kiinni, muuten client ei näytä nimikuplaa
+  // Käyttöliittymä sulkee taulun vasta seuraavilla ruudunpäivityksillä: pyydetään nimeä, kunnes peli hakee sen. Uusi valinta peruu.
+  const vuoro = ++nimiVuoro;
+  const yrita = () => { if (paalla && vuoro === nimiVuoro && [...hahmot.values()].includes(h) && e.getRoomObject(HUONE, id, 100) && !kerroNimi(id, nimiOn(h.asu))) requestAnimationFrame(yrita); };
+  setTimeout(yrita, 0);
+};
+const muuValinta = () => { nimiVuoro++; };
+const HIIRI = ['ROE_MOUSE_ENTER', 'ROE_MOUSE_LEAVE', 'ROE_MOUSE_CLICK'];
+if (vayla) { for (const laji of HIIRI) vayla.addEventListener(laji, hiiri); vayla.addEventListener('REOE_SELECTED', muuValinta); }
+
 // ---- hahmo ----
-const poista = () => { if (e.getRoomObject(HUONE, ID, 100)) e.removeRoomObjectUser(HUONE, ID); piirretty = null; };
-const vaisty = () => { poista(); verhoPalauta(); };
+const poistaHahmo = avain => {
+  const { id } = hahmot.get(avain);
+  hahmot.delete(avain);
+  if (hiirenAlla && hiirenAlla.id === id) nimiPois();
+  if (e.getRoomObject(HUONE, id, 100)) e.removeRoomObjectUser(HUONE, id);
+};
+const vaisty = () => { for (const avain of [...hahmot.keys()]) poistaHahmo(avain); verhoPalauta(); };
 // Aikajanan kohta hetkellä t: viimeisin ruutu, kävelyssä väli interpoloituna.
 const kohta = (jana, t) => {
   let r = jana.ruudut[0];
   for (const x of jana.ruudut) { if (x.t > t) break; r = x; }
-  let { x, y } = r, asento = r.asento;
+  let { x, y } = r, asento = r.asento || 'std';
   if (r.asento === 'mv') { const p = Math.max(0, Math.min(1, (t - r.t) / r.kesto)); x = r.x + (r.x2 - r.x) * p; y = r.y + (r.y2 - r.y) * p; if (p >= 1) asento = 'std'; }
-  return { ...r, x, y, asento };
+  return { ...OLETUS, ...r, x, y, asento };
 };
-const piirraHahmo = (k, figure, sp) => {
-  const V = vektori(); if (!V) return;
+const piirraHahmo = (h, k, figure, sp) => {
+  const V = vektori(), id = h.id; if (!V) return;
   const a = Math.floor(k.x), b = Math.floor(k.y), c = Math.ceil(k.x), d = Math.ceil(k.y), osuus = (k.x - a) + (k.y - b);   // kävely on suora, vain toinen muuttuu
   const z = korkeus(a, b) + (korkeus(c, d) - korkeus(a, b)) * osuus;
   const aste = k.suunta * 45;
-  if (!e.getRoomObject(HUONE, ID, 100)) {
-    if (!e.addRoomObjectUser(HUONE, ID, new V(k.x, k.y, z), new V(aste), aste, 1, figure)) return;
-    piirretty = { figure: '', paikka: '', asento: 'std', tanssi: 0, ele: 0, kyltti: -1 };
+  if (!e.getRoomObject(HUONE, id, 100)) {
+    if (!e.addRoomObjectUser(HUONE, id, new V(k.x, k.y, z), new V(aste), aste, 1, figure)) return;
+    h.piirretty = { figure: '', paikka: '', asento: 'std', tanssi: 0, ele: 0, kyltti: -1 };
   }
-  if (!piirretty) piirretty = { figure: '', paikka: '', asento: '', tanssi: -1, ele: -1, kyltti: -2 };
-  const vanha = piirretty;
-  if (vanha.figure !== figure + sp) { e.updateRoomObjectUserFigure(HUONE, ID, figure, sp); vanha.figure = figure + sp; }
+  const vanha = h.piirretty;
+  if (vanha.figure !== figure + sp) { e.updateRoomObjectUserFigure(HUONE, id, figure, sp); vanha.figure = figure + sp; }
   const paikka = [k.x, k.y, z, aste].join();
-  if (vanha.paikka !== paikka) { e.updateRoomObjectUserLocation(HUONE, ID, new V(k.x, k.y, z), null, false, 0, new V(aste), aste, true, false, 16); vanha.paikka = paikka; }
-  if (vanha.asento !== k.asento) { e.updateRoomObjectUserPosture(HUONE, ID, k.asento, ''); vanha.asento = k.asento; }
+  if (vanha.paikka !== paikka) { e.updateRoomObjectUserLocation(HUONE, id, new V(k.x, k.y, z), null, false, 0, new V(aste), aste, true, false, 16); vanha.paikka = paikka; }
+  if (vanha.asento !== k.asento) { e.updateRoomObjectUserPosture(HUONE, id, k.asento, ''); vanha.asento = k.asento; }
   for (const [kentta, nimi] of [['tanssi', 'figure_dance'], ['ele', 'figure_expression'], ['kyltti', 'figure_sign']])
-    if (vanha[kentta] !== k[kentta]) { e.updateRoomObjectUserAction(HUONE, ID, nimi, k[kentta]); vanha[kentta] = k[kentta]; }
+    if (vanha[kentta] !== k[kentta]) { e.updateRoomObjectUserAction(HUONE, id, nimi, k[kentta]); vanha[kentta] = k[kentta]; }
 };
 
-// Virran figure-viittaukset auki: lavalla olevan asun versiot ovat nyt.versiot-kentässä (figure lähtee virtaan vain kerran).
+// Virran figure-viittaukset auki: lavalla olevien versiot ovat nyt- ja toinen-kentissä ja seuraavan figure seuraava-kentässä
+// (figure lähtee virtaan vain kerran).
 const avaaFigure = (figure, versiot) => {
   const ihminen = (versiot || figure).ihminen, robo = (versiot || figure).robo || ihminen;
   const o = figure.oletus || 'ihminen';
@@ -100,19 +147,27 @@ const avaaFigure = (figure, versiot) => {
 const avaaNaytos = d => {
   const n = d.naytos;
   if (!n || n.oikea || !n.seg) return n || null;
-  return { ...n, seg: { ...n.seg, figure: avaaFigure(n.seg.figure, d.nyt && d.nyt.versiot) },
-    seuraava: n.seuraava && { ...n.seuraava, figure: avaaFigure(n.seuraava.figure) } };
+  const seuraava = n.seuraava && { ...n.seuraava, figure: avaaFigure(n.seuraava.figure) };
+  if (!n.kavelijat) {   // vanhempi palvelin: yksi hahmo, joka vaihtaa asua verhon takana
+    return { ...n, takana: 0, kavelijat: [{ ...n.seg, avain: 'yksi', vaihtuu: seuraava, figure: avaaFigure(n.seg.figure, d.nyt && d.nyt.versiot) }] };
+  }
+  const lavalla = [d.nyt, d.toinen && d.toinen.nyt].filter(Boolean);
+  return { ...n, kavelijat: n.kavelijat.map(k => ({ ...k, avain: k.alku + '|' + k.asu,
+    figure: k.figure ? avaaFigure(k.figure, k.figure.ihminen ? null : (lavalla.find(x => x.asu === k.asu) || {}).versiot) : seuraava.figure })) };
 };
 const valittu = asu => (versio && asu.figure[versio]) || asu.figure.oletus;
-// Lavalla juuri nyt: null = feikki ei ole käytössä.
-const hetki = () => {
-  if (!naytos || naytos.oikea || !naytos.seg || klankku) return null;
-  const seg = naytos.seg, t = Math.max(0, performance.now() + ero - seg.alku);
-  if (t >= seg.jana.kesto && !yhteys) return null;   // palvelin ei enää vastaa: ei jäädytetä verhoa kiinni
-  // Verhon takana vaihdetaan jo seuraavan asun vaatteet, jotta ne ovat ladattuina kun verho aukeaa.
-  const takana = t >= seg.jana.vaihto && naytos.seuraava;
-  const asu = takana ? naytos.seuraava : seg;
-  return { seg, asu, t, figure: valittu(asu), sp: asu.sp };
+// Huoneessa juuri nyt olevat kävelijät: [{ k, t, asu }]. Tyhjä = feikit eivät ole käytössä.
+const nytPaikalla = () => {
+  if (!naytos || naytos.oikea || !naytos.kavelijat) return [];
+  const kello = performance.now() + ero, ulos = [];
+  for (const k of naytos.kavelijat) {
+    let t = kello - k.alku;
+    if (k.avain === 'yksi') { t = Math.max(0, t); if (t >= k.jana.kesto && !yhteys) continue; }   // palvelin ei enää vastaa: ei jäädytetä verhoa kiinni
+    else if (t < -naytos.takana || t >= k.jana.kesto) continue;
+    // Vanhan palvelimen ainoa hahmo pukee seuraavan asun verhon takana, jotta vaatteet ovat ladattuina kun verho aukeaa.
+    ulos.push({ k, t, asu: k.vaihtuu && t >= k.jana.vaihto ? k.vaihtuu : k });
+  }
+  return ulos;
 };
 
 const piirra = () => {
@@ -120,17 +175,19 @@ const piirra = () => {
   raf = requestAnimationFrame(piirra);
   try {
     if (Number(e.activeRoomId) !== HUONE) return;
-    const nytMs = performance.now();
-    if (nytMs - klankkuAika > 500) { klankku = klankkuHuoneessa(); klankkuAika = nytMs; }   // 500 ms: sama väli kuin 1161.js:n kartta
-    const h = hetki();
-    if (klankku || (naytos && naytos.oikea)) odota = true;
-    if (!h) return vaisty();
-    // Väistymisen jälkeen feikki palaa vasta kun sen paikka on verhon takana: ennen ensimmäistä askelta tai verhon sulkeuduttua.
-    if (odota) { const j = h.seg.jana; if (h.t >= j.ruudut.find(r => r.asento === 'mv').t && h.t < j.verho[1][0]) return vaisty(); odota = false; }
+    const paikalla = nytPaikalla();
+    if (!paikalla.length) return vaisty();
+    for (const avain of [...hahmot.keys()]) if (!paikalla.some(p => p.k.avain === avain)) poistaHahmo(avain);
     let auki = 0;
-    for (const [t, tila] of h.seg.jana.verho) if (h.t >= t) auki = tila;
+    for (const { k, t } of paikalla) { let a = 0; for (const [hetki, tila] of k.jana.verho) if (t >= hetki) a = tila; auki = auki || a; }
     verho(auki);
-    piirraHahmo(kohta(h.seg.jana, h.t), h.figure, h.sp);
+    for (const { k, t, asu } of paikalla) {
+      let h = hahmot.get(k.avain);
+      if (!h) { const varatut = new Set([...hahmot.values()].map(x => x.id)); h = { id: IDT.find(i => !varatut.has(i)), piirretty: null }; hahmot.set(k.avain, h); }
+      h.asu = asu;
+      if (hiirenAlla && hiirenAlla.id === h.id && hiirenAlla.nimi !== nimiOn(asu)) nimiPois();   // asu vaihtui hiiren alla
+      piirraHahmo(h, kohta(k.jana, t), valittu(asu), asu.sp);
+    }
   } catch (x) { if (!api.virhe) { api.virhe = String(x && x.stack || x); console.error('naytos1161:', x); } }
 };
 
@@ -161,27 +218,35 @@ function pois() {
   paalla = false;
   cancelAnimationFrame(raf); clearTimeout(uusinta);
   if (virta) virta.close();
+  if (vayla) { for (const laji of HIIRI) vayla.removeEventListener(laji, hiiri); vayla.removeEventListener('REOE_SELECTED', muuValinta); }
   try { if (Number(e.activeRoomId) === HUONE) vaisty(); } catch (x) {}
   if (e.updateRoomObjectFloor === kaare) { if (omaOminaisuus) e.updateRoomObjectFloor = alkup; else delete e.updateRoomObjectFloor; }
   if (window.naytos1161 === api) delete window.naytos1161;
 }
 
 const api = window.naytos1161 = {
-  // Lavalla oleva feikkiasu tai null (ei näytöstä, tai Klankku hoitaa sen: silloin paneeli lukee Klankun hahmon kuten ennen).
-  // { id (feikin huoneolio, kuten Klankun roomIndex), asu, nimi, nro, yht, sija (finaalissa 1-5), tekija, sukupuoli, figure (näytöllä nyt), oletus (ilman versiovalintaa), versiot: {ihminen, robo} }
-  asu: () => {
-    const h = hetki(); if (!h) return null;
-    const s = h.seg;
-    return { id: ID, asu: s.asu, nimi: s.nimi, nro: s.nro, yht: s.yht, sija: s.sija, tekija: s.tekija || null,
+  // Feikkiasu tai null (ei näytöstä, tai Klankku hoitaa sen: silloin paneeli lukee Klankun hahmon kuten ennen). tunnus = asun julkinen
+  // tunnus (nyt.asu); ilman sitä viimeksi lavalle lähtenyt.
+  // { id (feikin huoneolio, kuten Klankun roomIndex; null = hahmo ei ole vielä huoneessa), asu, nimi, nro, yht, sija (finaalissa 1-5), tekija, sukupuoli,
+  //   figure (näytöllä nyt), oletus (ilman versiovalintaa), versiot: {ihminen, robo} }
+  asu: tunnus => {
+    const paikalla = nytPaikalla(); if (!paikalla.length) return null;
+    const lahteneet = paikalla.filter(p => p.t >= 0), viimeisin = lahteneet[lahteneet.length - 1];
+    const s = tunnus ? naytos.kavelijat.find(k => k.asu === tunnus) : viimeisin && viimeisin.k;
+    if (!s) return null;
+    const h = hahmot.get(s.avain);
+    return { id: h ? h.id : null, asu: s.asu, nimi: s.nimi, nro: s.nro, yht: s.yht, sija: s.sija, tekija: s.tekija || null,
       sukupuoli: s.sp, figure: valittu(s), oletus: s.figure.oletus, versiot: { ihminen: s.figure.ihminen, robo: s.figure.robo } };
   },
+  // Lavalla nyt näkyvien asujen tunnukset: lähtöhetkestä siihen, kun hahmo on verhon takana.
+  lavalla: () => nytPaikalla().filter(p => p.t >= 0 && (!p.k.jana.verho[3] || p.t < p.k.jana.verho[3][0])).map(p => p.k.asu),
   // Katsojan versiovalinta 'ihminen' | 'robo' (vain tällä ruudulla), muistissa asusta toiseen; muu arvo palauttaa oletuksen.
   nayta: v => { versio = v === 'ihminen' || v === 'robo' ? v : null; },
   pois,
   virhe: null,
 };
 
-poista();   // edellisen kopion hahmo ei saa jäädä huoneeseen
+for (const id of IDT) if (e.getRoomObject(HUONE, id, 100)) e.removeRoomObjectUser(HUONE, id);   // edellisen kopion hahmot eivät saa jäädä huoneeseen
 yhdista();
 raf = requestAnimationFrame(piirra);
 return pois;
