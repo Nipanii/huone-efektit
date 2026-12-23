@@ -127,9 +127,9 @@ const aseta = () => {
 
   if (a) {
     vasen = a.left;
-    const korkeus = H - a.top + VALI, lista = arvio.querySelector('[data-o="lista"]');
+    const korkeus = H - a.top + VALI, osio = ['lista', 'oma', 'ohje'].some(n => { const o = arvio.querySelector('[data-o="' + n + '"]'); return o && !o.hidden; });
     if (arvio.classList.contains('a-pieni')) { korkein = 0; ankkuri = korkeus; }
-    else if (lista && !lista.hidden) ankkuri = Math.max(korkein, korkeus);   // avattu top-lista nostaa nappia vain avaamisen ajan
+    else if (osio) ankkuri = Math.max(korkein, korkeus);   // avattu top-lista, oma asu tai ohje nostaa nappia vain avaamisen ajan
     else ankkuri = korkein = Math.max(korkein, korkeus);   // kommenttikenttä tulee ja menee joka asulla: nappi pysyy ylimmässä kohdassa
   }
   const pohja = ankkuri || ala;   // ohitettu asu piilottaa ikkunan hetkeksi: nappi pysyy paikallaan

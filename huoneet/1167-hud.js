@@ -35,7 +35,7 @@ const alaOtsikko = luo('div', null, 'margin:12px auto 0;padding:0 16px;max-width
 const menetys = luo('div', 'menetys', 'margin:8px auto 0;padding:0 16px;max-width:360px;font-size:15px', kuolema);
 // Minecraftin kuolinruutu: kuollut pysyy kuolleena, kunnes painaa Respawn (teko 'nouse'). Nappi näkyy, kun palvelin sallii nousun (oma.nousu).
 const respawn = luo('button', 'respawn', 'margin-top:18px;padding:8px 22px;pointer-events:auto;cursor:pointer;font:bold 15px monospace;color:#fff;background:#6f6f6f;border:2px solid #000', kuolema); respawn.textContent = 'Respawn';
-const taulu = luo('div', 'taulu', 'position:fixed;left:50%;top:26%;transform:translateX(-50%);pointer-events:none;white-space:pre;text-align:center;max-width:calc(100vw - 16px);overflow:hidden;padding:10px 20px;background:rgba(0,0,0,.75);color:#fff;font:bold 14px monospace;border-radius:8px', juuri);
+const taulu = luo('div', 'taulu', 'position:fixed;left:50%;top:26%;transform:translateX(-50%);pointer-events:none;white-space:pre;text-align:center;width:max-content;box-sizing:border-box;max-width:calc(100vw - 16px);overflow:hidden;padding:10px 20px;background:rgba(0,0,0,.75);color:#fff;font:bold 14px monospace;border-radius:8px', juuri);
 const ala = luo('div', 'ala', 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);width:' + LEVEYS + ';pointer-events:none', juuri);   // bottom 64 px = v4 tavararivi
 // Play-nappi liittymättömälle (teko 'liity', kp 23.12.2026): peliin siitä ruudusta, jossa pelaaja seisoo. Ulkonäkö kuten Respawn.
 //   Peilisivulla (huonechat) ei näy: tässä tiedostossa ei ole // @peili -merkintää.
@@ -54,9 +54,10 @@ silmaNappi.setAttribute('data-mc3d', 'silmat'); silmaNappi.title = 'Camera: thro
 silmaNappi.addEventListener('click', ev => { ev.stopPropagation(); if (silmaNappi.blur) silmaNappi.blur(); const n = window.mc3d && window.mc3d.nakyma; if (n) n.vaihdaSilmat(ev); paivitaKamera(); });
 const palkit = luo('div', 'palkit', 'width:100%', ala);
 const rivi = luo('div', 'elamarivi', 'display:flex;justify-content:space-between;margin-bottom:3px', palkit);
-// Ikkunan ollessa auki sydämet ja nälkä siirretään näytön yläreunaan ikkunan päälle.
-const YLA = 4;   // ylärivin etäisyys ikkunan yläreunasta
-const ylhaalla = luo('div', 'ylhaalla', 'position:fixed;left:50%;top:' + YLA + 'px;transform:translateX(-50%);width:' + LEVEYS + ';z-index:4;pointer-events:none', juuri);
+// Ikkunan (reppu, uuni) ollessa auki sydämet ja nälkä ovat ikkunan omana ylärivinä, joka pysyy paikallaan ikkunaa vieritettäessä. Näytön
+//   yläreunassa ne menisivät hotellin rahalaskurin, "Kupla nyt" -napin tai huonekortin päälle. width 0 + min-width: ei levennä ikkunaa.
+const ylhaalla = luo('div', 'ylhaalla', 'position:sticky;top:0;z-index:4;width:0;min-width:100%;height:21px;background:#c6c6c6;pointer-events:none', juuri);
+let ikkunassa = false;   // sydänrivi on avoimen ikkunan sisällä
 const puoli = 'display:flex;justify-content:space-between;width:49%';   // ulkonäköarvo
 const sydanRivi = luo('div', null, puoli, rivi);
 const nalkaRivi = luo('div', null, puoli + ';flex-direction:row-reverse', rivi);   // Minecraft: nälkäpalkki tyhjenee vasemmalta
@@ -65,7 +66,7 @@ const ikonit = (nimi, isa) => Array.from({ length: 10 }, () => {   // Health.wik
 });
 const sydamet = ikonit('sydan', sydanRivi), nalat = ikonit('nalka', nalkaRivi);
 const pikapalkki = luo('div', 'pikapalkki', 'position:relative;width:100%;aspect-ratio:9/1', palkit);
-for (const d of [valahdys, kuolema, taulu]) nayta(d, false);
+for (const d of [valahdys, kuolema, taulu, ylhaalla]) nayta(d, false);
 const hud = window.mc5hud = { alue: () => pikapalkki };
 
 // ---- kuvakkeet (tynkäkuvake, kunnes työn 4 arkki on ladattu)
@@ -93,15 +94,16 @@ const palkki = (lista, arvo, nimi) => {
   lista.forEach((c, i) => piirra(c, nimi + (v >= 2 * i + 2 ? '_full' : v === 2 * i + 1 ? '_half' : '_empty')));
 };
 
-// ---- paikka: hotellin alapalkin (DarkUI .hud-rail, .hud-social, chat-kenttä, huonekortti) päälle ei mennä. Vain kun suorakulmiot
-//   leikkaavat oletuspaikassa, palkki nousee esteen yläpuolelle. Päivittyy resize-tapahtumassa ja 250 ms 'kehys'-välein (chat ja palkit
-//   voivat ilmestyä ilman koon muutosta).
-const ESTEET = '.hud-rail:not(.is-rail):not(.is-hidden), .hud-social, .nitro-chat-input-shell, .hud-room-card:not(.is-hidden)';
+// ---- paikka: hotellin kiinteiden osien (DarkUI: alapalkki, chat-rivi, huonekortti, rahalaskuri, "Kupla nyt") päälle ei mennä. Vain kun
+//   suorakulmiot leikkaavat oletuspaikassa, palkki nousee esteen yläpuolelle. Piilossa olevan osan suorakulmio on tyhjä.
+//   Päivittyy resize-tapahtumassa ja 250 ms 'kehys'-välein (chat ja palkit voivat ilmestyä ilman koon muutosta).
+const ESTEET = '.hud-rail, .hud-social, .nitro-chat-input-shell, .hud-room-card, .nitro-purse-container, .hud-live-chip';
 const POHJA = 64, VALI = 4;   // 64 = v4 tavararivi (ylempänä), 4 = ulkonäköarvo: rako esteen yläpuolella
 let pohja = POHJA;
-// Pohja, jolla suorakulmio [vasen, oikea] x korkeus ei leikkaa esteitä, alkaen arvosta b.
-const vapaaPohja = (vasen, oikea, korkeus, b) => {
-  const H = window.innerHeight, esteet = [...document.querySelectorAll(ESTEET)].map(d => d.getBoundingClientRect()).filter(q => q.width > 0 && q.height > 0 && q.left < oikea && q.right > vasen);
+const esteetValilla = (vasen, oikea, omat = []) => [...document.querySelectorAll(ESTEET), ...omat].map(d => d.getBoundingClientRect()).filter(q => q.width > 0 && q.height > 0 && q.left < oikea && q.right > vasen);
+// Pohja, jolla suorakulmio [vasen, oikea] x korkeus ei leikkaa esteitä (hotellin osat ja annetut omat elementit), alkaen arvosta b.
+const vapaaPohja = (vasen, oikea, korkeus, b, omat) => {
+  const H = window.innerHeight, esteet = esteetValilla(vasen, oikea, omat);
   for (;;) {   // jokainen kierros nousee yhden esteen yli, joten kierroksia on enintään esteiden verran
     const osuvat = esteet.filter(q => q.top < H - b && q.bottom > H - b - korkeus);
     if (!osuvat.length) return b;
@@ -155,7 +157,54 @@ const paivitaKamera = () => {
   }
   const yla = k || kd ? sijoitaKamera() : 0;
   const u = mc5.ui() && mc5.ui().style;   // repun viestit ja napit nousevat esteiden ja kameranapin verran
-  if (u && u.setProperty) u.setProperty('--mc5-nousu', (pohja - POHJA + (oma().liittynyt ? yla : 0)) + 'px');
+  if (u && u.setProperty) u.setProperty('--mc5-nousu', (vihjeenPohja(pohja - POHJA + (oma().liittynyt ? yla : 0) + YLLA) - YLLA) + 'px');
+};
+// Repun vihje, viestit ja napit (1167-reppu.js .mc5r-ylla, bottom = YLLA + --mc5-nousu): pohja, jolla ne eivät ole hotellin osien eivätkä omien
+//   nappien päällä. Jos ylhäältä loppuu tila (puhelin vaakasuunnassa), rivit tiivistetään taso kerrallaan (data-tiivis, tyylit repussa).
+const YLLA = 132, TIIVIIN = 4;
+const vihjeenPohja = b => {
+  const d = document.querySelector('[data-mc5=ylla]');
+  if (!d) return b;
+  d.style.left = '';
+  if (ikkunassa) return b;   // ikkunan aikana ne ovat ikkunan sisällä
+  for (let taso = 0; taso <= TIIVIIN; taso++) {
+    if (d.getAttribute('data-tiivis') !== String(taso)) d.setAttribute('data-tiivis', String(taso));
+    const r = d.getBoundingClientRect(); if (!(r.height > 0)) return b;
+    const p = vapaaPohja(r.left, r.right, r.height, b, [kameraNappi, kolmeDNappi, silmaNappi]);
+    if (p + r.height <= window.innerHeight) return p;
+  }
+  // napit eivät mahdu keskelle edes tiiviinä: lähin vapaa paikka, myös sivusuunnassa
+  const r = d.getBoundingClientRect(), H = window.innerHeight;
+  const p = vapaaPaikka(r.width, r.height, r.left, H - b - r.height, esteetValilla(-Infinity, Infinity, [ala, kameraNappi, kolmeDNappi, silmaNappi]));
+  if (!p) return b;
+  d.style.left = (p[0] + r.width / 2) + 'px';
+  return H - p[1] - r.height;
+};
+// Lähin vapaa paikka [x, y] suorakulmiolle w x h kohdan (x0, y0) ympäriltä: ehdokkaat ovat kohta itse ja esteiden reunat. null = ei mahdu.
+const vapaaPaikka = (w, h, x0, y0, esteet) => {
+  const W = window.innerWidth, H = window.innerHeight, xs = [x0], ys = [y0]; let paras = null, matka = Infinity;
+  for (const q of esteet) { xs.push(q.left - w - VALI, q.right + VALI); ys.push(q.top - h - VALI, q.bottom + VALI); }
+  for (const x of xs) for (const y of ys) {
+    const m = Math.hypot(x - x0, y - y0);
+    if (m < matka && x >= 0 && y >= 0 && x + w <= W && y + h <= H && !esteet.some(q => q.left < x + w && q.right > x && q.top < y + h && q.bottom > y)) { paras = [x, y]; matka = m; }
+  }
+  return paras;
+};
+// Aamun tulostaulu: oletuspaikka 26 % ylhäältä keskellä. Jos siinä on hotellin osa tai pelin oma rivi, lähin vapaa paikka. Jos taulu ei mahdu
+//   mihinkään (puhelin vaakasuunnassa), sama teksti matalana rivinä; jos sekään ei mahdu, taulu on piilossa.
+let tauluTeksti = '';
+const sijoitaTaulu = () => {
+  if (taulu.style.display === 'none') return;
+  const esteet = esteetValilla(-Infinity, Infinity, [ala, kameraNappi, kolmeDNappi, silmaNappi, document.querySelector('[data-mc5=ylla]')].filter(Boolean));
+  for (const matala of [false, true]) {
+    const teksti = matala ? tauluTeksti.split('\n').join(' \u00b7 ') : tauluTeksti;
+    if (taulu.textContent !== teksti) taulu.textContent = teksti;
+    taulu.style.whiteSpace = matala ? 'normal' : 'pre'; taulu.style.padding = matala ? '4px 8px' : '10px 20px';
+    const r = taulu.getBoundingClientRect(); if (!(r.height > 0)) return;
+    const p = vapaaPaikka(r.width, r.height, (window.innerWidth - r.width) / 2, window.innerHeight * 0.26, esteet);
+    if (p) { taulu.style.left = (p[0] + r.width / 2) + 'px'; taulu.style.top = p[1] + 'px'; return; }
+  }
+  nayta(taulu, false);
 };
 const asemoi = () => {
   if (!oma().liittynyt) {   // Play-nappi väistää esteet oman kokonsa mukaan
@@ -165,7 +214,7 @@ const asemoi = () => {
   const b = vapaaPohja(r.left, r.right, r.height, POHJA);
   if (b !== pohja) { pohja = b; ala.style.bottom = b + 'px'; }
 };
-kuuntele('resize', () => { asemoi(); paivitaKamera(); });
+kuuntele('resize', () => { asemoi(); paivitaKamera(); sijoitaTaulu(); });
 
 // ---- tila
 const oma = () => mc5.oma() || {};
@@ -220,10 +269,11 @@ const paivita = () => {
   nayta(taulu, mukana && !!t);
   if (t) {
     const teksti = 'MORNING\nNights survived: ' + t.n + '\n' + (t.kaadot.length ? t.kaadot.map(([, nimi, n]) => nimi + ': ' + n).join('\n') : 'No zombies killed');   // v4 taulunTeksti
-    if (taulu.textContent !== teksti) taulu.textContent = teksti;
+    tauluTeksti = teksti;
   }
   asemoi();
   paivitaKamera();
+  sijoitaTaulu();
 };
 
 // ---- asennot: kuollut makaa omassa näkymässä kaikilla (v4 kuolemaTick)
@@ -350,20 +400,13 @@ tarjoaja('mc5-elain', 40, ev => {
   return kaukana ? mc5.liianKaukana(kaukana, 'lyonti') : null;
 });
 
-// Kapeassa ikkunassa ylärivi jäisi hotellin rahalaskurin alle: silloin se siirtyy laskurin alapuolelle, muuten paikka on YLA.
-//   --mc5-ylapohja = sydänrivin alareuna: repun vihjeet ja viestit tulevat ikkunan aikana sen alle (1167-reppu.js .mc5r-ylla).
-const vaistaRaha = () => {
-  ylhaalla.style.top = YLA + 'px';
-  const ylos = rivi.parentNode === ylhaalla, laskuri = document.querySelector('.nitro-purse-container');
-  if (ylos && laskuri) {
-    const a = laskuri.getBoundingClientRect(), b = rivi.getBoundingClientRect();
-    if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top) ylhaalla.style.top = (a.bottom + YLA) + 'px';
-  }
-  const u = mc5.ui() && mc5.ui().style;
-  if (u && u.setProperty) u.setProperty('--mc5-ylapohja', (ylos ? rivi.getBoundingClientRect().bottom : 0) + 'px');
-};
-siivoukset.push(mc5.on('ikkuna', auki => { if (auki) ylhaalla.appendChild(rivi); else palkit.insertBefore(rivi, pikapalkki); vaistaRaha(); }));
-kuuntele('resize', () => requestAnimationFrame(vaistaRaha));   // hotelli asettelee laskurin uudestaan vasta resizen jälkeen
+// Ikkuna auki (arvo = ikkunan elementti): sydänrivi sen ylimmäksi riviksi; kiinni: takaisin pikapalkin päälle.
+siivoukset.push(mc5.on('ikkuna', w => {
+  ikkunassa = !!(w && w.insertBefore); nayta(ylhaalla, ikkunassa);
+  if (ikkunassa) { ylhaalla.appendChild(rivi); w.insertBefore(ylhaalla, w.firstChild); }
+  else { palkit.insertBefore(rivi, pikapalkki); juuri.appendChild(ylhaalla); }
+}));
+siivoukset.push(() => ylhaalla.remove());   // ikkuna on repun elementti ja jää, jos vain tämä tiedosto vaihtuu
 for (const n of ['oma', 'tila', 'muutos', 'kamera', '3d']) siivoukset.push(mc5.on(n, paivita));
 siivoukset.push(mc5.on('tapahtuma', tapahtuma));
 siivoukset.push(mc5.on('kehys', () => { asennot(); paivita(); }));

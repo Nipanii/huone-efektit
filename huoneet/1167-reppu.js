@@ -98,9 +98,14 @@ tyyli.textContent = `
 .mc5r-nuoli div{height:100%;background:#fff}
 .mc5r-uuni .mc5r-tulos{width:calc(var(--s) * 1.4);height:calc(var(--s) * 1.4)}
 .mc5r-ylla{position:fixed;left:50%;bottom:calc(132px + var(--mc5-nousu,0px));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 16px);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
-.mc5r-ylla[data-ylos="1"]{bottom:auto;top:calc(8px + var(--mc5-ylapohja,0px))}
+/* data-tiivis (1167-hud.js): 1 = rivit vierekkäin, 2 = lisäksi vihje pois, 3 = tavaran nimi pois, 4 = viesti pois; napit jäävät aina */
+.mc5r-ylla:is([data-tiivis="1"],[data-tiivis="2"],[data-tiivis="3"],[data-tiivis="4"]){flex-flow:row wrap;justify-content:center}
+.mc5r-ylla:is([data-tiivis="2"],[data-tiivis="3"],[data-tiivis="4"])>.mc5r-vihje,.mc5r-ylla:is([data-tiivis="3"],[data-tiivis="4"])>.mc5r-nimi,.mc5r-ylla[data-tiivis="4"]>.mc5r-viesti{display:none!important}
+.mc5r-ikkuna>.mc5r-ylla{position:sticky;left:auto;bottom:auto;top:21px;transform:none;width:0;min-width:100%;z-index:4}
 .mc5r-vihje{max-width:calc(100vw - 16px);box-sizing:border-box;padding:4px 10px;background:rgba(0,0,0,.6);color:#fff;font:bold 12px monospace;border-radius:4px;text-align:center}
 .mc5r-viesti{padding:6px 12px;background:rgba(0,0,0,.78);color:#ff8a8a;font:bold 14px monospace;border-radius:4px;text-align:center}
+.mc5r-ikkuna>.mc5r-ylla>.mc5r-vihje{max-width:100%;margin-bottom:4px;background:#4f4f4f}
+.mc5r-ikkuna>.mc5r-ylla>.mc5r-viesti{position:absolute;left:0;right:0;top:0;background:#222}
 .mc5r-nimi{color:#fff;font:bold 14px monospace;text-shadow:2px 2px 0 #000}
 .mc5r .mc5r-syo{position:relative;overflow:hidden;min-width:120px}
 .mc5r-syo span{position:relative;z-index:1;pointer-events:none}
@@ -169,9 +174,11 @@ const ikkunaPohja = (nimi, otsikko) => {
   luo('span', null, null, o).textContent = otsikko;
   const x = luo('button', 'sulje', 'mc5r-x', o); x.textContent = 'X'; x.setAttribute('aria-label', 'Close');
   x.addEventListener('click', () => sulje());
+  w.otsake = o;
   nayta(w, false);
   return w;
 };
+const avoinIkkuna = () => (avoin === 'reppu' ? reppu : avoin === 'uuni' ? uuniIkkuna : null);
 let avoin = null;         // null | 'reppu' | 'uuni'
 let valittuPaikka = null; // repussa valittu paikka (odottaa toista klikkausta)
 let osoitettu = null;     // osoittimen alla olevan tavaran nimi
@@ -271,15 +278,15 @@ const mittarit = () => {
 
 // ---- ikkunoiden avaus ja sulku
 const sulje = () => { if (avoin) mc5.emit('ikkuna', false); siirretty = null; avoin = null; valittuPaikka = null; osoitettu = null; uuniKohde = null; lopetaRaahaus(); nayta(reppu, false); nayta(uuniIkkuna, false); paivita(); };
-const avaaReppu = () => { if (!mukana()) return; tehty('reppu'); sulje(); avoin = 'reppu'; nayta(reppu, true); mc5.emit('ikkuna', true); paivita(); };
+const avaaReppu = () => { if (!mukana()) return; tehty('reppu'); sulje(); avoin = 'reppu'; nayta(reppu, true); mc5.emit('ikkuna', reppu); paivita(); };
 const avaaUuni = kohde => {
   if (!mukana()) return;
-  sulje(); avoin = 'uuni'; uuniKohde = kohde; liekkiLoppu = null; nayta(uuniIkkuna, true); mc5.emit('ikkuna', true);
+  sulje(); avoin = 'uuni'; uuniKohde = kohde; liekkiLoppu = null; nayta(uuniIkkuna, true); mc5.emit('ikkuna', uuniIkkuna);
   laheta({ laji: 'uuni', kohde }); paivita(); animoi();
 };
 reppunappi.addEventListener('click', () => (avoin ? sulje() : avaaReppu()));
 // HUD voi käynnistyä uudelleen (tai vasta tämän jälkeen): pikapalkki seuraa sen aluetta
-siivoukset.push(mc5.on('hud', h => (h ? h.alue() : juuri).appendChild(rivi)));
+siivoukset.push(mc5.on('hud', h => { (h ? h.alue() : juuri).appendChild(rivi); if (h && avoin) mc5.emit('ikkuna', avoinIkkuna()); }));
 
 // ---- repun klikkaus ja raahaus (pointer-tapahtumat: hiiri ja kosketus samalla koodilla)
 let raahaus = null;   // { el, tieto, id, haamu }
@@ -344,6 +351,7 @@ kuuntele('pointercancel', () => lopetaRaahaus());
 
 // ---- viestit, kädessä olevan nimi, syönti ja onki (pikapalkin yläpuolella)
 const ylla = luo('div', 'ylla', 'mc5r-ylla', juuri);
+let yllanKoti = juuri;
 // Aloitusohje Minecraftin tapaan (minecraft.wiki "Tutorial hints"): yksi vihje kerrallaan, poistuu kun teko on tehty kerran; muistetaan selaimessa.
 const VIHJEET = [   // [teko, hiiri ja näppäimistö, kosketus]
   ['louhi', 'Left click: hit \u00b7 Hold left click on a block: mine it', 'Tap: hit \u00b7 Press and hold a block: mine it'],
@@ -417,7 +425,9 @@ const paivita = () => {
     nimiAvain = avain; peru(nimiAjastin); kirjoita(nimiD, t ? nimeksi(t) : ''); nayta(nimiD, !!t);
     if (t) nimiAjastin = myohemmin(() => nayta(nimiD, false), NIMI_MS);
   }
-  aseta(ylla, 'data-ylos', avoin ? '1' : '');
+  // ikkunan aikana vihje ja viestit ovat ikkunan sisällä otsikon yläpuolella: näytön yläreunassa ne menisivät hotellin osien päälle
+  const koti = avoinIkkuna() || juuri;
+  if (yllanKoti !== koti) { yllanKoti = koti; aseta(ylla, 'data-tiivis', '0'); koti.insertBefore(ylla, koti.otsake || null); }
   if (avoin) nayta(nimiD, false);   // ikkunassa nimi näkyy ruudukon otsikossa
   const kasi = kadessa(), ruoka = !!(kasi && S.RUUAT[kasi]);
   nayta(syoNappi, !avoin && (!!o.syonti || (ruoka && o.nalka < NALKA_TAYSI)));
@@ -681,6 +691,7 @@ const pois = () => {
   for (const a of ajastimet) clearTimeout(a);
   ajastimet.clear();
   if (rafId !== null) cancelAnimationFrame(rafId);
+  if (avoin) mc5.emit('ikkuna', false);   // HUDin sydänrivi pois ikkunasta ennen kuin ikkuna poistuu
   for (const f of siivoukset.splice(0).reverse()) { try { f(); } catch (x) {} }
   rivi.removeEventListener('wheel', rulla, { passive: false });
   rivi.remove(); juuri.remove();
