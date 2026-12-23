@@ -2,7 +2,8 @@
 // Huone 1167: rakennusten katot skriptillä (kp 23.12.2026). Hahmo kävelee aina ruudun ylimmän palikan päällä, joten umpinaisen katon
 //   alle ei pääse. Oikeat kattopalikat poistetaan huoneesta ja samat palikat piirretään tässä jokaisen omaan näkymään: palvelin ei
 //   tiedä niistä, joten sisälle pääsee. Skriptin palikat ovat vain clientissä (negatiivinen id, furniture_client_only): klikkaus
-//   menee läpi, niistä ei lähde mitään palvelimelle, eivätkä ne ole kävelykartassa, pelin kartassa (1167-ydin.js ohittaa id < 0) tai louhittavissa.
+//   menee läpi, eivätkä ne ole kävelykartassa tai louhittavissa. Pelin karttaan ne lisää 1167-ydin.js (katot1167.kartta), jotta hirviöt, valo ja
+//   nuolet toimivat kuin katto olisi oikea. Rakennuksen suorakaide ja lattia ovat myös 1167-ydin.js:n PAIKAT.talot-listassa: muuta molemmat.
 // Palikka näytetään vain, jos samassa kohdassa ei ole oikeaa samanlaista palikkaa (oikean poistuessa se vaihtuu samassa ruudussa).
 // Kun OMA hahmo on sisällä tai ovella, katto ja kameran puoleiset seinät katoavat omasta näkymästä (2D ja 3D-kierto). Eyesissa katto näkyy.
 // Piilotus: renderer.removeObject (RoomRenderer.ts), palautus addObject; olio jää huoneeseen. 1167-kevennys.js, 1167-taivas.js ja
@@ -10,7 +11,7 @@
 //   katot1167.koeSisalla('lumimokki') (näkymä kuin olisi sisällä).
 
 const HUONE = 1167;
-const VILLA = 5643, LASI = 5612, LANKKU = 425627724, KIVI = 5657;
+const VILLA = 5643, LASI = 5612, LANKKU = 425627724, KIVI = 5657, PUNAVILLA = 5648, MARMORI = 5594, HIEKKAPUU = 5609;
 
 // Lumimökki: harja x 36 (z 15), lappeet x 32+n ja 40-n korkeudella 11+n, päädystä päätyyn y 49..56.
 const lumimokki = () => {
@@ -20,10 +21,36 @@ const lumimokki = () => {
   for (let z = 13; z <= 16; z++) lisaa(38, 51, z, KIVI);   // piippu (z 13 korvaa lappeen palikan)
   return [...p.values()];
 };
+// palikoiden keräys: p(x, y, z, typeId, suunta, jaa); jaa = takapääty, joka pysyy näkyvissä myös sisältä
+const keraa = tee => {
+  const p = new Map();
+  tee((x, y, z, typeId, suunta = 0, jaa = false) => p.set(x + ',' + y + ',' + z, Object.assign({ x, y, z, typeId, suunta }, jaa ? { jaa } : {})));
+  return [...p.values()];
+};
+// Kylätalo (punakatto): täsmälleen huoneen nykyinen katto (harja y 23, z 14) ja oven yläpuoli (57,25,11).
+const kylatalo = () => keraa(p => {
+  for (const [y, z] of [[20, 11], [21, 12], [22, 13], [23, 14], [24, 13], [25, 12], [26, 11]]) for (let x = 53; x <= 60; x++) p(x, y, z, PUNAVILLA);
+  p(57, 25, 11, MARMORI);
+});
+// Sauna: harjakatto takapalkin (y 18, z 12, oikea) ja etuseinän väliin; päädyt puuta.
+const sauna = () => keraa(p => {
+  for (const [y, z] of [[19, 13], [20, 14], [21, 14], [22, 13], [23, 12]]) for (let x = y === 23 ? 8 : 7; x <= 14; x++) p(x, y, z, HIEKKAPUU);
+  for (const y of [19, 20, 21, 22]) p(14, y, 12, LANKKU, 90);
+  for (const y of [20, 21]) { p(14, y, 13, LANKKU, 90); p(7, y, 13, LANKKU, 90, true); }
+});
+// Keskimökki: harjakatto takapalkin (y 19, z 13, oikea) ja etuseinän väliin; päädyt puuta.
+const mokki = () => keraa(p => {
+  for (const [y, z] of [[20, 14], [21, 15], [22, 14], [23, 13]]) for (let x = y === 23 ? 34 : 33; x <= 39; x++) p(x, y, z, HIEKKAPUU);
+  for (const y of [20, 21, 22]) p(39, y, 13, LANKKU, 90);
+  p(39, 21, 14, LANKKU, 90); p(33, 21, 14, LANKKU, 90, true);
+});
 // Rakennukset ovat dataa: palikat (skripti piirtää), sisa (ruudut [x0, y0, x1, y1] ja hahmon korkeus [alin, ylin]) sekä seinat,
 //   jotka katoavat katon mukana (alueet [x0, y0, x1, y1], korkeudesta zAlin ylöspäin).
 const RAKENNUKSET = [
   { nimi: 'lumimokki', palikat: lumimokki(), sisa: { ruudut: [[34, 51, 38, 54], [36, 55, 36, 55]], z: [7.5, 10] }, seinat: { alueet: [[39, 50, 39, 55], [33, 55, 39, 55]], zAlin: 9 } },
+  { nimi: 'kylatalo', palikat: kylatalo(), sisa: { ruudut: [[55, 22, 58, 24], [57, 25, 57, 25]], z: [7.5, 10] }, seinat: { alueet: [[59, 21, 59, 25], [54, 25, 59, 25]], zAlin: 9 } },
+  { nimi: 'sauna', palikat: sauna(), sisa: { ruudut: [[8, 19, 13, 22], [14, 21, 14, 21]], z: [8.5, 11] }, seinat: { alueet: [[14, 18, 14, 23], [7, 23, 14, 23]], zAlin: 10 } },
+  { nimi: 'mokki', palikat: mokki(), sisa: { ruudut: [[34, 20, 38, 22], [36, 23, 36, 23]], z: [8.5, 11] }, seinat: { alueet: [[39, 19, 39, 23], [33, 23, 39, 23]], zAlin: 10 } },
 ];
 
 const e = window.NitroDevTools && window.NitroDevTools.roomEngine;
@@ -102,7 +129,7 @@ const laske = lista => {
   for (const o of seinat) haluttu.add(o);
   for (const m of omat) {
     const samat = (oikeat.get(m.k) || []).filter(o => Number(o.model && o.model.getValue('furniture_type_id')) === m.typeId);
-    const piiloon = sisalla === m.r;
+    const piiloon = sisalla === m.r && !m.jaa;
     if (m.olio) {
       if (samat.length && !koe) { haluttu.add(m.olio); m.varjo = true; } else { m.varjo = false; if (piiloon) haluttu.add(m.olio); }
     }
@@ -157,13 +184,15 @@ function pois() {
 }
 const api = window.katot1167 = {
   pois,
+  // 1167-ydin.js: katon palikat pelin karttaan (hirviöt, valo, nuolet ja nukkuminen kuin katto olisi paikallaan)
+  kartta: omat.map(m => ({ x: m.x, y: m.y, z: m.z, lasi: m.typeId === LASI })),
   rakennukset: RAKENNUKSET,
   versio: () => versio,
   piilossa: o => haluttu.has(o),   // 1167-kevennys.js: ei palauta eikä laske peittäjäksi
   // 1167-3d-nakyma.js: jätetäänkö olio pois 3D:stä. silmat = Eyes-tila, jossa katto ja seinät näkyvät.
   pois3d: (o, silmat) => {
     const m = o.id < 0 ? omat.find(q => q.olio === o) : null;
-    if (m) return m.varjo || (!silmat && sisalla === m.r);
+    if (m) return m.varjo || (!silmat && sisalla === m.r && !m.jaa);
     return haluttu.has(o) && (koe || !silmat);
   },
   koe: v => { koe = !!v; return koe; },

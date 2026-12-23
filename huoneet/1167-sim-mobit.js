@@ -30,6 +30,11 @@
       // Vauvazombi: Zombie.wiki rivi 16 (korkeus 0,98, leveys 0,49), 17 (speed 0,345), 39 ja 75 (5 % zombeista). Ei omaa painoa: arvotaan zombin tilalle.
       vauvazombi: { hp: 20, speed: 0.345, korkeus: 1, korkeusP: 0.98, leveys: 0.49, paino: 0, seuraa: 35, vahinko: 3, pudotus: [['rotten_flesh', 0, 2]] },
     },
+    // Metsän hämähäkit (kp 23.12. 01:46 "hämähäkit ei liiku ollenkaan"; 22.12. "add some spiders to the woods"): oikeat mobit, koti
+    //   entisten koristekalusteiden ruuduissa [x, y, z] (huonekopio nitro/data/huoneet/1167-kopio.json). Vaeltavat kotinsa lähellä
+    //   (vaellus.vaaka/pysty), myös päivällä ja ilman liittyneitä, kun huoneesta on yhteys. Eivät häviä; tapettu palaa aamulla.
+    //   Eivät vie paikkaa ylarajasta, elleivät jahtaa pelaajaa.
+    kotihamahakit: [[57, 49, 1], [15, 8, 9], [12, 14, 10], [9, 10, 10], [32, 12, 7], [50, 8, 8]],
     vauva: 0.05,         // Zombie.wiki rivit 39 ja 75
     // Vaeltelu: Mob.wiki rivi 32 (vaeltelevat, jos pelaaja on 32 palikan sisällä). Luvut, joita Wikissä ei ole: Mojang 1.21.1 -pelijar + viralliset mappingit:
     //   RandomStrollGoal interval 120 tikkiä, kohde +-10 vaakaan ja +-7 pystyyn; RandomPos 10 arvontaa; Monster.getWalkTargetValue suosii pimeää.
@@ -134,6 +139,7 @@
     const mobit = new Map();      // id -> mobi (muisti; suunnitelma P6)
     const nuolet = [];
     const elaimet = new Map();    // kalusteId -> { hp, kuollut }  (levylle)
+    const kuolleetKodit = new Set();   // tapettujen kotihämähäkkien kodit aamuun asti (levylle tallenteeseen id:nä -1 - koti)
     let seuraavaId = 1;
 
     const M = () => ctx.maailma;
@@ -196,6 +202,7 @@
     const kuole = (m, tappaja) => {
       const p = paikka(m);
       m.x = m.tx = p.x; m.y = m.ty = p.y; m.z = m.tz = p.z;
+      if (m.koti !== undefined) { kuolleetKodit.add(m.koti); ctx.merkitse(); }
       m.hp = 0; m.kuoli = ctx.nyt; m.tila = 'kuolee'; m.alku = ctx.nyt; m.kesto = A.ruumisMs;
       ctx.tapahtuma({ e: 'kuoli', id: m.id, laji: m.laji, tappaja: tappaja == null ? null : tappaja });
       if (tappaja != null) {
@@ -350,7 +357,7 @@
       if (!liittynytPaikalla()) return;
       const pelaajat = huoneessa(), W = M();
       for (const c of chunkit()) {
-        let n = elossa().length; if (n >= A.ylaraja) return;
+        let n = elossa().filter(m => m.koti === undefined || m.kohde !== null).length; if (n >= A.ylaraja) return;
         let x = c.x + rndInt(16), y = c.y + rndInt(16);
         if (x >= W.W || y >= W.H) continue;
         const ylin = W.pinta(x, y); if (ylin === null || ylin === undefined) continue;
@@ -362,6 +369,33 @@
           if (sopii(yksilo, { x, y, z }, k, pelaajat)) { luo(yksilo, { x, y, z }); n++; }
         }
       }
+    };
+
+    // ---- kotihämähäkit ----
+    const kotiRuutu = i => ({ x: A.kotihamahakit[i][0], y: A.kotihamahakit[i][1], z: A.kotihamahakit[i][2] });
+    // Kodin ruutu; jos siinä ei voi seistä (15,8: kaluste oli veden päällä), lähin pelialueen ruutu (korkeudeltaan lähin).
+    const kotiPaikka = i => {
+      const q = kotiRuutu(i), W = M(), h = A.lajit.hamahakki.korkeus;
+      if (W.seisoo(q.x, q.y, q.z, h)) return q;
+      for (let r = 1; r < Math.max(W.W, W.H); r++) {
+        let paras = null;
+        for (let x = q.x - r; x <= q.x + r; x++) for (let y = q.y - r; y <= q.y + r; y++) {
+          if (Math.max(Math.abs(x - q.x), Math.abs(y - q.y)) !== r || x < 0 || y < 0 || x >= W.W || y >= W.H) continue;
+          for (let z = 0; z < W.Z; z++) if ((!paras || Math.abs(z - q.z) < Math.abs(paras.z - q.z)) && W.seisoo(x, y, z, h) && W.pelialue(x, y, z)) paras = { x, y, z };
+        }
+        if (paras) return paras;
+      }
+      return null;
+    };
+    // Vain huoneen kartalla (kaikki kodit sen sisällä) ja kun joku on yhteydessä huoneesta.
+    const kotihamahakit = () => {
+      if (!A.kotihamahakit.every(([x, y]) => x < M().W && y < M().H) || ![...ctx.pelaajat.values()].some(p => p.yhteys)) return;
+      const elavat = new Set([...mobit.values()].map(m => m.koti));
+      A.kotihamahakit.forEach((q, i) => {
+        if (kuolleetKodit.has(i) || elavat.has(i)) return;
+        const p = kotiPaikka(i);
+        if (p && !varattu(null, 'hamahakki', p)) luo('hamahakki', p).koti = i;
+      });
     };
 
     // ---- häviäminen ----
@@ -416,9 +450,10 @@
     // ---- vaeltelu (Mob.wiki rivi 32) ----
     const arvoKohde = (m, k) => {
       const V = A.vaellus, asetus = liikeAsetus(m), W = M(); let paras = null, pimein = Infinity;
+      const k0 = m.koti === undefined ? m : kotiRuutu(m.koti);   // kotihämähäkki arpoo kohteensa kotinsa ympäriltä
       for (let i = 0; i < V.arvontoja; i++) {
-        const x = m.x + rndInt(2 * V.vaaka + 1) - V.vaaka, y = m.y + rndInt(2 * V.vaaka + 1) - V.vaaka;
-        let z = m.z + rndInt(2 * V.pysty + 1) - V.pysty;
+        const x = k0.x + rndInt(2 * V.vaaka + 1) - V.vaaka, y = k0.y + rndInt(2 * V.vaaka + 1) - V.vaaka;
+        let z = k0.z + rndInt(2 * V.pysty + 1) - V.pysty;
         if (x < 0 || y < 0 || x >= W.W || y >= W.H || z < 0) continue;
         while (W.aine(x, y, z) === 1) z++;   // palikan sisällä: noustaan sen päälle
         if ((x === m.x && y === m.y && z === m.z) || !W.seisoo(x, y, z, asetus.korkeus) || !W.pelialue(x, y, z)) continue;
@@ -430,8 +465,14 @@
     const vaella = (m, pelaajat, k) => {
       const V = A.vaellus, a = { x: m.x, y: m.y, z: m.z };
       if (m.polku && m.polku.maailma !== M()) m.polku = null;
+      // takaa-ajon jälkeen kauas jäänyt kotihämähäkki palaa kotiaan kohti (arvontasäteen ulkopuolelta)
+      if (m.koti !== undefined && [...ctx.pelaajat.values()].some(p => p.yhteys)) {
+        const q = kotiRuutu(m.koti);
+        if (Math.max(Math.abs(q.x - a.x), Math.abs(q.y - a.y)) > V.vaaka) { m.polku = null; return liiku(m, q); }
+      }
       if (!m.polku) {
-        if (!pelaajat.some(q => etaisyys(q, a) <= V.pelaajaSade) || ctx.rnd() >= 1 / V.valiTikkeja) return false;
+        const katsoja = m.koti === undefined ? pelaajat.some(q => etaisyys(q, a) <= V.pelaajaSade) : [...ctx.pelaajat.values()].some(p => p.yhteys);
+        if (!katsoja || ctx.rnd() >= 1 / V.valiTikkeja) return false;
         const kohde = arvoKohde(m, k), reitti = kohde && M().reitti(a, kohde, liikeAsetus(m));
         if (!reitti) return false;
         m.polku = { maailma: M(), ruudut: reitti.slice(1) };
@@ -489,8 +530,12 @@
     // ---- tekoäly ----
     const valitseKohde = (m, lista, k) => {
       const L = A.lajit[m.laji], p = { x: m.x, y: m.y, z: m.z };
-      if (m.laji === 'hamahakki' && m.provosoitu === null) {   // neutraali valossa > 11
-        const v = valo(p, k); if (Math.max(v.lohko, v.sisainen) > A.neutraaliValo) return null;
+      if (m.laji === 'hamahakki' && (m.provosoitu === null || m.koti !== undefined)) {   // neutraali valossa > 11
+        const v = valo(p, k);
+        if (Math.max(v.lohko, v.sisainen) > A.neutraaliValo) {
+          if (m.provosoitu === null) return null;
+          lista = lista.filter(t => t.id === m.provosoitu);   // kotihämähäkki valossa: vain lyöjän kimppuun
+        }
       }
       const vanha = lista.find(t => t.id === m.kohde);
       if (vanha && etaisyys(p, vanha) <= L.seuraa) return vanha;
@@ -578,7 +623,7 @@
       for (const m of [...mobit.values()]) {
         if (!mobit.has(m.id)) continue;
         if (m.kuoli !== null) { if (nyt - m.kuoli >= A.ruumisMs) { mobit.delete(m.id); ctx.merkitse(); } continue; }
-        if (haviaako(m, pelaajat, k)) { mobit.delete(m.id); ctx.merkitse(); continue; }
+        if (m.koti === undefined && haviaako(m, pelaajat, k)) { mobit.delete(m.id); ctx.merkitse(); continue; }
         const tulessa = pala(m, t, k);
         if (m.kuoli !== null) continue;
         let tila = 'nousee';
@@ -589,6 +634,7 @@
         m.tila = tila;
       }
       synnyta(k);
+      kotihamahakit();
     };
 
     // Aamu: auringolle alttiit syttyvät heti (v4: zombit palavat aamulla), eläimet palaavat.
@@ -598,7 +644,7 @@
         for (const m of elossa()) if (palavaLaji(m) && auringossa(m, k)) m.palaa = true;
         for (const [kalusteId, q] of elaimet) if (q.kuollut) { M().piilota(kalusteId, false); ctx.tapahtuma({ e: 'elain', kaluste: kalusteId, piiloon: false }); }
       }
-      elaimet.clear(); ctx.merkitse();
+      elaimet.clear(); kuolleetKodit.clear(); ctx.merkitse();
     };
 
     return {
@@ -606,7 +652,7 @@
         vahinko, nuoli, elain,
         // Pelaaja nousi kuolleista samassa paikassa (hahmoa ei voi siirtää): Minecraftissa hän syntyisi muualla, eikä 24 palikan sisällä
         //   olisi hirviöitä (Mob_spawning rivi 743). Häntä jahtaavat pois siltä säteeltä, kauempana olevat unohtavat hänet (orkku 22.12.).
-        irrota: (id, p) => { for (const m of elossa()) if (m.kohde === id) { if (p && etaisyys(paikka(m), p) <= A.syntyEtaisyys) mobit.delete(m.id); else m.kohde = null; } ctx.merkitse(); },
+        irrota: (id, p) => { for (const m of elossa()) if (m.kohde === id) { if (p && etaisyys(paikka(m), p) <= A.syntyEtaisyys) mobit.delete(m.id); else m.kohde = null; if (m.provosoitu === id && m.koti !== undefined) m.provosoitu = null; } ctx.merkitse(); },
         lahella: (p, sade) => elossa().map(m => Object.assign({ id: m.id, laji: m.laji, hp: m.hp }, paikka(m))).filter(m => etaisyys(m, p) <= sade),
         kaikki: () => elossa().map(m => Object.assign({ id: m.id, laji: m.laji, hp: m.hp }, paikka(m))),
       },
@@ -617,9 +663,10 @@
         mobit: [...mobit.values()].map(m => [m.id, m.laji, m.x, m.y, m.z, m.tx, m.ty, m.tz, m.alku, m.kesto, m.tila, m.suunta, m.hp]),
         piilotetutElaimet: [...elaimet].filter(([, q]) => q.kuollut).map(([id]) => id),
       }),
-      tallenne: () => [...elaimet].map(([id, q]) => [id, q.hp, q.kuollut ? 1 : 0]),
+      tallenne: () => [...elaimet].map(([id, q]) => [id, q.hp, q.kuollut ? 1 : 0]).concat([...kuolleetKodit].map(i => [-1 - i, 0, 1])),
       palauta: (c, data) => {
         for (const [id, hp, kuollut] of data || []) {
+          if (id < 0) { kuolleetKodit.add(-1 - id); continue; }
           elaimet.set(id, { hp, kuollut: !!kuollut, immuuniAsti: 0, viimeVahinko: 0 });
           if (kuollut && M()) M().piilota(id, true);
         }

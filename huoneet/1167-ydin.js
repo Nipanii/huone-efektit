@@ -125,6 +125,8 @@ function* karttaVaiheet() {
   let Z = 1;
   for (let y = 0; y < H; y++) { for (let x = 0; x < W; x++) if (wg.isRoomTile(x, y)) { const h = Math.floor(wg.getHeight(x, y) + 0.01); lattia[y * W + x] = h > 0 ? h : 0; if (h > Z) Z = h; } yield; }
   for (const k of ka) if (k.z + k.sz > Z) Z = k.z + k.sz;
+  const katto = (window.katot1167 && window.katot1167.kartta) || [];   // 1167-katot.js: vain omassa näkymässä piirretyt katot
+  for (const q of katto) if (q.z + 1 > Z) Z = q.z + 1;
   Z += 2;
   const N = W * H * Z, aine = new Uint8Array(N), idx = (x, y, z) => x + W * (y + H * z), pilvet = new Set(), lahteet = [], paikat = {};
   for (let y = 0; y < H; y++) { for (let x = 0; x < W; x++) for (let z = 0; z < lattia[y * W + x]; z++) aine[idx(x, y, z)] = 1; yield; }
@@ -152,6 +154,13 @@ function* karttaVaiheet() {
       if (n % W === 0) yield;
     }
     for (const i of pilvet) if (!nahty[i]) aine[i] = 0;
+  }
+  // skriptin katot: kartassa kuin oikeat palikat (kiinteä, lasi näköesteenä), vaikka huoneessa niitä ei ole; kartta on sama ennen ja
+  //   jälkeen oikean katon poiminnan, ja palvelin saa sen valmiina (palvelimen koodi ei muutu)
+  for (const q of katto) {
+    if (q.x >= W || q.y >= H) continue;
+    if (q.lasi) { const l = paikat.lasi || (paikat.lasi = []); if (!l.some(p => p.x === q.x && p.y === q.y && p.z === q.z)) l.push({ x: q.x, y: q.y, z: q.z, sx: 1, sy: 1 }); }
+    else { const i = idx(q.x, q.y, q.z); if (aine[i] === 0 || aine[i] === 3) aine[i] = 1; }
   }
   // varjokatot: aine 3 maanpinnan alimpaan ilmakerrokseen (z = maanpinta - 1) katto-alueilla, jos ruutu on ilmaa
   const zk = Number(PAIKAT.maanpinta) - 1;
@@ -201,7 +210,7 @@ function* tunnisteVaiheet() {
     if (L) { n++; h = (h + Math.imul((o.id * 31 + Math.round(L.x) * 4099 + Math.round(L.y) * 65537 + Math.round(L.z * 100) * 257) | 0, 0x9E3779B1)) | 0; }   // summa: järjestys ei vaikuta
     yield;
   }
-  return n + ':' + h;
+  return n + ':' + h + ':' + ((window.katot1167 && window.katot1167.kartta.length) || 0);   // katot latautuvat ytimen jälkeen
 }
 // Jokainen (oma, palvelimen) tiivistepari lähetetään kerran: kaksi clientiä, joiden näkymä eroaa pysyvästi, eivät jää lähettämään karttaa edestakaisin.
 //   Uusi yhteys aloittaa alusta (palvelin on voinut käynnistyä ilman karttaa).
