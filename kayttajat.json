@@ -128,6 +128,18 @@
           "globaali": "__kuplaChatKaantaja"
         }
       ]
+    },
+    {
+      "nimi": "3d-nappi",
+      "kayttajat": [
+        282
+      ],
+      "skriptit": [
+        {
+          "polku": "kayttajat/kp/3d-nappi.user.js",
+          "globaali": "kupla3d"
+        }
+      ]
     }
   ]
 }
