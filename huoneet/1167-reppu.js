@@ -98,7 +98,7 @@ tyyli.textContent = `
 .mc5r-nuoli div{height:100%;background:#fff}
 .mc5r-uuni .mc5r-tulos{width:calc(var(--s) * 1.4);height:calc(var(--s) * 1.4)}
 .mc5r-ylla{position:fixed;left:50%;bottom:calc(132px + var(--mc5-nousu,0px));transform:translateX(-50%);width:max-content;max-width:calc(100vw - 16px);display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
-.mc5r-ylla[data-ylos="1"]{bottom:auto;top:8px}
+.mc5r-ylla[data-ylos="1"]{bottom:auto;top:calc(8px + var(--mc5-ylapohja,0px))}
 .mc5r-vihje{max-width:calc(100vw - 16px);box-sizing:border-box;padding:4px 10px;background:rgba(0,0,0,.6);color:#fff;font:bold 12px monospace;border-radius:4px;text-align:center}
 .mc5r-viesti{padding:6px 12px;background:rgba(0,0,0,.78);color:#ff8a8a;font:bold 14px monospace;border-radius:4px;text-align:center}
 .mc5r-nimi{color:#fff;font:bold 14px monospace;text-shadow:2px 2px 0 #000}

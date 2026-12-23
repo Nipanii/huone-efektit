@@ -514,13 +514,14 @@ const tavoitettavat = (p, avoin) => {
   }
   return jono;
 };
-const kavelyRuutu = (k, matka) => {
+// vieressa: vain kohteen viereiset ruudut (ilman sitä kauempikin kelpaa, kunhan yltää).
+const kavelyRuutu = (k, matka, vieressa) => {
   const S = window.MC5SIM, p = oma(), avoin = S && p && kavelykartta(); if (!avoin) return null;
   const sx = k.sx || 1, sy = k.sy || 1, varatut = new Set(); let paras = null;
   for (const o of e.getRoomObjects(huone, 100) || []) { const L = o && o.id !== p.i && o.getLocation && o.getLocation(); if (L) varatut.add(Math.round(L.x) + ',' + Math.round(L.y)); }   // toisen hahmon ruutuun ei pääse
   for (const [x, y] of tavoitettavat(p, avoin)) {
     const z = avoin(x, y), vieri = Math.max(k.x - x - 0.5, x + 0.5 - (k.x + sx), k.y - y - 0.5, y + 0.5 - (k.y + sy));
-    if (z === null || vieri <= 0 || varatut.has(x + ',' + y) || S.etaisyys({ x, y, z }, k) > S.YLTYY[matka]) continue;   // vieri <= 0: kohteen oma ruutu
+    if (z === null || vieri <= 0 || (vieressa && vieri > 1) || varatut.has(x + ',' + y) || S.etaisyys({ x, y, z }, k) > S.YLTYY[matka]) continue;   // vieri <= 0: kohteen oma ruutu
     const q = { x, y, vieri: Math.ceil(vieri), oma: Math.hypot(x - p.x, y - p.y) };
     if (!paras || q.vieri < paras.vieri || (q.vieri === paras.vieri && q.oma < paras.oma)) paras = q;
   }
@@ -531,6 +532,44 @@ const liianKaukana = (k, matka) => ({ niele: true, ilmanKavelya: () => ilmoita('
   const q = kavelyRuutu(k, matka), h = e.objectEventHandler;
   if (q && h && typeof h.sendWalkUpdate === 'function') h.sendWalkUpdate(q.x, q.y);
 } });
+// Klikkaus kalusteen läpi (B1063, robo 23.12.: sänky vei kaukaiseen ruutuun). Hotelli (main-live RoomObjectEventHandler.ts handleMoveTargetFurni)
+//   etsii kalusteen takaa ruudun, johon pääsee, ja jos sitä ei ole, klikkaus jää huoneen pohjalattialle (handleClickOnTile). Täällä maa on
+//   palikoista korkeudella 7, joten pohjalattian ruutu samassa kohdassa kuvaa on aivan muualla. Sänky ei kelpaa hotellille koskaan: palvelin
+//   ei lähetä sille kävelykorkeutta (Habbo-Daybreak HabboItem.java serializeFloorData: vain allowWalk ja allowSit), vaikka siihen saa mennä.
+// Sänky: palvelin vie minkä tahansa sen ruudun klikkauksen tyynylle (MoveAvatarMessageEvent.java handleLay), jos tyynyn viereen pääsee.
+const sangylle = k => {
+  const p = oma(), avoin = p && kavelykartta(); if (!avoin) return null;
+  if (k.ruudut.some(r => r.x === p.x && r.y === p.y)) return { x: p.x, y: p.y };   // jo sängyllä
+  const vieri = ([x, y]) => Math.max(Math.abs(x - k.x), Math.abs(y - k.y)) === 1 && !(x !== k.x && y !== k.y && avoin(x, k.y) === null && avoin(k.x, y) === null);
+  return tavoitettavat(p, avoin).some(vieri) ? { x: k.x, y: k.y } : null;
+};
+// Kalusteelle tai pelissä asetetulle esineelle klikkauksen ruutu: sänky itse, muuten viereinen ruutu, johon pääsee, tai null.
+const esineenRuutu = k => (k.luokka && lajiKalusteelle(k) === 'sanky' && sangylle(k)) || kavelyRuutu(k, 'kaytto', true);
+{
+  const h = e.objectEventHandler;
+  if (h && typeof h.handleMoveTargetFurni === 'function' && typeof e.getRoomObjectCategoryForType === 'function') {
+    const alku = h.handleMoveTargetFurni;
+    // true = klikkaus on käsitelty, hotelli ei tarjoa sitä pohjalattialle. Valinta, kalustekortti ja muut klikkauksen teot jäävät hotellille.
+    const kaare = function (h1, ev, ...muut) {
+      const s = istunto();
+      if (suljettu || h1 !== huone || !ev || ev.altKey || ev.ctrlKey || ev.shiftKey || e.moveBlocked || e.isDecorating || !s || s.isSpectator) return alku.call(this, h1, ev, ...muut);
+      const laji = e.getRoomObjectCategoryForType(ev.objectType), o = laji === 10 || (laji === 100 && ev.objectId < 0) ? e.getRoomObject(huone, ev.objectId, laji) : null;
+      let k = null;
+      if (o && laji === 10) {
+        if (mallista(o, 'furniture_allow_walk') !== 0 && alku.call(this, h1, ev, ...muut)) return true;   // käveltävä pinta: hotellin oma valinta
+        k = kaluste(o);
+      } else if (o) {   // pelissä asetettu työpöytä tai uuni on oman näkymän hahmo-olio (1167-piirto.js)
+        const L = o.getLocation(); k = (tila.asetetut || []).find(q => q.x === Math.round(L.x) && q.y === Math.round(L.y) && Math.abs(q.z - L.z) < 0.01) || null;
+      }
+      if (!k) return alku.call(this, h1, ev, ...muut);
+      const q = esineenRuutu(k), p = oma();
+      if (q && !(p && p.x === q.x && p.y === q.y)) this.sendWalkUpdate(q.x, q.y);
+      return true;
+    };
+    h.handleMoveTargetFurni = kaare;
+    siivoukset.push(() => { if (h.handleMoveTargetFurni === kaare) h.handleMoveTargetFurni = alku; });
+  }
+}
 const siirtaa = () => { try { const h = e.objectEventHandler; return !!(h && h.getSelectedRoomObjectData && h.getSelectedRoomObjectData(huone)); } catch (x) { return false; } };
 const peliklikkaus = ev => ev.target && ev.target === kanvas() && !ev.shiftKey && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !e.isDecorating && !siirtaa();
 const kohde = ev => {

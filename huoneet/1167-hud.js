@@ -351,11 +351,16 @@ tarjoaja('mc5-elain', 40, ev => {
 });
 
 // Kapeassa ikkunassa ylärivi jäisi hotellin rahalaskurin alle: silloin se siirtyy laskurin alapuolelle, muuten paikka on YLA.
+//   --mc5-ylapohja = sydänrivin alareuna: repun vihjeet ja viestit tulevat ikkunan aikana sen alle (1167-reppu.js .mc5r-ylla).
 const vaistaRaha = () => {
   ylhaalla.style.top = YLA + 'px';
-  const laskuri = document.querySelector('.nitro-purse-container'); if (!laskuri || rivi.parentNode !== ylhaalla) return;
-  const a = laskuri.getBoundingClientRect(), b = rivi.getBoundingClientRect();
-  if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top) ylhaalla.style.top = (a.bottom + YLA) + 'px';
+  const ylos = rivi.parentNode === ylhaalla, laskuri = document.querySelector('.nitro-purse-container');
+  if (ylos && laskuri) {
+    const a = laskuri.getBoundingClientRect(), b = rivi.getBoundingClientRect();
+    if (b.left < a.right && b.right > a.left && b.top < a.bottom && b.bottom > a.top) ylhaalla.style.top = (a.bottom + YLA) + 'px';
+  }
+  const u = mc5.ui() && mc5.ui().style;
+  if (u && u.setProperty) u.setProperty('--mc5-ylapohja', (ylos ? rivi.getBoundingClientRect().bottom : 0) + 'px');
 };
 siivoukset.push(mc5.on('ikkuna', auki => { if (auki) ylhaalla.appendChild(rivi); else palkit.insertBefore(rivi, pikapalkki); vaistaRaha(); }));
 kuuntele('resize', () => requestAnimationFrame(vaistaRaha));   // hotelli asettelee laskurin uudestaan vasta resizen jälkeen
