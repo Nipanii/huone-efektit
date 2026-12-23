@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Huoneskriptit (moottori)
-// @version      0.7.5
+// @version      0.8.0
 // @match        https://kupla.cc/*
 // @grant        none
 // ==/UserScript==
@@ -12,6 +12,7 @@
 //   Sama sopimus kuin Resin Messenger-moottorissa (client/DarkUI/messenger-scripts/moottori.js), joten skriptit voi myöhemmin
 //   siirtää sinne sellaisenaan. Skripti palauttaa funktion (tai olion jolla dispose()), jota kutsutaan kun huoneesta lähdetään.
 // 30 s välein (0.7.3, kp 3.11. 18:28; ennen 15 s) missä tahansa huoneessa: muuttunut tai huoneet.json:iin lisätty skripti käynnistetään (versiota ei tarvitse nostaa).
+// Tiivisteet (0.8.0): huoneet.json "tiivisteet", ks. koodin kommentti hae-funktion kohdalla.
 // 30 s välein aina: uudempi moottori (// @version) ajetaan tämän tilalle.
 // Kaikissa huoneissa ajettavat (0.6.2, kp 28.10. 15:07 "tarjoillaan automaattisesti moottorin kautta"): huoneet.json:n ylätason "kaikki": { "skriptit": [polut] }.
 //   Ne käynnistetään kerran (avain "*:polku"), huoneen vaihto ei pysäytä niitä, uudelleenkäynnistys vain kun haettu koodi muuttuu,
@@ -31,7 +32,7 @@
 //   NIMI:lle jonka moottori vastaanottajalla nielee ja toteuttaa, :showrooms = piilotetut huonealueet näkyviin (hs.naytaPiilot).
 // Konsolissa: huoneskriptit.ajossa (mitä ajetaan) · huoneskriptit.loki · huoneskriptit.paivita(true) (hae ja käynnistä uudelleen)
 (() => {
-  const hs = { versio: '0.7.5', huone: 0, ajossa: new Map(), loki: [], pysaytetty: false };   // versio: myös 0.4.x:n itsepäivitys lukee tämän
+  const hs = { versio: '0.8.0', huone: 0, ajossa: new Map(), loki: [], pysaytetty: false };   // versio: myös 0.4.x:n itsepäivitys lukee tämän
   const POHJA = 'https://nipanii.github.io/huone-efektit/';
   const uudempi = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
     for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
@@ -53,8 +54,45 @@
 
   // 0.7.2: ei ?t=-ohitusta eikä no-storea. no-cache = selain kysyy joka kerta ETagilla ja Pages vastaa 304 ilman runkoa, kun tiedosto ei
   //   muuttunut (kp 3.11. 18:24; ennen ~280 kB gzip / 15 s / pelaaja, koska haetaan kaikkien huoneiden skriptit). Julkaisu tyhjentää CDN:n.
+  // 0.8.0: 304:kin luovuttaa sivulle koko tekstin, joten kaikkien skriptien haku 30 s välein toi sivulle noin 4 Mt tekstiä minuutissa. Nyt haetaan
+  //   vain huoneet.json, ja skriptit vasta kun jokin julkaistiin: huoneet.json:n Last-Modified vaihtuu JOKAISESSA julkaisussa (Pages leimaa
+  //   kaikki tiedostot), myös silloin kun julkaisija ei päivittänyt tiivisteitä. Siksi mikään työkalu ei voi jättää pelaajaa vanhaan versioon.
+  //   Tiiviste (huoneet.json "tiivisteet", tyokalut/tiivisteet.js) kertoo, että haettu sisältö on perillä: CDN voi antaa uuden json:n ennen uutta
+  //   skriptiä. Polku haetaan joka kierroksella kuten ennen (0.7.5), kunnes sisältö täsmää tiivisteeseen JA tiedosto on uudesta julkaisusta.
+  //   Polku ilman tiivistettä tai väärällä tiivisteellä: haetaan aina kuten ennen, ja uusi sisältö ajetaan.
   const hae = async (polku) => { const v = await fetch(POHJA + polku, { cache: 'no-cache' });
-    if (!v.ok) throw new Error('HTTP ' + v.status + ' ' + polku); return v.text(); };
+    if (!v.ok) throw new Error('HTTP ' + v.status + ' ' + polku); return v; };
+  const haeTeksti = async (polku) => (await hae(polku)).text();
+  const leima = (v) => v.headers.get('last-modified');
+  // Muisti siirtyy moottorin itsepäivityksessä uudelle moottorille.
+  const vanha = ed && ed.muisti;
+  //   koodit: polku -> teksti · tiivisteet: polku -> todennettu tiiviste · ajat: polku -> Last-Modified · vanhatAjat: ajat ennen viimeisintä julkaisua
+  const M = hs.muisti = { koodit: new Map(vanha && vanha.koodit), tiivisteet: new Map(vanha && vanha.tiivisteet), ajat: new Map(vanha && vanha.ajat),
+    vanhatAjat: new Map(vanha && vanha.vanhatAjat), julkaisu: (vanha && vanha.julkaisu) || null, kesken: new Map() };
+  const muisti = M.koodit;
+  let lista = (ed && ed.lista) || null;
+  const sha256 = async (puskuri) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', puskuri))].map(x => x.toString(16).padStart(2, '0')).join('');
+  const lataa = async (polku, t) => {
+    const v = await hae(polku), aika = leima(v), b = await v.arrayBuffer(), k = new TextDecoder().decode(b), on = t ? await sha256(b) : null;
+    if (t && on !== t && muisti.get(polku) !== k) merkitse({ virhe: 'tiiviste ' + polku, viesti: 'odotettu ' + t.slice(0, 12) + ', saatu ' + on.slice(0, 12) });
+    muisti.set(polku, k);
+    if (t && on === t && aika && aika !== M.vanhatAjat.get(polku)) M.tiivisteet.set(polku, t); else M.tiivisteet.delete(polku);
+    if (aika) M.ajat.set(polku, aika);
+    return k;
+  };
+  // Skriptin sisältö: muistista jos tiiviste täsmää, muuten haku (sama polku vain kerran yhtä aikaa). pakota = hae aina.
+  const haePolku = (polku, pakota) => {
+    const t = ((lista && lista.tiivisteet) || {})[polku];
+    if (!pakota && t && M.tiivisteet.get(polku) === t) return Promise.resolve(muisti.get(polku));
+    const avain = polku + ' ' + (t || '') + (pakota ? ' !' : '');
+    let p = M.kesken.get(avain);
+    if (!p) { p = lataa(polku, t).finally(() => M.kesken.delete(avain)); M.kesken.set(avain, p); }
+    return p;
+  };
+  // Muille huone-efektien skripteille (kayttajaskriptit): sama tiivistemuisti ja ilmoitus, kun jotain on julkaistu.
+  hs.hae = (polku) => haePolku(polku, false);
+  const listaKuuntelijat = new Set();
+  hs.onLista = (fn) => { listaKuuntelijat.add(fn); return () => listaKuuntelijat.delete(fn); };
   const merkitse = (rivi) => { rivi.aika = new Date().toTimeString().slice(0, 8); hs.loki.push(rivi); if (hs.loki.length > 200) hs.loki.shift(); };
 
   const pysaytaSkripti = (avain) => { const s = hs.ajossa.get(avain); if (!s) return; hs.ajossa.delete(avain);
@@ -74,14 +112,16 @@
   // Muisti: huoneet.json ja KAIKKIEN huoneiden skriptit haetaan valmiiksi (käynnistyksessä ja 15 s välein), jotta huoneeseen
   //   tullessa skripti käynnistyy heti muistista eikä odota kahta peräkkäistä hakua (kp 28.10. 11:08 "huoneen kerkee näkeä ennen
   //   kuin se aktivoituu"). Muuttunut koodi tulee seuraavalla haulla ja käynnistyy uudelleen kuten ennenkin.
-  let lista = null; const muisti = new Map();
-  const haeKaikki = async () => {
-    const l = JSON.parse(await hae('huoneet.json')), polut = new Set();
+  const haeKaikki = async (pakota) => {
+    const v = await hae('huoneet.json'), aika = leima(v), l = JSON.parse(await v.text()), polut = new Set();
+    const julkaistu = !aika || aika !== M.julkaisu;
+    if (julkaistu) { M.tiivisteet.clear(); M.vanhatAjat = new Map(M.ajat); M.julkaisu = aika; }   // kaikki todennetaan uudestaan
     for (const h of Object.values(l.huoneet || {})) for (const p of (h.skriptit || [])) polut.add(p);
     for (const p of ((l.kaikki || {}).skriptit || [])) polut.add(p);
-    const koodit = await Promise.all([...polut].map(p => hae(p).then(k => [p, k], err => { merkitse({ virhe: 'haku ' + p, viesti: String(err) }); return null; })));
-    for (const x of koodit) if (x) muisti.set(x[0], x[1]);
-    lista = l;
+    const ed = lista; lista = l;   // haePolku lukee uudet tiivisteet; muisti pysyy vanhana kunnes uusi sisältö on tullut
+    await Promise.all([...polut].map(p => haePolku(p, pakota).catch(err => { merkitse({ virhe: 'haku ' + p, viesti: String(err) }); })));
+    if (julkaistu || !ed) for (const f of listaKuuntelijat) try { f(); } catch (err) { merkitse({ virhe: 'lista-kuuntelija', viesti: String(err) }); }
+    hs.lista = lista;
   };
   const aja = (r, pakota) => {
     const polut = (((lista && lista.huoneet) || {})[String(r)] || {}).skriptit || [];
@@ -112,7 +152,7 @@
   let kierros = 0;
   const paivita = hs.paivita = async (pakota) => {
     const oma = ++kierros, r = hs.huone, voimassa = () => oma === kierros && r === hs.huone && !hs.pysaytetty;
-    try { await haeKaikki(); if (!hs.pysaytetty) ajaKaikki(); if (!voimassa() || r <= 0) return; aja(r, pakota); }
+    try { await haeKaikki(pakota); if (!hs.pysaytetty) ajaKaikki(); if (voimassa() && r > 0) aja(r, pakota); return true; }
     catch (err) { console.warn('[huoneskriptit] haku epäonnistui', err); merkitse({ virhe: 'haku', viesti: String(err) }); }
   };
 
@@ -164,6 +204,7 @@
     return true;
   };
   if (!kytke()) merkitse({ virhe: 'koukku', viesti: 'roomEngine puuttui, yritetään 15 s välein' });
+  if (lista) { ajaKaikki(); if (hs.huone > 0) aja(hs.huone, false); }
   haeKaikki().then(() => { if (hs.pysaytetty) return; ajaKaikki(); if (hs.huone > 0) aja(hs.huone, false); }, () => {});
 
   hs._tiki = setInterval(async () => {
@@ -171,8 +212,9 @@
     if (!kytke()) return;
     try { const a = window.NitroDevTools.roomEngine.activeRoomId; if (a > 0 && !esikatselu(a) && a !== hs.huone) { merkitse({ korjattu: 'huone ' + hs.huone + ' -> ' + a }); vaihda(a); } } catch (err) {}
     if (hs.vastaanottoKytke) hs.vastaanottoKytke();   // 0.7.0: :pussi-kuiskauksen vastaanotto, jos yhteys ei ollut vielä valmis latauksessa
-    paivita(false);   // myös tyhjässä huoneessa: uusi huoneet.json-rivi käynnistyy ilman huoneen vaihtoa, ja muisti pysyy tuoreena
-    try { const t = await hae('moottori.js'), v = ((t.match(/\/\/\s*@version\s+([^\r\n]+)/) || [])[1] || '').trim();
+    const ok = await paivita(false);   // myös tyhjässä huoneessa: uusi huoneet.json-rivi käynnistyy ilman huoneen vaihtoa, ja muisti pysyy tuoreena
+    // Jos huoneet.json ei auennut, moottori haetaan ilman tiivistettä, jotta rikkinäinen lista ei estä korjausta.
+    try { const t = ok ? await haePolku('moottori.js') : await haeTeksti('moottori.js'), v = ((t.match(/\/\/\s*@version\s+([^\r\n]+)/) || [])[1] || '').trim();
       if (v && !hs.pysaytetty && uudempi(v, hs.versio)) { const L = window.huoneEfektiLataaja; if (L) L.koodi = t; (0, eval)(t); console.info('[huoneskriptit] moottori päivitetty', v); } } catch (err) {}
   }, 30000);
 

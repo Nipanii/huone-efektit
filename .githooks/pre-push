@@ -1,0 +1,10 @@
+#!/bin/sh
+# Estää pushin, jonka huoneet.json:n tiivisteet eivät vastaa sisältöä (rebase, cherry-pick, --no-verify).
+t="$(git rev-parse --show-toplevel)/tyokalut/tiivisteet.js"
+while read paikallinen sha kauko kaukosha; do
+  case "$kauko" in refs/heads/main) ;; *) continue ;; esac
+  git cat-file -e "$sha:tyokalut/tiivisteet.js" 2>/dev/null || continue
+  [ -f "$t" ] || { t="$(mktemp)"; git cat-file blob "$sha:tyokalut/tiivisteet.js" > "$t"; }
+  node "$t" --tarkista "$sha" || exit 1
+done
+exit 0

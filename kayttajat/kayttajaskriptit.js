@@ -1,4 +1,4 @@
-// Käyttäjäkohtaiset skriptit (versio 0.2.3). Moottori (0.6.2+) ajaa tämän kaikissa huoneissa huoneet.json:n "kaikki"-listalta.
+// Käyttäjäkohtaiset skriptit (versio 0.2.4). Moottori (0.6.2+) ajaa tämän kaikissa huoneissa huoneet.json:n "kaikki"-listalta.
 // Tämä skripti sisältää KAIKEN käyttäjälogiikan; moottori ei tiedä kenestäkään mitään (kp 28.10. 15:07-15:12 "lisää res whitelistille",
 //   "ja se auto updatee", "whitelist ei saa välttämättä antaa kaikkia scriptejä yhdelle henkilölle").
 // Hakee 30 s välein (0.2.3, ennen 15 s) kayttajat.json:n samasta Pagesista: { ryhmat: [ { nimi, kayttajat: [id], skriptit: [{ polku, globaali }] } ] }.
@@ -14,7 +14,7 @@
 //   Pois kytkettäessä TÄMÄN käynnistämät skriptit pysäytetään pois():lla; muualta käynnistetyt (esim. kp:n lataaja) jäävät ennalleen.
 // Testikäyttö: window.kayttajaskriptitTiedosto = 'kayttajat-testi.json' ennen käynnistystä.
 const POHJA = 'https://nipanii.github.io/huone-efektit/';
-const VERSIO = '0.2.3';
+const VERSIO = '0.2.4';
 const S = { versio: VERSIO, id: 0, ajossa: {}, vaatiiLatauksen: [], virhe: null, haettu: null, tiedosto: window.kayttajaskriptitTiedosto || 'kayttajat.json', pysaytetty: false };
 const omat = {};   // polku -> { globaali, versio, g }  (vain TÄMÄN käynnistämät)
 try { if (window.kayttajaskriptit && typeof window.kayttajaskriptit.pysayta === 'function') window.kayttajaskriptit.pysayta(); } catch (e) {}
@@ -25,7 +25,9 @@ const omaId = () => { const re = window.NitroDevTools && window.NitroDevTools.ro
 const uudempi = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
   for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
 // 0.2.2: no-cache + ETag (304 ilman runkoa) eikä ?t=-ohitusta, sama kuin moottori 0.7.2.
-const hae = async (polku) => { const v = await fetch(POHJA + polku, { cache: 'no-cache' });
+// 0.2.4: moottori 0.8.0+ hakee tiivisteen mukaan (hs.hae): muuttumaton tiedosto tulee muistista ilman pyyntöä.
+const hae = async (polku) => { const hs = window.huoneskriptit; if (hs && hs.hae) return hs.hae(polku);
+  const v = await fetch(POHJA + polku, { cache: 'no-cache' });
   if (!v.ok) throw new Error('HTTP ' + v.status + ' ' + polku); return v.text(); };
 const virhe = (viesti) => { S.virhe = { viesti: String(viesti), aika: new Date().toTimeString().slice(0, 8) }; console.warn('[kayttajaskriptit] ' + viesti); };
 const poisKutsu = (g) => { try { g.pois(); return true; } catch (e) { virhe('pois() kaatui: ' + e); return true; } };
@@ -92,7 +94,9 @@ const kuule = (ev) => {
   S.paivita();
 };
 addEventListener('keydown', kuule, true);
-S.pysayta = () => { S.pysaytetty = true; clearInterval(S._tiki); removeEventListener('keydown', kuule, true); for (const p of Object.keys(omat)) pysaytaOma(p); if (window.kayttajaskriptit === S) delete window.kayttajaskriptit; };
+S.pysayta = () => { S.pysaytetty = true; clearInterval(S._tiki); if (listaPois) listaPois(); removeEventListener('keydown', kuule, true); for (const p of Object.keys(omat)) pysaytaOma(p); if (window.kayttajaskriptit === S) delete window.kayttajaskriptit; };
 S._tiki = setInterval(S.paivita, 30000);
+// Uudet tiivisteet -> heti, ettei käyttäjäskriptin päivitys odota kahta peräkkäistä kierrosta.
+const listaPois = window.huoneskriptit && window.huoneskriptit.onLista ? window.huoneskriptit.onLista(() => S.paivita()) : null;
 S.paivita();
 return S.pysayta;

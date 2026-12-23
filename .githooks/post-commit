@@ -1,0 +1,6 @@
+#!/bin/sh
+# "git commit -- <polut>" tekee commitin väliaikaisesta indeksistä: varsinaiseen indeksiin jää vanha huoneet.json.
+# Palautetaan se HEADin mukaiseksi vain jos ero on pelkissä tiivisteissä.
+git diff --cached --quiet -- huoneet.json && exit 0
+node -e 'const g=r=>{const o=JSON.parse(require("child_process").execFileSync("git",["cat-file","blob",r],{maxBuffer:Infinity}));delete o.tiivisteet;return JSON.stringify(o)};process.exit(g("HEAD:huoneet.json")===g(":huoneet.json")?0:1)' || exit 0
+git reset -q HEAD -- huoneet.json

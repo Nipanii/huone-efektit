@@ -1,0 +1,5 @@
+#!/bin/sh
+# huoneet.json:n tiivisteet ajan tasalle (tyokalut/tiivisteet.js). Haara ilman työkalua: ei tehdä mitään.
+t="$(git rev-parse --show-toplevel)/tyokalut/tiivisteet.js"
+[ -f "$t" ] || exit 0
+exec node "$t" --indeksi
