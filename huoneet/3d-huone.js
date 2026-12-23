@@ -62,6 +62,21 @@ const lattiaSiirto = (ox, oy, ppu, w, h) => {
 
 // Seinät ryhmiin: etupinta on se seinätaso, jolle parser lisää heti maisematason samoilla mitoilla (main-live RoomPlaneParser.ts addWall);
 //   sen perässä tulevat paksuuden pinnat kuuluvat samaan ryhmään. Ryhmä: { etu: taso, n: sisäänpäin osoittava normaali, tasot: [...] }.
+// Seinät, joita hotelli ei piirrä, vaikka sisäpuoli on hotellin katsojaan päin (kulmanormaali n2 poispäin, main-live RoomPlane.ts update): piilo.
+//   Jos hotelli ei piirrä yhtään seinää osaan, joka on kahden sisäänpäin työntyvän nurkan välissä (vähintään kolme seinää), osa on avoin terassi: avoin = sen muutkaan
+//   seinät eivät näy mistään suunnasta (huoneen 698 laituri, kp 23.12.2026 21:16). Nurkka on tavallinen, kun kummankin sisäpuoli on toiseen päin.
+const merkitseSeinat = ryhmat => {
+  const paat = r => [r.etu.p, summa(r.etu.p, r.etu.l)], kohti = n => n[0] + n[1] > 1e-6;   // hotellin katsoja on suunnassa x+, y+
+  const jatkuu = (r, q) => paat(r).some((a, i) => paat(q).some((b, j) => Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6
+    && piste(r.n, summa(paat(q)[1 - j], b, -1)) > 0 && piste(q.n, summa(paat(r)[1 - i], a, -1)) > 0));
+  for (const r of ryhmat) r.piilo = kohti(r.n) && (r.etu.n2 || []).some(n => !kohti(n));
+  for (const r of ryhmat) {
+    if (!r.piilo || r.avoin) continue;
+    const osa = new Set([r]); for (const q of osa) for (const t of ryhmat) if (!osa.has(t) && jatkuu(q, t)) osa.add(t);
+    if (osa.size > 2 && ![...osa].some(q => kohti(q.n) && !q.piilo)) for (const q of osa) q.avoin = true;
+  }
+  return ryhmat;
+};
 const seinaRyhmat = tasot => {
   const ryhmat = []; let nyky = null;
   for (let i = 0; i < tasot.length; i++) {
@@ -71,14 +86,14 @@ const seinaRyhmat = tasot => {
     if (!nyky) ryhmat.push(nyky = { etu: t, n: normaali(t), tasot: [] });
     nyky.tasot.push(t);
   }
-  return ryhmat;
+  return merkitseSeinat(ryhmat);
 };
-// Näkyykö seinäryhmä kamerasta (huoneen koordinaateissa): silmistä aina; kiertonäkymässä kuten hotelli päättää omasta kulmastaan
-//   (main-live RoomPlane.ts update: pinta JA sen kulmanormaalit (n2, koveran nurkan seinä) kohti kameraa), mistä tahansa suunnasta.
+// Näkyykö seinäryhmä kamerasta (huoneen koordinaateissa): silmistä kaikki paitsi avoimen terassin seinät; kiertonäkymässä seinä, jonka sisäpuolella
+//   kamera on. Seinä vaihtuu silloin vain, kun kamera on sen tasossa eli seinä näkyy viivana, eikä mikään seinä ilmesty kerralla täysikokoisena.
 const ryhmaNakyy = (ryhma, kamera, silmat) => {
+  if (ryhma.avoin) return false;
   if (silmat) return true;
-  const t = ryhma.etu, v = summa(kamera, summa(summa(t.p, t.l, 0.5), t.r, 0.5), -1);
-  return piste(v, ryhma.n) > 0 && (t.n2 || []).every(n => piste(v, n) > -1e-6);
+  return !ryhma.piilo && piste(summa(kamera, ryhma.etu.p, -1), ryhma.n) > 0;
 };
 
 // Seinäesineen kuvan kulmat huoneen koordinaateissa. Hotellin ruudulla huoneen piste on kohdassa ((x - y) * 32, (x + y) * 16 - z * 32), joten

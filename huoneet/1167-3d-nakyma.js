@@ -1134,11 +1134,12 @@ T.ColorManagement.enabled = false;
 
 // ---- kamera -------------------------------------------------------------------------------------------------------------------
 let lahella = false;
-const cam = { kulma: Math.PI / 4, korkeus: 0.45, etaisyys: 7, silmat: false, alustettu: false };   // ulkonäköarvot
+// Avautuu hotellin 2D-näkymän kulmasta (kp 23.12.2026 21:16): kamera on nurkan x+, y+ suunnassa ja 30 astetta ylhäällä, jolloin lattiaruutu on
+//   ruudulla kaksi kertaa niin leveä kuin korkea kuten hotellissa (64 x 32). Etäisyys on ulkonäköarvo.
+const cam = { kulma: Math.PI / 4, korkeus: Math.PI / 6, etaisyys: 7, silmat: false };
 const kiintea = (x, y, z) => { const s = solut.get(idx(x, z, y)) || taytto.get(idx(x, z, y)); return s ? s.kind !== 'vesi' : !!talo && !!window.katot1167 && window.katot1167.kiintea3d(talo, x, z, y); };   // maailman solu (x, y ylös, z)
 const sijoitaKamera = () => {
   const h = oma;
-  if (h && !cam.alustettu) { const a = h.suunta * Math.PI / 4; cam.kulma = Math.atan2(Math.cos(a), -Math.sin(a)); cam.alustettu = true; }   // hahmon taakse
   const kohde = h ? [h.x + 0.5, h.z + 2, h.y + 0.5] : [W / 2, 8, H / 2], etaisyys = h ? cam.etaisyys : Math.max(cam.etaisyys, 30);
   const c = Math.cos(cam.korkeus), d = [Math.cos(cam.kulma) * c, Math.sin(cam.korkeus), Math.sin(cam.kulma) * c];
   if (cam.silmat && h) {
