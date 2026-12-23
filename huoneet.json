@@ -66,6 +66,12 @@
         "huoneet/685.js"
       ]
     },
+    "698": {
+      "nimi": "Klankun koti (3D-nappi kaikille)",
+      "skriptit": [
+        "huoneet/3d-nappi.js"
+      ]
+    },
     "811": {
       "nimi": "Hallowen rata (6/6) (aulan kopio, sona)",
       "verho": true,
@@ -162,6 +168,7 @@
     "huoneet/1167-ydin.js": "68a92bfe0ad4ff635728168d84353187cd905e53edf6952301aa8eff2661f01f",
     "huoneet/1177.js": "326c62c79b6e5b9e69e112c31f8ab722fdcffab732456f1eaf6fc7ac8fe26ecf",
     "huoneet/1180.js": "0cdab1886abe1b9ff90d6ba6ec2a9a141ec13be8ad5b79da23f3c0f3c7b1cffd",
+    "huoneet/3d-nappi.js": "46eff4d62ad8130e770d4c28ca71cd0358a8a1adb551a635dc76eb0a652b43fe",
     "huoneet/424-myrsky.js": "524938ae88bf23ed52ed584b750c4625a1838446a1f858a1db12694c3f36dd65",
     "huoneet/424.js": "1ca1a0c46168888ad17911069efb87c1dffa2a9348809ce4af38030afb9e0c43",
     "huoneet/650.js": "b12ae50d6cd83749ae4e9da540072851862ff8ab4d282335adb5e88b919cf5f1",
@@ -181,7 +188,7 @@
     "kayttajat/halloween/wired-piilo.user.js": "6ef9b2ac612b46a4a961aee2d50867f59dd380c9966604146b9a79dbb30ed6d4",
     "kayttajat/kaantaja/chat-kaantaja.user.js": "6c9277507e7604ef9d66a51afdb93d49708e4dafa6dad15ddaafffe9764a8153",
     "kayttajat/kayttajaskriptit.js": "cf3b1c5d296ae8bf573200d206609c269a42fee823cb71513eabba2c8d5df9cd",
-    "kayttajat/kp/3d-nappi.user.js": "9f3271a69de0b42c5dd3ef8bf52fb13875ac30019e19ec62921b2c379fa19f7c",
+    "kayttajat/kp/3d-nappi.user.js": "96a59f8cbe8dac4f8c79e4f38442a301e5b38bf18648bd9c049f6aa4421c864c",
     "kayttajat/laatikko/reply-tabi.user.js": "bdc349351765ee1ec0f42cd91e93246a64a1954762990e59afc410fc91f7b52b",
     "kayttajat/messenger/messenger-alas-testi.user.js": "297bb0d1b044b7837f8513e5b844e0a77a3a341d66aef601a411740e349c21f2",
     "kayttajat/messenger/messenger-ikonit-testi.user.js": "68a706b806e761a23e4a6d84789d622ccbe1015fef521ed150241b90d8e3586a",

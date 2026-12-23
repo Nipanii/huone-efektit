@@ -49,6 +49,7 @@ const kamera = new T.PerspectiveCamera(70, 1, 0.1, 900);   // demo.js
 // ---- shaderi: atlas tai oma kuva + 3D-valotekstuuri (R = lohkovalo, G = taivaan valo), sama valokaava kuin 1167-taivas.js ---------
 const U = {
   valo: { value: null }, valoKoko: { value: new T.Vector3(1, 1, 1) }, paiva: { value: 1 }, oikea: { value: new T.Vector3(1, 0, 0) },
+  himmennys: { value: new T.Vector3(1, 1, 1) },   // koko kuvan kerroin (hotellin himmennin, 3d-huone.js)
   yoVari: { value: new T.Vector3(...VALO.yoVari) }, lamppuVari: { value: new T.Vector3(...VALO.lamppuVari) }, pohja: { value: new T.Vector3(...VALO.pohja) }, kirkkaus: { value: VALO.kirkkaus },
 };
 const KULMAVARIT = {
@@ -59,7 +60,7 @@ const KULMAVARIT = {
   makaa: 'uniform float omaVarjo; void main(){ vUv=uv; vS=omaVarjo; vP=modelMatrix[3].xyz+vec3(0.0,0.5,0.0); vec4 q=viewMatrix*modelMatrix*vec4(position.xy,0.0,1.0); gl_Position=projectionMatrix*vec4(q.xyz*(1.0-(length(modelMatrix[2].xyz)-1.0)/length(q.xyz)),1.0); }',
 };
 const PALA = `precision highp sampler3D;
-uniform sampler2D map; uniform sampler3D valo; uniform vec3 valoKoko; uniform float paiva; uniform float alfa; uniform vec3 yoVari; uniform vec3 lamppuVari; uniform vec3 pohja; uniform float kirkkaus;
+uniform sampler2D map; uniform sampler3D valo; uniform vec3 valoKoko; uniform float paiva; uniform float alfa; uniform vec3 yoVari; uniform vec3 lamppuVari; uniform vec3 pohja; uniform float kirkkaus; uniform vec3 himmennys;
 uniform int kaista; uniform float peittava;
 in vec2 vUv; in vec3 vP; in float vS; out vec4 ulos;
 float kayra(float f){ float v=f/(4.0-3.0*f); return v+(1.0-pow(1.0-v,4.0)-v)*kirkkaus; }
@@ -68,7 +69,7 @@ float kayra(float f){ float v=f/(4.0-3.0*f); return v+(1.0-pow(1.0-v,4.0)-v)*kir
 // Tekstuuri on esikerrottu, jotta mipmap ei tummenna reunoja läpinäkyvän mustalla: väri jaetaan takaisin alfalla.
 void main(){ vec4 c=texture(map,vUv); if(c.a<(kaista==0?0.08:kaista==1?0.996:0.004) || (kaista==2&&c.a>=0.996)) discard; c.rgb/=c.a; vec3 l=vec3(1.0);
   if(vS>=0.0){ vec2 v=texture(valo,vP/valoKoko).rg; vec3 t=(yoVari+(1.0-yoVari)*paiva)*kayra(v.g); vec3 b=lamppuVari*kayra(v.r); l=(pohja+(1.0-pohja)*(1.0-(1.0-t)*(1.0-b)))*vS; }
-  ulos=vec4(c.rgb*l, mix(c.a*alfa, 1.0, peittava)); }`;
+  ulos=vec4(c.rgb*l*himmennys, mix(c.a*alfa, 1.0, peittava)); }`;
 const materiaali = (tapa, tex, lisa = {}) => new T.ShaderMaterial(Object.assign({
   glslVersion: T.GLSL3, vertexShader: 'out vec2 vUv; out vec3 vP; out float vS; ' + KULMAVARIT[tapa], fragmentShader: PALA,
   uniforms: Object.assign({ map: { value: tex }, alfa: { value: 1 }, omaVarjo: { value: 0.95 }, kaista: { value: 0 }, peittava: { value: lisa.transparent ? 0 : 1 } }, U),
@@ -128,8 +129,8 @@ const vanhaAvain = new WeakMap();
 const koosteet = new Map(), idNro = new WeakMap(); let seuraavaId = 0;
 const nro = o => { let n = idNro.get(o); if (n === undefined) idNro.set(o, n = ++seuraavaId); return n; };
 let mittakaava = 64;
-const kooste = (vis, muistiin = true) => {   // muistiin = false: animaatiokuvat eivät kerry muistiin eivätkä atlakseen
-  const sp = (vis && vis.sprites || []).filter(s => s && s.visible && s.texture && s.alpha > 0 && !/_sd_/.test(s.name || ''));   // _sd_ = kalusteen varjokerros
+const kooste = (vis, muistiin = true, tausta = false) => {   // tausta: taustakalusteen kaukaiset kerrokset (3d-huone.js taivas), muuten ilman niitä; muistiin = false: animaatiokuvat eivät kerry muistiin eivätkä atlakseen
+  const sp = (vis && vis.sprites || []).filter(s => s && s.visible && s.texture && s.alpha > 0 && !/_sd_/.test(s.name || '') && (!!H3D && H3D.onTausta(s)) === tausta);   // _sd_ = kalusteen varjokerros
   if (!sp.length) return null;
   sp.sort((a, b) => (b.relativeDepth || 0) - (a.relativeDepth || 0));
   const avain = sp.map(s => [nro(s.texture), s.offsetX, s.offsetY, +!!s.flipH, +!!s.flipV, s.alpha, s.blendMode, pohjavari(s)].join()).join(';') + '@' + mittakaava;
@@ -269,7 +270,7 @@ const kasvataAtlas = () => {
 };
 
 if (ymparisto.huone3d) {
-  H3D = ymparisto.huone3d({ T, e, HUONE, world, materiaali, tekstuuri, uusiKanvas, LAPI, LISA, lahdeKuva: t => lahdeKuva(t), kooste: v => kooste(v), lahde: ymparisto.lahde });
+  H3D = ymparisto.huone3d({ T, e, HUONE, world, materiaali, tekstuuri, uusiKanvas, LAPI, LISA, lahdeKuva: t => lahdeKuva(t), kooste: v => kooste(v), taustakuva: v => kooste(v, true, true), lahde: ymparisto.lahde });
   siivoukset.push(() => H3D.sulje());
 }
 
@@ -493,6 +494,7 @@ let esiLista = [];     // [tietue, kierto]: kuvat, jotka tehdään valmiiksi jou
 let levyOsumat = [];   // atlaksen levyt säteen osumaa varten: { id, p, w, h, nosto, c, ruutu }
 const rakennaMuut = () => {
   muutVanhat = false; levyOsumat = []; malliOsumat = [];
+  if (H3D) H3D.matot([...kalusteet.values()].filter(r => r.laji === 'lattia'));
   const tasot = tyhja(), levyt = tyhja(), lisat = tyhja(), mallit = tyhja(), el = elaimet(), kaantyvat = [];
   const levy = (p, uv, w, h, nosto, s, sivu = 0, b = levyt) => {
     const [u0, v0, u1, v1] = uv, base = b.p.length / 3;
@@ -511,7 +513,7 @@ const rakennaMuut = () => {
     if (r.elava && !(H3D && r.laji === 'lattia')) continue;
     if (KAPPALEET && (r.kappale = KAPPALEET.piirra(r, { verkko: mallit, nelio, atlas, osumat: malliOsumat }))) continue;
     if (r.laji === 'lattia') {
-      const uv = atlas('l:' + k.avain + ':' + r.sx + 'x' + r.sy, () => lattiaKuva(r)), h = r.z + 0.03;
+      const uv = atlas('l:' + k.avain + ':' + r.sx + 'x' + r.sy, () => lattiaKuva(r)), h = r.z + 0.03 + (H3D ? H3D.mattotaso(r) : 0);
       nelio(tasot, [[r.x, h, r.y], [r.x + r.sx, h, r.y], [r.x + r.sx, h, r.y + r.sy], [r.x, h, r.y + r.sy]], uv, [0, 1, 0], 0.95);
     } else if (r.laji === 'aita') {
       const c = atlasRuudut.get('a:' + k.avain), kuva = c ? c.c : aitaKuva(k), uv = atlas('a:' + k.avain, () => kuva);
@@ -727,6 +729,31 @@ const ILMA = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -
 // Jalat ovat istuimen etureunan edessä eli puoli ruutua katseen suuntaan. Siirto tehdään vain kameran suunnassa, joten hahmo pysyy sivusta
 //   katsottuna istuimen kohdalla ja selkänoja peittää sen takaa. 0,1 pitää kuvan irti samassa tasossa olevan tuolin kuvasta.
 const istujanSiirto = (suunta, vx, vy) => { const [a, b] = ILMA[suunta]; return (a * vx + b * vy) / Math.hypot(a, b) * 0.5 + 0.1; };
+// Istuin, jossa ei ole selkänojaa katsojan ja istujan välissä: istuja piirtyy koko istuimen päälle kuten hotellissa. Hotellin sääntö luetaan kalusteen
+//   kerroksista: kerros peittää istujan, kun sen syvyys on istujan ruudun syvyyttä (0,01 + ruudut * sqrt(1/2)) lähempänä (RoomSpriteCanvas.ts,
+//   FurnitureVisualization.ts, AvatarVisualization.ts). Penkin oma etureuna on myös sellainen kerros, joten kerroksen pitää nousta istuimen reunan yli:
+//   379 istuimen kuvista 23.12.2026 penkit ja jakkarat jäävät vähintään 20,6 px istumakorkeuden alle, selkänojat ulottuvat vähintään 18,8 px:n päähän siitä.
+const SELKA_PX = 20, selat = new Map();   // laji, tila ja suunta -> peittävien kerrosten yläreuna (px ruudun keskikohdasta) tai -Infinity
+const selkaEdessa = (r, l) => {
+  const V = r.o.visualization, data = V && V._data; if (!data || typeof data.getValidDirection !== 'function') return true;
+  const oma = (Math.round(r.d / 45) % 8 + 8) % 8, d = (oma + 2 * kierto) % 8, q = L.valitseKuva(d, i => data.getValidDirection(mittakaava, i * 45) === i);
+  const kuvattu = q ? q.d : data.getValidDirection(mittakaava, oma * 45), takaa = i => i % 6 === 0;
+  if (r.kappale && takaa(kuvattu) !== takaa(d)) return true;   // kappaleella on tausta, vaikka hotellilla ei ole siitä kuvaa
+  const avain = [r.typeId, r.nimi, r.tila, kuvattu, mittakaava].join('|'); let y = selat.get(avain);
+  if (y === undefined) {
+    const c = klooni(r.o, kuvattu); if (!c) return true;
+    const kaannetty = (kuvattu - oma + 8) % 4 === 2, sx = kaannetty ? r.sy : r.sx, sy = kaannetty ? r.sx : r.sy; y = -Infinity;
+    for (let a = 0; a < sx; a++) for (let b = 0; b < sy; b++) {
+      const sprites = c.sprites.filter(s => s && s.visible && s.texture && s.alpha > 0 && s.relativeDepth < -0.01 - (a + b) * Math.SQRT1_2 && !/_sd_/.test(s.name || '')); if (!sprites.length) continue;
+      const k = kooste({ sprites }); if (!k) return true;   // kuva purkautuu vielä
+      const x0 = (a - b) * 32 - 12 - k.l, i0 = Math.max(0, x0), i1 = Math.min(k.c.width, x0 + 25); if (i1 <= i0) continue;   // istujan vartalon leveys
+      const p = k.c.getContext('2d').getImageData(i0, 0, i1 - i0, k.c.height).data, n = p.findIndex((v, i) => i % 4 === 3 && v >= 128);
+      if (n >= 0) y = Math.max(y, (a + b) * 16 - k.t - Math.floor(n / 4 / (i1 - i0)));
+    }
+    selat.set(avain, y);
+  }
+  return y >= (l.z - r.z) * 32 - SELKA_PX;
+};
 // Makaava hahmo. Sängyn kuvan päällä: hotellin oma sommitelma eli samat pikselisiirrot sängyn kuvaan nähden (kuva pysyy myös tynyn kohdalla, kun
 //   sängyn kuva katsotaan toisesta suunnasta). Muuten vartalo sängyn suuntaan. Hotelli: suunta 0 -> kuva 4 (jalat +y), muut -> kuva 2 (jalat +x),
 //   kuvan alareuna 16 + (1 + istuinkorkeus) * 16 px ankkurin alapuolella (AvatarImage.ts, AvatarVisualization.ts).
@@ -780,8 +807,17 @@ const paivitaHahmot = (cx, cy, t) => {
     let px = l.x, py = l.y;
     const asento = tyyppi === 2 ? '' : String(mallista(o, 'figure_posture'));
     if (kuva && asento === 'sit') {
-      const vx = Math.cos(cam.kulma), vy = Math.sin(cam.kulma), s = istujanSiirto(suunta, vx, vy);   // kohti katsojaa: kaikki pystykuvat ovat kohtisuorassa tätä vastaan
-      kuva = Object.assign({}, kuva, { nosto: asennonNosto(o, kuva, pyydaHahmo(u.figure, u.sex || 'M', 'std', nayta, 0).kuva) });
+      const vx = Math.cos(cam.kulma), vy = Math.sin(cam.kulma);   // kohti katsojaa: kaikki pystykuvat ovat kohtisuorassa tätä vastaan
+      let s = istujanSiirto(suunta, vx, vy), eteen = 0;
+      const r = [...kalusteet.values()].filter(r => r.laji === 'levy' && r.kuva && r.z < l.z && l.x >= r.x - 0.5 && l.x < r.x + r.sx - 0.5 && l.y >= r.y - 0.5 && l.y < r.y + r.sy - 0.5).sort((a, b) => b.z - a.z)[0];
+      if (r) {   // istuimen etummainen syvyys istujan ruudusta: kappaleella ruudun lähin kulma, kuvalla kuvan taso (kalusteen keskikohta)
+        const taso = r.kappale ? (Math.abs(vx) + Math.abs(vy)) / 2 : vx * (r.x + (r.sx - 1) / 2 - l.x) + vy * (r.y + (r.sy - 1) / 2 - l.y);
+        // eteen kulkee katsesädettä pitkin, taso on vaakaan: säteen vaakaosuus istujan jalkojen kohdalla
+        const p = kamera.position, vaaka = Math.hypot(p.x - l.x - 0.5, p.z - l.y - 0.5), osuus = vaaka / Math.hypot(vaaka, p.y - l.z + 1);
+        if (!selkaEdessa(r, l)) { s = Math.max(0.1, s); eteen = Math.max(0, taso + 0.1 - s) / osuus; }
+        else if (!r.kappale) eteen = Math.max(-0.9, taso / osuus);   // leveän sohvan kuva: sama järjestys joka paikalla
+      }
+      kuva = Object.assign({}, kuva, { eteen, nosto: asennonNosto(o, kuva, pyydaHahmo(u.figure, u.sex || 'M', 'std', nayta, 0).kuva) });
       px += vx * s; py += vy * s; h.korkeus = Math.max(SC, h.korkeus + kuva.nosto * SC);   // silmät ja nimi samalle korkeudelle
     }
     const pid = Number(u.webID);
@@ -1033,7 +1069,10 @@ const hotellinTausta = () => {
 };
 if (H3D) { scene.background = new T.Color(); for (const m of [kupu, aurinko, kuu, tahdet, pilvet]) m.visible = false; }
 const taivas = () => {
-  if (H3D) { scene.background.setHex(hotellinTausta(), T.LinearSRGBColorSpace); return; }
+  if (H3D) {
+    const h = H3D.himmennys(), b = scene.background.setHex(hotellinTausta(), T.LinearSRGBColorSpace); U.himmennys.value.set(...h); b.r *= h[0]; b.g *= h[1]; b.b *= h[2];
+    return;
+  }
   const tv = window.taivas1167;
   if (tv && tv.aikaTiedossa && !tv.aikaTiedossa()) return;   // ei väärää aikaa ennen kuin oikea tiedetään (1167-taivas.js)
   let k = 1, yla = 0x78a7ff, ala = 0xc0d8ff, kulma = 0;

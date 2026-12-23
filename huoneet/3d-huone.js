@@ -4,7 +4,7 @@
 //   Koordinaatit: hotellin (x, y, z) on 3D-maailmassa (x + 0.5, z, y + 0.5) (sama kuin 1167-3d-laskenta.js, ruutu (x, y) on väli x..x+1).
 //
 // LÄHDE: huone luetaan yhden pienen lähdeolion kautta, jotta huonekopio voi antaa samat tiedot (kalusteet ja hahmot lukee näkymä itse e:stä):
-//   { avain(), tasot(), taustavari(), seinaesineet() }  (lahde = hotellin roomEngine; kopio antaa oman olion ymparisto.lahde:na)
+//   { avain(), tasot(), taustavari(), himmennys()?, seinaesineet() }  (lahde = hotellin roomEngine; kopio antaa oman olion ymparisto.lahde:na)
 //   tasot() -> [{ t: 'lattia'|'seina'|'maisema', p, l, r: [x, y, z], vari: 0xRRGGBB, kuvio: { avain, kanvas, tint, tp: [x, y] } | null,
 //                tint, aukot: [{ x, y, w, h, kuva }], n2: [normaalit] }]; p = kulma, l ja r = sivuvektorit (main-live RoomPlane.ts location, leftSide, rightSide).
 'use strict';
@@ -15,6 +15,26 @@ const TEKSELI = 32;   // tason kuvion pikseliä yhtä ruutua (ja korkeusyksikkö
 //   darkmodern_c20_rug; .nitro-korkeus mitattu 1322 paketista 23.12.). Lisäksi kuva ei saa nousta jalanjäljen yläpuolelle (soihdut ja sumu
 //   ovat palvelimella korkeudeltaan lähes 0 ja käveltäviä, mutta seisovat).
 const MATTO_Z = 0.1;
+
+// Lattialaatta, jonka kuva on isompi kuin kalusteen koko: kuva peittää sx x sy ruutua ja sen yläpinta on piirretty nosto pikseliä ylemmäs
+//   (.nitro-kuva 130x70, ylin piste -23, ruudun yläkärki -16; mitattu 23.12.2026). Uusi laji = uusi rivi.
+const LAATAT = { TimeturnerWoodenFloor: { sx: 2, sy: 2, nosto: 7 } };
+// Taustakaluste (roombg_*): maisema on kerroksessa, joka piirtyy hotellissa kaiken taakse. Lähin sellainen kerros on z -20000 (roombg_colors)
+//   eli relativeDepth 14,14 (z * -0,000707); huoneen tavaroilla suurin mitattu on 10,7 (lattialaattojen reunat, huone 698).
+const TAUSTA_SYVYYS = 14;
+const onTausta = s => s.relativeDepth > TAUSTA_SYVYYS && /roombg/.test(s.name || '');
+const TAIVAS_R = 400;           // pallon säde, sama kuin näkymän taivaankupu (1167-3d-nakyma.js kupu)
+const MATTOPORRAS = 0.004;      // päällekkäisten mattojen väli: isompi kuin syvyyspuskurin tarkkuus 40 ruudun päästä (40² / (0,1 * 2^24) = 0,001)
+// Päällekkäiset matot ja lattialaatat samalla korkeudella: alimmasta ylimpään siinä järjestyksessä, jossa hotelli piirtää ne.
+//   matot: [{ id, x, y, z, sx, sy, syvyys }], syvyys = hotellin piirtosyvyys (suurempi = taempana). -> Map(id -> taso 0, 1, 2 ...)
+const mattotasot = matot => {
+  const tasot = new Map(), alla = [];
+  for (const m of [...matot].sort((a, b) => b.syvyys - a.syvyys)) {
+    let n = 0; for (const q of alla) if (Math.abs(q.z - m.z) < 0.03 && q.x < m.x + m.sx && m.x < q.x + q.sx && q.y < m.y + m.sy && m.y < q.y + q.sy) n = Math.max(n, tasot.get(q.id) + 1);   // 0,03 = näkymän maton paksuus
+    tasot.set(m.id, n); alla.push(m);
+  }
+  return tasot;
+};
 
 const maailma = p => [p[0] + 0.5, p[2], p[1] + 0.5];
 const summa = (a, b, k = 1) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -73,6 +93,16 @@ const seinaEsineelle = (ryhmat, p) => {
     if (q < d) { d = q; paras = r; }
   }
   return paras;
+};
+
+// Säde (o, d maailmassa) seinäesineen kuvaan: etäisyys t, jos osuu näkyvään pikseliin (0.08 = varjostimen PALA discard-raja), muuten null.
+//   kp = kuvan kulmat maailmassa (vas-ylä, oik-ylä, oik-ala, vas-ala), kuva = { width, height, alfa(px, py) 0..255 }.
+const seinaKuvaan = (kp, kuva, o, d) => {
+  const u = summa(kp[1], kp[0], -1), v = summa(kp[3], kp[0], -1), n = risti(u, v), k = piste(d, n); if (!k) return null;
+  const t = piste(summa(kp[0], o, -1), n) / k; if (!(t > 0)) return null;
+  const p = summa(summa(o, d, t), kp[0], -1), uu = piste(u, u), vv = piste(v, v), uv = piste(u, v), pu = piste(p, u), pv = piste(p, v), det = uu * vv - uv * uv;
+  const a = (pu * vv - pv * uv) / det, b = (pv * uu - pu * uv) / det; if (!(a >= 0 && a < 1 && b >= 0 && b < 1)) return null;   // kulma ei ole suora: kuva on vino seinän pinnassa
+  return kuva.alfa(Math.floor(a * kuva.width), Math.floor(b * kuva.height)) < 0.08 * 255 ? null : t;
 };
 
 // Matto: korkeus, käveltävyys ja kuva (kooste: l, t ankkurista). Kuvan yläraja = jalanjäljen yläkärki (-16) miinus MATTO_Z (32 px/yksikkö).
@@ -166,6 +196,13 @@ const hotelliLahde = ({ e, HUONE, lahdeKuva, kooste, uusiKanvas }) => {
   };
   // taustasävy kertoo lattian ja seinät vain, kun room_colorize_bg_only on päällä (main-live RoomVisualization.ts update, updateRoomColor)
   const taustavari = () => (malli('room_colorize_bg_only') && Number.isFinite(malli('room_background_color')) ? malli('room_background_color') & 0xffffff : 0xffffff);
+  // koko huoneen himmennin (room_colorize_bg_only pois): hotelli kertoo valmiin huonekuvan yhdellä värillä, taustan mukaan lukien. Suodatin on
+  //   masterissa vain silloin, kun se sävyttää (main-live DarkUI useRoom.ts setRoomFilterAttached), ja se luetaan sellaisenaan: huoneskripti voi
+  //   ottaa himmentimen itselleen (1161.js), jolloin suodatinta ei ole, vaikka huoneen malli olisi himmeä.
+  const himmennys = () => {
+    const rc = e.getRoomInstanceRenderingCanvas(HUONE, 1), f = ((rc && rc.master && rc.master.filters) || []).find(q => q && [q.red, q.green, q.blue].every(Number.isFinite));
+    return f ? [f.red, f.green, f.blue] : [1, 1, 1];
+  };
   const avain = () => {
     const lista = tasotNyt();
     return [lista.length, ...['room_floor_type', 'room_wall_type', 'room_floor_thickness', 'room_wall_thickness', 'room_floor_visibility', 'room_wall_visibility', 'room_floor_hole_update_time'].map(malli), taustavari(),
@@ -175,7 +212,7 @@ const hotelliLahde = ({ e, HUONE, lahdeKuva, kooste, uusiKanvas }) => {
     const l = o.getLocation(); if (!l) return null;
     return { id: o.id, p: [l.x, l.y, l.z], suunta: (o.getDirection() || {}).x || 0, kuva: kooste(o.visualization) };
   }).filter(q => q && q.kuva);
-  return { avain, tasot, taustavari, seinaesineet };
+  return { avain, tasot, taustavari, himmennys, seinaesineet };
 };
 
 // ---- näkymä ---------------------------------------------------------------------------------------------------------------------
@@ -274,10 +311,41 @@ const luo = y => {
         }
       }
       const i = seinaRyhmaOliot.findIndex(q => q.ryhma === r);
-      (i >= 0 ? seinaRyhmaOliot[i].g : esineG).add(g); esineet.push({ id: o.id, g });
+      const isa = i >= 0 ? seinaRyhmaOliot[i].g : esineG, [vx, vy] = [k.l, k.t]; isa.add(g);
+      const kp = [[vx, vy], [vx + k.c.width, vy], [vx + k.c.width, vy + k.c.height], [vx, vy + k.c.height]].map(([px, py]) => maailma(summa(seinaPiste(o.p, pitkinY, px, py), n, 0.01)));   // 0.01 = kuvan paikka yllä
+      esineet.push({ id: o.id, g, isa, kp, kuva: { width: k.c.width, height: k.c.height, alfa: (px, py) => Math.max(...[k.c, k.lisa].filter(Boolean).map(c => c.getContext('2d').getImageData(px, py, 1, 1).data[3])) } });
     }
   };
+  // taivas: taustakalusteen maisema palloon kameran ympärille. Kuva kiertää pallon peilattuna ja parillisen määrän kertoja (saumaton); koko on
+  //   lähin, jossa kuvapiste näkyy suunnilleen hotellin kokoisena (näkymän 70 asteen kuvakulma, ruudun korkeus)
+  const taivasG = new T.Group(); taivasG.visible = false; world.add(taivasG); omat.taivas = []; let taivasAvain = '';
+  const rakennaTaivas = k => {
+    tyhjenna(taivasG); vapauta('taivas'); taivasG.visible = !!k; if (!k) return;
+    const W = k.c.width, H = k.c.height, aste = 70 / Math.max(1, window.innerHeight), kertaa = 2 * Math.max(1, Math.round(360 / (W * aste) / 2)), pysty = 180 / (360 / kertaa / W * H);
+    for (const [kanvas, kaista, lisa] of [[k.c, 1, {}], [k.c, 2, LAPI], [k.lisa, 3, LISA]]) {
+      if (!kanvas) continue;
+      const tex = tekstuuri(kanvas, false); tex.wrapS = tex.wrapT = T.MirroredRepeatWrapping;
+      const mat = materiaali('palikka', tex, Object.assign({ side: T.DoubleSide }, lisa, { depthWrite: false })); mat.uniforms.kaista = { value: kaista }; omat.taivas.push(tex, mat);
+      const b = { p: [], u: [], n: [], s: [], i: [] }, N = 48, M = 24;   // pallon jako
+      for (let j = 0; j <= M; j++) for (let i = 0; i <= N; i++) {
+        const a = i / N * 2 * Math.PI, h = (0.5 - j / M) * Math.PI;
+        b.p.push(TAIVAS_R * Math.cos(h) * Math.cos(a), TAIVAS_R * Math.sin(h), TAIVAS_R * Math.cos(h) * Math.sin(a)); b.u.push(i / N * kertaa, 0.5 + (j / M - 0.5) * pysty); b.n.push(0, 1, 0); b.s.push(-1);   // -1: ei valoa
+        if (i < N && j < M) { const q = j * (N + 1) + i; b.i.push(q, q + 1, q + N + 2, q, q + N + 2, q + N + 1); }
+      }
+      const m = verkko(b, mat); m.renderOrder = -3; taivasG.add(m);
+    }
+  };
+  const paivitaTaivas = () => {   // kuva luetaan kerran tilaa kohti: taustan animaatio (tähdenlento, pilvet) ei liiku
+    const o = (e.getRoomObjects(HUONE, 10) || []).find(q => q && /roombg/.test(q.type) && q.visualization && (q.visualization.sprites || []).some(s => s && s.visible && s.texture && onTausta(s)));
+    const a = o ? o.id + '|' + o.type + '|' + (o.getState ? o.getState(0) : 0) : ''; if (a === taivasAvain) return;
+    const k = o && y.taustakuva ? y.taustakuva(o.visualization) : null; if (o && !k) return;   // kuva purkautuu vielä
+    taivasAvain = a; rakennaTaivas(k);
+  };
+  let mattoMuisti = new Map();
+  const mattotieto = r => { const g = e.getRoomInstanceGeometry && e.getRoomInstanceGeometry(HUONE, 1), p = g && g.getScreenPosition && r.o.getLocation && g.getScreenPosition(r.o.getLocation()), s = ((r.o.visualization || {}).sprites || []).filter(q => q && q.visible && q.texture).map(q => q.relativeDepth || 0);
+    return { id: r.id, x: r.x, y: r.y, z: r.z, sx: r.sx, sy: r.sy, syvyys: (p ? p.z : -(r.x + r.y) * Math.SQRT1_2) + (s.length ? Math.min(...s) : 0) }; };
   const paivita = () => {
+    paivitaTaivas();
     const a = lahde.avain(); let muuttui = false;
     if (a !== avain) { avain = a; rakennaHuone(); muuttui = true; }
     const lista = lahde.seinaesineet(), ea = lista.map(o => o.id + ':' + o.kuva.avain + ':' + o.p.join()).join(';');
@@ -286,13 +354,17 @@ const luo = y => {
     if (muuttui && tasot.some(t => t.t !== 'maisema' && !t.kuvio && t.tint === 0xffffff)) avain = null;
     return muuttui;
   };
-  const matto = r => { const m = r.o && r.o.model; return !!m && onMatto(korkeus(m), m.getValue('furniture_allow_walk') === 1, r.kuva); };
+  const matto = r => { const m = r.o && r.o.model, q = LAATAT[r.nimi];
+    if (q && r.kuva) { r.sx = q.sx; r.sy = q.sy; r.kuva = Object.assign({}, r.kuva, { t: r.kuva.t + q.nosto }); return true; }
+    return !!m && onMatto(korkeus(m), m.getValue('furniture_allow_walk') === 1, r.kuva); };
   return {
-    paivita, matto,
+    paivita, matto, onTausta, matot: lista => { mattoMuisti = mattotasot(lista.map(mattotieto)); }, mattotaso: r => (mattoMuisti.get(r.id) || 0) * MATTOPORRAS, himmennys: () => (lahde.himmennys ? lahde.himmennys() : [1, 1, 1]),
     lattia: () => lattiaTasoja > 0,
     // kamera = three-kameran paikka (maailma)
-    kehys: (kamera, silmat) => { const h = [kamera.x - 0.5, kamera.z - 0.5, kamera.y]; for (const q of seinaRyhmaOliot) q.g.visible = ryhmaNakyy(q.ryhma, h, silmat); },
+    kehys: (kamera, silmat) => { taivasG.position.copy(kamera); const h = [kamera.x - 0.5, kamera.z - 0.5, kamera.y]; for (const q of seinaRyhmaOliot) q.g.visible = ryhmaNakyy(q.ryhma, h, silmat); },
     sade: (o, d) => lattiaSade(tasot, o, d),
+    // lähin seinäesine säteellä { id, t } tai null; piilossa olevan seinän esineisiin ei osu
+    seinaesine: (o, d) => { let paras = null; for (const q of esineet) { const t = q.isa.visible ? seinaKuvaan(q.kp, q.kuva, o, d) : null; if (t !== null && !(paras && paras.t <= t)) paras = { id: q.id, t }; } return paras; },
     kalusteenRuutu: (r, o, d) => kalusteenRuutu(r, r.z + (korkeus(r.o.model) || 0), o, d),
     kavelykartta: (kalusteet, varatut) => {
       const hm = e.getFurnitureStackingHeightMap(HUONE), wg = e.getLegacyWallGeometry(HUONE), h = e.objectEventHandler; if (!hm || !wg) return null;
@@ -301,10 +373,10 @@ const luo = y => {
       return kavelykartta(hm, (x, y) => wg.isRoomTile(x, y), (x, y) => !(h && typeof h.isSurfaceTileOpen === 'function' && h.isSurfaceTileOpen(HUONE, x, y) === false), lista, varatut);
     },
     tila: () => ({ tasoja: tasot.length, seinaryhmia: seinat.length, seinaesineita: esineet.length, seinat: seinaRyhmaOliot.map(q => ({ nakyy: q.g.visible, n: q.ryhma.n, p: q.ryhma.etu.p, l: q.ryhma.etu.l, r: q.ryhma.etu.r })) }),
-    sulje: () => { world.remove(ryhma); tyhjenna(ryhma); vapauta('seina'); vapauta('esine'); },
+    sulje: () => { world.remove(ryhma); tyhjenna(ryhma); vapauta('seina'); vapauta('esine'); world.remove(taivasG); tyhjenna(taivasG); vapauta('taivas'); },
   };
 };
 
-const api = { luo, hotelliLahde, maailma, kulmat, koko, uvt, lattiaSiirto, seinaRyhmat, ryhmaNakyy, seinaPiste, seinaEsineelle, onMatto, lattiaSade, kalusteenRuutu, kavelykartta, TEKSELI, MATTO_Z };
+const api = { luo, hotelliLahde, maailma, kulmat, koko, uvt, lattiaSiirto, seinaRyhmat, ryhmaNakyy, seinaPiste, seinaEsineelle, seinaKuvaan, onMatto, onTausta, mattotasot, lattiaSade, kalusteenRuutu, kavelykartta, TEKSELI, MATTO_Z };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 return api;
