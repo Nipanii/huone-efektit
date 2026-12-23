@@ -402,8 +402,9 @@ function kokoa(kuvat, mitat, muoto, kierto, nakymat) {
 //   Pystylevy: muodon tilalla -3, paksuus D ja joka suunnalle akseli (0 = pitkin x:ää, 1 = pitkin y:tä, 9 = ei kuvaa) ja etupinnan paikka, 1/32 ruutuina.
 //   Pyöreä: muodon tilalla -1, poikkileikkauksen e, hs ja m; profiili luetaan aina kuvista.
 const OSAT = ['z', 'g', 'j', 'm', 'a0', 'a1', 'a2', 'a3', 'b0', 'b1', 'b2', 'b3'];
-const pakkaa = k => [Math.round(k.sama * 1000), [0, 2, 4, 6].reduce((t, d) => t * 10 + (k.kierto[d] === undefined ? 9 : k.kierto[d]), 0), ...(k.muoto.levy ? [-3, k.muoto.D, ...[0, 2, 4, 6].flatMap(d => k.muoto.levy[d] || [9, 0])] : k.muoto.pyora ? [-1, k.muoto.e, Math.round(k.muoto.hs / ASKEL), Math.round(k.muoto.m / ASKEL)] : k.muoto.osat ? [-2, ...k.muoto.osat.flatMap(b => [...b.slice(0, 6).map(v => Math.round(v * 100)), b[6] ? 1 : 0])] : OSAT.map(o => Math.round(k.muoto[o] / ASKEL)))];
+const pakkaa = k => k.valinta ? ['pinta', Math.round(k.sama * 1000), ...k.valinta] : [Math.round(k.sama * 1000), [0, 2, 4, 6].reduce((t, d) => t * 10 + (k.kierto[d] === undefined ? 9 : k.kierto[d]), 0), ...(k.muoto.levy ? [-3, k.muoto.D, ...[0, 2, 4, 6].flatMap(d => k.muoto.levy[d] || [9, 0])] : k.muoto.pyora ? [-1, k.muoto.e, Math.round(k.muoto.hs / ASKEL), Math.round(k.muoto.m / ASKEL)] : k.muoto.osat ? [-2, ...k.muoto.osat.flatMap(b => [...b.slice(0, 6).map(v => Math.round(v * 100)), b[6] ? 1 : 0])] : OSAT.map(o => Math.round(k.muoto[o] / ASKEL)))];
 const pura = r => {
+  if (r[0] === 'pinta') return { sama: r[1] / 1000, pinta: { valinta: r.slice(2), muodosta: r[2] === 'muoto' } };
   if (typeof r === 'number') return { sama: r / 1000 };   // hylätty laji: vain vastaavuus
   const kierto = {}; String(r[1]).padStart(4, '0').split('').forEach((g, i) => { if (g !== '9') kierto[i * 2] = +g; });
   if (r[2] === -1) return { sama: r[0] / 1000, kierto, muoto: { pyora: 1, e: r[3], hs: r[4] * ASKEL, m: r[5] * ASKEL } };
@@ -439,9 +440,9 @@ function arkiksi(pinnat) {
   return { w: W, h: H, data, paikat };
 }
 
-// Taustasäikeen kutsu. q = { kuvat, mitat, kynnys, muoto?, kierto? }. Valmis muoto tarkistetaan aina näistä kuvista (toinen tila tai väri voi
+// Kappaleen laskenta. q = { kuvat, mitat, kynnys, muoto?, kierto? }. Valmis muoto tarkistetaan aina näistä kuvista (toinen tila tai väri voi
 //   poiketa); jos se ei riitä, muoto sovitetaan. Tulos ilman arkkia = kaluste jää pystykuvaksi.
-function laske(q) {
+function laskeKappale(q) {
   let k = null, laskettu = false;
   if (q.muoto && q.muoto.levy) {   // levyksi hyväksytty laji on levy tai kuva, ei laatikoita
     k = levyKappale(q.kuvat, q.mitat, q.muoto); if (!k) return { sama: 0, laskettu, kierto: {}, muoto: q.muoto };
@@ -478,6 +479,12 @@ function neliot(k, g, muoto, d = g, s = 0) {
     ulos.push({ kulmat: q, uv, n: nm });
   };
   if (k.levy) { n.c = siisti(Math.cos(s * Math.PI / 4)); n.s = siisti(Math.sin(s * Math.PI / 4)); for (const q of k.levy[d]) { const [x, y] = k.arkki.paikat[q.pinta]; lisaa(q.kulmat, q.n, [x, y, x + q.w, y + q.h]); } return { neliot: ulos, a, b }; }
+  if (k.pinta) {   // pinnat hotellin kuvista (tyokalut/3d-pinnat.js): ruutu = [kuvan suunta, i0, j0, i1, j1, 4 x (x, y, korkeus) / 64], taka = samat pinnat myös toisella puolella
+    const pinta = lista => (k.pinta.taka ? [1, -1] : [1]).forEach(e => lista.forEach(r => {
+      const A = k.pinta.alueet[r[0]], P = i => [e * r[i] / 64, e * r[i + 1] / 64, r[i + 2] / 64]; lisaa([P(5), P(8), P(11), P(14)], [0, 0, 1], [A[4] + r[1], A[5] + r[2], A[4] + r[3], A[5] + r[4]]);
+    }));
+    pinta(k.pinta.neliot); const m = ulos.length; pinta(k.pinta.hehku); return { neliot: ulos.slice(0, m), hehku: ulos.slice(m), a, b };
+  }
   if (muoto) k.laatikot.forEach(l => TAHOT.forEach(t => { const N = [0, 0, 0]; N[t.akseli] = t.plus ? 1 : -1; lisaa([[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => tahonPiste(l, t, u, v)), N, [0, 0, 1, 1]); }));
   k.tahot.forEach((f, i) => {
     const t = TAHOT[f.taho], N = [0, 0, 0], [x, y] = k.arkki.paikat[i]; N[t.akseli] = t.plus ? 1 : -1;
@@ -828,6 +835,190 @@ function levyKappale(kuvat, mitat, muoto) {
   return k;
 }
 
-const api = { kappale, levyKappale, teeLevy, nakyma, samuus, kokoa, teeNakymat, arvioi, kierrot, laske, pakkaa, pura, tiedosto, neliot, pyoreaKappale, piirraVerkko, vastaako, piirra, vertaa, laatikot, TAHOT, tahonPiste, ASKEL };
+// ---- pinnat hotellin kuvista: esine, joka ei ole laatikko eikä pyöreä (eläin, laite, kasvi, lentokone), tai jossa on valoa tai liikettä ----
+// Jokainen pikseli voi olla missä tahansa omalla katsesäteellään (1, 1, 1), joten hotellin kulmasta pinta näyttää aina hotellin kuvalta. Vain säteen
+//   kohta t valitaan:
+//   profiili: vierekkäiset kuvat ovat esineen kyljet. Kuvan reuna on esineen symmetriatasossa, sisempi osa pullistuu kameraa kohti.
+//     suoristus 0..1 = kuinka paljon vaakaviivoja oikaistaan (1: vaakasuora sivulta, 0: täsmälleen hotellin kuva).
+//   risti: kuvat seisovat ristissä keskiakselilla ja pullistuvat, ja samat kuvat ovat myös takana. Samanlainen joka suunnasta.
+//   muoto: syvyys valmiista laatikko- tai pyöreästä kappaleesta.
+// q.kuvat ja q.hehku = { suunta: { w, h, l, t, data } }, animaatiosta kaikkien ruutujen yhdiste. hehku = lisäävät kerrokset.
+const NAKYY = 8;   // alfa: mikään näkyvä (sama kuin näkymän rajaa())
+const JAKO = 64;   // kulmat ovat kokonaislukuja: ruutu / 64 = puoli kuvapikseliä
+
+const peilikuva = k => { const data = new Uint8ClampedArray(k.data.length); for (let y = 0; y < k.h; y++) for (let x = 0; x < k.w; x++) data.set(k.data.subarray((y * k.w + x) * 4, (y * k.w + x) * 4 + 4), (y * k.w + k.w - 1 - x) * 4); return Object.assign({}, k, { l: -(k.l + k.w), data }); };
+// Kaksi kuvaa samaan kehykseen (kerrokset eri kokoisia)
+const kehykseen = (k, r) => { const data = new Uint8ClampedArray(r.w * r.h * 4); for (let y = 0; y < k.h; y++) for (let x = 0; x < k.w; x++) data.set(k.data.subarray((y * k.w + x) * 4, (y * k.w + x) * 4 + 4), ((y + k.t - r.t) * r.w + x + k.l - r.l) * 4); return Object.assign({}, r, { data }); };
+const kehys = ks => { const l = Math.min(...ks.map(k => k.l)), t = Math.min(...ks.map(k => k.t)); return { l, t, w: Math.max(...ks.map(k => k.l + k.w)) - l, h: Math.max(...ks.map(k => k.t + k.h)) - t }; };
+const azi = n => Math.atan2(n.c - n.s, n.c + n.s);   // kameran suunta omassa koordinaatistossa
+
+// Etäisyyden neliö lähimpään tyhjään pikseliin (kaksi läpikäyntiä: sarakkeet, sitten rivien paraabelien alaverho)
+function etaisyydet(on, W, H) {
+  const g = new Float64Array(W * H), ulos = new Float64Array(W * H), INF = W * W + H * H, v = new Int32Array(W), z = new Float64Array(W + 1);
+  for (let x = 0; x < W; x++) {
+    for (let y = 0, e = INF; y < H; y++) { e = on(x, y) ? e + 1 : 0; g[y * W + x] = e; }
+    for (let y = H - 1, e = INF; y >= 0; y--) { e = on(x, y) ? e + 1 : 0; const o = y * W + x; g[o] = Math.min(g[o], e); }
+  }
+  for (let y = 0; y < H; y++) {
+    const f = x => g[y * W + x] ** 2, leikkaus = (a, b) => (f(a) + a * a - f(b) - b * b) / (2 * (a - b)); let k = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+    for (let x = 1; x < W; x++) { let s = leikkaus(x, v[k]); while (s <= z[k]) s = leikkaus(x, v[--k]); v[++k] = x; z[k] = s; z[k + 1] = Infinity; }
+    for (let x = 0, i = 0; x < W; x++) { while (z[i + 1] < x) i++; ulos[y * W + x] = (x - v[i]) ** 2 + f(v[i]); }
+  }
+  return ulos;
+}
+
+// Pullistus: etäisyys reunasta ja paikallinen paksuus -> ympyrän kaari, ruutuina
+//   raja(i, j, t) = suurin sallittu t: pinta ei saa näkyä toisen suunnan siluetin ulkopuolella
+function pullistus(v, kerroin, raja) {
+  const { k } = v, { w, h } = k, P = 2, W = w + 2 * P, H = h + 2 * P, d = new Float32Array(W * H), R = new Float32Array(W * H), jarj = [];
+  const on = (i, j) => i >= 0 && j >= 0 && i < w && j < h && k.data[(j * w + i) * 4 + 3] >= PEITTAA;
+  const e2 = etaisyydet((i, j) => on(i - P, j - P), W, H);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (on(i, j)) { const o = (j + P) * W + i + P; d[o] = Math.sqrt(e2[o]); jarj.push(o); }
+  jarj.sort((a, b) => d[b] - d[a]);
+  for (const m of jarj) {
+    if (R[m] >= d[m]) continue; const r = d[m], x = m % W, y = (m - x) / W;
+    for (let b = Math.max(0, Math.ceil(y - r)); b <= Math.min(H - 1, y + r); b++) for (let a = Math.max(0, Math.ceil(x - r)); a <= Math.min(W - 1, x + r); a++) if ((a - x) * (a - x) + (b - y) * (b - y) < r * r && R[b * W + a] < r) R[b * W + a] = r;
+  }
+  let t = new Float32Array(W * H); for (const m of jarj) t[m] = raja(m % W - P + 0.5, Math.floor(m / W) - P + 0.5, kerroin * Math.sqrt(Math.max(0, R[m] * R[m] - (R[m] - d[m]) * (R[m] - d[m]))) / 32);
+  for (let kerta = 0; kerta < 3; kerta++) { const q = t.slice(); for (const m of jarj) q[m] = (t[m] * 4 + t[m - 1] + t[m + 1] + t[m - W] + t[m + W]) / 8; t = q; }   // paksuuden portaat sileiksi
+  return (i, j) => { const o = (j + P) * W + i + P; return Math.min(t[o], t[o - 1], t[o - W], t[o - W - 1]); };   // pikselin kulma: pienin neljästä, joten kuvan reuna on täsmälleen tasossa
+}
+
+// f = esineen etusuunta. Palauttaa funktion: kuvan piste (i, j) -> piste omassa koordinaatistossa.
+function pinnanKohta(v, f, q, toinen) {
+  const { k, n } = v, s = [n.c + n.s, n.c - n.s], ruudulla = p => { const x = p[0] * n.c - p[1] * n.s, y = p[0] * n.s + p[1] * n.c; return [(x - y) * 32, (x + y) * 16]; }, F = ruudulla(f);
+  const l0 = k.l - (n.cx - n.cy) * 32, t0 = k.t - (n.cx + n.cy) * 16, keski = (l0 + k.w / 2) / F[0];
+  const o = toinen.k, on = toinen.n, nakyy = (a, z, u) => {   // onko säteen piste toisen suunnan siluetin sisällä
+    const p = [a * f[0] + u * s[0], a * f[1] + u * s[1]], x = p[0] * on.c - p[1] * on.s + on.cx, y = p[0] * on.s + p[1] * on.c + on.cy, i = Math.floor((x - y) * 32 - o.l), j = Math.floor((x + y) * 16 - (z + u) * 32 - o.t);
+    return i >= 0 && j >= 0 && i < o.w && j < o.h && o.data[(j * o.w + i) * 4 + 3] >= PEITTAA;
+  };
+  const raja = (i, j, m) => { const a = (l0 + i) / F[0], z = (a * F[1] - t0 - j) / 32, u0 = q.risti ? -a / 2 : 0; let e = 0; while (e < m && nakyy(a, z, u0 + e + 1 / 64)) e += 1 / 64; return Math.min(e, m); }, t = v.t || (v.t = pullistus(v, q.paksuus, raja));   // paksuus ei riipu oikaisusta: sama taulukko kelpaa joka kokeeseen
+  return (i, j) => {
+    const a = (l0 + i) / F[0], z = (a * F[1] - t0 - j) / 32, u = Math.max(t(i, j) - (q.risti ? a / 2 : 0), -z), kalt = q.risti ? 0 : q.suoristus * (a - keski) * F[1] / 32;   // -z: lattian alle jäävä kohta on lähempänä kameraa
+    return [a * f[0] + u * s[0], a * f[1] + u * s[1], Math.max(0, z + u - kalt)];
+  };
+}
+
+// Verkko kuvan päälle: ruudut, joissa on näkyviä pikseleitä. -> [d, i0, j0, i1, j1, 4 x (x, y, h) * JAKO]
+//   runko annettu (hehku): esineen ulkopuolella neljä kertaa isommat ruudut, esineen päällä samat kuin esineellä, jotta hehku ei jää pinnan alle
+function ruudut(d, k, G, piste, peilattu, runko) {
+  if (runko) {
+    const ulos = [], I = 4 * G, tyhja = (x, y) => { for (let b = y; b < Math.min(k.h, y + I); b++) for (let a = x; a < Math.min(k.w, x + I); a++) if (runko.data[(b * k.w + a) * 4 + 3] > NAKYY) return false; return true; };
+    const osa = f => Object.assign({}, k, { data: k.data.map((v, o) => { const a = (o >> 2) % k.w, b = ((o >> 2) - a) / k.w; return f(tyhja(a - a % I, b - b % I)) ? v : 0; }) });
+    ulos.push(...ruudut(d, osa(e => e), I, piste, peilattu), ...ruudut(d, osa(e => !e), G, piste, peilattu)); return ulos;
+  }
+  const ulos = [], on = (i, j) => k.data[(j * k.w + i) * 4 + 3] > NAKYY;
+  for (let j = 0; j < k.h; j += G) for (let i = 0; i < k.w; i += G) {
+    const i1 = Math.min(k.w, i + G), j1 = Math.min(k.h, j + G); let n = 0; for (let b = j; b < j1 && !n; b++) for (let a = i; a < i1 && !n; a++) if (on(a, b)) n = 1; if (!n) continue;
+    const P = [piste(i, j), piste(i1, j), piste(i1, j1), piste(i, j1)].flat().map(x => Math.round(x * JAKO));
+    ulos.push([d, peilattu ? k.w - i : i, j, peilattu ? k.w - i1 : i1, j1, ...P]);
+  }
+  return ulos;
+}
+
+function pintojenKehys({ kuvat, hehku, mitat }, vaihto = 0) {   // vaihto: neljän kuvan esineen toinen pariutus
+  hehku = hehku || {};   // null = kalusteessa ei ole lisäävää kerrosta
+  const { eri, kierto } = kierrot(kuvat, mitat);
+  let nak = eri.map(d => { const r = kehys([kuvat[d], hehku[d]].filter(Boolean)); return { d, g: kierto[d], n: nakyma(kierto[d], mitat), r, k: kehykseen(kuvat[d], r), h: hehku[d] && kehykseen(hehku[d], r) }; });
+  if (nak.length === 1) { const v = nak[0], g = (v.g + 2) % 8, n = nakyma(g, mitat), p = k => k && Object.assign(peilikuva(k), { l: -(k.l + k.w) + (v.n.cx - v.n.cy + n.cx - n.cy) * 32, t: k.t + (n.cx + n.cy - v.n.cx - v.n.cy) * 16 }); nak.push({ d: v.d, g, n, r: v.r, k: p(v.k), h: p(v.h), peilattu: true }); }
+  const ero = (a, b) => Math.abs(Math.atan2(Math.sin(azi(a.n) - azi(b.n)), Math.cos(azi(a.n) - azi(b.n)))), B = nak.slice(1).find(v => Math.abs(ero(nak[0], v) - Math.PI / 2) < 0.01); if (!B) throw new Error('ei kahta vierekkäistä suuntaa');
+  if (nak.length !== 4) nak = [nak[0], B];   // neljän kuvan esineellä takana ovat sen omat kuvat
+  const vieressa = nak.slice(1).filter(v => Math.abs(ero(nak[0], v) - Math.PI / 2) < 0.01), P = vieressa[vaihto] || B; nak[0].pari = P; P.pari = nak[0];
+  if (nak.length === 4) { const [C, D] = nak.filter(v => !v.pari); C.pari = D; D.pari = C; }   // etupari ja takapari samaan symmetriatasoon
+  return { nak, kierto, mitat, kuvat };
+}
+// q = { tapa: 'profiili' | 'risti' | 'muoto', paksuus, suoristus, ruutu, muoto }
+function pinnat(alku, q) {
+  const { kierto, mitat, kuvat } = alku, risti = q.tapa === 'risti', neljalla = alku.nak.length === 4, nak = neljalla && risti ? [alku.nak[0], alku.nak[0].pari] : alku.nak;
+  const alueet = {}, pinta = { taka: risti || !neljalla && q.tapa === 'muoto' ? 1 : 0, alueet, neliot: [], hehku: [] };
+  let x = 4; for (const v of nak) if (!alueet[v.d]) { alueet[v.d] = [v.r.l, v.r.t, v.r.w, v.r.h, x, 4]; x += v.r.w + 8; }   // 4 = reunan toisto näkymän atlaksessa
+  for (const v of nak) {
+    const o = v.pari, b = Math.atan2(Math.sin(azi(v.n)) + Math.sin(azi(o.n)), Math.cos(azi(v.n)) + Math.cos(azi(o.n))), f = [Math.round(Math.cos(b)), Math.round(Math.sin(b))];
+    const piste = q.tapa === 'muoto' ? muodosta(v, q.muoto) : q.tapa === 'veisto' ? muodosta(v, null, nak) : pinnanKohta(v, f, Object.assign({ risti }, q), o);
+    pinta.neliot.push(...ruudut(v.d, v.k, q.ruutu, piste, v.peilattu)); if (v.h) pinta.hehku.push(...ruudut(v.d, v.h, q.ruutu, piste, v.peilattu, v.k));
+  }
+  const kpl = { mitat: { x: mitat.x, y: mitat.y }, kierto, laatikot: [], tahot: [], pinta, arkki: { w: x - 4, h: Math.max(...Object.values(alueet).map(a => a[3])) + 8 } };
+  kpl.sama = pintojenSama(kpl, kuvat); return kpl;
+}
+
+// Syvyys siluettien leikkauksesta: pikselin säteen ensimmäinen kohta, joka on jokaisen kuvan siluetin sisällä. Oma kuva pysyy täsmälleen omana, eikä
+//   pinta näy minkään muun kuvan ulkopuolella. Säteet, jotka eivät osu mihinkään, saavat lähimmän osuneen pikselin syvyyden.
+function veistosta(v, nak) {
+  const { k, n } = v, { w, h } = k, z = new Float32Array(w * h), on = new Uint8Array(w * h), jono = [], muut = nak.filter(o => o !== v).map(o => ({ k: o.k, c: n.c * o.n.c + n.s * o.n.s, s: n.c * o.n.s - n.s * o.n.c, cx: o.n.cx, cy: o.n.cy }));
+  const pituus = 3 * (Math.max(...nak.map(o => o.k.h)) + Math.max(...nak.map(o => o.k.w))) / 32;   // säde ei voi olla kuvien sisällä tätä kauempana
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    if (k.data[(j * w + i) * 4 + 3] < PEITTAA) continue;
+    const X = (k.l + i + 0.5) / 32, Y = (k.t + j + 0.5) / 32, S0 = 2 * Y + 1;   // S0 = säteen kohta lattiassa (korkeus 0)
+    for (let e = Math.floor(pituus * 32); e >= 0; e--) {
+      const S = S0 + e / 32, xy = (S + Y + 0.5) * 2 / 3, a = (xy + X) / 2 - 0.5 - n.cx, b = (xy - X) / 2 - 0.5 - n.cy, korkeus = S - xy; let sisalla = true;
+      for (const o of muut) {
+        const x = a * o.c - b * o.s + o.cx, y = a * o.s + b * o.c + o.cy, p = Math.floor((x - y) * 32 - o.k.l), q = Math.floor((x + y) * 16 - korkeus * 32 - o.k.t);
+        if (p < 0 || q < 0 || p >= o.k.w || q >= o.k.h || o.k.data[(q * o.k.w + p) * 4 + 3] < PEITTAA) { sisalla = false; break; }
+      }
+      if (sisalla) { const m = j * w + i; z[m] = S; on[m] = 1; jono.push(m); break; }
+    }
+  }
+  return { z, on, jono };
+}
+// Syvyys muodosta: pikselin lähin pinta; muodon ulkopuolella lähimmän osuneen pikselin syvyys.
+function muodosta(v, muoto, nak) {   // muoto puuttuu = siluettien leikkaus
+  const { k, n } = v, { w, h } = k; let z, on, jono;
+  if (muoto) { const r = rasteri(neliot(muoto, v.g, true).neliot, k); z = Float32Array.from(r.z); on = Uint8Array.from(r.nro, x => (x >= 0 ? 1 : 0)); jono = []; for (let i = 0; i < w * h; i++) if (on[i]) jono.push(i); }
+  else ({ z, on, jono } = veistosta(v, nak));
+  for (let a = 0; a < jono.length; a++) { const i = jono[a], x = i % w; for (const m of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) if (m >= 0 && m < w * h && !on[m]) { on[m] = 1; z[m] = z[i]; jono.push(m); } }
+  return (i, j) => {
+    const m = Math.min(h - 1, j) * w + Math.min(w - 1, i), S = z[m], X = (k.l + i) / 32, xy = (S + (k.t + j) / 32 + 0.5) * 2 / 3, x = (xy + X) / 2 - 0.5 - n.cx, y = (xy - X) / 2 - 0.5 - n.cy;   // S = x + y + korkeus alkuruudun kulmasta
+    return [x * n.c + y * n.s, -x * n.s + y * n.c, Math.max(0, S - xy)];
+  };
+}
+
+// Sama mitta kuin muilla kappaleilla: huonoin suunta, varjokuvien leikkaus / yhdiste x (1 - väriero / 255).
+function pintojenSama(kpl, kuvat) {
+  const A = kpl.arkki, data = new Uint8ClampedArray(A.w * A.h * 4); let huonoin = 1;
+  for (const [d, [l, t, , , x0, y0]] of Object.entries(kpl.pinta.alueet)) { const k = kuvat[d]; for (let y = 0; y < k.h; y++) for (let x = 0; x < k.w; x++) data.set(k.data.subarray((y * k.w + x) * 4, (y * k.w + x) * 4 + 4), ((y + y0 + k.t - t) * A.w + x + x0 + k.l - l) * 4); }
+  for (const d in kpl.kierto) huonoin = Math.min(huonoin, samuus(vertaa(kuvat[d], piirraPinnat(kpl, data, kpl.kierto[d], kuvat[d]))));
+  return huonoin;
+}
+// Kuva hotellin kulmasta suunnasta g; pinta näkyy molemmin puolin.
+function piirraPinnat(kpl, data, g, kehys) {
+  const A = kpl.arkki, q = neliot(kpl, g).neliot, kaikki = [...q, ...q.map(n => { const [a, b, c, d] = n.kulmat, [u0, v0, u1, v1] = n.uv; return { kulmat: [b, a, d, c], uv: [u1, v0, u0, v1], n: n.n }; })];
+  const kohta = (n, u, v) => (Math.min(A.h - 1, Math.floor(Math.min(n.uv[3] - 0.01, n.uv[1] + (n.uv[3] - n.uv[1]) * v))) * A.w + Math.floor(Math.min(Math.max(n.uv[0], n.uv[2]) - 0.01, Math.max(Math.min(n.uv[0], n.uv[2]), n.uv[0] + (n.uv[2] - n.uv[0]) * u)))) * 4;
+  const r = rasteri(kaikki, kehys, (n, u, v) => data[kohta(n, u, v) + 3] < PEITTAA), ulos = new Uint8ClampedArray(kehys.w * kehys.h * 4);
+  for (let i = 0; i < r.nro.length; i++) if (r.nro[i] >= 0) { const p = kohta(kaikki[r.nro[i]], r.U[i], r.V[i]); ulos.set(data.subarray(p, p + 4), i * 4); }
+  return { w: kehys.w, h: kehys.h, l: kehys.l, t: kehys.t, data: ulos };
+}
+
+// Pintojen valinta mille tahansa lajille: laatikko- tai pyöreä muoto antaa syvyyden, jos se kelpasi; peilisymmetrinen varjokuva (kasvi, jakkara, valaisin) ristiin;
+//   neljän kuvan esine saa syvyyden parhaasta laatikosta, vaikka laatikko ei itse kelpaisi (kuvat ovat silti hotellin omat);
+//   muuten profiili suurimmalla oikaisulla, jolla vastaavuus on vielä kynnyksessä. Tulos ilman pintaa = kaluste jää pystykuvaksi.
+const RUUTU = 4, OIKAISUJA = 20;   // kuvapikseliä verkon ruutua kohti; oikaisun askel on 1/20
+const SAATO = { risti: { tapa: 'risti', paksuus: 0.3, suoristus: 0 }, profiili: { tapa: 'profiili', paksuus: 0.9, suoristus: 0 } };
+function laskePinnat(q, muoto) {
+  if (!Object.values(q.kuvat).some(k => { for (let i = 3; i < k.data.length; i += 4) if (k.data[i] >= PEITTAA) return true; return false; })) return null;   // pelkkä valo tai savu
+  const alut = [pintojenKehys(q)]; if (alut[0].nak.length === 4) alut.push(pintojenKehys(q, 1));
+  const ruutu = q.pinta && q.pinta.ruutu || RUUTU, kelpaa = k => k && k.sama >= q.kynnys;
+  if (!muoto && alut[1]) { const m = laskeKappale({ kuvat: q.kuvat, mitat: q.mitat, kynnys: 0 }); if (m.arkki) muoto = m; }
+  const tee = s => { const k = pinnat(alut[s.vaihto || 0], Object.assign({ ruutu, muoto }, s)); k.valinta = [s.tapa, s.paksuus || 0, s.suoristus || 0, s.vaihto || 0]; return k; };
+  const profiiliksi = s => {
+    let ala = 0, paras = tee(s); if (alut[1]) { const s1 = Object.assign({}, s, { vaihto: 1 }), k = tee(s1); if (k.sama > paras.sama) { paras = k; s = s1; } } if (!kelpaa(paras)) return paras;
+    for (let yla = OIKAISUJA + 1; yla - ala > 1;) { const i = (ala + yla) >> 1, k = tee(Object.assign({}, s, { suoristus: i / OIKAISUJA })); if (kelpaa(k)) { ala = i; paras = k; } else yla = i; }
+    return paras;
+  };
+  const w = q.pinta && q.pinta.valinta;
+  if (w && (w[0] !== 'muoto' || muoto)) { const s = { tapa: w[0], paksuus: w[1], suoristus: w[2], vaihto: w[3] || 0 }, k = s.suoristus === null ? profiiliksi(s) : tee(s); if (kelpaa(k) || s.tapa === 'veisto') return k; }
+  if (muoto) { const k = tee({ tapa: 'muoto' }); if (kelpaa(k)) return k; }
+  if (Object.values(q.kuvat).every(k => vertaa(k, Object.assign(peilikuva(k), { l: k.l })).iou >= q.kynnys)) { const k = tee(SAATO.risti); if (kelpaa(k)) return k; }
+  const k = profiiliksi(SAATO.profiili); if (kelpaa(k)) return k;
+  const veisto = tee({ tapa: 'veisto' }); return veisto.sama > k.sama ? veisto : k;   // varamuoto: karkea, mutta pysyy paikallaan ja näyttää hotellin kulmasta hotellin kuvalta
+}
+// Taustasäikeen kutsu: ensin laatikot, pyöreä tai levy, sitten pinnat. q.hehku = lisäävät kerrokset, q.pinta = suoraan pinnoiksi (hylätty tai liikkuva laji).
+function laske(q) {
+  const vainPinta = q.pinta && !q.pinta.muodosta, r = vainPinta ? { sama: 0, laskettu: false } : laskeKappale(q);
+  if (r.arkki && !q.hehku && !q.pinta) return r;
+  const k = laskePinnat(q, r.arkki && !r.levy ? r : null); if (!k || !k.sama) return { sama: 0, laskettu: true, kierto: {}, valinta: ['ei'] };
+  return Object.assign(k, { laskettu: true, laatikot: [], tahot: [] });
+}
+
+const api = { kappale, laskePinnat, piirraPinnat, rasteri, levyKappale, teeLevy, nakyma, samuus, kokoa, teeNakymat, arvioi, kierrot, laske, pakkaa, pura, tiedosto, neliot, pyoreaKappale, piirraVerkko, vastaako, piirra, vertaa, laatikot, TAHOT, tahonPiste, ASKEL };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 return api;

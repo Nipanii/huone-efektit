@@ -27,11 +27,14 @@ const esineenKierto = (dx, dy, vanha) => {
 
 // Mistä kalusteen omasta kuvasta näkymä suunnasta d (0..7) tehdään: onko(i) = kalusteella on suunnan i kuva. Palauttaa { d, peili } tai null.
 //   Puuttuva suunta: ensin peilikuva suunnasta 6 - d (peilaus vaihtaa hotellin x:n ja y:n, joten se näyttää suunnan d ja pitää sen ruudut),
-//   sitten vastakkainen suunta d + 4 (samat ruudut, kuva ei käänny).
-const valitseKuva = (d, onko) => {
+//   Loput ovat takaa katsottuja kalusteita, joista hotelli on piirtänyt vain etupuolen (tai päinvastoin):
+//   nelio (sx = sy): suunta 2 - d sellaisenaan, sitten peilikuva suunnasta d + 4. Molemmissa esine osoittaa ruudulla samalle puolelle kuin suunnassa d.
+//   muut: vastakkainen suunta d + 4 (samat ruudut, kuva ei käänny).
+const valitseKuva = (d, onko, nelio) => {
   if (onko(d)) return { d, peili: false };
   const m = (14 - d) % 8; if (onko(m)) return { d: m, peili: true };
-  const v = (d + 4) % 8; if (onko(v)) return { d: v, peili: false };
+  const s = (10 - d) % 8, v = (d + 4) % 8; if (nelio && onko(s)) return { d: s, peili: false };
+  if (onko(v)) return { d: v, peili: !!nelio };
   return null;
 };
 
