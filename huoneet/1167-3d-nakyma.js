@@ -1362,6 +1362,7 @@ if (typeof e.getRoomObjectScreenLocation === 'function') {
 
 // ---- hotellin piirto kevyeksi; sulkiessa täsmälleen ennalleen -----------------------------------------------------------------
 const piilotetut = new Map();   // olio -> aiempi arvo
+let maskattu = null;   // huonekangas, jonka kuva on piilotettu
 // Huonekankaan spritekierros (RoomSpriteCanvas.render -> renderFrame/renderObject, tuhansia spritejä) ajetaan 3D:n aikana vain
 //   LUKU_MS välein: kuva on peitossa, ja ainoa sen tulosten käyttäjä 3D:n aikana on lue(), joka ajaa samaan tahtiin (tahti siis
 //   johdettu lukijasta). update = true (RoomRenderer.update pakottaa) menee läpi aina. Hahmojen liike tulee logiikasta eikä tästä.
@@ -1385,9 +1386,15 @@ kuuntele(renderer.domElement, 'webglcontextlost', () => sulje());
 const kevenna = () => {
   const rc = e.getRoomInstanceRenderingCanvas(HUONE, 1), m = rc && rc.master;
   if (!document.hidden) harvenna(rc);
-  if (m && m.visible !== false) { if (!piilotetut.has(m)) piilotetut.set(m, m.visible); m.visible = false; }
+  if (m && m.visible !== false) { if (!piilotetut.has(m)) piilotetut.set(m, m.visible); m.visible = false; maskattu = rc; }
 };
-siivoukset.push(() => { for (const [o, v] of piilotetut) o.visible = v; piilotetut.clear(); });
+siivoukset.push(() => {
+  for (const [o, v] of piilotetut) o.visible = v; piilotetut.clear();
+  // Jos huoneen spritet muuttuivat piilossa, Pixi on tehnyt piirto-ohjeet ilman maskin muotoa, ja maski peittää koko huoneen (musta kuva).
+  //   Sama maski uudelleen paikalleen: ohjeet tehdään uusiksi, nyt näkyvästä kuvasta.
+  const rc = maskattu; maskattu = null;
+  const d = rc && rc._display, m = d && !d.destroyed && d.mask; if (m) { d.mask = null; d.mask = m; }
+});
 
 // ---- silmukka -----------------------------------------------------------------------------------------------------------------
 const rakenna = muuttui => {
