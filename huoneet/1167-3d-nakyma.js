@@ -1138,11 +1138,22 @@ let lahella = false;
 //   ruudulla kaksi kertaa niin leveä kuin korkea kuten hotellissa (64 x 32). Etäisyys on ulkonäköarvo.
 const cam = { kulma: Math.PI / 4, korkeus: Math.PI / 6, etaisyys: 7, silmat: false };
 const kiintea = (x, y, z) => { const s = solut.get(idx(x, z, y)) || taytto.get(idx(x, z, y)); return s ? s.kind !== 'vesi' : !!talo && !!window.katot1167 && window.katot1167.kiintea3d(talo, x, z, y); };   // maailman solu (x, y ylös, z)
+// Linssi: silmistä ja palikkahuoneessa 70 astetta (pystyruudulla 85). Muun huoneen kiertonäkymä katsotaan kaukaa 20 asteen linssillä, jolloin
+//   kuva on lähes sama kuin hotellin yhdensuuntainen 2D-kuva. Kamera siirtyy samassa suhteessa kauemmas, joten etaisyys on yhä kuvan mittakaava.
+//   Lähin piirtoraja seuraa etäisyyttä, jotta syvyys pysyy tarkkana.
+const KAPEA = 20, tanPuolet = aste => Math.tan(aste * Math.PI / 360);   // ulkonäköarvo: katsottu hotellin 2D-kuvaa vasten 23.12.2026
+const linssi = r => {
+  const laaja = leveys < korkeus ? 85 : 70, kapea = !!H3D && !cam.silmat, kauas = kapea ? r * tanPuolet(laaja) / tanPuolet(KAPEA) : r;
+  const fov = kapea ? KAPEA : laaja, near = kapea ? Math.max(0.1, kauas / 50) : 0.1;
+  if (kamera.fov !== fov || kamera.near !== near) { kamera.fov = fov; kamera.near = near; kamera.far = 900 + kauas - r; kamera.updateProjectionMatrix(); }
+  return kauas;
+};
 const sijoitaKamera = () => {
   const h = oma;
   const kohde = h ? [h.x + 0.5, h.z + 2, h.y + 0.5] : [W / 2, 8, H / 2], etaisyys = h ? cam.etaisyys : Math.max(cam.etaisyys, 30);
   const c = Math.cos(cam.korkeus), d = [Math.cos(cam.kulma) * c, Math.sin(cam.korkeus), Math.sin(cam.kulma) * c];
   if (cam.silmat && h) {
+    linssi(0);
     kamera.position.set(h.x + 0.5, h.z + Math.max(1, h.korkeus - 0.6), h.y + 0.5);
     kamera.lookAt(kamera.position.x - d[0], kamera.position.y - d[1], kamera.position.z - d[2]);
   } else {
@@ -1158,6 +1169,7 @@ const sijoitaKamera = () => {
     }
     if (osuma) r = Math.max(0.3, osuma.t - 0.3);
     lahella = !!h && r < h.korkeus;
+    r = linssi(r);
     kamera.position.set(kohde[0] + d[0] * r, kohde[1] + d[1] * r, kohde[2] + d[2] * r);
     kamera.lookAt(...kohde);
   }
@@ -1508,7 +1520,7 @@ const kehys = () => {
     const t = nyt();
     if (paivitaTalo() || t - luettu >= LUKU_MS) { luettu = t; paivita(); }
     const w = kerros.clientWidth, h = kerros.clientHeight;
-    if (w !== leveys || h !== korkeus) { leveys = w; korkeus = h; renderer.setSize(w, h, false); kamera.aspect = w / (h || 1); kamera.fov = w < h ? 85 : 70; kamera.updateProjectionMatrix(); }
+    if (w !== leveys || h !== korkeus) { leveys = w; korkeus = h; renderer.setSize(w, h, false); kamera.aspect = w / (h || 1); kamera.updateProjectionMatrix(); }   // linssi: sijoitaKamera
     liiku(t);
     paivitaSuunnat();
     const cx = kamera.position.x - 0.5, cy = kamera.position.z - 0.5;
