@@ -416,7 +416,7 @@ if (!mc5) {
     for (const [nimi, s] of K) { if (t < s) return { nimi, osa: t / s, s: t, paiva: Math.floor(yht / S) }; t -= s; }
     return { nimi: 'day', osa: 0, s: 0, paiva: Math.floor(yht / S) };
   };
-  const oma = { phase: vaihe };
+  const oma = { phase: () => Object.assign(vaihe(), { yhteys: aika ? 'palvelin' : 'yhdistaa' }) };   // 1167-taivas.js ei näytä aikaa ennen kuin se tiedetään
   globalThis.mc1167 = oma;   // 1167-taivas.js lukee vaiheen tästä (window.mc1167 || globalThis.mc1167)
   let nro = 0, toimi = false, virta = null;   // toimi = virrasta tai GETistä on saatu viesti; sen jälkeen osoite ei enää vaihdu
   const osoite = () => ASETUS.palvelimet[nro] + '/mc5/' + HUONE;

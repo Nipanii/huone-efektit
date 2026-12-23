@@ -913,6 +913,7 @@ pohjataso.rotation.x = -Math.PI / 2; world.add(pohjataso);
 siivoukset.push(() => { for (const m of [kupu, aurinko, kuu, tahdet, pohjataso]) { m.geometry.dispose(); m.material.dispose(); } pilviGeo.dispose(); pilviMat.dispose(); });
 const taivas = () => {
   const tv = window.taivas1167;
+  if (tv && tv.aikaTiedossa && !tv.aikaTiedossa()) return;   // ei väärää aikaa ennen kuin oikea tiedetään (1167-taivas.js)
   let k = 1, yla = 0x78a7ff, ala = 0xc0d8ff, kulma = 0;
   if (tv && tv.tikki && tv.taivaanVarit) { const t = tv.tikki(tv.vaihe()), c = tv.taivaanVarit(t); k = c.k; yla = c.yla; ala = c.ala; kulma = tv.kulma(t); }
   else if (window.mc1167 && window.mc1167.phase) { const n = window.mc1167.phase().nimi; if (n === 'night') { k = 0; yla = 0x01020a; ala = 0x141b38; kulma = 180; } else if (n !== 'day') { k = 0.5; yla = 0x3a4a8c; ala = 0xf08a45; kulma = 90; } }

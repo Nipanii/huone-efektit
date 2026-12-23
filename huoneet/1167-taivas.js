@@ -16,7 +16,8 @@ const ASETUS = {
   kierto: [['day', 600], ['dusk', 90], ['night', 420], ['dawn', 90]],
   tikkiaSekunnissa: 20,        // Minecraft Wiki "Daylight cycle": 24000 tikkiä = 20 min
   paivitysTikit: 4,            // taivas piirretään uudelleen 0,2 s välein (auringon liike tällä välillä on noin pikseli)
-  hyppyS: 1.5,                 // jos vaihe hyppää (nukkuminen), taivas liukuu perille noin näin nopeasti (aikavakio, s)
+  hyppyS: 1.5,                 // jos vaihe hyppää huoneessa ollessa (nukkuminen), taivas liukuu perille noin näin nopeasti (aikavakio, s)
+  palvelimet: ['https://49-12-45-218.sslip.io', 'https://static.218.45.12.49.clients.your-server.de'],   // = 1167-piirto.js ASETUS.palvelimet
   horisontti: 0.62,            // horisontin korkeus ruudun yläreunasta (osuus), ulkonäköarvo
   aurinko: 0.11, kuu: 0.085,   // koko osuutena ruudun lyhyemmästä sivusta, ulkonäköarvo
   tahtiaNeliossa: 4500,        // yksi tähti näin monta ruutupikseliä kohti, ulkonäköarvo
@@ -62,28 +63,59 @@ const omaVaihe = () => {
   for (const [nimi, s] of ASETUS.kierto) { if (t < s) return { nimi, osa: t / s }; t -= s; }
   return { nimi: 'day', osa: 0 };
 };
-const vaihe = () => {
+// Palvelimen aika heti tullessa (kp 23.12. 01:44 "Kun tulee huoneeseen vuorokauden aika vaihtuu nopeasti"): kello ja nukutut yöt
+// haetaan GETillä, ennen kuin peli on yhdistänyt. undefined = kysely kesken, null = palvelin ei vastaa, { ero, s } = vastaus.
+let palvelin;
+(async () => {
+  for (const p of ASETUS.palvelimet) {
+    try {
+      const v = await fetch(p + '/mc5/' + HUONE, { cache: 'no-store' }), m = v.ok ? await v.json() : null;
+      if (m && Number.isFinite(m.nyt) && m.aika) { if (!palvelin) palvelin = { ero: m.nyt - Date.now(), s: Number(m.aika.s) || 0 }; return; }
+    } catch (x) {}
+  }
+  if (palvelin === undefined) palvelin = null;
+})();
+const peliVaihe = () => {
   const m = window.mc1167 || globalThis.mc1167;   // peilisivulla window on skriptikohtainen sovitin
   if (m && typeof m.phase === 'function') { try { const v = m.phase(); if (v && ASETUS.kierto.some(([n]) => n === v.nimi)) return v; } catch (x) { kirjaaVirhe('mc1167.phase', x); } }
-  return omaVaihe();
+  return null;
 };
+let lahde = null;   // mistä viimeisin vaihe tuli: 'peli' · 'palvelin' · 'oma' · null = oikeaa aikaa ei vielä tiedetä (ei piirretä)
+const vaihe = () => {
+  const v = peliVaihe();
+  // yhteys 'yhdistaa' = pelillä ei vielä ole palvelimen aikaa, joten sen nukutut yöt puuttuvat
+  if (v && (v.yhteys !== 'yhdistaa' || v.forced)) {
+    if (v.yhteys === 'palvelin' && v.clockSynced) palvelin = { ero: v.offsetMs, s: v.skippedMs };   // pelin uudelleenlatauksen ajaksi
+    lahde = 'peli'; return v;
+  }
+  if (palvelin) {
+    let t = (((Date.now() + palvelin.ero + palvelin.s) / 1000) % KIERTO_S + KIERTO_S) % KIERTO_S;
+    lahde = 'palvelin';
+    for (const [nimi, s] of ASETUS.kierto) { if (t < s) return { nimi, osa: t / s }; t -= s; }
+    return { nimi: 'day', osa: 0 };
+  }
+  lahde = palvelin === null ? 'oma' : null;
+  return v || omaVaihe();
+};
+const aikaTiedossa = () => { vaihe(); return lahde !== null; };
 // Vaihe -> Minecraftin tikki 0..24000 (0 = päivän alku, 12000 = iltahämärä, 13800 = yö, 22200 = aamuhämärä)
 const tikki = v => {
   let alku = 0;
   for (const [n, s] of ASETUS.kierto) { if (n === v.nimi) return (alku + Math.max(0, Math.min(1, v.osa || 0)) * s) * ASETUS.tikkiaSekunnissa; alku += s; }
   return 0;
 };
-// Näytettävä tikki: seuraa kelloa täsmälleen, mutta hyppy (nukkuminen, force) liu'utetaan eteenpäin.
-let naytettava = null, naytettavaAika = 0;
+// Näytettävä tikki: seuraa kelloa täsmälleen, mutta hyppy (nukkuminen, force) liu'utetaan eteenpäin. Kun ajan lähde vaihtuu
+// (tullessa, pelin yhdistyessä), näytetään suoraan uusi aika ilman liukua.
+let naytettava = null, naytettavaAika = 0, naytettyLahde = null;
 const liukuTikki = () => {
   const kohde = tikki(vaihe()), t = performance.now(), dt = Math.min(1, (t - naytettavaAika) / 1000); naytettavaAika = t;
-  if (naytettava === null) return (naytettava = kohde);
+  if (naytettava === null || lahde !== naytettyLahde) { naytettyLahde = lahde; return (naytettava = kohde); }
   const ero2 = ((kohde - naytettava) % 24000 + 24000) % 24000;
   if (ero2 < 100 || ero2 > 23900) naytettava = kohde;
   else naytettava = (naytettava + ero2 * Math.min(1, dt / ASETUS.hyppyS)) % 24000;
   return naytettava;
 };
-const kuunVaihe = () => { const m = window.mc1167 || globalThis.mc1167; let p = null; try { const v = m && m.phase && m.phase(); if (v && Number.isFinite(v.paiva)) p = v.paiva; } catch (x) {}
+const kuunVaihe = () => { const m = window.mc1167 || globalThis.mc1167; let p = null; try { const v = m && m.phase && m.phase(); if (v && Number.isFinite(v.paiva)) p = v.yhteys === 'yhdistaa' && palvelin ? Math.floor((Date.now() + palvelin.ero + palvelin.s) / 1000 / KIERTO_S) : v.paiva; } catch (x) {}
   if (p === null) p = Math.floor(nyt() / 1000 / KIERTO_S);   // Wiki "Moon": phase = day mod 8, vaihtuu auringonnousun lopussa
   return ((p % 8) + 8) % 8; };
 
@@ -794,6 +826,7 @@ const piirra = () => {
     const n = Number(e.activeRoomId);
     if (n !== huone) { if (n > 0 || !istunto()) pois(); return; }
     const t0 = performance.now();
+    if (!aikaTiedossa()) return;   // väärää aikaa ei näytetä hetkeksikään: taivas ja valot vasta, kun aika tiedetään
     try { asettele(); } catch (x) { kirjaaVirhe('taivas', x); puraKerros(); }
     try { piirraPilvet(); } catch (x) { kirjaaVirhe('pilvet', x); puraPilvet(); ASETUS.pilvet.paalla = false; }
     try { paivitaValot(); } catch (x) { kirjaaVirhe('valot', x); puraValot(); ASETUS.valot = false; }   // virheessä värit ennalleen
@@ -813,7 +846,7 @@ function pois() {
   if (sp && sivunTausta !== null) sp.style.background = sivunTausta;
   if (window.taivas1167 === api) delete window.taivas1167;
 }
-const api = window.taivas1167 = { pois, asetus: ASETUS, loki, tila: null, vaihe, tikki, kulma, valoOsuus, taivaanVarit, kuunVaihe,
+const api = window.taivas1167 = { pois, asetus: ASETUS, loki, tila: null, vaihe, aikaTiedossa, tikki, kulma, valoOsuus, taivaanVarit, kuunVaihe,
   // Spriten väri ilman valaistusta. Skripti, joka vaihtaa värin hetkeksi, palauttaa tämän: sävytetyn värin palauttaminen kertautuisi mustaksi.
   pohjavari: s => { const m = spriteMuisti.get(s); return m && s.color === m.oma ? m.kanta : s.color; },
   // Kalustetta ei sävytetä joka ruudussa: värin hetkeksi vaihtanut skripti pyytää sävytyksen uudestaan.
