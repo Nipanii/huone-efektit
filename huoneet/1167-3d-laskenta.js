@@ -84,19 +84,208 @@ const askelSuunta = (kulma, eteen, sivuun) => {
   return [Math.round(Math.sin(s)) || 0, Math.round(-Math.cos(s)) || 0];   // || 0: ei -0
 };
 
-// Kauimmainen ruutu suorassa linjassa, johon hotellin säännöillä pääsee. avoin(x, y) -> pinnan korkeus tai null.
+// Näppäinkävelyn seuraava ruutu: yksi askel suuntaan [dx, dy], jos hotelli päästää siihen suoraan. avoin(x, y) -> pinnan korkeus tai null.
+//   Muuten null: palvelin hakisi reitin kiertäen, ja hahmo kävelisi sen loppuun näppäimen irrotuksesta huolimatta (mitattu 23.12.: 6-14 askelta).
 //   NOUSU: PluginManager.java:105 pathfinder.step.maximum.height (ylös; alas saa pudota). Sama sääntö kuin 1167-ydin.js tavoitettavat.
 const NOUSU = 1.1;
-const suoraanKohde = (x, y, z, dx, dy, avoin) => {
-  let q = null;
+const askelRuutu = (x, y, z, dx, dy, avoin) => {
   if (!Number.isFinite(x + y + dx + dy) || !(dx || dy)) return null;   // askel [0, 0] ei etene (askelSuunta antaa sen, kun kulma on NaN)
-  for (;;) {
-    const i = x + dx, j = y + dy, k = avoin(i, j);
-    if (k === null || k - z > NOUSU) break;
-    if (dx && dy && avoin(i, y) === null && avoin(x, j) === null) break;   // AdjacentTileFinder.isBlockedDiagonal
-    x = i; y = j; z = k; q = { x, y };
+  const k = avoin(x + dx, y + dy);
+  if (k === null || k - z > NOUSU) return null;
+  if (dx && dy && avoin(x + dx, y) === null && avoin(x, y + dy) === null) return null;   // AdjacentTileFinder.isBlockedDiagonal
+  return { x: x + dx, y: y + dy };
+};
+
+// ---- näppäinkävely (3D ja huoneen 1167 tavallinen näkymä, 1167-kavely.js) --------------------------------------------------------
+// Palvelin (Habbo-Daybreak) siirtää hahmon uuteen ruutuun heti askeleen alussa ja piirto tulee askeleen jäljessä, viimeisin pyyntö korvaa
+//   reitin, pyyntö omaan ruutuun ohitetaan eikä kävelyä voi perua. Siksi: lähtöruutu on palvelimen viimeksi kertoma ruutu, pyyntö on aina
+//   yksi ruutu, eikä uutta pyydetä ennen kuin edelliseen on vastattu. Kävellessä pyyntö lähtee vasta 'vara' ms ennen seuraavaa kierrosta:
+//   siihen asti irrotus pysäyttää ja suunta vaihtuu ilman ylimääräistä ruutua.
+const TAHTI = 500;                            // Room.java:633 scheduleAtFixedRate(500, 500): yksi askel kierroksessa
+const HEITTO = 55;                            // tilaviestien väli kävellessä 445-520 ms (MITTAUS-1910.md E1): viesti voi tulla 55 ms etuajassa
+const NAPPIERO = 33;                          // yhtä aikaa irrotettujen näppäinten mitattu ero 14-33 ms (PAIVAKIRJA 19.10.2026)
+const PYYNTOVALI = 100;                       // RoomObjectEventHandler.ts WALK_MIN_INTERVAL_MS: client viivyttää tätä tiheämmän pyynnön
+const VASTAUS_MS = 2000;                      // pisin kokeiltu kuittausviive 1,5 s (B1081) + yksi kierros: vasta sitten pyyntö katsotaan hylätyksi
+const KIINTIO = 10, KIINTIO_MS = 2000;        // GameMessageRateLimit.java:13-14: 10 pyyntöä alle 2 sekunnissa, loput katoavat hiljaa
+// Ennakko opitaan kävellessä: alussa yhteyden viivettä ei tiedetä, joten kävelyn pyyntöjä myöhennetään HEITTO kerrallaan, kunnes yksi
+//   myöhästyy (yksi tyhjä kierros) tai ollaan heiton rajalla. Sen jälkeen suunnanvaihto on yhtä nopea kuin yhteys sallii.
+// Isäntä antaa: nyt() ms · suunta(näppäimet) -> [dx, dy] | null · avoin() -> kävelykartta | null · kavele(x, y) -> lähtikö ·
+//   ruutu() -> hahmon piirretty { x, y, z, makaa, suunta 0..7 } | null · estetty() -> true, kun hahmoa ei saa liikuttaa (kuollut, väärä huone).
+//   Kuormitetulla koneella selain ajaa ajastimet myöhässä (robon ikkunassa mitattu 23.12.2026 enintään 355 ms), ja myöhästynyt pyyntö ohittaa
+//   kierroksen: hahmo pysähtyy hetkeksi. Siksi ohjain mittaa oman myöhästymisensä ja lähettää sen verran aiemmin.
+//   muisti = olio, johon mitattu ennakko jää: sama yhteys, joten 3D ja tavallinen näkymä jatkavat samasta.
+const kavelija = ({ nyt, suunta, avoin, kavele, ruutu, estetty, muisti = {} }) => {
+  const pohjassa = new Set(), painettu = new Set();   // painettu: painettu edellisen pyynnön jälkeen, joten lyhytkin painallus on yksi askel
+  let S = null;            // palvelimen ruutu { x, y, z, liike, vieras, tahti, viesti: milloin palvelin kertoi sen }. vieras: reitti ei ole meidän (klikkaus), joten se jatkuu ·
+                           //   lyhenna: suunta, johon oma reitti jatkuu yli yhden ruudun (nousu makuulta)
+  let P = null;            // pyyntö, johon ei ole vastattu { x, y, t, ajallaan } · eka: milloin samaa ruutua pyydettiin ensimmäisen kerran · ennen: ruutu, johon korvattu pyyntö olisi vienyt (jatko: vei) ·
+                           //   pitka: suunta, kun kohde on kauempana kuin (x, y)
+  let tahti = null;        // viimeisimmän kierroksen tilaviestin hetki
+  const m = muisti; if (!m.tarve) { m.tarve = TAHTI; m.lattia = 0; m.myoha = null; m.edellinen = 0; m.alku = 0; m.vali = 0; }   // alku ja vali: pisin nähty näppäintoiston alkuviive ja väli (0 = toistoa ei ole nähty); tarve: pienin mitattu ennakko, jolla pyyntö ehti kierrokseen; lattia: tämän kävelyn myöhästymisistä opittu alaraja;
+  //   myoha ja edellinen: ajastimen suurin mitattu myöhästyminen tässä (null = ei mitattu) ja edellisessä kävelyssä
+  m.raja = m.raja || 0;   // pisin ennakko, jolla kokeiltu pyyntö myöhästyi: sitä lyhyempää ei kokeilla
+  let ajastin = 0, luotain = 0, toisto = null, uusi = false, painoT = -Infinity, irtoT = -Infinity, ajat = [], viime = '', kiinni = false;
+  let askellettu = false;   // näistä yhtä aikaa pohjassa olleista näppäimistä on jo lähtenyt pyyntö
+  const vara = () => Math.max(m.lattia, Math.min(TAHTI, m.tarve + HEITTO + Math.max(m.myoha, m.edellinen)));
+  // Tasaisessa kävelyssä kokeiltava lyhyempi ennakko, tai null: raja on jo löytynyt, tai tässä kävelyssä on myöhästytty muuten.
+  const koe = () => (!m.lattia && m.tarve - HEITTO > Math.max(m.raja, HEITTO) ? Math.min(TAHTI, m.tarve - HEITTO + Math.max(m.myoha, m.edellinen)) : null);
+  const joukot = () => [new Set([...pohjassa, ...painettu]), painettu, pohjassa];   // napautus vastakkaiseen suuntaan voittaa pohjassa olevan yhden askeleen ajan
+  const valittu = () => { for (const k of joukot()) { const s = k.size ? suunta(k) : null; if (s) return s; } return suunta(pohjassa); };
+  // Kahden näppäimen suunta on kiinni (seinä): suunnat yksittäisistä näppäimistä, viimeksi painettu ensin, joten hahmo liukuu seinän viertä.
+  //   Vastakkaisten näppäinten kumoama suunta ei kelpaa (W, A ja D: ei A eikä D).
+  const sivuun = s => { const k = joukot().find(j => j.size && suunta(j)); return !k || k.size < 2 ? [] : [...k].reverse().map(n => suunta(new Set([n]))).filter(q => q && String(q) !== String(s) && q[0] * s[0] + q[1] * s[1] > 0); };
+  const nollaa = () => { pohjassa.clear(); painettu.clear(); toisto = null; };
+  const ajasta = t => { clearTimeout(ajastin); ajastin = setTimeout(paata, Math.max(0, t - nyt())); };
+  // Mitataan joka askeleessa omalla ajastimella: jos pyyntö lähtee heti viestistä, muuta ajastinta ei ole, ja vanha arvo jäisi voimaan.
+  const mittaaMyoha = () => { const t = Math.max(nyt(), tahti + TAHTI - m.tarve - HEITTO); clearTimeout(luotain); luotain = setTimeout(() => { m.myoha = Math.max(m.myoha, nyt() - t); }, t - nyt()); };
+  // Paikaltaan vinoon: toinen näppäin tulee hieman ensimmäisen jälkeen. Korvaus saa myöhästyäkin kierroksesta, jos P:n ruudusta pääsee suoraan
+  //   vinoon ruutuun: silloin hahmo ottaa ensin askeleen P ja sitten askeleen toisen näppäimen suuntaan, ei koskaan taaksepäin. Jos näppäimet
+  //   ovat silloin yhä pohjassa, jälkimmäinen askel muutetaan samalla säännöllä vinoksi (jatko).
+  const lisaaVinon = (q, kartta) => {
+    if (Math.abs(q.x - S.x) + Math.abs(q.y - S.y) !== 2 || Math.abs(q.x - P.x) + Math.abs(q.y - P.y) !== 1) return false;
+    const pinta = kartta(P.x, P.y); return pinta !== null && !!askelRuutu(P.x, P.y, pinta, q.x - P.x, q.y - P.y, kartta);
+  };
+  // Makaavalta palvelin ohittaa pyynnön kahteen edessä olevaan ruutuun (MoveAvatarMessageEvent.java, getTilesInFront(..., 2)), joten jalkojen
+  //   suuntaan pyydetään kolmas ruutu, jos sinne pääsee suoraan. Ensimmäisen askeleen jälkeen hahmo seisoo, ja reitti lyhennetään.
+  const makuulta = (s, z, kartta) => {
+    let q = { x: S.x, y: S.y }, zq = z;
+    for (let i = 0; i < 3; i++) { q = askelRuutu(q.x, q.y, zq, s[0], s[1], kartta); if (!q) return null; zq = kartta(q.x, q.y); }
+    return q;
+  };
+  const laheta = (q, t, ajallaan, ennen = null, kohde = q) => {
+    ajat = ajat.filter(a => t - a < KIINTIO_MS);
+    if (ajat.length >= KIINTIO) { ajasta(ajat[0] + KIINTIO_MS); return; }
+    if (!kavele(kohde.x, kohde.y)) { ajasta(t + TAHTI); return; }
+    const hetki = Math.max(t, (P ? P.t : -Infinity) + PYYNTOVALI);
+    ajat.push(t); P = { x: q.x, y: q.y, t: hetki, eka: P && P.x === q.x && P.y === q.y ? P.eka : hetki, ajallaan, ennen, pitka: kohde === q ? null : [q.x - S.x, q.y - S.y] };
+    painettu.clear(); uusi = false; askellettu = true; ajasta(P.t + 2 * TAHTI);
+  };
+  // viesti = true: juuri nyt tuli palvelimen tilaviesti, joten seuraavaan kierrokseen on koko tahti aikaa · 'jono': selaimen jono on käyty läpi
+  function paata(viesti) {
+    clearTimeout(ajastin); if (kiinni) return;
+    const t = nyt();
+    if (estetty()) { nollaa(); viime = 'null'; return; }   // viime: tikku on yhä pohjassa, ja kävely jatkuu eston jälkeen (tarkista)
+    // Kadonnut keyup: viimeksi painettu näppäin toistuu käyttöjärjestelmän tahdissa. Jos toisto lakkaa (aukko yli kaksi kertaa pisin
+    //   nähty väli), näppäin ei ole enää pohjassa. Ennen ensimmäistä toistoa raja on pisin nähty alkuviive ja sama aukko.
+    //   Jos toisto vain myöhästyi, seuraava toisto palauttaa näppäimen (alas).
+    //   Jumin jälkeen ajastin voi ehtiä ennen jonossa olevia näppäintapahtumia, joten ensin käydään jono läpi (epaily).
+    const aukko = !toisto ? 0 : toisto.vali ? 2 * toisto.vali : toisto.n ? 2 * m.vali : toisto.painettu && m.alku ? m.alku + 2 * m.vali : 0;   // 0 = ei tiedetä (toisto voi olla pois päältä)
+    if (aukko && t - toisto.t > aukko) {
+      if (!toisto.epaily) { toisto.epaily = true; ajasta(t); return; }
+      pohjassa.delete(toisto.k); toisto = null;
+    }
+    const s = valittu(); if (s && (viime === 'null' || !viime)) {   // uusi kävely: selaimen hetkellinen jumi ei jää pysyvästi vaikuttamaan
+      m.lattia = 0; if (m.myoha !== null) { m.edellinen = m.myoha; m.myoha = null; }
+    }
+    viime = String(s); const suuntaan = s || (viesti === true && S ? S.lyhenna : null); if (!suuntaan) return;
+    // Kaksi kierrosta ilman vastausta: palvelin ei ehkä ottanut pyyntöä, tai vastaus on vielä matkalla. Selaimen jumin jälkeen näppäimet
+    //   käsitellään ennen odottavia viestejä (robon ikkunassa 23.12.2026 vastaus tuli 1,1-1,5 s:n päästä, heti nousujen jälkeen), joten jono
+    //   käydään ensin läpi. Sen jälkeen saa pyytää uudestaan vain samaa ruutua: jos hahmo on jo siinä, palvelin ohittaa pyynnön. Muu suunta
+    //   laskettaisiin ehkä väärästä ruudusta ja veisi hahmon taaksepäin, joten se odottaa vastausta VASTAUS_MS asti.
+    const vanha = viesti !== true && !!P && t >= P.t + 2 * TAHTI;
+    const hiljaa = viesti !== true && !!S && S.liike && t >= S.tahti + 2 * TAHTI;   // pysähtymisviesti jäi tulematta tai odottaa samassa jonossa
+    if ((vanha || hiljaa) && viesti !== 'jono') { ajastin = setTimeout(() => paata('jono'), 0); return; }
+    if (vanha && t >= P.eka + VASTAUS_MS) P = null;
+    const odotaVastausta = () => ajasta(vanha ? P.eka + VASTAUS_MS : P.t + 2 * TAHTI);
+    if (hiljaa) S.liike = false;
+    let makaa = -1;   // makaavan hahmon suunta, -1 = ei makaa
+    if (!S || (!S.liike && (!P || vanha))) {   // paikallaan piirretty ruutu on palvelimen ruutu, myös jos siirrosta ei tullut tilaviestiä
+      const o = ruutu(); if (!o) { ajasta(t + TAHTI); return; }
+      const x = Math.round(o.x), y = Math.round(o.y), kesken = Math.abs(o.x - x) + Math.abs(o.y - y) > 0.01;
+      // Viestin ruutu on voimassa yhden kierroksen: piirto on vielä jäljessä (3D päivittyy vasta seuraavassa kehyksessä).
+      if (!S || (!kesken && (S.x !== x || S.y !== y) && t >= S.viesti + TAHTI)) S = { x, y, z: o.z, liike: kesken, vieras: true, tahti: t, viesti: -Infinity };   // kesken askeleen: odotetaan viestiä
+      if (o.makaa && !S.liike) makaa = o.suunta;
+    }
+    // Kierros, joka vie seuraavan askeleen: kävellessä tahti viimeisestä viestistä, paikaltaan ensimmäinen kierros pyynnön P jälkeen. Kun se on
+    //   käsillä tai ohi eikä viestiä ole tullut, hahmon ruutu ei ole varma, ja uusi pyyntö voisi viedä sen taaksepäin.
+    const p = P ? P.t : t, seuraava = S.liike ? S.tahti + TAHTI : tahti === null ? null : tahti + TAHTI * (Math.max(0, Math.floor((p - tahti) / TAHTI)) + 1);   // max: P myöhästyi jo kierroksesta tahti, joten sen voi vielä korvata
+    const ehtii = viesti === true || (seuraava !== null && t < seuraava - vara());
+    let kokeessa = false;
+    const varma = !!P && seuraava !== null && Math.max(t, P.t + PYYNTOVALI) < seuraava - vara();
+    if (P) {   // vain uusi painallus saa korvata pyynnön, ja vain kun korvaus ehtii varmasti ennen kierrosta (tai lisää siihen vinon, lisaaVinon)
+      if (!vanha && (!uusi || (!varma && S.liike && !(viesti === true && P.jatko)))) { odotaVastausta(); return; }
+    } else if (S.liike && S.vieras) {
+      if (!ehtii) { ajasta(S.tahti + 2 * TAHTI); return; }
+    } else if (S.liike) {
+      const lyhyt = uusi || painettu.size ? null : koe(); kokeessa = lyhyt !== null && lyhyt < vara();
+      const hetki = Math.max(S.tahti + TAHTI - (kokeessa ? lyhyt : vara()), pohjassa.size ? irtoT + NAPPIERO + 1 : 0);   // toinen näppäin voi olla vielä irtoamassa
+      if (t < hetki) { ajasta(hetki); return; }
+    } else if (pohjassa.size && irtoT > painoT && t <= irtoT + NAPPIERO) { ajasta(irtoT + NAPPIERO + 1); return; }   // myös paikallaan: nousu ei itse lähetä pyyntöä
+    const kartta = avoin(); if (!kartta) { ajasta(t + TAHTI); return; }
+    const pinta = kartta(S.x, S.y), z = pinta === null ? S.z : pinta; let q = null, kohde = null;
+    for (const w of [suuntaan, ...(s ? sivuun(s) : [])]) { q = askelRuutu(S.x, S.y, z, w[0], w[1], kartta); kohde = q && ilmansuunta(w[0], w[1]) === makaa ? makuulta(w, z, kartta) : q; if (kohde) break; }
+    if (!kohde) { painettu.clear(); if (P) odotaVastausta(); else if (valittu()) ajasta(t + TAHTI); return; }   // seinä: uusi yritys, jos tie aukeaa (näppäin tai tikku yhä pohjassa)
+    const sama = !!P && P.x === q.x && P.y === q.y;
+    if (sama && !vanha) { uusi = false; odotaVastausta(); return; }
+    if (P && !sama && !varma && !lisaaVinon(q, kartta)) { odotaVastausta(); return; }
+    laheta(q, nyt(), S.liike && !S.vieras && painoT < S.tahti + TAHTI - vara(), sama ? P.ennen : P && !varma ? { x: P.x, y: P.y } : null, kohde); if (P) P.koe = kokeessa;
   }
-  return q;
+  return {
+    // hetki = tapahtuman oma aika (ev.timeStamp). Toiston väli mitataan siitä: selaimen jumissa odottanut tapahtuma ei näytä pitkältä väliltä.
+    alas(k, toistuu, hetki = nyt()) {
+      const t = nyt();
+      if (toistuu && pohjassa.has(k)) {
+        if (toisto && toisto.k === k) { if (toisto.n) { toisto.vali = Math.max(toisto.vali, hetki - toisto.t); m.vali = Math.max(m.vali, toisto.vali); } else if (toisto.painettu) m.alku = Math.max(m.alku, hetki - toisto.t); toisto.n++; toisto.t = hetki; toisto.epaily = false; }
+        return;
+      }
+      if (!toistuu) {   // aiempi, jo irrotettu napautus väistyy uuden tieltä: muuten vastakkaiset napautukset kumoavat toisensa ja hahmo jumittuu
+        if (!pohjassa.size) askellettu = false;
+        for (const p of painettu) if (!pohjassa.has(p)) painettu.delete(p);
+        painettu.add(k); if (!suunta(painettu)) { painettu.clear(); painettu.add(k); }
+      }
+      pohjassa.add(k); toisto = { k, t: hetki, n: toistuu ? 1 : 0, vali: 0, painettu: !toistuu };
+      uusi = true; painoT = t; paata();
+    },
+    ylos(k) {
+      if (toisto) toisto = toisto.k === k ? null : { k: toisto.k, t: nyt(), n: 0, vali: 0 };
+      if (!pohjassa.delete(k)) return false;
+      const t = nyt();
+      // Kaikki irti: näistä painalluksista on jo lähtenyt askel, joten toinen näppäin ei tee enää omaa askeltaan. Poikkeus: viimeinen näppäin
+      //   oli pohjassa yksin pidempään kuin yhtä aikaa irrotetut eroavat, eli se oli oma napautuksensa.
+      if (!pohjassa.size && askellettu) { const oma = painettu.has(k) && t - irtoT > NAPPIERO; painettu.clear(); if (oma) painettu.add(k); }
+      irtoT = t; paata(); return true;
+    },
+    muuNappain() { toisto = null; },   // käyttöjärjestelmä toistaa vain viimeksi painettua näppäintä
+    nollaa() { nollaa(); paata(); },
+    tarkista() { if (String(valittu()) !== viime) { uusi = true; paata(); } },   // kamera kääntyi tai tikun suunta vaihtui
+    // Oman hahmon tilaviesti: paikka = ruutu, josta askel alkaa, kohde = ruutu, jossa hahmo palvelimella jo on (null = paikallaan).
+    tila(paikka, kohde, liuku) {
+      const t = nyt(), oli = S, q = kohde || paikka, liike = !!kohde && !liuku, x = Math.round(q.x), y = Math.round(q.y);
+      if (liike && oli && oli.liike && oli.x === x && oli.y === y) return;   // sama askel uudestaan (viesti muusta kuin kierroksesta)
+      if (!liuku && (liike || (oli && oli.liike))) {   // viesti tulee kierroksesta. Myöhässä tullut ei siirrä tahtia, etuajassa tullut siirtää
+        const n = oli && oli.liike ? 1 : tahti === null ? 0 : Math.max(1, Math.round((t - tahti) / TAHTI)), arvio = tahti + n * TAHTI;
+        tahti = tahti === null || !((oli && oli.liike) || Math.abs(t - arvio) < HEITTO) ? t : Math.min(t, arvio);
+      }
+      const valissa = !!P && !!P.ennen && liike && P.ennen.x === x && P.ennen.y === y;   // korvaus myöhästyi: ensin vanha askel, sitten P
+      const oma = valissa || (!!P && liike && P.x === x && P.y === y), lyhenna = oma && !valissa ? P.pitka : null;
+      const d = P ? tahti - P.eka : 0;   // ennakko, jonka pyyntö oikeasti sai
+      if (oma) { if (!valissa && d > 0 && d < m.tarve) m.tarve = d; }
+      else if (P && P.ajallaan && !liike && oli && oli.liike && P.koe && d < m.tarve) m.raja = Math.max(m.raja, d < m.tarve - 2 * HEITTO ? d : m.tarve - HEITTO);   // kokeiltu ennakko ei riittänyt: kokeilu päättyy, paitsi jos pyyntö lähti selaimen jumin takia selvästi aiottua myöhemmin
+      else if (P && P.ajallaan && !liike && oli && oli.liike) {   // pyyntö myöhästyi: ennakkoa lisää loppukävelyksi
+        m.lattia = Math.min(TAHTI, 2 * vara() - Math.min(vara(), d) + HEITTO);
+        if (d >= m.tarve) { m.tarve = Math.min(TAHTI, d + HEITTO); m.raja = Math.max(m.raja, d); }   // ennen riittänyt ennakko ei enää riitä: yhteys hidastui
+      }
+      if (valissa) { P.ennen = null; P.jatko = true; uusi = true; } else if (liike || liuku) P = null;   // vieras askel: vanha pyyntö on laskettu väärästä ruudusta
+      S = { x, y, z: q.z, liike, vieras: liike && (!oma || !!lyhenna), lyhenna, tahti: tahti === null ? t : tahti, viesti: t };
+      if (liike) mittaaMyoha();
+      paata(true);
+    },
+    pura() { kiinni = true; clearTimeout(ajastin); clearTimeout(luotain); nollaa(); },
+    luvut: () => ({ S, P, vara: vara(), tarve: m.tarve, raja: m.raja, lattia: m.lattia, myoha: m.myoha, edellinen: m.edellinen, pohjassa: [...pohjassa] }),
+  };
+};
+// Oman hahmon tilaviestit clientilta: RoomEngine.ts updateRoomObjectUserLocation (huone, olio, paikka, kohde, ..., 9. = liuku rullalla).
+//   Palauttaa purkufunktion. Kääreitä voi olla monta; päällimmäisen alle jäänyt kääre vain välittää kutsun.
+const kuunteleTilaa = (e, huone, omaIndeksi, tila) => {
+  const alku = e.updateRoomObjectUserLocation; if (typeof alku !== 'function') return () => {};
+  const omaOminaisuus = Object.prototype.hasOwnProperty.call(e, 'updateRoomObjectUserLocation'); let kiinni = false;
+  const kaare = function (h, id, paikka, kohde, ...muut) {
+    const r = alku.call(this, h, id, paikka, kohde, ...muut);
+    if (!kiinni && r && Number(h) === huone && (paikka || kohde) && id === omaIndeksi()) { try { tila(paikka, kohde, !!muut[5]); } catch (x) { console.error('kävely', x); } }
+    return r;
+  };
+  e.updateRoomObjectUserLocation = kaare;
+  return () => { kiinni = true; if (e.updateRoomObjectUserLocation === kaare) { if (omaOminaisuus) e.updateRoomObjectUserLocation = alku; else delete e.updateRoomObjectUserLocation; } };
 };
 
 // Kolmiulotteisen palikan tahko hotellin isometrisesta kuvasta: canvasin setTransform, joka vie lähteen suunnikkaan
@@ -192,6 +381,6 @@ const mallinLaatikot = (m, r) => m.osat.map(([u0, u1, v0, v1, h0, h1, vari]) => 
   return { a: [r.x + x0, r.z + h0, r.y + y0], b: [r.x + x1, r.z + h1, r.y + y1], vari };
 });
 
-const api = { malli, mallinLaatikot, maailmaan, ilmansuunta, kuvanSuunta, sade, klikRuutu, askelSuunta, suoraanKohde, kameranKierto, esineenKierto, valitseKuva, tahkoMuunnos, kuutionTahkot, pakkaaja, muutokset, taytot, laji, NOUSU };
+const api = { malli, mallinLaatikot, maailmaan, ilmansuunta, kuvanSuunta, sade, klikRuutu, askelSuunta, askelRuutu, kavelija, kuunteleTilaa, kameranKierto, esineenKierto, valitseKuva, tahkoMuunnos, kuutionTahkot, pakkaaja, muutokset, taytot, laji, NOUSU };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 return api;

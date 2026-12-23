@@ -507,7 +507,11 @@ const chattiin = teksti => {
 kuuntele('pointerdown', () => { avausE = null; });
 kuuntele('keydown', ev => {
   if (ev.ctrlKey || ev.altKey || ev.metaKey) return;
-  const syo = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
+  const syo = () => {
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    // Kävely ei näe nieltyä näppäintä, jos se kuuntelee tämän jälkeen (3D avattiin, 1167-kavely.js käynnistyi uudestaan), joten se kerrotaan.
+    const k = kolmeD() ? window.mc3d.nakyma.kavely : window.mc5kavely; if (k && k.muuNappain) k.muuNappain(ev);
+  };
   const e1 = avausE;
   if (!ev.repeat && ev.key !== 'Shift' && ev.key !== 'CapsLock') avausE = null;
   if (ev.key === 'Escape') { if (avoin) { syo(); sulje(); } return; }

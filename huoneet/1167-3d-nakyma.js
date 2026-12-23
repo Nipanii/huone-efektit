@@ -832,7 +832,7 @@ const paivitaHahmot = (cx, cy, t) => {
     const l = o.getLocation(); if (!l) continue;
     const tyyppi = Number(u.type == null ? 1 : u.type), suunta = (Math.round(((o.getDirection() || {}).x || 0) / 45) % 8 + 8) % 8;
     const h = { i: o.id, x: l.x, y: l.y, z: l.z, suunta, tyyppi, korkeus: 2.9 }, omako = tyyppi === 1 && Number(u.webID) === id;
-    uudet.set(o.id, h); if (omako) oma = h;
+    uudet.set(o.id, h); if (omako) { oma = h; h.makaa = mallista(o, 'figure_posture') === 'lay'; }
     const nayta = L.kuvanSuunta(suunta, cx, cy, l.x, l.y);
     let kuva = null;
     if (tyyppi === 2) {   // lemmikki: hotellin nykyinen kuva (vain yksi suunta)
@@ -1013,7 +1013,7 @@ function kytkePeli() {
   kytketty = m;
   kytkennat.push(
     m.on('tapahtuma', q => { if (!q || q.e !== 'osuma') return; const el = !q.pelaaja && /^e(\d+)$/.exec(q.id); if (q.pelaaja) punaiset.set('p' + q.id, nyt() + VALAHDYS_MS); else if (el) punaiset.set('e' + el[1], nyt() + VALAHDYS_MS); }),
-    m.on('ikkuna', auki => { ikkunaAuki = !!auki; if (auki) vapauta(); }),   // reppu tai uuni auki: hiiri vapaaksi
+    m.on('ikkuna', auki => { ikkunaAuki = !!auki; if (auki) { vapauta(); askeltaja.nollaa(); } }),   // reppu tai uuni auki: hiiri vapaaksi
     m.on('oma', () => { if ((m.oma() || {}).kuollut) { peruTeko(); vapauta(); } }),   // Respawn-nappia pitää voida painaa
   );
 }
@@ -1180,7 +1180,10 @@ const silmatila = v => { cam.silmat = v; if (!v) { peruTeko(); vapauta(); } if (
 const vaihdaSilmat = ev => { silmatila(!cam.silmat); lukkoEi = false; if (cam.silmat && !(ev && ev.pointerType === 'touch')) lukitse(); };
 
 // ---- liikkuminen: hotellin oma kävely ----------------------------------------------------------------------------------------
-const kavely = { lahetetty: null, loki: [], suunta: null };
+const kavely = { loki: [], tila: () => askeltaja.luvut(),
+  // Muu kuin kävelynäppäin: Windows lakkaa toistamasta pohjassa olevaa näppäintä. Näppäimistä, jotka reppu nielee, kertoo 1167-reppu.js.
+  //   macOS ei lähetä muiden näppäinten keyupia, kun Cmd (Meta) on pohjassa.
+  muuNappain(ev) { if (ev.key === 'Meta') askeltaja.nollaa(); else if (!OHJAUS.includes(ev.code) || ev.ctrlKey || ev.metaKey || ev.altKey) askeltaja.muuNappain(); } };
 const kavele = (x, y) => {
   const h = e.objectEventHandler; if (!h) return false;
   if (typeof h.walkToTile === 'function') h.walkToTile(HUONE, x, y);
@@ -1196,42 +1199,37 @@ const kavelykartta = () => {
   const varatut = new Set(); for (const q of hahmot.values()) if (q !== oma) varatut.add(Math.round(q.x) + ',' + Math.round(q.y));
   return (x, y) => (varatut.has(x + ',' + y) ? null : avoin(x, y));
 };
-const nappaimet = new Set(); let ohjain = null;   // ohjain: kosketustikun suunta [dx, dy] (3d-kosketus.js)
-let kavelyLuettu = 0;
-const liiku = t => {
-  const n = k => nappaimet.has(k), eteen = (n('KeyW') || n('ArrowUp') ? 1 : 0) - (n('KeyS') || n('ArrowDown') ? 1 : 0), sivuun = (n('KeyD') || n('ArrowRight') ? 1 : 0) - (n('KeyA') || n('ArrowLeft') ? 1 : 0);
-  const s = L.askelSuunta(cam.kulma, eteen, sivuun) || ohjain;
-  if (!s) {
-    if (kavely.lahetetty && oma) {   // näppäin ylös: pysähdy. Palvelin on jo ruudussa, johon hahmo on menossa, ja ohittaa klikkauksen
-      //   omaan ruutuun (mitattu 22.12. 16:33: hahmo käveli kohteeseen asti), joten pysähdys on yksi ruutu siitä eteenpäin.
-      const [dx, dy] = kavely.suunta, p = (v, d) => d > 0 ? Math.ceil(v - 0.001) + 1 : d < 0 ? Math.floor(v + 0.001) - 1 : Math.round(v);
-      const x = p(oma.x, dx), y = p(oma.y, dy), [kx, ky] = kavely.lahetetty.split(',').map(Number);
-      if ((kx - x) * dx + (ky - y) * dy > 0) kavele(x, y);   // vain jos kohde on kauempana
-    }
-    kavely.lahetetty = null; kavely.suunta = null; return;
-  }
-  const vaihtui = !kavely.suunta || kavely.suunta[0] !== s[0] || kavely.suunta[1] !== s[1];
-  if (!oma || (!vaihtui && t - kavelyLuettu < LUKU_MS)) return;
-  kavelyLuettu = t;
-  const avoin = kavelykartta(); if (!avoin) return;
-  const q = L.suoraanKohde(Math.round(oma.x), Math.round(oma.y), oma.z, s[0], s[1], avoin);
-  kavely.suunta = s;
-  if (q && kavely.lahetetty !== q.x + ',' + q.y && kavele(q.x, q.y)) kavely.lahetetty = q.x + ',' + q.y;
-};
+let ohjain = null;   // kosketustikun suunta [dx, dy] (3d-kosketus.js)
+// Näppäimistä ja tikusta pyynnöiksi: L.kavelija (1167-3d-laskenta.js), sama kuin tavallisessa näkymässä (1167-kavely.js).
+const askeltaja = L.kavelija({
+  nyt, kavele, avoin: kavelykartta, ruutu: () => oma, muisti: window.kavelyEnnakko || (window.kavelyEnnakko = {}),
+  suunta: k => {
+    const n = (...q) => (q.some(c => k.has(c)) ? 1 : 0);
+    return L.askelSuunta(cam.kulma, n('KeyW', 'ArrowUp') - n('KeyS', 'ArrowDown'), n('KeyD', 'ArrowRight') - n('KeyA', 'ArrowLeft')) || ohjain;
+  },
+  estetty: () => kiinni || Number(e.activeRoomId) !== HUONE || !!e.moveBlocked,   // moveBlocked: kuolema (1167-hud.js). Tekstikenttä estää vain näppäimet (alla), ei tikkua
+});
+siivoukset.push(L.kuunteleTilaa(e, HUONE, () => { const s = istunto(); return s ? s.ownRoomIndex : -1; }, askeltaja.tila), () => askeltaja.pura());
 
 // ---- ohjaus: näppäimet, hiiri, sormi -------------------------------------------------------------------------------------------
 const kirjoittaa = () => { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable); };
 const OHJAUS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
 // Kaappausvaihe ikkunassa: clientin oma näppäinkuuntelija (ChatInputView, document) siirtäisi muuten kirjaimet chat-kenttään.
 kuuntele(window, 'keydown', ev => {
+  kavely.muuNappain(ev);
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   if (kirjoittaa()) { if (ev.code === 'Escape') { document.activeElement.blur(); ev.stopImmediatePropagation(); } return; }
   if (ev.code === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); if (lukossa()) vapauta(); else sulje(); return; }
   if (!OHJAUS.includes(ev.code)) return;
-  ev.preventDefault(); ev.stopImmediatePropagation(); nappaimet.add(ev.code); liiku(nyt());
+  ev.preventDefault(); ev.stopImmediatePropagation();
+  if (!(ev.repeat && ikkunaAuki)) askeltaja.alas(ev.code, ev.repeat, ev.timeStamp);   // reppu auki: pohjaan jäänyt näppäin ei jatka kävelyä
 }, true);
-kuuntele(window, 'keyup', ev => { if (nappaimet.delete(ev.code)) { ev.stopImmediatePropagation(); liiku(nyt()); } }, true);
-kuuntele(window, 'blur', () => { nappaimet.clear(); peruTeko(); liiku(nyt()); });
+kuuntele(window, 'keyup', ev => { if (askeltaja.ylos(ev.code)) ev.stopImmediatePropagation(); }, true);
+kuuntele(window, 'blur', () => { peruTeko(); askeltaja.nollaa(); });
+// Keyup ei tule perille, kun selaimen oma valikko aukeaa tai välilehti piiloutuu; chat-kentässä näppäimet ovat tekstiä.
+kuuntele(window, 'contextmenu', ev => { if (!ev.defaultPrevented) askeltaja.nollaa(); });
+kuuntele(document, 'visibilitychange', () => { if (document.hidden) askeltaja.nollaa(); });
+kuuntele(window, 'focusin', () => { if (kirjoittaa()) askeltaja.nollaa(); });
 
 const sadeRuudulta = (cx, cy) => {
   const r = renderer.domElement.getBoundingClientRect(), v = new T.Vector3((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1, 0.5).unproject(kamera).sub(kamera.position).normalize();
@@ -1521,7 +1519,7 @@ const kehys = () => {
     if (paivitaTalo() || t - luettu >= LUKU_MS) { luettu = t; paivita(); }
     const w = kerros.clientWidth, h = kerros.clientHeight;
     if (w !== leveys || h !== korkeus) { leveys = w; korkeus = h; renderer.setSize(w, h, false); kamera.aspect = w / (h || 1); kamera.updateProjectionMatrix(); }   // linssi: sijoitaKamera
-    liiku(t);
+    askeltaja.tarkista();
     paivitaSuunnat();
     const cx = kamera.position.x - 0.5, cy = kamera.position.z - 0.5;
     nahdyt = new Set();
@@ -1558,6 +1556,6 @@ return {
   // testit ja vaiheen 2 rajapinta
   cam, kamera: () => kamera, oma: () => oma, kavely, poimi, kohdista, vaihdaSilmat, huone3d: () => H3D && H3D.tila(),
   // kosketusohjaus omasta tiedostosta (3d-kosketus.js): askel([dx, dy] | null) kuten WASD, kavele(x, y) = napautettu ruutu, zoomaa(k) = nipistys kuten rulla
-  ohjaus: { askel: s => { ohjain = s; liiku(nyt()); }, kavele, napautettu, zoomaa, elementti: renderer.domElement, kerros },
+  ohjaus: { askel: s => { ohjain = s; askeltaja.tarkista(); }, kavele, napautettu, zoomaa, elementti: renderer.domElement, kerros },
   piste: (x, y, z) => { const v = new T.Vector3(x, y, z).project(kamera), r = dom.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; },
 };

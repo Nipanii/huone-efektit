@@ -118,6 +118,7 @@
         "huoneet/1167-kevennys.js",
         "huoneet/1167-katot.js",
         "huoneet/1167-nopeus.js",
+        "huoneet/1167-kavely.js",
         "huoneet/1167-reppu.js",
         "huoneet/1167-3d.js"
       ]
@@ -154,11 +155,12 @@
     "huoneet/1167-hud.js": "83b7c80fce12ac8d39d1aa4c0d1da8b79373ac6a02f9a0352513260f2aac9107",
     "huoneet/1167-kamera.js": "527c31e9254ba8b57c06a8050751ec415a7ad6e3ee4d08902370e58b2e9000ba",
     "huoneet/1167-katot.js": "2e7c90159cd3074f2421137b30e21df668d6dc4855cb72140ddec7a579ce0e4c",
+    "huoneet/1167-kavely.js": "08ed77bdefcc67ba1243a87820bcee6f860cf1a35de3f2886e87d02593add2b9",
     "huoneet/1167-kevennys.js": "6f08ba8e1f1c5fd5c1d5685f2f8f9f8b87980436d5a685d5268db3b96e5cde75",
     "huoneet/1167-lemmikit.js": "cd4c2cb38d3aaa8c415454ab6fd938e359df9676898e2ca4b6669f1979ebaf31",
     "huoneet/1167-nopeus.js": "a2dad0bfcff3581db268302b1754b4261ba42032cf2ae518f97bfcdc842128d3",
     "huoneet/1167-piirto.js": "5ba8f662d928b0142da383ecba7f6ff16201f372dfa8754f6067a287a8473815",
-    "huoneet/1167-reppu.js": "15ec4d8e7088bf8e4bccbc4d2e402c9ddf4ed7c6f5e0e229255f10a2c5b180e2",
+    "huoneet/1167-reppu.js": "5de8fbf02945f1fe9fe2e32232d5078f20531d2c9e72357625ae5ff3eaa1a925",
     "huoneet/1167-sim-maailma.js": "99f8eb46381bede9af5191fef614d0194536ac35c0c4d9f7aac6c34eb30e49e8",
     "huoneet/1167-sim-mobit.js": "6e375afa4358ade8c950a9c66c7b319594a8165bcf3823e5a72dfbe4732f7126",
     "huoneet/1167-sim-pelaaja.js": "308af09f6bc3b04f6bc607e5b979334f799cb332d8f4d1a42c6be78f3e8ec25e",
