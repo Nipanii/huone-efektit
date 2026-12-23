@@ -140,6 +140,18 @@
           "globaali": "kupla3d"
         }
       ]
+    },
+    {
+      "nimi": "kp-hidechat",
+      "kayttajat": [
+        282
+      ],
+      "skriptit": [
+        {
+          "polku": "kayttajat/kp/hidechat.user.js",
+          "globaali": "__kuplaHidechat"
+        }
+      ]
     }
   ]
 }
