@@ -8,9 +8,12 @@
 // Näkymä kutsuu kerran ymparisto.kalusteet(apu) ja sitten joka kalusteelle piirra(r, kohde): true = kappale piirretty, false = pystykuva kuten ennen.
 //   Mikään vika ei pysäytä näkymää: viallinen moduuli tai taulukko heittää jo kytkennässä (avaaja jättää kalusteet kuviksi), ja puuttuva
 //   tai viallinen kappale jää yksin kuvaksi; syy on tila().virheet-listassa.
+//   Kappale näyttää kalusteen todellisen tilan: tiedostossa on niiden hotellin kuvien nimet, joista se on tehty (k.kuvat), ja niitä verrataan
+//   kalusteen omiin kuviin. Jos ne eroavat (paketti tai tila muuttunut), tiedostoa ei käytetä, vaan kappale lasketaan kalusteen kuvista.
 //   Kappale ilmestyy, kun taustasäie on valmis; siihen asti kaluste on pystykuva. Laji lasketaan kerran, tulos jää myös selaimen muistiin.
 'use strict';
 
+const PYORISTYS = 0.005;   // sama kuva kahdella koostajalla (canvas ja node): väripyöristys vastaavuudessa
 const MUISTI = 'kupla3d.muodot';   // localStorage: "luokka|tila" -> rivi; koskee vain lajeja, joita valmiissa taulukossa ei ole
 
 function kytke({ K, koodi, muodot, hae }) {
@@ -29,7 +32,7 @@ function kytke({ K, koodi, muodot, hae }) {
   return apu => {
     const { uusiKanvas, klooni, vapautaKloonit, kooste, mittakaava, valmis } = apu;
     const lajit = new Map();   // "typeId|tila" -> { vaihe: 'laskussa' | 'ei' | 'valmis', kanvas, neliot: Map(asento -> [...]) }
-    const jono = [], odottaa = new Map(), virheet = [];
+    const jono = [], odottaa = new Map(), virheet = [], eriKuvat = new Set();   // eriKuvat: valmiit kappaleet, joiden kuvat eivät ole enää kalusteen kuvat
     let saie = null, nro = 0, suljettu = false, haussa = 0;
 
     // ---- taustasäie (jos selain ei salli sitä, sama laskenta tehdään näkymän säikeessä yksi laji kerrallaan) ----
@@ -72,26 +75,38 @@ function kytke({ K, koodi, muodot, hae }) {
     const asento = r => (Math.round(r.d / 45) % 8 + 8) % 8;
     // Tiedoston kappale kokeillaan ennen käyttöä: kaikki asennot, luvut ja kuvan koko.
     const tarkista = (k, c) => {
-      const asennot = Object.values(k.kierto); if (c.width !== k.arkki.w || c.height !== k.arkki.h || !asennot.length || !K.neliot(k, asennot[0]).neliot.length) throw new Error('väärä sisältö');
+      const asennot = Object.values(k.kierto); if (!k.kuvat || c.width !== k.arkki.w || c.height !== k.arkki.h || !asennot.length || !K.neliot(k, asennot[0]).neliot.length) throw new Error('väärä sisältö');
       for (const g of asennot) for (const n of K.neliot(k, g).neliot) if (![...n.kulmat.flat(), ...n.uv, ...n.n].every(Number.isFinite)) throw new Error('viallinen verkko');
+    };
+    // Kalusteen kuvien nimet tilassaan (kerros_suunta_ruutu, "a_4_0") puhtaasta kopiosta: oma visualisointi voi olla kesken siirtymäanimaation.
+    //   null = nimiä ei ole (huonekopio), silloin vertailua ei voi tehdä. Animoituvan kerroksen ruutu on tiedostossa *.
+    const kuvanimet = (r, d) => {
+      const c = klooni(r.o, d), n = (c && c.sprites || []).filter(s => s && s.visible && s.texture).map(s => s.name); vapautaKloonit(r.o);
+      return n.length && n.every(Boolean) ? n.map(q => q.split('_').slice(-3).join('_')).filter(q => !q.startsWith('sd_')).sort() : null;
+    };
+    const samatKuvat = (r, k) => {
+      const s = suunta(r), d = s && s(asento(r)), n = s && k.kuvat[d] && kuvanimet(r, d); if (!n) return true;
+      const t = k.kuvat[d]; return n.length === t.length && t.every((q, i) => q === n[i] || (q.endsWith('_*') && n[i].startsWith(q.slice(0, -1))));
     };
     const lataa = async (r, avain, tiedosto) => {
       const l = { vaihe: 'laskussa' }; lajit.set(avain, l); haussa++;
       try {
         const k = JSON.parse(await hae(tiedosto)), kuva = new Image(); kuva.src = 'data:image/png;base64,' + k.png; await kuva.decode();
         const c = uusiKanvas(kuva.width, kuva.height); c.getContext('2d').drawImage(kuva, 0, 0);
-        tarkista(k, c); l.kanvas = c; l.kpl = k; l.sama = k.sama; l.tiedosto = true; l.neliot = new Map(); l.vaihe = 'valmis';
+        tarkista(k, c);
+        if (!suljettu && !samatKuvat(r, k)) { eriKuvat.add(r.nimi + '|' + r.tila); lajit.delete(avain); if (!--haussa) valmis(); return; }   // seuraava rakennus laskee kappaleen kalusteen omista kuvista
+        l.kanvas = c; l.kpl = k; l.sama = k.sama; l.tiedosto = true; l.neliot = new Map(); l.vaihe = 'valmis';
       } catch (x) { virheet.push(tiedosto + ': ' + (x && x.message || x)); l.vaihe = 'ei'; l.syy = 'tiedosto'; }   // jää kuvaksi
       if (!--haussa && !suljettu) valmis();
     };
     const pyyda = (r, avain) => {   // true = pyydetty tai hylätty, false = jokin kuva purkautuu vielä
-      if (valmiit.has(r.nimi + '|' + r.tila)) { lataa(r, avain, K.tiedosto(r.nimi, r.tila)); return true; }
+      if (valmiit.has(r.nimi + '|' + r.tila) && !eriKuvat.has(r.nimi + '|' + r.tila)) { lataa(r, avain, K.tiedosto(r.nimi, r.tila)); return true; }
       if (typeof taulu[String(r.nimi).split('*')[0]] === 'number') { lajit.set(avain, { vaihe: 'ei', syy: 'hylätty', sama: taulu[String(r.nimi).split('*')[0]] / 1000 }); return true; }
-      const s = suunta(r), D = asento(r), kuvat = {};
+      const s = suunta(r), D = asento(r), kuvat = {};   // kaikki kuvat kopioista: oma visualisointi voi näyttää vielä edellistä tilaa
       if (!s) { lajit.set(avain, { vaihe: 'ei', syy: 'ei suuntia' }); return true; }
       for (const d of [0, 2, 4, 6]) {
         if (s(d) !== d) continue;
-        const c = d === D ? null : klooni(r.o, d), k = d === D ? r.kuva : c && kooste(c, true);
+        const c = klooni(r.o, d), k = c && kooste(c, true);
         if (!k) return false;
         if (k.lisa) { lajit.set(avain, { vaihe: 'ei', syy: 'hehku' }); return true; }   // lisäävä kerros (valo) ei ole pinta
         kuvat[d] = pikselit(k);
@@ -100,7 +115,7 @@ function kytke({ K, koodi, muodot, hae }) {
       if (!Object.keys(kuvat).length) { lajit.set(avain, { vaihe: 'ei', syy: 'ei suoria suuntia' }); return true; }
       const luokka = String(r.nimi).split('*')[0], muistiAvain = luokka + '|' + r.tila, omaRivi = lueOmat().lajit[muistiAvain], rivi = omaRivi || taulu[luokka], tuttu = rivi ? K.pura(rivi) : null, hyvaksytty = !!taulu[luokka] && !r.tila;   // taulukon muodot on laskettu tilasta 0
       if (omaRivi && tuttu.sama < kynnys) { lajit.set(avain, { vaihe: 'ei', syy: 'kynnys', sama: tuttu.sama }); return true; }
-      const poikki = D % 4 === 2, q = { id: ++nro, avain, muistiAvain, nimi: r.nimi, kuvat, mitat: { x: poikki ? r.sy : r.sx, y: poikki ? r.sx : r.sy }, muoto: tuttu && tuttu.muoto, kierto: tuttu && tuttu.kierto, kynnys: hyvaksytty ? 0 : kynnys };
+      const poikki = D % 4 === 2, q = { id: ++nro, avain, muistiAvain, nimi: r.nimi, kuvat, mitat: { x: poikki ? r.sy : r.sx, y: poikki ? r.sx : r.sy }, muoto: tuttu && tuttu.muoto, kierto: tuttu && tuttu.kierto, kynnys: hyvaksytty ? Math.min(kynnys, tuttu.sama - PYORISTYS) : kynnys };
       lajit.set(avain, { vaihe: 'laskussa' }); jono.push(q); seuraava();
       return true;
     };
@@ -130,7 +145,7 @@ function kytke({ K, koodi, muodot, hae }) {
       piirra(r, kohde) {
         try { return piirra(r, kohde); } catch (x) { virheet.push(r.nimi + ': ' + (x && x.message || x)); lajit.set(r.typeId + '|' + r.tila + '|' + r.nimi, { vaihe: 'ei', syy: 'virhe' }); return false; }
       },
-      tila: () => ({ saie: !!saie, jonossa: jono.length + odottaa.size + haussa, virheet, lajit: Object.fromEntries([...lajit].map(([k, l]) => [k, { vaihe: l.vaihe, sama: l.sama, syy: l.syy, tiedosto: l.tiedosto, kolmioita: l.kpl && [...l.neliot.values()].map(q => q.neliot.length * 2)[0] }])) }),
+      tila: () => ({ eriKuvat: [...eriKuvat], saie: !!saie, jonossa: jono.length + odottaa.size + haussa, virheet, lajit: Object.fromEntries([...lajit].map(([k, l]) => [k, { vaihe: l.vaihe, sama: l.sama, syy: l.syy, tiedosto: l.tiedosto, kolmioita: l.kpl && [...l.neliot.values()].map(q => q.neliot.length * 2)[0] }])) }),
       sulje() { suljettu = true; if (saie) saie.terminate(); saie = null; jono.length = 0; odottaa.clear(); lajit.clear(); },
     };
   };

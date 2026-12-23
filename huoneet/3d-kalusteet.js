@@ -30,7 +30,9 @@ const nakyma = (d, mitat) => {
 // Parametreista laatikot [x0, y0, h0, x1, y1, h1] omassa koordinaatistossa.
 //   z = laatan yläpinta, g = laatan alapinta (> 0: jalat), j = jalan leveys, m = sisennys, a0..a3 = reunaosan korkeus, b0..b3 = sen paksuus.
 //   Reunat: 0 = -x, 1 = +x, 2 = -y, 3 = +y.
+//   osat annettu (nojatuolit: selkänoja, siivet, käsinojat ja istuin erikseen) = laatikot sellaisinaan, [x0, y0, h0, x1, y1, h1, jalka].
 function laatikot(p, mitat) {
+  if (p.osat) return p.osat.map(b => (b[6] ? Object.assign(b.slice(0, 6), { jalka: true }) : b.slice(0, 6)));
   const X = mitat.x / 2 - p.m, Y = mitat.y / 2 - p.m, ulos = [];
   if (X <= 0 || Y <= 0) return ulos;
   if (p.z > p.g) ulos.push([-X, -Y, p.g, X, Y, p.z]);
@@ -216,7 +218,8 @@ function piilossa(ls, n, t) {
   return ls.some((o, i) => i !== n && Math.abs((t.plus ? o[a] : o[a + 3]) - taso) < 1e-9 && muut.every(q => o[q] <= b[q] + 1e-9 && o[q + 3] >= b[q + 3] - 1e-9));
 }
 
-function teePinnat(ls, mitat, nakymat) {
+// umpi: osista tehty kappale on muotoinen ilman läpinäkyviä kohtia; kohta, joka osuu kuvan ulkopuolelle, saa värin kuten piiloon jäänyt kohta.
+function teePinnat(ls, mitat, nakymat, umpi) {
   const pinnat = [];
   for (let n = 0; n < ls.length; n++) for (let f = 0; f < 5; f++) {
     const b = ls[n], t = TAHOT[f];
@@ -238,7 +241,8 @@ function teePinnat(ls, mitat, nakymat) {
         if (osumat(ls, Q, sade).some(o => o.t > 1e-6)) continue;   // toinen osa on edessä
         const x = P[0] * c - P[1] * s + v.n.cx, y = P[0] * s + P[1] * c + v.n.cy;
         const px = Math.floor((x - y) * 32 - v.vari.l), py = Math.floor((x + y) * 16 - P[2] * 32 - v.vari.t);
-        const k = j * w + i; on[k] = 1; maara++;
+        const k = j * w + i; if (umpi && !(px >= 0 && py >= 0 && px < v.vari.w && py < v.vari.h && v.vari.data[(py * v.vari.w + px) * 4 + 3])) continue;
+        on[k] = 1; maara++;
         if (px >= 0 && py >= 0 && px < v.vari.w && py < v.vari.h) data.set(v.vari.data.subarray((py * v.vari.w + px) * 4, (py * v.vari.w + px) * 4 + 4), k * 4);
       }
       if (maara) lahteet.push({ data, on, maara });
@@ -389,20 +393,25 @@ function kokoa(kuvat, mitat, muoto, kierto, nakymat) {
   const ls = laatikot(muoto, mitat);
   if (!ls.length) return null;
   const q = nakymat || teeNakymat(kuvat, [0, 2, 4, 6].filter(d => kuvat[d] && kierto[d] !== undefined), kierto, mitat);
-  return { mitat: { x: mitat.x, y: mitat.y }, muoto, kierto, laatikot: ls, pinnat: teePinnat(ls, mitat, q) };
+  return { mitat: { x: mitat.x, y: mitat.y }, muoto, kierto, laatikot: ls, pinnat: teePinnat(ls, mitat, q, !!muoto.osat) };
 }
 
 // ---- näkymää varten ----------------------------------------------------------------------------------------------------------------
 // Muotorivi (valmiiksi laskettu taulukko ja selaimen muisti): [vastaavuus tuhannesosina, suuntien 0 2 4 6 asennot numeroina (9 = ei kuvaa), muoto 1/16 ruutuina].
+//   Osista tehty: muodon tilalla -2, sitten seitsemän lukua laatikkoa kohti (kulmat ruudun sadasosina, jalka 0 tai 1).
 //   Pyöreä: muodon tilalla -1, poikkileikkauksen e, hs ja m; profiili luetaan aina kuvista.
 const OSAT = ['z', 'g', 'j', 'm', 'a0', 'a1', 'a2', 'a3', 'b0', 'b1', 'b2', 'b3'];
-const pakkaa = k => [Math.round(k.sama * 1000), [0, 2, 4, 6].reduce((t, d) => t * 10 + (k.kierto[d] === undefined ? 9 : k.kierto[d]), 0), ...(k.muoto.pyora ? [-1, k.muoto.e, Math.round(k.muoto.hs / ASKEL), Math.round(k.muoto.m / ASKEL)] : OSAT.map(o => Math.round(k.muoto[o] / ASKEL)))];
+const pakkaa = k => [Math.round(k.sama * 1000), [0, 2, 4, 6].reduce((t, d) => t * 10 + (k.kierto[d] === undefined ? 9 : k.kierto[d]), 0), ...(k.muoto.pyora ? [-1, k.muoto.e, Math.round(k.muoto.hs / ASKEL), Math.round(k.muoto.m / ASKEL)] : k.muoto.osat ? [-2, ...k.muoto.osat.flatMap(b => [...b.slice(0, 6).map(v => Math.round(v * 100)), b[6] ? 1 : 0])] : OSAT.map(o => Math.round(k.muoto[o] / ASKEL)))];
 const pura = r => {
   if (typeof r === 'number') return { sama: r / 1000 };   // hylätty laji: vain vastaavuus
   const kierto = {}; String(r[1]).padStart(4, '0').split('').forEach((g, i) => { if (g !== '9') kierto[i * 2] = +g; });
   if (r[2] === -1) return { sama: r[0] / 1000, kierto, muoto: { pyora: 1, e: r[3], hs: r[4] * ASKEL, m: r[5] * ASKEL } };
+  if (r[2] === -2) { const osat = []; for (let i = 3; i < r.length; i += 7) osat.push([...r.slice(i, i + 6).map(v => v / 100), r[i + 6]]); return { sama: r[0] / 1000, kierto, muoto: { osat } }; }
   return { sama: r[0] / 1000, kierto, muoto: Object.fromEntries(OSAT.map((o, i) => [o, r[i + 2] * ASKEL])) };
 };
+
+// Näyttääkö valmis kappale (arkin data mukana) samalta kuin kalusteen kuva k suunnasta g: 0..1, laskettu kuten kappaleen oma vastaavuus.
+const vastaako = (kpl, k, g) => samuus(vertaa(varilahde(k).verrattava, piirraVerkko(kpl, g, k)));
 
 // Valmiin kappaleen tiedosto: { sama, mitat, kierto, laatikot, tahot, pyora?, arkki: { w, h, paikat }, png (base64) }. Tähti (värin numero) ei kelpaa tiedoston nimeen.
 const tiedosto = (nimi, tila) => 'kappaleet/' + String(nimi).replace('*', '.') + '~' + tila + '.json';
@@ -731,6 +740,6 @@ function pyoreaKappale(kuvat, mitat, muoto) {
   return kpl;
 }
 
-const api = { kappale, kokoa, kierrot, laske, pakkaa, pura, tiedosto, neliot, pyoreaKappale, piirraVerkko, piirra, vertaa, laatikot, TAHOT, tahonPiste, ASKEL };
+const api = { kappale, kokoa, teeNakymat, arvioi, kierrot, laske, pakkaa, pura, tiedosto, neliot, pyoreaKappale, piirraVerkko, vastaako, piirra, vertaa, laatikot, TAHOT, tahonPiste, ASKEL };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 return api;

@@ -54,7 +54,9 @@ const U = {
 const KULMAVARIT = {
   palikka: 'in vec3 normaali; in float varjo; void main(){ vUv=uv; vS=varjo; vec4 w=modelMatrix*vec4(position,1.0); vP=w.xyz+normaali*0.5; gl_Position=projectionMatrix*viewMatrix*w; }',
   levyt: 'uniform vec3 oikea; in vec2 kulma; in float varjo; void main(){ vUv=uv; vS=varjo; vec3 w=position+oikea*kulma.x+vec3(0.0,kulma.y,0.0); vP=position+vec3(0.0,0.5,0.0); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0); }',
-  yksi: 'uniform vec3 oikea; uniform float omaVarjo; void main(){ vUv=uv; vS=omaVarjo; vec3 c=modelMatrix[3].xyz; vec3 w=c+oikea*position.x*length(modelMatrix[0].xyz)+vec3(0.0,position.y*length(modelMatrix[1].xyz),0.0); vP=c+vec3(0.0,0.5,0.0); gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0); }',
+  yksi: 'uniform vec3 oikea; uniform float omaVarjo; void main(){ vUv=uv; vS=omaVarjo; vec3 c=modelMatrix[3].xyz; vec3 w=c+oikea*position.x*length(modelMatrix[0].xyz)+vec3(0.0,position.y*length(modelMatrix[1].xyz),0.0); vP=c+vec3(0.0,0.5,0.0); vec4 q=viewMatrix*vec4(w,1.0); gl_Position=projectionMatrix*vec4(q.xyz*(1.0-(length(modelMatrix[2].xyz)-1.0)/length(q.xyz)),1.0); }',
+  // makaava hahmo: kuvan akselit suoraan matriisissa. Kummassakin z-akselin pituus = 1 + eteen: kuva pysyy ruudulla paikallaan, syvyys tulee "eteen" ruutua lähempää kameraa.
+  makaa: 'uniform float omaVarjo; void main(){ vUv=uv; vS=omaVarjo; vP=modelMatrix[3].xyz+vec3(0.0,0.5,0.0); vec4 q=viewMatrix*modelMatrix*vec4(position.xy,0.0,1.0); gl_Position=projectionMatrix*vec4(q.xyz*(1.0-(length(modelMatrix[2].xyz)-1.0)/length(q.xyz)),1.0); }',
 };
 const PALA = `precision highp sampler3D;
 uniform sampler2D map; uniform sampler3D valo; uniform vec3 valoKoko; uniform float paiva; uniform float alfa; uniform vec3 yoVari; uniform vec3 lamppuVari; uniform vec3 pohja; uniform float kirkkaus;
@@ -204,7 +206,7 @@ const klooni = (o, d) => {
 //   ruudun kaluste pysyy ruuduillaan: ruudun (x, y) keskikohta on hotellissa ruudulla kohdassa (x - y) * 32.
 const katso = (r, anim) => {
   const oma = (Math.round(r.d / 45) % 8 + 8) % 8, d = (oma + 2 * kierto) % 8, V = r.o.visualization, data = V && V._data;
-  let k = r.kuva, kaytetty = oma;
+  let k = r.kuva, kaytetty = oma, kuvattu = data && typeof data.getValidDirection === 'function' ? data.getValidDirection(mittakaava, oma * 45) : oma, peili = false;
   if (d !== oma && data && typeof data.getValidDirection === 'function') {
     try {
       const q = L.valitseKuva(d, i => data.getValidDirection(mittakaava, i * 45) === i);
@@ -215,13 +217,13 @@ const katso = (r, anim) => {
           if (c && uusi) c.mc3dKuva = uusi;
           kk = c && c.mc3dKuva;
         }
-        if (kk) { k = q.peili ? peilaa(kk) : kk; kaytetty = d; }   // kuva purkautuu vielä: oma kuva siihen asti
+        if (kk) { k = q.peili ? peilaa(kk) : kk; kaytetty = d; kuvattu = q.d; peili = q.peili; }   // kuva purkautuu vielä: oma kuva siihen asti
       }
     } catch (x) { virhe('suunta', x); }
   }
   if (!k) { r.nakyma = null; return; }
   const kaannetty = (kaytetty - oma + 8) % 4 === 2, sx = kaannetty ? r.sy : r.sx, sy = kaannetty ? r.sx : r.sy;
-  r.nakyma = { k, ox: k.l + k.c.width / 2 - (sx - sy) * 16 };
+  r.nakyma = { k, ox: k.l + k.c.width / 2 - (sx - sy) * 16, kuvattu, peili };
 };
 
 // ---- atlas (palikoiden tahkot, lattiatasot, aidat, kalustelevyt) --------------------------------------------------------------
@@ -537,7 +539,7 @@ const rakennaMuut = () => {
     const m = verkko(muuRyhma, b, mat, true); if (m) m.renderOrder = jarjestys;
   }
   // kappaleiden ollessa kesken ei vielä: ne korvaavat osan kuvista, ja valmistuminen rakentaa tämän uudestaan
-  esiLista = KAPPALEET && KAPPALEET.tila().jonossa ? [] : [1, 3, 2].flatMap(n => { const k = (kierto + n) % 4; return kaantyvat.filter(r => !(r.suunnat & 1 << k)).map(r => [r, k]); });
+  esiLista = KAPPALEET && (KAPPALEET.tila() || {}).jonossa ? [] : [1, 3, 2].flatMap(n => { const k = (kierto + n) % 4; return kaantyvat.filter(r => !(r.suunnat & 1 << k)).map(r => [r, k]); });
 };
 
 // ---- kalusteiden kuvat muista kamerasuunnista valmiiksi, kun huone on jo näkyvissä ---------------------------------------------
@@ -617,27 +619,27 @@ const levyGeo = new T.BufferGeometry();
 levyGeo.setAttribute('position', new T.Float32BufferAttribute([-0.5, 1, 0, 0.5, 1, 0, 0.5, 0, 0, -0.5, 0, 0], 3));
 levyGeo.setAttribute('uv', new T.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); levyGeo.setIndex([0, 2, 1, 0, 3, 2]);
 const kuvaMats = new Map();   // kanvas -> { tex, m: [materiaali kaistaa kohti] }
-const kuvaMat = (c, itse, kaista) => {
+const kuvaMat = (c, itse, kaista, makaa = false) => {
   let q = kuvaMats.get(c);
   if (!q) kuvaMats.set(c, q = { tex: tekstuuri(c, false), m: [] });
-  let m = q.m[kaista];
+  const i = kaista + (makaa ? 4 : 0); let m = q.m[i];
   if (!m) {
-    m = q.m[kaista] = materiaali('yksi', q.tex, Object.assign({ side: T.DoubleSide }, kaista === 2 ? LAPI : kaista === 3 ? LISA : {}));
+    m = q.m[i] = materiaali(makaa ? 'makaa' : 'yksi', q.tex, Object.assign({ side: T.DoubleSide }, kaista === 2 ? LAPI : kaista === 3 ? LISA : {}));
     m.uniforms.omaVarjo = { value: itse ? -1 : 0.95 }; m.uniforms.kaista = { value: kaista };
   }
   return m;
 };
 const spritet = new Map();   // avain -> mesh
 let nahdyt = new Set();
-// kuva = { c, ox (keskikohdan siirto pikseleinä oikealle), nosto (pikseleinä maasta) }
+// kuva = { c, ox (keskikohdan siirto pikseleinä oikealle), nosto (pikseleinä maasta), eteen (ruutuina: piirtyy tämän verran lähempänä olevien päälle) }
 const sprite = (avain, x, y, z, kuva, itse, k = 1, kohde = null, kaista = 1) => {
   if (!kuva) return null;
   let m = spritet.get(avain);
   if (!m) { m = new T.Mesh(levyGeo, kuvaMat(kuva.c, itse, kaista)); m.frustumCulled = false; spritet.set(avain, m); world.add(m); }
-  m.material = kuvaMat(kuva.c, itse, kaista); m.renderOrder = kaista === 2 ? 4 : kaista === 3 ? 5 : 0;
+  m.matrixAutoUpdate = true; m.material = kuvaMat(kuva.c, itse, kaista); m.renderOrder = kaista === 2 ? 4 : kaista === 3 ? 5 : 0;
   const ox = (kuva.ox || 0) * SC * k;
   m.position.set(x + 0.5 + U.oikea.value.x * ox, z + (kuva.nosto || 0) * SC * k, y + 0.5 + U.oikea.value.z * ox);
-  m.scale.set(kuva.c.width * SC * k, kuva.c.height * SC * k, 1);
+  m.scale.set(kuva.c.width * SC * k, kuva.c.height * SC * k, 1 + (kuva.eteen || 0));
   m.visible = true; nahdyt.add(avain);
   m.userData.kohde = kohde; m.userData.c = kuva.c;
   if (kaista === 1) sprite(avain + '|lapi', x, y, z, kuva, itse, k, null, 2);
@@ -645,6 +647,28 @@ const sprite = (avain, x, y, z, kuva, itse, k = 1, kohde = null, kaista = 1) => 
   return m;
 };
 siivoukset.push(() => { for (const q of kuvaMats.values()) { q.tex.dispose(); for (const m of q.m) if (m) m.dispose(); } levyGeo.dispose(); for (const m of Object.values(atlasMats)) m.dispose(); atlasTex.dispose(); tyhjenna(kuutioRyhma); tyhjenna(muuRyhma); });
+
+// Makaava hahmo ilman sängyn kuvaa: kuva kiinni vartalon akselissa (jalat maailman suuntaan f), kuva kääntyy akselin ympäri kohti kameraa.
+//   Hotellilla on vain kaksi makuukuvaa (jalat oikealle alas ja niiden peilikuva), joten muista suunnista vartalo asettuu sängyn suuntaan näin.
+const MAKUU = { x: 64, y: 43, ruutu: Math.hypot(32, 16) };   // vartalon keskiviiva 128 x 80 -kuvassa: pisteen (64, 43) kautta, kaltevuus 1:2; ruutu = askel (32, 16) px
+const vV = new T.Vector3(), nV = new T.Vector3(), fV = new T.Vector3(), aV = new T.Vector3();
+const makaava = (avain, x, y, z, kuva, f, oikealle, eteen, kohde, kaista = 1) => {
+  let m = spritet.get(avain);
+  if (!m) { m = new T.Mesh(levyGeo, kuvaMat(kuva.c, false, kaista, true)); m.frustumCulled = false; spritet.set(avain, m); world.add(m); }
+  m.matrixAutoUpdate = false; m.material = kuvaMat(kuva.c, false, kaista, true); m.renderOrder = kaista === 2 ? 4 : 0;
+  fV.set(f[0], 0, f[1]); aV.set(x + 0.5, z, y + 0.5); vV.copy(kamera.position).sub(aV); nV.crossVectors(fV, vV);
+  if (nV.length() < 1e-3) nV.set(0, 1, 0); else nV.normalize(); if (nV.y < 0) nV.negate();
+  // kuvan pikselit -> pitkin vartaloa (s, ruutuina) ja poikki siitä (n, palikoina)
+  const p = oikealle ? 1 : -1, r5 = Math.sqrt(5), sX = p * 2 / r5 / MAKUU.ruutu, sY = -1 / r5 / MAKUU.ruutu, nX = p / r5 * SC, nY = 2 / r5 * SC;
+  const X = kuva.x + kuva.c.width / 2 - (oikealle ? MAKUU.x : 124 - MAKUU.x), Y = MAKUU.y - kuva.y - kuva.c.height, w = kuva.c.width, h = kuva.c.height;   // alareunan keskikohta, y ylöspäin
+  const e = (dx, dy) => [fV.x * (dx * sX + dy * sY) + nV.x * (dx * nX + dy * nY), nV.y * (dx * nX + dy * nY), fV.z * (dx * sX + dy * sY) + nV.z * (dx * nX + dy * nY)];
+  const a = e(w, 0), b = e(0, h), c = e(X, Y);
+  m.matrix.set(a[0], b[0], 0, aV.x + c[0], a[1], b[1], 0, aV.y + c[1], a[2], b[2], 1 + eteen, aV.z + c[2], 0, 0, 0, 1); m.matrixWorldNeedsUpdate = true;
+  m.visible = true; nahdyt.add(avain);
+  // tähtäys: pystylevy samassa kohdassa
+  m.userData.kohde = kohde; m.userData.c = kuva.c; m.position.set(aV.x, aV.y - h * SC / 2, aV.z); m.scale.set(w * SC, h * SC, 1);
+  if (kaista === 1) makaava(avain + '|lapi', x, y, z, kuva, f, oikealle, eteen, null, 2);
+};
 
 // -- avatarit: pelin oma renderöijä (huoneet/1161-arvio.js piirraSuunta). Piirto uusitaan, kunnes kaksi peräkkäistä on samat. ----
 const hahmoKuvat = new Map(), jono = new Set();
@@ -675,7 +699,7 @@ const piirraHahmo = (rm, q) => {
     im.onload = () => {
       if (kiinni || q.url !== url) return;
       const c = uusiKanvas(im.width, im.height); c.getContext('2d', { willReadFrequently: true }).drawImage(im, 0, 0);
-      const r = rajaa(c); if (r) q.kuva = { c: r.c, ox: r.x + r.c.width / 2 - im.width / 2, nosto: 0, ala: im.height - r.y - r.c.height };   // ala = tyhjät rivit kuvan alla
+      const r = rajaa(c); if (r) q.kuva = { c: r.c, ox: r.x + r.c.width / 2 - im.width / 2, nosto: 0, ala: im.height - r.y - r.c.height, x: r.x, y: r.y };   // ala = tyhjät rivit kuvan alla
     };
     im.src = url;
   } catch (x) { virhe('hahmo', x); jono.delete(q); }
@@ -703,6 +727,33 @@ const ILMA = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -
 // Jalat ovat istuimen etureunan edessä eli puoli ruutua katseen suuntaan. Siirto tehdään vain kameran suunnassa, joten hahmo pysyy sivusta
 //   katsottuna istuimen kohdalla ja selkänoja peittää sen takaa. 0,1 pitää kuvan irti samassa tasossa olevan tuolin kuvasta.
 const istujanSiirto = (suunta, vx, vy) => { const [a, b] = ILMA[suunta]; return (a * vx + b * vy) / Math.hypot(a, b) * 0.5 + 0.1; };
+// Makaava hahmo. Sängyn kuvan päällä: hotellin oma sommitelma eli samat pikselisiirrot sängyn kuvaan nähden (kuva pysyy myös tynyn kohdalla, kun
+//   sängyn kuva katsotaan toisesta suunnasta). Muuten vartalo sängyn suuntaan. Hotelli: suunta 0 -> kuva 4 (jalat +y), muut -> kuva 2 (jalat +x),
+//   kuvan alareuna 16 + (1 + istuinkorkeus) * 16 px ankkurin alapuolella (AvatarImage.ts, AvatarVisualization.ts).
+const makuu = (o, u, l, suunta, avain, kohde, vari) => {
+  const hae = d => { const k = pyydaHahmo(u.figure, u.sex || 'M', 'lay', d, 0).kuva; return k && vari ? savytetty(k, vari) : k; }, vo = Number(mallista(o, 'figure_vertical_offset')) || 0;
+  const [korkeus, mx = 0, my = 0] = String(mallista(o, 'figure_posture_parameter') || '').split(';').map(q => Number(q) || 0), eteen = korkeus < 0 ? -0.1 : 0.1;
+  const vx = Math.cos(cam.kulma), vy = Math.sin(cam.kulma), ox = -Math.sin(cam.kulma), oy = Math.cos(cam.kulma);   // kohti katsojaa ja kuvassa oikealle
+  const alla = [...kalusteet.values()].filter(r => l.x >= r.x - 0.5 && l.x < r.x + r.sx - 0.5 && l.y >= r.y - 0.5 && l.y < r.y + r.sy - 0.5 && Math.max(r.sx, r.sy) > 1);
+  const r = alla.find(r => r.laji === 'levy' && !r.kappale && r.nakyma);
+  if (r) {
+    const n = r.nakyma, pysty = Math.round(r.d / 45) % 4 === 0, oikealle = (n.kuvattu % 4 === 2) !== n.peili, kuva = hae(oikealle ? 2 : 0); if (!kuva) return null;
+    const pitkin = (pysty ? l.y - r.y : l.x - r.x) + (pysty ? my : mx) / 32, leveys = pysty ? r.sx : r.sy, poikki = pysty ? l.x - r.x : l.y - r.y;
+    // rinnakkaiset paikat samaan järjestykseen kuin kamerasta katsoen: kuvassa jalat oikealle -> kasvava poikki vie vasemmalle
+    const c = ((pysty ? ox : oy) > 0 ? 1 : -1) === (oikealle ? -1 : 1) ? poikki : leveys - 1 - poikki, cc = c + (pysty ? mx : my) / 32;
+    const X = (oikealle ? pitkin - cc : cc - pitkin) * 32, Y = (pitkin + cc) * 16 - (l.z - r.z) * 32 + 16 + (1 + vo) * 16;   // kuvan alareuna sängyn ankkurista
+    const ala = n.k.t + n.k.c.height, nosto = Math.max(0, -ala) + ala - (Y - kuva.ala);
+    sprite(avain, r.x + (r.sx - 1) / 2, r.y + (r.sy - 1) / 2, r.z, Object.assign({}, kuva, { ox: n.ox + X + kuva.ox - (n.k.l + n.k.c.width / 2), nosto, eteen }), false, 1, kohde);
+    return Math.max(SC, r.z - l.z + (nosto + kuva.c.height) * SC);
+  }
+  // kappale on siinä suunnassa, jonka kuvan hotelli kalusteesta näyttää (sängyillä vain 0 ja 90), joten vartalo seuraa sitä eikä palvelimen suuntaa
+  const b = alla.find(r => r.kappale), data = b && b.o.visualization && b.o.visualization._data, bd = data && typeof data.getValidDirection === 'function' ? data.getValidDirection(mittakaava, b.d) % 4 : suunta;
+  const f = bd === 0 ? [0, 1] : [1, 0], oikealle = ox * f[0] + oy * f[1] >= 0, kuva = hae(oikealle ? 2 : 0); if (!kuva) return null;
+  const s = alla.find(r => L.malli(r.nimi) && mallina(r));
+  const z = s ? s.z + mallina(s).m.korkeus + 0.15 : alla.length ? l.z - (1 + vo) / 2 + (64 - MAKUU.y) / 32 : l.z + 0.15;   // vartalon keskiviivan korkeus
+  makaava(avain, l.x + mx / 32, l.y + my / 32, z, kuva, f, oikealle, 1.2, kohde);   // 1,2 ruutua: pää ulottuu noin ruudun tyynyn yli ja jää silti sängynpäädyn eteen kuten hotellissa
+  return Math.max(SC, z - l.z + 0.5);
+};
 const paivitaHahmot = (cx, cy, t) => {
   const s = istunto(), ud = s && s.userDataManager, id = omaId(), uudet = new Map(); oma = null;
   for (const o of e.getRoomObjects(HUONE, 100) || []) {
@@ -720,7 +771,7 @@ const paivitaHahmot = (cx, cy, t) => {
     } else {
       const p = String(mallista(o, 'figure_posture') || 'std'), asento = p === 'mv' || p === 'sit' || p === 'lay' ? p : 'std';
       const kehys = asento === 'mv' ? Math.floor(t / KAVELYKUVA_MS) % 4 : 0;
-      const q = pyydaHahmo(u.figure, u.sex || 'M', asento, nayta, kehys);
+      const q = pyydaHahmo(u.figure, u.sex || 'M', asento === 'lay' ? 'std' : asento, nayta, kehys);
       if (asento === 'mv') for (let n = 0; n < 4; n++) pyydaHahmo(u.figure, u.sex || 'M', 'mv', nayta, n);
       kuva = q.kuva || pyydaHahmo(u.figure, u.sex || 'M', 'std', nayta, 0).kuva;
       if (!kuva) for (let d = 0; d < 8 && !kuva; d++) { const v = hahmoKuvat.get([u.figure, u.sex || 'M', 'std', d, 0].join('|')); if (v) kuva = v.kuva; }
@@ -728,23 +779,18 @@ const paivitaHahmot = (cx, cy, t) => {
     if (kuva) h.korkeus = kuva.c.height * SC;
     let px = l.x, py = l.y;
     const asento = tyyppi === 2 ? '' : String(mallista(o, 'figure_posture'));
-    if (kuva && (asento === 'sit' || (H3D && asento === 'lay'))) {
-      const vx = Math.cos(cam.kulma), vy = Math.sin(cam.kulma);   // kohti katsojaa: kaikki pystykuvat ovat kohtisuorassa tätä vastaan
-      const r = asento === 'lay' ? [...kalusteet.values()].find(r => r.laji === 'levy' && l.x >= r.x - 0.5 && l.x < r.x + r.sx - 0.5 && l.y >= r.y - 0.5 && l.y < r.y + r.sy - 0.5) : null;
-      if (!(r && r.kappale)) {   // kappaleena piirretyllä sängyllä makaaja on patjan päällä
-        const s = r ? (r.x + (r.sx - 1) / 2 - l.x) * vx + (r.y + (r.sy - 1) / 2 - l.y) * vy + 0.1 : asento === 'sit' ? istujanSiirto(suunta, vx, vy) : 0;   // makaaja sängyn kuvan eteen
-        kuva = Object.assign({}, kuva, { nosto: asennonNosto(o, kuva, pyydaHahmo(u.figure, u.sex || 'M', 'std', nayta, 0).kuva) });
-        px += vx * s; py += vy * s; h.korkeus = Math.max(SC, h.korkeus + kuva.nosto * SC);   // silmät ja nimi samalle korkeudelle
-      }
-    }
-    if (kuva && mallista(o, 'figure_posture') === 'lay') {   // mallisängyssä nukkuja piirretään vähintään makuupinnan tasolle
-      const s = [...kalusteet.values()].find(r => L.malli(r.nimi) && l.x >= r.x - 0.5 && l.x < r.x + r.sx - 0.5 && l.y >= r.y - 0.5 && l.y < r.y + r.sy - 0.5 && mallina(r));
-      if (s) kuva = Object.assign({}, kuva, { nosto: Math.max(0, s.z + mallina(s).m.korkeus - l.z) / SC });
+    if (kuva && asento === 'sit') {
+      const vx = Math.cos(cam.kulma), vy = Math.sin(cam.kulma), s = istujanSiirto(suunta, vx, vy);   // kohti katsojaa: kaikki pystykuvat ovat kohtisuorassa tätä vastaan
+      kuva = Object.assign({}, kuva, { nosto: asennonNosto(o, kuva, pyydaHahmo(u.figure, u.sex || 'M', 'std', nayta, 0).kuva) });
+      px += vx * s; py += vy * s; h.korkeus = Math.max(SC, h.korkeus + kuva.nosto * SC);   // silmät ja nimi samalle korkeudelle
     }
     const pid = Number(u.webID);
     if (kuva && punainen('p' + pid)) kuva = savytetty(kuva, PUNA);
     // oma hahmo ei ole kohde; botit ja lemmikit eivät ole pelin kohteita
-    if (!(omako && (cam.silmat || lahella))) sprite('h:' + o.id, px, py, l.z, kuva, false, 1, !omako && tyyppi === 1 && pid ? { pelaaja: pid, ruutu: ruutu(l.x, l.y, l.z) } : null);
+    if (omako && (cam.silmat || lahella)) continue;
+    const kohde = !omako && tyyppi === 1 && pid ? { pelaaja: pid, ruutu: ruutu(l.x, l.y, l.z) } : null;
+    if (asento === 'lay') { const k = makuu(o, u, l, suunta, 'm:' + o.id, kohde, punainen('p' + pid) ? PUNA : 0); if (k) { h.korkeus = k; continue; } }   // ennen kuin makuukuva on valmis, hahmo seisoo
+    sprite('h:' + o.id, px, py, l.z, kuva, false, 1, kohde);
   }
   hahmot = uudet;
 };
