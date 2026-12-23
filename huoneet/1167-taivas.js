@@ -673,10 +673,11 @@ const irrotaKaari = r => {
 };
 const palautaVarit = r => { const sp = r.vis && r.vis.sprites; if (!sp) return; for (const q of sp) { const m = q && spriteMuisti.get(q); if (m) { if (q.color === m.oma) q.color = m.kanta; spriteMuisti.delete(q); } } };
 
+const kattopalikka = o => !!(o.model && o.model.getValue && o.model.getValue('mc1167_katto'));   // 1167-katot.js: valaistaan kuin oikea palikka
 const skannaa = () => {
   const lista = e.getRoomObjects(huone, 10) || [], nahdyt = new Set(), muuttuneet = [];
   for (const o of lista) {
-    if (!o || o.id < 0 || !o.visualization) continue;   // paikalliset oliot eivät ole maailman palikoita: ne sävytetään hahmoina
+    if (!o || (o.id < 0 && !kattopalikka(o)) || !o.visualization) continue;   // muut paikalliset oliot sävytetään hahmoina
     nahdyt.add(o);
     let r = tietueet.get(o);
     if (r && r.laskuri === o.updateCounter && r.vis === o.visualization) continue;
@@ -776,7 +777,7 @@ const paivitaValot = () => {
   const nahdyt = new Set();
   // Hahmot ja paikalliset oliot (id < 0: pelin mobit, nuolet, soihdut; myös kategoriassa 10) sävytetään elävän sijainnin mukaan.
   // Itse valaisevaa (maassa tai kädessä oleva soihtu, räjähdys) ei tummenneta: piirto merkitsee olion mallin arvolla mc1167_itsevalo.
-  for (const o of [...(e.getRoomObjects(huone, 100) || []), ...(e.getRoomObjects(huone, 10) || []).filter(q => q && q.id < 0)]) {
+  for (const o of [...(e.getRoomObjects(huone, 100) || []), ...(e.getRoomObjects(huone, 10) || []).filter(q => q && q.id < 0 && !kattopalikka(q))]) {
     if (!o || !o.visualization) continue;
     nahdyt.add(o);
     let r = hahmot.get(o); if (!r) hahmot.set(o, r = { o });

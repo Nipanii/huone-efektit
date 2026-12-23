@@ -1,0 +1,175 @@
+// @peili  (huonechat-sivun huonekuva: katto piirtyy sielläkin; omaa hahmoa ei ole, joten mitään ei piiloteta)
+// Huone 1167: rakennusten katot skriptillä (kp 23.12.2026). Hahmo kävelee aina ruudun ylimmän palikan päällä, joten umpinaisen katon
+//   alle ei pääse. Oikeat kattopalikat poistetaan huoneesta ja samat palikat piirretään tässä jokaisen omaan näkymään: palvelin ei
+//   tiedä niistä, joten sisälle pääsee. Skriptin palikat ovat vain clientissä (negatiivinen id, furniture_client_only): klikkaus
+//   menee läpi, niistä ei lähde mitään palvelimelle, eivätkä ne ole kävelykartassa, pelin kartassa (1167-ydin.js ohittaa id < 0) tai louhittavissa.
+// Palikka näytetään vain, jos samassa kohdassa ei ole oikeaa samanlaista palikkaa (oikean poistuessa se vaihtuu samassa ruudussa).
+// Kun OMA hahmo on sisällä tai ovella, katto ja kameran puoleiset seinät katoavat omasta näkymästä (2D ja 3D-kierto). Eyesissa katto näkyy.
+// Piilotus: renderer.removeObject (RoomRenderer.ts), palautus addObject; olio jää huoneeseen. 1167-kevennys.js, 1167-taivas.js ja
+//   1167-3d-nakyma.js kysyvät window.katot1167:ltä. Konsoli: katot1167.tila(), katot1167.koe(true) (näyttää skriptin palikat oikeiden tilalla),
+//   katot1167.koeSisalla('lumimokki') (näkymä kuin olisi sisällä).
+
+const HUONE = 1167;
+const VILLA = 5643, LASI = 5612, LANKKU = 425627724, KIVI = 5657;
+
+// Lumimökki: harja x 36 (z 15), lappeet x 32+n ja 40-n korkeudella 11+n, päädystä päätyyn y 49..56.
+const lumimokki = () => {
+  const p = new Map(), lisaa = (x, y, z, typeId, suunta = 0) => p.set(x + ',' + y + ',' + z, { x, y, z, typeId, suunta });
+  for (let n = 0; n <= 4; n++) for (const x of [32 + n, 40 - n]) for (let y = 49; y <= 56; y++) lisaa(x, y, 11 + n, VILLA);
+  for (const [z, typeId, suunta] of [[10, LANKKU, 90], [11, LANKKU, 90], [12, LASI, 0], [13, LANKKU, 90], [14, LANKKU, 90]]) lisaa(36, 55, z, typeId, suunta);   // oven yläpuoli
+  for (let z = 13; z <= 16; z++) lisaa(38, 51, z, KIVI);   // piippu (z 13 korvaa lappeen palikan)
+  return [...p.values()];
+};
+// Rakennukset ovat dataa: palikat (skripti piirtää), sisa (ruudut [x0, y0, x1, y1] ja hahmon korkeus [alin, ylin]) sekä seinat,
+//   jotka katoavat katon mukana (alueet [x0, y0, x1, y1], korkeudesta zAlin ylöspäin).
+const RAKENNUKSET = [
+  { nimi: 'lumimokki', palikat: lumimokki(), sisa: { ruudut: [[34, 51, 38, 54], [36, 55, 36, 55]], z: [7.5, 10] }, seinat: { alueet: [[39, 50, 39, 55], [33, 55, 39, 55]], zAlin: 9 } },
+];
+
+const e = window.NitroDevTools && window.NitroDevTools.roomEngine;
+const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && kupla.roomId()) || (e && e.activeRoomId));
+// peilisivulla skriptin huonenumero on se, jota huonekuva näyttää
+if (!e || huone !== HUONE) return () => {};
+if (window.katot1167) window.katot1167.pois();
+
+const avain = (x, y, z) => x + ',' + y + ',' + z;
+const kohdat = new Map();   // "x,y,z" -> { typeId, r: rakennus } kaikki skriptin palikat
+let seuraavaId = -1167000;
+const omat = [];            // { id, x, y, z, typeId, suunta, k, r, olio, merkitty }
+for (const r of RAKENNUKSET) for (const q of r.palikat) { const m = Object.assign({ id: seuraavaId--, k: avain(q.x, q.y, q.z), r, olio: null, yritys: null }, q); omat.push(m); kohdat.set(m.k, m); }
+
+let suljettu = false, raf = 0, sisalla = null, koe = false, koeSisalla = null, versio = 0;
+const piilossa = new Map();   // olio -> id (poistettu renderöijältä)
+const haluttu = new Set();    // oliot, joiden kuuluu olla piilossa juuri nyt
+const nahty = { olio: [], laskuri: [], n: -1, sisalla: undefined, koe: false };
+const tilasto = { luotu: 0, piilossa: 0, laskentoja: 0 };
+
+const data = { flags: 0, uniqueNumber: 0, uniqueSeries: 0, rarityLevel: -1, state: 0,
+  writeRoomObjectModel(m) { m.setValue('furniture_data_format', 0); m.setValue('furniture_data', '0'); },
+  initializeFromRoomObjectModel() {}, parseWrapper() {}, getLegacyString() { return '0'; }, compare() { return false; }, setString() {}, getValue() { return ''; } };
+const dv = (o, k) => { const d = o && Object.getOwnPropertyDescriptor(o, k); return d && !d.get ? d.value : undefined; };
+const renderoija = () => { const i = e.getRoomInstance && e.getRoomInstance(HUONE); const r = i && i.renderer; return r && r.removeObject && r.addObject && r.objects ? r : null; };
+const olio = id => e.getRoomObject(HUONE, id, 10);
+
+// Oma hahmo (1167-ydin.js pelaajat): rakennus, jonka sisällä tai ovella se on, tai null.
+const omaRakennus = () => {
+  const s = dv(e, '_sessionDataManager'), oma = Number((s && (dv(s, '_userId') || s.userId)) || 0); if (!oma) return null;
+  const sm = dv(e, '_roomSessionManager'), is = sm && sm.getSession && sm.getSession(HUONE), ud = is && is.userDataManager; if (!ud || !ud.getUserDataByIndex) return null;
+  for (const o of e.getRoomObjects(HUONE, 100) || []) {
+    if (!o || o.id < 0) continue;
+    const u = ud.getUserDataByIndex(o.id); if (!u || Number(u.webID) !== oma) continue;
+    const L = o.getLocation(); if (!L) return null;
+    const x = Math.round(L.x), y = Math.round(L.y), z = Number(L.z) || 0;
+    return RAKENNUKSET.find(r => z >= r.sisa.z[0] && z <= r.sisa.z[1] && r.sisa.ruudut.some(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1)) || null;
+  }
+  return null;
+};
+
+// Puuttuvat palikat huoneeseen. Lisäys on jonossa, kunnes moottori on ladannut tyypin; uusi yritys vain, kun huoneen renderöijä vaihtuu
+//   tai jo näkynyt olio on kadonnut.
+const luo = R => {
+  let V = null, uusia = false;
+  for (const m of omat) {
+    const o = olio(m.id);
+    if (!o) {
+      if (m.yritys === R && !m.olio) continue;
+      if (!V) { const a = (e.getRoomObjects(HUONE, 10) || [])[0] || (e.getRoomObjects(HUONE, 100) || [])[0]; const L = a && a.getLocation && a.getLocation(); if (!L) return; V = L.constructor; }
+      m.olio = null; m.yritys = R;
+      e.addFurnitureFloor(HUONE, m.id, m.typeId, new V(m.x, m.y, m.z), new V(m.suunta), 0, data, NaN, -1, 0, -1, '', false, false);
+      continue;
+    }
+    if (o === m.olio || !o.model) continue;
+    m.olio = o; uusia = true; tilasto.luotu++;
+    o.model.setValue('furniture_client_only', 1);   // RoomSpriteCanvas: ei osumia; TileObjectMap: ei ruutukartassa
+    o.model.setValue('mc1167_katto', 1);            // 1167-taivas.js valaisee kuin oikean palikan, 1167-3d-nakyma.js piirtää
+    for (const s of (o.visualization && o.visualization.sprites) || []) if (s) { s.clickHandling = false; s.skipMouseHandling = true; }
+  }
+  if (uusia && e.refreshTileObjectMap) e.refreshTileObjectMap(HUONE, '1167-katot');
+};
+
+const nayta = (R, o, id) => { piilossa.delete(o); if (olio(id) === o) R.addObject(o); };
+const laske = lista => {
+  const oikeat = new Map();   // "x,y,z" -> huoneen omat oliot skriptin palikoiden ja piilotettavien seinien kohdilla
+  const seinat = [];
+  for (const o of lista) {
+    if (!o || o.id < 0) continue;
+    const L = o.getLocation(); if (!L) continue;
+    const x = Math.round(L.x), y = Math.round(L.y), z = Math.floor(L.z + 0.01), k = avain(x, y, z);
+    if (kohdat.has(k)) { let a = oikeat.get(k); if (!a) oikeat.set(k, a = []); a.push(o); }
+    else if (sisalla && z >= sisalla.seinat.zAlin && sisalla.seinat.alueet.some(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1)) seinat.push(o);
+  }
+  haluttu.clear();
+  for (const o of seinat) haluttu.add(o);
+  for (const m of omat) {
+    const samat = (oikeat.get(m.k) || []).filter(o => Number(o.model && o.model.getValue('furniture_type_id')) === m.typeId);
+    const piiloon = sisalla === m.r;
+    if (m.olio) {
+      if (samat.length && !koe) { haluttu.add(m.olio); m.varjo = true; } else { m.varjo = false; if (piiloon) haluttu.add(m.olio); }
+    }
+    // kokeessa oikea väistyy vasta, kun skriptin palikka on valmis
+    if (piiloon || (koe && m.olio)) for (const o of oikeat.get(m.k) || []) haluttu.add(o);
+  }
+};
+
+const tarkista = () => {
+  if (suljettu) return;
+  const R = renderoija(); if (!R) return;
+  luo(R);
+  const lista = e.getRoomObjects(HUONE, 10) || [], nyt = koeSisalla || omaRakennus();
+  let muuttui = lista.length !== nahty.n || nyt !== nahty.sisalla || koe !== nahty.koe;
+  for (let i = 0; !muuttui && i < lista.length; i++) muuttui = nahty.olio[i] !== lista[i] || nahty.laskuri[i] !== lista[i].updateCounter;
+  if (muuttui) {
+    nahty.n = lista.length; nahty.sisalla = sisalla = nyt; nahty.koe = koe;
+    nahty.olio.length = nahty.laskuri.length = lista.length;
+    for (let i = 0; i < lista.length; i++) { nahty.olio[i] = lista[i]; nahty.laskuri[i] = lista[i].updateCounter; }
+    laske(lista); versio++; tilasto.laskentoja++;
+    for (const [o, id] of [...piilossa]) if (!haluttu.has(o)) nayta(R, o, id);
+    // näytettävät skriptin palikat takaisin (uusi olio on jo renderöijällä)
+    for (const m of omat) if (m.olio && !haluttu.has(m.olio) && !R.objects.has(m.olio.instanceId)) R.addObject(m.olio);
+  }
+  // kirjataan myös jo poistettu (kevennys): näytettäessä tämä palauttaa sen ja kevennys päättää peittymisen uudestaan
+  for (const o of haluttu) { if (R.objects.has(o.instanceId)) R.removeObject(o); piilossa.set(o, o.id); }
+  tilasto.piilossa = piilossa.size;
+};
+
+// renderer.update ajetaan logiikkapäivitysten jälkeen juuri ennen piirtoa (sama kääre kuin 1167-kevennys.js)
+let kaaritty = null, alkup = null, oliOma = false, koukku = null;
+const irrota = () => { if (kaaritty && kaaritty.update === koukku) { if (oliOma) kaaritty.update = alkup; else delete kaaritty.update; } kaaritty = null; };
+const kaari = () => {
+  const R = renderoija(); if (!R || R === kaaritty) return;
+  irrota(); piilossa.clear(); haluttu.clear(); nahty.n = -1;
+  const a = R.update; kaaritty = R; alkup = a; oliOma = Object.prototype.hasOwnProperty.call(R, 'update');
+  koukku = function (...args) { try { tarkista(); } catch (x) { console.error('katot1167', x); pois(); } return a.apply(this, args); };
+  R.update = koukku;
+};
+const ruudunvaihto = () => { if (suljettu) return; raf = requestAnimationFrame(ruudunvaihto); kaari(); };
+
+function pois() {
+  if (suljettu) return;
+  suljettu = true; cancelAnimationFrame(raf); irrota();
+  const R = renderoija();
+  // omat (negatiivinen id) poistetaan kokonaan, huoneen oliot palautetaan näkyviin
+  if (R) for (const [o, id] of [...piilossa]) if (id >= 0) nayta(R, o, id);
+  piilossa.clear(); haluttu.clear();
+  for (const m of omat) { try { e.removeRoomObjectFloor(HUONE, m.id); } catch (x) { console.warn('katot1167', x); } m.olio = null; }
+  versio++;
+  if (window.katot1167 === api) delete window.katot1167;
+}
+const api = window.katot1167 = {
+  pois,
+  rakennukset: RAKENNUKSET,
+  versio: () => versio,
+  piilossa: o => haluttu.has(o),   // 1167-kevennys.js: ei palauta eikä laske peittäjäksi
+  // 1167-3d-nakyma.js: jätetäänkö olio pois 3D:stä. silmat = Eyes-tila, jossa katto ja seinät näkyvät.
+  pois3d: (o, silmat) => {
+    const m = o.id < 0 ? omat.find(q => q.olio === o) : null;
+    if (m) return m.varjo || (!silmat && sisalla === m.r);
+    return haluttu.has(o) && (koe || !silmat);
+  },
+  koe: v => { koe = !!v; return koe; },
+  // näkymä kuin oma hahmo olisi rakennuksessa nimi (null = oikea hahmo ratkaisee)
+  koeSisalla: nimi => { koeSisalla = RAKENNUKSET.find(r => r.nimi === nimi) || null; return !!koeSisalla; },
+  tila: () => Object.assign({ sisalla: sisalla && sisalla.nimi, koe, palikoita: omat.length, valmiina: omat.filter(m => m.olio).length, varjossa: omat.filter(m => m.varjo).length }, tilasto),
+};
+ruudunvaihto();
+return pois;

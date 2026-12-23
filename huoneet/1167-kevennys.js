@@ -51,7 +51,7 @@ const laske = (lista, louhitut) => {
     const l = o ? laji(o.type) : 0; if (!l) continue;
     const r = ruutu(o); if (!r) continue;
     ruudut.push(o, r);
-    if (l === 2 && !louhitut.has(o.id) && nakyy(o)) { umpi.add(avain(r.x, r.y, r.z)); const d = linja(r); if (!(edessa.get(d) >= r.z)) edessa.set(d, r.z); }
+    if (l === 2 && !louhitut.has(o.id) && !katoissa(o) && nakyy(o)) { umpi.add(avain(r.x, r.y, r.z)); const d = linja(r); if (!(edessa.get(d) >= r.z)) edessa.set(d, r.z); }
   }
   const ulos = new Map();
   for (let i = 0; i < ruudut.length; i += 2) {
@@ -60,7 +60,8 @@ const laske = (lista, louhitut) => {
   }
   return ulos;
 };
-const nayta = (R, o, id) => { piilossa.delete(o); if (e.getRoomObject(HUONE, id, 10) === o) R.addObject(o); };   // poistettua oliota ei palauteta
+const katoissa = o => !!(window.katot1167 && window.katot1167.piilossa(o));   // 1167-katot.js piilottaa (katto ja seinät sisällä oltaessa)
+const nayta = (R, o, id) => { piilossa.delete(o); if (e.getRoomObject(HUONE, id, 10) === o && !katoissa(o)) R.addObject(o); };   // poistettua oliota ei palauteta
 const palauta = () => { const R = renderoija(); if (R) for (const [o, id] of [...piilossa]) nayta(R, o, id); piilossa.clear(); nahty.n = -1; tilasto.piilossa = 0; };
 
 const tarkista = () => {
@@ -68,7 +69,8 @@ const tarkista = () => {
   const R = renderoija(); if (!R) return;
   if (estetty()) { if (piilossa.size) palauta(); nahty.n = -1; return; }
   const lista = e.getRoomObjects(HUONE, 10) || [], t = (window.mc5 && window.mc5.tila && window.mc5.tila()) || {};
-  let muuttui = lista.length !== nahty.n || t.piilotetut !== nahty.piilotetut || t.piilotetutElaimet !== nahty.elaimet;
+  const katot = window.katot1167 ? window.katot1167.versio() : 0;
+  let muuttui = katot !== nahty.katot || lista.length !== nahty.n || t.piilotetut !== nahty.piilotetut || t.piilotetutElaimet !== nahty.elaimet;
   for (let i = 0; !muuttui && i < lista.length; i++) {
     const o = lista[i];
     muuttui = nahty.olio[i] !== o || nahty.laskuri[i] !== o.updateCounter || nahty.malli[i] !== (o.model && o.model.updateCounter) || nahty.vis[i] !== o.visualization;
@@ -79,7 +81,7 @@ const tarkista = () => {
     return;
   }
   const t0 = performance.now();
-  nahty.n = lista.length; nahty.piilotetut = t.piilotetut; nahty.elaimet = t.piilotetutElaimet;
+  nahty.n = lista.length; nahty.katot = katot; nahty.piilotetut = t.piilotetut; nahty.elaimet = t.piilotetutElaimet;
   nahty.olio.length = nahty.laskuri.length = nahty.malli.length = nahty.vis.length = lista.length;
   for (let i = 0; i < lista.length; i++) { const o = lista[i]; nahty.olio[i] = o; nahty.laskuri[i] = o.updateCounter; nahty.malli[i] = o.model && o.model.updateCounter; nahty.vis[i] = o.visualization; }
   const halutut = laske(lista, new Set([...(t.piilotetut || []), ...(t.piilotetutElaimet || [])]));

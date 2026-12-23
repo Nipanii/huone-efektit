@@ -306,7 +306,8 @@ const lue = () => {
   const t = peli(), poissa = new Set([...(t.piilotetut || []), ...(t.piilotetutElaimet || [])]);
   const uudet = new Map(), oliot = new Map();
   for (const o of e.getRoomObjects(HUONE, 10) || []) {
-    if (!o || o.id < 0 || poissa.has(o.id)) continue;
+    if (!o || poissa.has(o.id) || (o.id < 0 && !mallista(o, 'mc1167_katto'))) continue;
+    if (window.katot1167 && window.katot1167.pois3d(o, cam.silmat)) continue;   // 1167-katot.js: katto ja seinät pois, kun hahmo on sisällä
     // kaluste, jonka laskurit eivät ole muuttuneet, pitää vanhan tunnisteensa (ei 6000 merkkijonoa joka luvulla)
     const w = luetut.get(o.id), ml = o.model && o.model.updateCounter;
     if (w && w.o === o && w.uc === o.updateCounter && w.ml === ml && (!w.anim || w.an === o.visualization.updateSpriteCounter)) { uudet.set(o.id, w.t); oliot.set(o.id, w.q); continue; }
@@ -421,7 +422,7 @@ const rakennaKuutiot = () => {
     if (r.z + 1 > zm) zm = r.z + 1;
     if (r.laji !== 'kuutio') continue;
     const x = Math.round(r.x), y = Math.round(r.y), z = Math.round(r.z); if (x < 0 || y < 0 || z < 0 || x >= W || y >= H) continue;
-    const ty = tyypit.get(r.tyyppi); solut.set(idx(x, y, z), { id: r.id, kind: ty.kind, x, y, z, Z: r.z, ty, avain: r.tyyppi });
+    const ty = tyypit.get(r.tyyppi); solut.set(idx(x, y, z), { id: r.id, kind: ty.kind, x, y, z, Z: r.z, ty, avain: r.tyyppi, lapi: r.id < 0 });   // lapi: skriptin katto, klikkaus menee läpi
   }
   ZK = Math.ceil(zm) + 4;   // 4 = ilmaa ylimmän palikan yllä valotekstuurissa (hahmo on noin 3 palikkaa)
   // paikkaus: louhitutkin (piilotetut) palikat lasketaan mukaan, joten louhitun alta näkyy maa eikä tyhjä
@@ -1022,7 +1023,7 @@ const sadeRuudulta = (cx, cy) => {
 let lattiaMuisti = null;
 const poimi = (cx, cy, q = sadeRuudulta(cx, cy)) => {
   if (!lattiaMuisti) { lattiaMuisti = new Set(); for (const r of kalusteet.values()) if (r.laji === 'lattia') for (let i = 0; i < r.sx; i++) for (let j = 0; j < r.sy; j++) lattiaMuisti.add(idx(Math.round(r.x + i), Math.round(r.y + j), Math.round(r.z) - 1)); }
-  return L.sade(q.o, q.d, [W, ZK, H], (x, y, z) => solut.has(idx(x, z, y)) || taytto.has(idx(x, z, y)) || lattiaMuisti.has(idx(x, z, y)));
+  return L.sade(q.o, q.d, [W, ZK, H], (x, y, z) => { const s = solut.get(idx(x, z, y)); return (!!s && !s.lapi) || taytto.has(idx(x, z, y)) || lattiaMuisti.has(idx(x, z, y)); });
 };
 // Säteen lähin osuma suorana kohteena: { kohde (mc5.klikki.kohde), laatikko: palikan paikka [x, z, y] | null, kavely: {x,y} | null, t }.
 const kohdista = (cx, cy) => {
