@@ -664,7 +664,7 @@ const kaari = r => {   // visualisoinnin update() asettaa sprite-värit uudestaa
   irrotaKaari(r); r.vis = vis; if (!vis || typeof vis.update !== 'function') return;
   const alkup = vis.update;   // oma muuttuja: toisen skriptin käärön alle jäänyt koukku toimii purun jälkeenkin
   r.oliOma = Object.prototype.hasOwnProperty.call(vis, 'update'); r.alkup = alkup;
-  r.koukku = function (...a) { const ennen = this.updateSpriteCounter; const v = alkup.apply(this, a); if (this.updateSpriteCounter !== ennen && r.vari !== undefined && valotPaalla) varjaa(r); return v; };
+  r.koukku = function (...a) { const ennen = this.updateSpriteCounter; const v = alkup.apply(this, a); if (this.updateSpriteCounter !== ennen && r.vari !== undefined && valotPaalla) try { varjaa(r); } catch (x) { kirjaaVirhe('koukku', x); } return v; };   // poikkeus täältä pysäyttäisi clientin piirtosilmukan
   vis.update = r.koukku;
 };
 const irrotaKaari = r => {

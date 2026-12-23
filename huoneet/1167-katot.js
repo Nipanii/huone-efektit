@@ -5,7 +5,8 @@
 //   menee läpi, eivätkä ne ole kävelykartassa tai louhittavissa. Pelin karttaan ne lisää 1167-ydin.js (katot1167.kartta), jotta hirviöt, valo ja
 //   nuolet toimivat kuin katto olisi oikea. Rakennuksen suorakaide ja lattia ovat myös 1167-ydin.js:n PAIKAT.talot-listassa: muuta molemmat.
 // Palikka näytetään vain, jos samassa kohdassa ei ole oikeaa samanlaista palikkaa (oikean poistuessa se vaihtuu samassa ruudussa).
-// Kun OMA hahmo on sisällä tai ovella, katto ja kameran puoleiset seinät katoavat omasta näkymästä (2D ja 3D-kierto). Eyesissa katto näkyy.
+// Kun OMA hahmo on sisällä tai ovella, katto ja kameran puoleiset seinät katoavat omasta näkymästä. 3D:ssä kamera kiertää, joten seinät
+//   valitaan sen suunnasta (valinta3d), ja katto katoaa myös silloin, kun vain kamera on talossa. Eyesissa katto ja seinät näkyvät.
 // Piilotus: renderer.removeObject (RoomRenderer.ts), palautus addObject; olio jää huoneeseen. 1167-kevennys.js, 1167-taivas.js ja
 //   1167-3d-nakyma.js kysyvät window.katot1167:ltä. Konsoli: katot1167.tila(), katot1167.koe(true) (näyttää skriptin palikat oikeiden tilalla),
 //   katot1167.koeSisalla('lumimokki') (näkymä kuin olisi sisällä).
@@ -78,6 +79,25 @@ const dv = (o, k) => { const d = o && Object.getOwnPropertyDescriptor(o, k); ret
 const renderoija = () => { const i = e.getRoomInstance && e.getRoomInstance(HUONE); const r = i && i.renderer; return r && r.removeObject && r.addObject && r.objects ? r : null; };
 const olio = id => e.getRoomObject(HUONE, id, 10);
 
+// ---- 3D (1167-3d-nakyma.js): mitä jätetään pois, kun kamera kiertää ----
+const SEINAA = new Set([LANKKU, LASI, MARMORI]);   // skriptin palikat, jotka ovat seinää (päädyt, oven yläpuoli); muut ovat kattoa
+const ruudussa = (r, x, y) => r.sisa.ruudut.some(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1);
+// Onko ruutu seinässä, jonka ulkopuolella kamera on? Seinät kiertävät sisätilaa (ensimmäinen ruutualue) ruudun levyisinä; nurkka kuuluu molempiin.
+const kameranSeina = (v, x, y) => {
+  const [x0, y0, x1, y1] = v.r.sisa.ruudut[0];
+  if (x < x0 - 1 || x > x1 + 1 || y < y0 - 1 || y > y1 + 1) return false;
+  return (v.dx > 0 && x === x1 + 1) || (v.dx < 0 && x === x0 - 1) || (v.dy > 0 && y === y1 + 1) || (v.dy < 0 && y === y0 - 1);
+};
+// kulma = suunta hahmosta kameraan (x = cos, y = sin), k* = kameran paikka huoneen koordinaatteina. null = mitään ei jätetä pois.
+const valinta3d = (kulma, kx, ky, kz) => {
+  const suunta = a => (Math.abs(a) < 1e-9 ? 0 : Math.sign(a));   // 1e-9: cos(90°) ei ole liukulukuna tasan 0
+  if (sisalla) { const dx = suunta(Math.cos(kulma)), dy = suunta(Math.sin(kulma)); return { r: sisalla, sisalla: true, dx, dy, avain: sisalla.nimi + dx + ',' + dy }; }
+  const x = Math.floor(kx), y = Math.floor(ky), z = Math.floor(kz);
+  const r = RAKENNUKSET.find(q => kz >= q.sisa.z[0] && ruudussa(q, x, y) && q.palikat.some(p => p.x === x && p.y === y && p.z >= z));   // katon alla
+  return r ? { r, sisalla: false, dx: 0, dy: 0, avain: r.nimi } : null;
+};
+const poissa3d = (v, m) => v.r === m.r && (!SEINAA.has(m.typeId) || (v.sisalla && kameranSeina(v, m.x, m.y)));   // m = skriptin palikka
+
 // Oma hahmo (1167-ydin.js pelaajat): rakennus, jonka sisällä tai ovella se on, tai null.
 const omaRakennus = () => {
   const s = dv(e, '_sessionDataManager'), oma = Number((s && (dv(s, '_userId') || s.userId)) || 0); if (!oma) return null;
@@ -87,7 +107,7 @@ const omaRakennus = () => {
     const u = ud.getUserDataByIndex(o.id); if (!u || Number(u.webID) !== oma) continue;
     const L = o.getLocation(); if (!L) return null;
     const x = Math.round(L.x), y = Math.round(L.y), z = Number(L.z) || 0;
-    return RAKENNUKSET.find(r => z >= r.sisa.z[0] && z <= r.sisa.z[1] && r.sisa.ruudut.some(([x0, y0, x1, y1]) => x >= x0 && x <= x1 && y >= y0 && y <= y1)) || null;
+    return RAKENNUKSET.find(r => z >= r.sisa.z[0] && z <= r.sisa.z[1] && ruudussa(r, x, y)) || null;
   }
   return null;
 };
@@ -189,12 +209,20 @@ const api = window.katot1167 = {
   rakennukset: RAKENNUKSET,
   versio: () => versio,
   piilossa: o => haluttu.has(o),   // 1167-kevennys.js: ei palauta eikä laske peittäjäksi
-  // 1167-3d-nakyma.js: jätetäänkö olio pois 3D:stä. silmat = Eyes-tila, jossa katto ja seinät näkyvät.
-  pois3d: (o, silmat) => {
-    const m = o.id < 0 ? omat.find(q => q.olio === o) : null;
-    if (m) return m.varjo || (!silmat && sisalla === m.r && !m.jaa);
-    return haluttu.has(o) && (koe || !silmat);
+  // 1167-3d-nakyma.js: jätetäänkö olio pois 3D:stä. silmat = Eyes-tila, jossa katto ja seinät näkyvät. v = valinta3d(...);
+  //   ilman sitä (jo avoinna oleva vanhempi näkymä) seinät valitaan tavallisen näkymän suunnasta.
+  valinta3d,
+  pois3d: (o, silmat, v = sisalla && { r: sisalla, sisalla: true, dx: 1, dy: 1 }) => {
+    if (o.id < 0) { const m = omat.find(q => q.olio === o); return !!m && (!!m.varjo || (!silmat && !!v && poissa3d(v, m))); }
+    if (!koe && (silmat || !v)) return false;
+    const L = o.getLocation(); if (!L) return false;
+    const x = Math.round(L.x), y = Math.round(L.y), z = Math.floor(L.z + 0.01), m = kohdat.get(avain(x, y, z));
+    if (m) return (koe && !!m.olio) || (!silmat && !!v && poissa3d(v, m));
+    return !silmat && !!v && v.sisalla && z >= v.r.seinat.zAlin && kameranSeina(v, x, y);
   },
+  // Katto, joka on pois vain siksi, että kamera on talossa, on kameralle yhä kiinteä: muuten kamera nousisi katon läpi, katto palaisi
+  //   ja kamera putoaisi takaisin sisään joka kehyksessä.
+  kiintea3d: (v, x, y, z) => { if (v.sisalla) return false; const m = kohdat.get(avain(x, y, z)); return !!m && poissa3d(v, m); },
   koe: v => { koe = !!v; return koe; },
   // näkymä kuin oma hahmo olisi rakennuksessa nimi (null = oikea hahmo ratkaisee)
   koeSisalla: nimi => { koeSisalla = RAKENNUKSET.find(r => r.nimi === nimi) || null; return !!koeSisalla; },

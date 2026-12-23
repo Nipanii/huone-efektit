@@ -179,7 +179,6 @@ const kooste = (vis, muistiin = true, tausta = false) => {   // tausta: taustaka
 // ---- kaluste kameran suunnasta -----------------------------------------------------------------------------------------------
 // Toisen suunnan kuva tehdään clientin omalla visualisoinnilla: kalusteen visualisoinnin kopio (sama data ja sama olio) piirretään
 //   geometrialla, jonka kameran kulma antaa halutun suunnan. Huoneen oliota ei muuteta. Suunnat luetaan kalusteen visualisointidatasta.
-let kierto = 0;
 const kloonit = new Map();    // olio -> Map(suunta -> kopio)
 const peilit = new WeakMap(); // kooste -> peilikuva
 const peilaa = k => {
@@ -205,7 +204,7 @@ const klooni = (o, d) => {
 };
 // Kalusteen kuva tästä kamerasta: r.nakyma = { k, ox }. ox = kuvan keskikohta jalanjäljen keskeltä (hotellin pikseleitä), jotta usean
 //   ruudun kaluste pysyy ruuduillaan: ruudun (x, y) keskikohta on hotellissa ruudulla kohdassa (x - y) * 32.
-const katso = (r, anim) => {
+const katso = (r, anim, kierto = r.kierto) => {
   const oma = (Math.round(r.d / 45) % 8 + 8) % 8, d = (oma + 2 * kierto) % 8, V = r.o.visualization, data = V && V._data;
   let k = r.kuva, kaytetty = oma, kuvattu = data && typeof data.getValidDirection === 'function' ? data.getValidDirection(mittakaava, oma * 45) : oma, peili = false;
   if (d !== oma && data && typeof data.getValidDirection === 'function') {
@@ -309,6 +308,12 @@ const viimeistele = () => {   // sivuvarjostus pois uusista tyypeistä, kun mitt
 const kindi = n => /^bc_block_glass/.test(n) ? 'lasi' : /^bc_block_water/.test(n) ? 'vesi' : /^bc_lavarock/.test(n) ? 'laava' : 'kiintea';
 
 let kuutiotVanhat = true, muutVanhat = true;
+let talo = null;   // 1167-katot.js valinta3d: talo, jonka katto ja kameran puoleiset seinät jätetään pois; null = ei mitään
+const paivitaTalo = () => {   // true = valinta vaihtui, huone luetaan heti eikä vasta LUKU_MS:n päästä
+  const k = window.katot1167, vanha = talo ? talo.avain : '';
+  talo = k && k.valinta3d && !cam.silmat ? k.valinta3d(cam.kulma, kamera.position.x, kamera.position.z, kamera.position.y) : null;
+  return (talo ? talo.avain : '') !== vanha;
+};
 const luetut = new Map(), animoituneet = new Set(), elavat = new Map();   // elavat: id -> { c } oman spriten kanvas
 const lue = () => {
   const geo = e.getRoomInstanceGeometry && e.getRoomInstanceGeometry(HUONE, 1); mittakaava = (geo && geo.scale) || 64;
@@ -317,7 +322,7 @@ const lue = () => {
   const uudet = new Map(), oliot = new Map();
   for (const o of e.getRoomObjects(HUONE, 10) || []) {
     if (!o || poissa.has(o.id) || (o.id < 0 && !mallista(o, 'mc1167_katto'))) continue;
-    if (window.katot1167 && window.katot1167.pois3d(o, cam.silmat)) continue;   // 1167-katot.js: katto ja seinät pois, kun hahmo on sisällä
+    if (window.katot1167 && window.katot1167.pois3d(o, cam.silmat, talo)) continue;   // 1167-katot.js: katto ja kameran puoleiset seinät pois, kun hahmo on sisällä
     // kaluste, jonka laskurit eivät ole muuttuneet, pitää vanhan tunnisteensa (ei 6000 merkkijonoa joka luvulla)
     const w = luetut.get(o.id), ml = o.model && o.model.updateCounter;
     if (w && w.o === o && w.uc === o.updateCounter && w.ml === ml && (!w.anim || w.an === o.visualization.updateSpriteCounter)) { uudet.set(o.id, w.t); oliot.set(o.id, w.q); continue; }
@@ -352,7 +357,7 @@ const lue = () => {
     const q = oliot.get(id), o = q.o, vanha = kalusteet.get(id);
     const ruutuja = v => (Number.isFinite(+v) ? Math.max(1, Math.round(+v)) : 1), sx = ruutuja(mallista(o, 'furniture_size_x') || 1), sy = ruutuja(mallista(o, 'furniture_size_y') || 1), kaanto = Math.round(q.d / 45) % 4 === 2;
     if (vanha && vanha.o !== o) vapautaKloonit(vanha.o);
-    const r = { id, o, laji: q.laji, nimi: luokkaNimi(o), x: q.loc.x, y: q.loc.y, z: q.loc.z, d: q.d, tila: q.tila, sx: kaanto ? sy : sx, sy: kaanto ? sx : sy, typeId: Number(mallista(o, 'furniture_type_id')) || 0, kuva: null, elava: !!(vanha && vanha.elava) };
+    const r = { id, o, laji: q.laji, nimi: luokkaNimi(o), x: q.loc.x, y: q.loc.y, z: q.loc.z, d: q.d, tila: q.tila, sx: kaanto ? sy : sx, sy: kaanto ? sx : sy, typeId: Number(mallista(o, 'furniture_type_id')) || 0, kuva: null, elava: !!(vanha && vanha.elava), kierto: vanha ? vanha.kierto : undefined };
     if (r.laji === 'kuutio') {
       r.tyyppi = r.typeId + '|' + r.tila + '|' + o.type;
       let ty = tyypit.get(r.tyyppi); if (!ty) tyypit.set(r.tyyppi, ty = { nimi: r.nimi, kind: kindi(r.nimi), tahkot: null, raaka: null });
@@ -491,15 +496,49 @@ const elaimet = () => (window.mc5 && window.mc5.luokat && window.mc5.luokat.elai
 const KAPPALEET = ymparisto.kalusteet ? ymparisto.kalusteet({ uusiKanvas, klooni, vapautaKloonit, kooste, mittakaava: () => mittakaava, valmis: () => { muutVanhat = true; } }) : null;
 if (KAPPALEET) siivoukset.push(() => KAPPALEET.sulje());
 let esiLista = [];     // [tietue, kierto]: kuvat, jotka tehdään valmiiksi joutoajalla (esiJatka)
+// Jokaisella litteällä kalusteella on oma suuntansa r.kierto (0..3) sen mukaan, mistä kamera katsoo juuri sitä. Kuvan pystysuora on ruudun
+//   pystysuora, joten suunta on se lattian suunta, joka esineen kohdalla osoittaa ruudulla suoraan alas: linja esineestä kameraan, ja
+//   ylhäältä katsottaessa kamera siirtyy laskussa taakse h * tan(kallistus) (suoraan ylhäältä kaikilla sama suunta). Kameran takana ei muutu.
+let suuntaiset = [], levyVerkot = [], lisaVerkko = null, kameraValmis = false;
+const kiertoKamerasta = r => {
+  const m = kamera.matrixWorld.elements, p = kamera.position, h = p.y - r.z, dx = p.x - r.x - r.sx / 2, dy = p.z - r.y - r.sy / 2;   // m[8..10] = kohti katsojaa
+  if (!kameraValmis || dx * m[8] + h * m[9] + dy * m[10] <= 0) return r.kierto === undefined ? L.kameranKierto(cam.kulma) : r.kierto;
+  const s = h * m[9] / (m[8] * m[8] + m[10] * m[10]);
+  return L.esineenKierto(dx + m[8] * s, dy + m[10] * s, r.kierto);
+};
+const levynKulmat = (k, u, n, [u0, v0, u1, v1], w, h, nosto, sivu) => {   // yhden levyn neljä kulmaa taulukoihin kärjestä n alkaen
+  for (let i = 0; i < 4; i++) { const oik = i === 1 || i === 2, ala = i > 1, q = (n + i) * 2; k[q] = (oik ? w / 2 : -w / 2) + sivu; k[q + 1] = nosto + (ala ? 0 : h); u[q] = oik ? u1 : u0; u[q + 1] = ala ? v1 : v0; }
+};
+// Suunta vaihtui: vain tämän kalusteen kuva vaihtuu paikallaan verkossa. true = huone pitää rakentaa uudestaan (atlas kasvoi tai lisäävä kerros tuli tai lähti).
+const kaannaKuva = r => {
+  if (r.kappale) return false;
+  katso(r, !!r.elava); r.suunnat |= 1 << r.kierto;
+  if (r.elava) return false;   // piirtyy omana spritenään (paivitaElavat)
+  if (atlasKasvoi || !r.nakyma || !r.levy || !!r.nakyma.k.lisa !== (r.levy.lisa >= 0)) return true;
+  const { k: n, ox } = r.nakyma, o = r.levy.osuma;
+  esiAtlas('b:' + n.avain, n.c); if (n.lisa) esiAtlas('bl:' + n.avain, n.lisa);
+  const uv = atlas('b:' + n.avain, () => n.c), luv = n.lisa && atlas('bl:' + n.avain, () => n.lisa); if (atlasKasvoi) return true;
+  o.sivu = ox * SC; o.w = n.c.width * SC; o.h = n.c.height * SC; o.nosto = Math.max(0, -(n.t + n.c.height)) * SC; o.c = n.c;
+  for (const v of n.lisa ? [...levyVerkot, lisaVerkko] : levyVerkot) {
+    const g = v.geometry.attributes, l = v === lisaVerkko;
+    levynKulmat(g.kulma.array, g.uv.array, l ? r.levy.lisa : r.levy.alku, l ? luv : uv, o.w, o.h, o.nosto, o.sivu); g.kulma.needsUpdate = g.uv.needsUpdate = true;
+  }
+  return false;
+};
+const paivitaSuunnat = () => {
+  let uudestaan = false;
+  for (let i = 0; i < suuntaiset.length; i++) { const r = suuntaiset[i], k = kiertoKamerasta(r); if (k !== r.kierto) { r.kierto = k; if (kaannaKuva(r)) uudestaan = true; } }
+  if (uudestaan) { muutVanhat = true; if (atlasKasvoi) kuutiotVanhat = true; if (rakenna(true)) paivitaValo(true); }
+};
 let levyOsumat = [];   // atlaksen levyt säteen osumaa varten: { id, p, w, h, nosto, c, ruutu }
 const rakennaMuut = () => {
-  muutVanhat = false; levyOsumat = []; malliOsumat = [];
+  muutVanhat = false; levyOsumat = []; malliOsumat = []; suuntaiset = [];
   if (H3D) H3D.matot([...kalusteet.values()].filter(r => r.laji === 'lattia'));
   const tasot = tyhja(), levyt = tyhja(), lisat = tyhja(), mallit = tyhja(), el = elaimet(), kaantyvat = [];
   const levy = (p, uv, w, h, nosto, s, sivu = 0, b = levyt) => {
-    const [u0, v0, u1, v1] = uv, base = b.p.length / 3;
-    for (const [dx, dy, u, v] of [[-w / 2, nosto + h, u0, v0], [w / 2, nosto + h, u1, v0], [w / 2, nosto, u1, v1], [-w / 2, nosto, u0, v1]]) { b.p.push(...p); b.k.push(dx + sivu, dy); b.u.push(u, v); b.s.push(s); }
-    b.i.push(base, base + 2, base + 1, base, base + 3, base + 2);
+    const base = b.p.length / 3; levynKulmat(b.k, b.u, base, uv, w, h, nosto, sivu);
+    for (let i = 0; i < 4; i++) { b.p.push(...p); b.s.push(s); }
+    b.i.push(base, base + 2, base + 1, base, base + 3, base + 2); return base;
   };
   for (const r of kalusteet.values()) {
     const k = r.kuva; if (r.laji === 'kuutio' || !k || el.includes(r.nimi)) continue;
@@ -510,6 +549,7 @@ const rakennaMuut = () => {
       malliOsumat.push({ a: [0, 1, 2].map(i => Math.min(...osat.map(o => o.a[i]))), b: [0, 1, 2].map(i => Math.max(...osat.map(o => o.b[i]))), kohde: { kaluste: r.id, ruutu: { x: Math.round(r.x), y: Math.round(r.y), z: r.z } } });
       continue;
     }
+    if (r.laji === 'levy') { r.kierto = kiertoKamerasta(r); suuntaiset.push(r); }
     if (r.elava && !(H3D && r.laji === 'lattia')) continue;
     if (KAPPALEET && (r.kappale = KAPPALEET.piirra(r, { verkko: mallit, nelio, atlas, osumat: malliOsumat }))) continue;
     if (r.laji === 'lattia') {
@@ -524,24 +564,24 @@ const rakennaMuut = () => {
       const osa = atlas('v:' + k.avain, () => { const c = uusiKanvas(32, 50); c.getContext('2d').drawImage(k.c, 33, 25, 32, 50, 0, 0, 32, 50); return c; });
       for (let i = 0; i < r.sx * 3; i++) for (let j = 0; j < r.sy * 3; j++) levy([r.x + (i + 0.5) / 3, r.z, r.y + (j + 0.5) / 3], osa, 32 * SC, 50 * SC, 0, 0.95);
     } else {
-      katso(r, false); r.suunnat = (r.suunnat || 0) | 1 << kierto; kaantyvat.push(r);
+      katso(r, false); r.suunnat = (r.suunnat || 0) | 1 << r.kierto; kaantyvat.push(r);
       const { k: n, ox } = r.nakyma, uv = atlas('b:' + n.avain, () => n.c);
       const p = [r.x + r.sx / 2, r.z, r.y + r.sy / 2], nosto = Math.max(0, -(n.t + n.c.height)) * SC;
       const valo = /torch|lava/i.test(r.nimi) ? -1 : 0.95;
-      levy(p, uv, n.c.width * SC, n.c.height * SC, nosto, valo, ox * SC);
-      if (n.lisa) levy(p, atlas('bl:' + n.avain, () => n.lisa), n.c.width * SC, n.c.height * SC, nosto, valo, ox * SC, lisat);
-      levyOsumat.push({ p, sivu: ox * SC, w: n.c.width * SC, h: n.c.height * SC, nosto, c: n.c, kohde: { kaluste: r.id, ruutu: { x: Math.round(r.x), y: Math.round(r.y), z: r.z } } });
+      r.levy = { alku: levy(p, uv, n.c.width * SC, n.c.height * SC, nosto, valo, ox * SC), lisa: -1, osuma: null };
+      if (n.lisa) r.levy.lisa = levy(p, atlas('bl:' + n.avain, () => n.lisa), n.c.width * SC, n.c.height * SC, nosto, valo, ox * SC, lisat);
+      levyOsumat.push(r.levy.osuma = { p, sivu: ox * SC, w: n.c.width * SC, h: n.c.height * SC, nosto, c: n.c, kohde: { kaluste: r.id, ruutu: { x: Math.round(r.x), y: Math.round(r.y), z: r.z } } });
     }
   }
   if (atlasKasvoi) { muutVanhat = kuutiotVanhat = true; }
-  tyhjenna(muuRyhma);
+  tyhjenna(muuRyhma); levyVerkot = []; lisaVerkko = null;
   verkko(muuRyhma, tasot, atlasMats.taso); verkko(muuRyhma, mallit, atlasMats.kiintea);
   const tl = verkko(muuRyhma, tasot, atlasMats.tasoLapi); if (tl) tl.renderOrder = 4;
   for (const [b, mat, jarjestys] of [[levyt, atlasMats.levytKiintea, 1], [levyt, atlasMats.levytLapi, 4], [lisat, atlasMats.levytLisa, 5]]) {
-    const m = verkko(muuRyhma, b, mat, true); if (m) m.renderOrder = jarjestys;
+    const m = verkko(muuRyhma, b, mat, true); if (m) { m.renderOrder = jarjestys; if (b === lisat) lisaVerkko = m; else levyVerkot.push(m); }
   }
   // kappaleiden ollessa kesken ei vielä: ne korvaavat osan kuvista, ja valmistuminen rakentaa tämän uudestaan
-  esiLista = KAPPALEET && (KAPPALEET.tila() || {}).jonossa ? [] : [1, 3, 2].flatMap(n => { const k = (kierto + n) % 4; return kaantyvat.filter(r => !(r.suunnat & 1 << k)).map(r => [r, k]); });
+  esiLista = KAPPALEET && (KAPPALEET.tila() || {}).jonossa ? [] : [1, 3, 2].flatMap(n => kaantyvat.map(r => [r, (r.kierto + n) % 4]).filter(([r, k]) => !(r.suunnat & 1 << k)));
 };
 
 // ---- kalusteiden kuvat muista kamerasuunnista valmiiksi, kun huone on jo näkyvissä ---------------------------------------------
@@ -555,16 +595,18 @@ const esiAtlas = (avain, c) => {   // true = uusi kuva vietiin (tai atlas on tä
   const q = { c, r: [p[0], p[1], c.width, c.height] }; atlasRuudut.set(avain, q); piirraAtlasiin(q);
   const x = p[0] - 4, y = p[1] - 4, pala = uusiKanvas(c.width + 8, c.height + 8);   // 4 px = piirraAtlasiin reunan toisto
   pala.getContext('2d').drawImage(atlasC, x, y, pala.width, pala.height, 0, 0, pala.width, pala.height);
+  // three.js (r160) ei vaihda tekstuuripaikkaa, jos atlas on jo sidottu paikkaan 0: ilman tätä kuva menee viimeksi käytettyyn paikkaan eikä atlakseen
+  renderer.state.activeTexture(renderer.getContext().TEXTURE0);
   renderer.copyTextureToTexture({ x, y }, { image: pala }, atlasTex);
   return true;
 };
 const esiAskel = () => {   // yksi kaluste yhdestä suunnasta
-  const [r, k] = esiLista.shift(), oma = kierto, nakyma = r.nakyma;
-  kierto = k; r.suunnat |= 1 << k;
+  const [r, k] = esiLista.shift(), nakyma = r.nakyma;
+  r.suunnat |= 1 << k;
   try {
-    katso(r, false); const n = r.nakyma && r.nakyma.k; if (!n) return false;
+    katso(r, false, k); const n = r.nakyma && r.nakyma.k; if (!n) return false;
     const uusi = esiAtlas('b:' + n.avain, n.c); return !!(n.lisa && esiAtlas('bl:' + n.avain, n.lisa)) || uusi;
-  } finally { kierto = oma; r.nakyma = nakyma; }
+  } finally { r.nakyma = nakyma; }
 };
 const esiTyo = aika => {
   esiPyynto = 0; if (kiinni) return;
@@ -736,7 +778,7 @@ const istujanSiirto = (suunta, vx, vy) => { const [a, b] = ILMA[suunta]; return 
 const SELKA_PX = 20, selat = new Map();   // laji, tila ja suunta -> peittävien kerrosten yläreuna (px ruudun keskikohdasta) tai -Infinity
 const selkaEdessa = (r, l) => {
   const V = r.o.visualization, data = V && V._data; if (!data || typeof data.getValidDirection !== 'function') return true;
-  const oma = (Math.round(r.d / 45) % 8 + 8) % 8, d = (oma + 2 * kierto) % 8, q = L.valitseKuva(d, i => data.getValidDirection(mittakaava, i * 45) === i);
+  const oma = (Math.round(r.d / 45) % 8 + 8) % 8, d = (oma + 2 * r.kierto) % 8, q = L.valitseKuva(d, i => data.getValidDirection(mittakaava, i * 45) === i);
   const kuvattu = q ? q.d : data.getValidDirection(mittakaava, oma * 45), takaa = i => i % 6 === 0;
   if (r.kappale && takaa(kuvattu) !== takaa(d)) return true;   // kappaleella on tausta, vaikka hotellilla ei ole siitä kuvaa
   const avain = [r.typeId, r.nimi, r.tila, kuvattu, mittakaava].join('|'); let y = selat.get(avain);
@@ -767,7 +809,8 @@ const makuu = (o, u, l, suunta, avain, kohde, vari) => {
     const n = r.nakyma, pysty = Math.round(r.d / 45) % 4 === 0, oikealle = (n.kuvattu % 4 === 2) !== n.peili, kuva = hae(oikealle ? 2 : 0); if (!kuva) return null;
     const pitkin = (pysty ? l.y - r.y : l.x - r.x) + (pysty ? my : mx) / 32, leveys = pysty ? r.sx : r.sy, poikki = pysty ? l.x - r.x : l.y - r.y;
     // rinnakkaiset paikat samaan järjestykseen kuin kamerasta katsoen: kuvassa jalat oikealle -> kasvava poikki vie vasemmalle
-    const c = ((pysty ? ox : oy) > 0 ? 1 : -1) === (oikealle ? -1 : 1) ? poikki : leveys - 1 - poikki, cc = c + (pysty ? mx : my) / 32;
+    const a = Math.PI / 4 - r.kierto * Math.PI / 2, qx = -Math.sin(a), qy = Math.cos(a);   // ruudulla oikealle siitä suunnasta, josta sängyn kuva on
+    const c = ((pysty ? qx : qy) > 0 ? 1 : -1) === (oikealle ? -1 : 1) ? poikki : leveys - 1 - poikki, cc = c + (pysty ? mx : my) / 32;
     const X = (oikealle ? pitkin - cc : cc - pitkin) * 32, Y = (pitkin + cc) * 16 - (l.z - r.z) * 32 + 16 + (1 + vo) * 16;   // kuvan alareuna sängyn ankkurista
     const ala = n.k.t + n.k.c.height, nosto = Math.max(0, -ala) + ala - (Y - kuva.ala);
     sprite(avain, r.x + (r.sx - 1) / 2, r.y + (r.sy - 1) / 2, r.z, Object.assign({}, kuva, { ox: n.ox + X + kuva.ox - (n.k.l + n.k.c.width / 2), nosto, eteen }), false, 1, kohde);
@@ -1092,7 +1135,7 @@ T.ColorManagement.enabled = false;
 // ---- kamera -------------------------------------------------------------------------------------------------------------------
 let lahella = false;
 const cam = { kulma: Math.PI / 4, korkeus: 0.45, etaisyys: 7, silmat: false, alustettu: false };   // ulkonäköarvot
-const kiintea = (x, y, z) => { const s = solut.get(idx(x, z, y)) || taytto.get(idx(x, z, y)); return !!s && s.kind !== 'vesi'; };   // maailman solu (x, y ylös, z)
+const kiintea = (x, y, z) => { const s = solut.get(idx(x, z, y)) || taytto.get(idx(x, z, y)); return s ? s.kind !== 'vesi' : !!talo && !!window.katot1167 && window.katot1167.kiintea3d(talo, x, z, y); };   // maailman solu (x, y ylös, z)
 const sijoitaKamera = () => {
   const h = oma;
   if (h && !cam.alustettu) { const a = h.suunta * Math.PI / 4; cam.kulma = Math.atan2(Math.cos(a), -Math.sin(a)); cam.alustettu = true; }   // hahmon taakse
@@ -1462,18 +1505,17 @@ const kehys = () => {
   try {
     if (Number(e.activeRoomId) !== HUONE) return sulje();
     const t = nyt();
-    if (t - luettu >= LUKU_MS) { luettu = t; paivita(); }
+    if (paivitaTalo() || t - luettu >= LUKU_MS) { luettu = t; paivita(); }
     const w = kerros.clientWidth, h = kerros.clientHeight;
     if (w !== leveys || h !== korkeus) { leveys = w; korkeus = h; renderer.setSize(w, h, false); kamera.aspect = w / (h || 1); kamera.fov = w < h ? 85 : 70; kamera.updateProjectionMatrix(); }
     liiku(t);
-    const kk = L.kameranKierto(cam.kulma);
-    if (kk !== kierto) { kierto = kk; muutVanhat = true; if (rakenna(true)) paivitaValo(true); }   // kalusteiden kuvat heti uudesta suunnasta
+    paivitaSuunnat();
     const cx = kamera.position.x - 0.5, cy = kamera.position.z - 0.5;
     nahdyt = new Set();
     paivitaHahmot(cx, cy, t); paivitaElaimet(cx, cy); paivitaMobit(cx, cy); paivitaPeliesineet(); paivitaElavat(); paivitaEfektit(cx, cy);
     for (const [avain, m] of spritet) if (!nahdyt.has(avain)) { world.remove(m); spritet.delete(avain); }
     tyoHahmot(); laskeValoa(TYO_MS);
-    sijoitaKamera(); taivas(); paivitaKuplat(); paivitaTahtain();
+    sijoitaKamera(); kameraValmis = true; taivas(); paivitaKuplat(); paivitaTahtain();
     if (H3D) H3D.kehys(kamera.position, cam.silmat);
     const p0 = nyt(); renderer.render(scene, kamera); mittaus.piirtoMs = nyt() - p0;
     esiJatka();
@@ -1498,11 +1540,11 @@ function sulje() {
 return {
   sulje,
   kappaleet: () => KAPPALEET && KAPPALEET.tila(),
-  tila: () => Object.assign({ harvennettu: !!harvennettu, esikuvia: esiLista.length, kalusteita: kalusteet.size, palikoita: solut.size, tyyppeja: tyypit.size, ilmanKuvaa: [...kalusteet.values()].filter(r => r.tyyppi ? !(tyypit.get(r.tyyppi) || {}).tahkot : !r.kuva).length, atlas: atlasKoko, spriteja: spritet.size, hahmokuvia: hahmoKuvat.size, jonossa: jono.size, paikattu: taytto.size, kierto, kopioita: [...kloonit.values()].reduce((s, m) => s + m.size, 0),
+  tila: () => Object.assign({ harvennettu: !!harvennettu, esikuvia: esiLista.length, kalusteita: kalusteet.size, palikoita: solut.size, tyyppeja: tyypit.size, ilmanKuvaa: [...kalusteet.values()].filter(r => r.tyyppi ? !(tyypit.get(r.tyyppi) || {}).tahkot : !r.kuva).length, atlas: atlasKoko, spriteja: spritet.size, hahmokuvia: hahmoKuvat.size, jonossa: jono.size, paikattu: taytto.size, kierto: L.kameranKierto(cam.kulma), kopioita: [...kloonit.values()].reduce((s, m) => s + m.size, 0),
     piirtokutsut: renderer.info.render.calls, kolmiot: renderer.info.render.triangles, tekstuurit: renderer.info.memory.textures, geometriat: renderer.info.memory.geometries, leivottu, virheet: virheet.slice() }, mittaus),
   // testit ja vaiheen 2 rajapinta
   cam, kamera: () => kamera, oma: () => oma, kavely, poimi, kohdista, vaihdaSilmat, huone3d: () => H3D && H3D.tila(),
-  // kosketusohjaus omasta tiedostosta (3d-kosketus.js): askel([dx, dy] | null) kuten WASD, kavele(x, y) = napautettu ruutu
-  ohjaus: { askel: s => { ohjain = s; liiku(nyt()); }, kavele, napautettu, elementti: renderer.domElement, kerros },
+  // kosketusohjaus omasta tiedostosta (3d-kosketus.js): askel([dx, dy] | null) kuten WASD, kavele(x, y) = napautettu ruutu, zoomaa(k) = nipistys kuten rulla
+  ohjaus: { askel: s => { ohjain = s; liiku(nyt()); }, kavele, napautettu, zoomaa, elementti: renderer.domElement, kerros },
   piste: (x, y, z) => { const v = new T.Vector3(x, y, z).project(kamera), r = dom.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; },
 };

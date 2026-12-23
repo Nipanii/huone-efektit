@@ -113,7 +113,7 @@ function kytke({ K, koodi, muodot, hae }) {
       }
       vapautaKloonit(r.o);
       if (!Object.keys(kuvat).length) { lajit.set(avain, { vaihe: 'ei', syy: 'ei suoria suuntia' }); return true; }
-      const luokka = String(r.nimi).split('*')[0], muistiAvain = luokka + '|' + r.tila, omaRivi = lueOmat().lajit[muistiAvain], rivi = omaRivi || taulu[luokka], tuttu = rivi ? K.pura(rivi) : null, hyvaksytty = !!taulu[luokka] && !r.tila;   // taulukon muodot on laskettu tilasta 0
+      const luokka = String(r.nimi).split('*')[0], muistiAvain = luokka + '|' + r.tila, onLevy = !!taulu[luokka] && taulu[luokka][2] === -3, omaRivi = onLevy ? null : lueOmat().lajit[muistiAvain], rivi = omaRivi || taulu[luokka], tuttu = rivi ? K.pura(rivi) : null, hyvaksytty = !!taulu[luokka] && (!r.tila || onLevy);   // taulukon muodot on laskettu tilasta 0; pystylevy (aita, kirjain) on levy joka tilassa
       if (omaRivi && tuttu.sama < kynnys) { lajit.set(avain, { vaihe: 'ei', syy: 'kynnys', sama: tuttu.sama }); return true; }
       const poikki = D % 4 === 2, q = { id: ++nro, avain, muistiAvain, nimi: r.nimi, kuvat, mitat: { x: poikki ? r.sy : r.sx, y: poikki ? r.sx : r.sy }, muoto: tuttu && tuttu.muoto, kierto: tuttu && tuttu.kierto, kynnys: hyvaksytty ? Math.min(kynnys, tuttu.sama - PYORISTYS) : kynnys };
       lajit.set(avain, { vaihe: 'laskussa' }); jono.push(q); seuraava();

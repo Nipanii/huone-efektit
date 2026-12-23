@@ -302,7 +302,8 @@ const piilota = () => {
     if (!r) {
       r = { vis, alku: vis.update, oma: Object.prototype.hasOwnProperty.call(vis, 'update'), sprites: new Set() };
       const rr = r;
-      r.koukku = function (...a) { const v = rr.alku.apply(this, a); pimenna(rr); return v; };
+      // koukku ajetaan clientin piirtokierroksessa: poikkeus täältä pysäyttäisi clientin piirtosilmukan ja koko huonekuvan
+      r.koukku = function (...a) { const v = rr.alku.apply(this, a); try { pimenna(rr); } catch (x) { if (!tilasto.koukkuvirhe) { tilasto.koukkuvirhe = String(x); console.error('piirto1167', x); } } return v; };
       vis.update = r.koukku; piilossa.set(id, r);
     }
     pimenna(r);

@@ -15,6 +15,16 @@ const kuvanSuunta = (suunta, kx, ky, x, y) => ((suunta - ilmansuunta(kx - x, ky 
 //   kulma = kameran kiertokulma (kamera suunnassa (cos, sin) kohteesta); hotellin kamera on suunnassa 3 (135 astetta, kierto 0).
 const kameranKierto = kulma => ((Math.round((135 - Math.atan2(Math.cos(kulma), -Math.sin(kulma)) * 180 / Math.PI) / 90) % 4) + 4) % 4;
 
+// Sama yhdelle esineelle: (dx, dy) = esineestä katsojaan hotellin ruutuina, vanha = esineen nykyinen kierto (undefined = ei vielä).
+//   Rajalla vanha kierto pysyy, kunnes suunta on PITO:n verran rajan yli. PITO = puolet kulmasta, jonka yhden ruudun askel kääntää esinettä
+//   kameran oletusetäisyydeltä (7 ruutua, 1167-3d-nakyma.js cam.etaisyys): edestakainen askel ei vaihda kuvaa kahdesti.
+const PITO = Math.atan(1 / 7) / 2 / (Math.PI / 2);   // neljänneskierroksina
+const esineenKierto = (dx, dy, vanha) => {
+  const a = (Math.PI * 0.75 - Math.atan2(dx, -dy)) / (Math.PI / 2);
+  if (vanha !== undefined) { const ero = a - vanha; if (Math.abs(ero - 4 * Math.round(ero / 4)) <= 0.5 + PITO) return vanha; }
+  return ((Math.round(a) % 4) + 4) % 4;
+};
+
 // Mistä kalusteen omasta kuvasta näkymä suunnasta d (0..7) tehdään: onko(i) = kalusteella on suunnan i kuva. Palauttaa { d, peili } tai null.
 //   Puuttuva suunta: ensin peilikuva suunnasta 6 - d (peilaus vaihtaa hotellin x:n ja y:n, joten se näyttää suunnan d ja pitää sen ruudut),
 //   sitten vastakkainen suunta d + 4 (samat ruudut, kuva ei käänny).
@@ -182,6 +192,6 @@ const mallinLaatikot = (m, r) => m.osat.map(([u0, u1, v0, v1, h0, h1, vari]) => 
   return { a: [r.x + x0, r.z + h0, r.y + y0], b: [r.x + x1, r.z + h1, r.y + y1], vari };
 });
 
-const api = { malli, mallinLaatikot, maailmaan, ilmansuunta, kuvanSuunta, sade, klikRuutu, askelSuunta, suoraanKohde, kameranKierto, valitseKuva, tahkoMuunnos, kuutionTahkot, pakkaaja, muutokset, taytot, laji, NOUSU };
+const api = { malli, mallinLaatikot, maailmaan, ilmansuunta, kuvanSuunta, sade, klikRuutu, askelSuunta, suoraanKohde, kameranKierto, esineenKierto, valitseKuva, tahkoMuunnos, kuutionTahkot, pakkaaja, muutokset, taytot, laji, NOUSU };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 return api;

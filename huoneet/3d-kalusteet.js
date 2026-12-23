@@ -399,13 +399,15 @@ function kokoa(kuvat, mitat, muoto, kierto, nakymat) {
 // ---- näkymää varten ----------------------------------------------------------------------------------------------------------------
 // Muotorivi (valmiiksi laskettu taulukko ja selaimen muisti): [vastaavuus tuhannesosina, suuntien 0 2 4 6 asennot numeroina (9 = ei kuvaa), muoto 1/16 ruutuina].
 //   Osista tehty: muodon tilalla -2, sitten seitsemän lukua laatikkoa kohti (kulmat ruudun sadasosina, jalka 0 tai 1).
+//   Pystylevy: muodon tilalla -3, paksuus D ja joka suunnalle akseli (0 = pitkin x:ää, 1 = pitkin y:tä, 9 = ei kuvaa) ja etupinnan paikka, 1/32 ruutuina.
 //   Pyöreä: muodon tilalla -1, poikkileikkauksen e, hs ja m; profiili luetaan aina kuvista.
 const OSAT = ['z', 'g', 'j', 'm', 'a0', 'a1', 'a2', 'a3', 'b0', 'b1', 'b2', 'b3'];
-const pakkaa = k => [Math.round(k.sama * 1000), [0, 2, 4, 6].reduce((t, d) => t * 10 + (k.kierto[d] === undefined ? 9 : k.kierto[d]), 0), ...(k.muoto.pyora ? [-1, k.muoto.e, Math.round(k.muoto.hs / ASKEL), Math.round(k.muoto.m / ASKEL)] : k.muoto.osat ? [-2, ...k.muoto.osat.flatMap(b => [...b.slice(0, 6).map(v => Math.round(v * 100)), b[6] ? 1 : 0])] : OSAT.map(o => Math.round(k.muoto[o] / ASKEL)))];
+const pakkaa = k => [Math.round(k.sama * 1000), [0, 2, 4, 6].reduce((t, d) => t * 10 + (k.kierto[d] === undefined ? 9 : k.kierto[d]), 0), ...(k.muoto.levy ? [-3, k.muoto.D, ...[0, 2, 4, 6].flatMap(d => k.muoto.levy[d] || [9, 0])] : k.muoto.pyora ? [-1, k.muoto.e, Math.round(k.muoto.hs / ASKEL), Math.round(k.muoto.m / ASKEL)] : k.muoto.osat ? [-2, ...k.muoto.osat.flatMap(b => [...b.slice(0, 6).map(v => Math.round(v * 100)), b[6] ? 1 : 0])] : OSAT.map(o => Math.round(k.muoto[o] / ASKEL)))];
 const pura = r => {
   if (typeof r === 'number') return { sama: r / 1000 };   // hylätty laji: vain vastaavuus
   const kierto = {}; String(r[1]).padStart(4, '0').split('').forEach((g, i) => { if (g !== '9') kierto[i * 2] = +g; });
   if (r[2] === -1) return { sama: r[0] / 1000, kierto, muoto: { pyora: 1, e: r[3], hs: r[4] * ASKEL, m: r[5] * ASKEL } };
+  if (r[2] === -3) return { sama: r[0] / 1000, kierto, muoto: { D: r[3], levy: Object.fromEntries([0, 2, 4, 6].map((d, i) => [d, [r[4 + i * 2], r[5 + i * 2]]]).filter(([, q]) => q[0] !== 9)) } };
   if (r[2] === -2) { const osat = []; for (let i = 3; i < r.length; i += 7) osat.push([...r.slice(i, i + 6).map(v => v / 100), r[i + 6]]); return { sama: r[0] / 1000, kierto, muoto: { osat } }; }
   return { sama: r[0] / 1000, kierto, muoto: Object.fromEntries(OSAT.map((o, i) => [o, r[i + 2] * ASKEL])) };
 };
@@ -441,6 +443,11 @@ function arkiksi(pinnat) {
 //   poiketa); jos se ei riitä, muoto sovitetaan. Tulos ilman arkkia = kaluste jää pystykuvaksi.
 function laske(q) {
   let k = null, laskettu = false;
+  if (q.muoto && q.muoto.levy) {   // levyksi hyväksytty laji on levy tai kuva, ei laatikoita
+    k = levyKappale(q.kuvat, q.mitat, q.muoto); if (!k) return { sama: 0, laskettu, kierto: {}, muoto: q.muoto };
+    const r = { sama: k.sama, laskettu, muoto: k.muoto, kierto: k.kierto, mitat: k.mitat };
+    return k.sama < q.kynnys ? r : Object.assign(r, { laatikot: [], tahot: [], levy: k.levy, arkki: k.arkki });
+  }
   if (q.muoto && q.muoto.pyora) {
     k = pyoreaKappale(q.kuvat, q.mitat, q.muoto);
     if (k && k.sama >= q.kynnys) return { sama: k.sama, laskettu, muoto: k.muoto, kierto: k.kierto, mitat: k.mitat, laatikot: k.laatikot, tahot: k.tahot, pyora: k.pyora, arkki: k.arkki };
@@ -458,7 +465,8 @@ function laske(q) {
 
 // Pinnat asennossa g kalusteen alkuruudun kulmasta: kulmat [x, korkeus, y] ylhäältä vasemmalta myötäpäivään ulkoa katsottuna, uv = [x0, y0, x1, y1] arkissa.
 //   muoto = vain geometria (arkkia ei vielä ole).
-function neliot(k, g, muoto) {
+//   Vain levyjen vertailu: d = minkä suunnan levy, s = sen kierto 45 asteen askelina. Muuten levy on siinä suunnassa, jonka kuvasta se on tehty.
+function neliot(k, g, muoto, d = g, s = 0) {
   const n = nakyma(g, k.mitat), ulos = [], a = [Infinity, Infinity, Infinity], b = [-Infinity, -Infinity, -Infinity];
   const maailma = P => [P[0] * n.c - P[1] * n.s + n.cx + 0.5, P[2], P[0] * n.s + P[1] * n.c + n.cy + 0.5];
   const lisaa = (kulmat, N, uv) => {
@@ -469,6 +477,7 @@ function neliot(k, g, muoto) {
     for (const p of q) for (let m = 0; m < 3; m++) { a[m] = Math.min(a[m], p[m]); b[m] = Math.max(b[m], p[m]); }
     ulos.push({ kulmat: q, uv, n: nm });
   };
+  if (k.levy) { n.c = siisti(Math.cos(s * Math.PI / 4)); n.s = siisti(Math.sin(s * Math.PI / 4)); for (const q of k.levy[d]) { const [x, y] = k.arkki.paikat[q.pinta]; lisaa(q.kulmat, q.n, [x, y, x + q.w, y + q.h]); } return { neliot: ulos, a, b }; }
   if (muoto) k.laatikot.forEach(l => TAHOT.forEach(t => { const N = [0, 0, 0]; N[t.akseli] = t.plus ? 1 : -1; lisaa([[0, 0], [1, 0], [1, 1], [0, 1]].map(([u, v]) => tahonPiste(l, t, u, v)), N, [0, 0, 1, 1]); }));
   k.tahot.forEach((f, i) => {
     const t = TAHOT[f.taho], N = [0, 0, 0], [x, y] = k.arkki.paikat[i]; N[t.akseli] = t.plus ? 1 : -1;
@@ -614,8 +623,8 @@ function rasteri(neliot, kehys, lapi) {
 }
 const arkinPikseli = (arkki, q, u, v) => { const [a, b, c, d] = q.uv, x = Math.floor(Math.min(Math.max(a, c) - 0.01, Math.max(Math.min(a, c), a + (c - a) * u))), y = Math.floor(Math.min(Math.max(b, d) - 0.01, Math.max(Math.min(b, d), b + (d - b) * v))); return (y * arkki.w + x) * 4; };
 // Kuva valmiista kappaleesta (sama rakenne kuin tiedostossa) suunnasta g (0..7).
-function piirraVerkko(k, g, kehys) {
-  const q = neliot(k, g).neliot, D = k.arkki.data, r = rasteri(q, kehys, (n, u, v) => D[arkinPikseli(k.arkki, n, u, v) + 3] < PEITTAA), data = new Uint8ClampedArray(kehys.w * kehys.h * 4);
+function piirraVerkko(k, g, kehys, d, s) {
+  const q = neliot(k, g, false, d, s).neliot, D = k.arkki.data, r = rasteri(q, kehys, (n, u, v) => D[arkinPikseli(k.arkki, n, u, v) + 3] < PEITTAA), data = new Uint8ClampedArray(kehys.w * kehys.h * 4);
   for (let i = 0; i < r.nro.length; i++) if (r.nro[i] >= 0) { const p = arkinPikseli(k.arkki, q[r.nro[i]], r.U[i], r.V[i]); data.set(D.subarray(p, p + 4), i * 4); }
   return { w: kehys.w, h: kehys.h, l: kehys.l, t: kehys.t, data };
 }
@@ -740,6 +749,85 @@ function pyoreaKappale(kuvat, mitat, muoto) {
   return kpl;
 }
 
-const api = { kappale, kokoa, teeNakymat, arvioi, kierrot, laske, pakkaa, pura, tiedosto, neliot, pyoreaKappale, piirraVerkko, vastaako, piirra, vertaa, laatikot, TAHOT, tahonPiste, ASKEL };
+// ---- pystylevy (aita, kaide, kirjain, tikkaat) --------------------------------------------------------------------------------------------
+// Jokainen suunta omana levynään sen omasta kuvasta, joten alkuperäisestä kulmasta se näyttää hotellin kuvalta. Akseli 0 = levy pitkin x:ää, etupinta
+//   +y:hyn; akseli 1 = pitkin y:tä, etupinta +x:ään, eli sama asia peilikuvasta. Etupinta on kohdassa p (1/32 ruutua jalanjäljen keskeltä) ja paksuus D
+//   (1/32 ruutua) jatkuu siitä taakse. Kuvassa yksi 1/32 taakse on (+1, -1/2) pikseliä. Kun rivit oikaistaan (V = Y - X/2), se on (+1, -1), joten
+//   etupinta on se osa varjokuvasta, josta D askelta taakse pysyy varjokuvassa. Loput pikselit ovat levyn reunoja (kirjaimen kullattu kylki).
+//   Takapinta on etupinta takaa katsottuna: aukot osuvat kohdakkain. Hotellin oma takakuva on aidassa sama kuin etukuva, eikä sen läpi näkisi.
+const peilaaKuva = k => { const data = new Uint8ClampedArray(k.data.length); for (let y = 0; y < k.h; y++) for (let x = 0; x < k.w; x++) data.set(k.data.subarray((y * k.w + x) * 4, (y * k.w + x) * 4 + 4), (y * k.w + k.w - 1 - x) * 4); return { w: k.w, h: k.h, l: -(k.l + k.w), t: k.t, data }; };
+function oikaise(k) {   // rivit suoriksi; portaiden vaihe se, jolla ylä- ja alareunat ovat suorimmat
+  let paras = null;
+  for (const vaihe of [0, 1]) {
+    const V0 = k.t - Math.floor((k.l + k.w) / 2) - 1, H = k.t + k.h - Math.floor(k.l / 2) + 1 - V0, on = new Uint8Array(k.w * H), mista = new Int32Array(k.w * H).fill(-1); let reunaa = 0;
+    for (let i = 0; i < k.w; i++) for (let j = 0; j < k.h; j++) { const o = (j * k.w + i) * 4; if (k.data[o + 3] < PEITTAA) continue; const v = (k.t + j - Math.floor((k.l + i + vaihe) / 2) - V0) * k.w + i; on[v] = 1; mista[v] = o; }
+    for (let v = 0; v < H; v++) for (let i = 1; i < k.w; i++) if (on[v * k.w + i] !== on[v * k.w + i - 1]) reunaa++;
+    if (!paras || reunaa < paras.reunaa) paras = { w: k.w, h: H, on, mista, V0, vaihe, reunaa };
+  }
+  return paras;
+}
+// Yhden suunnan levy: { neliot: [{ kulmat, n, pinta, w, h }], pinnat: [{ w, h, data }] } omassa koordinaatistossa (jalanjäljen keskeltä), tai null.
+function teeLevy(k0, akseli, p, D, keski) {
+  const k = akseli ? peilaaKuva(k0) : k0, o = oikaise(k), F = new Uint8Array(o.w * o.h); let i0 = o.w, i1 = -1, v0 = o.h, v1 = -1;
+  for (let v = 0; v < o.h; v++) for (let i = 0; i < o.w; i++) {
+    let on = 1; for (let s = 0; s <= D && on; s++) on = i + s < o.w && v - s >= 0 && o.on[(v - s) * o.w + i + s];
+    if (on) { F[v * o.w + i] = 1; i0 = Math.min(i0, i); i1 = Math.max(i1, i); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+  }
+  if (i1 < 0) return null;
+  const w = i1 - i0 + 1, h = v1 - v0 + 1, on = (i, v) => i >= 0 && v >= 0 && i < w && v < h && F[(v + v0) * o.w + i + i0] === 1, vari = varilahde(k).vari;
+  const etu = new Uint8ClampedArray(w * h * 4); for (let v = 0; v < h; v++) for (let i = 0; i < w; i++) if (on(i, v)) { const m = o.mista[(v + v0) * o.w + i + i0]; etu.set(k.data.subarray(m, m + 3), (v * w + i) * 4); etu[(v * w + i) * 4 + 3] = 255; }
+  // pikselin (X, Y) paikka tasossa, jonka etäisyys keskeltä on q: a = X / 32 + q, korkeus = q - (V + vaihe / 2) / 32 (c = jalanjäljen keskikohta ankkurista)
+  const c = akseli ? [keski.cy, keski.cx] : [keski.cx, keski.cy], q = p / 32 + c[1], A = i => (k.l + i0 + i) / 32 + q - c[0], Z = v => q - (o.V0 + v0 + v - 0.5 + o.vaihe / 2) / 32;
+  const P = (a, b, z) => (akseli ? [b, a, z] : [a, b, z]), N = (a, b, z) => (akseli ? [b, a, z] : [a, b, z]), e = p / 32, t = (p - D) / 32;
+  const neliot = [{ kulmat: [P(A(0), e, Z(0)), P(A(w), e, Z(0)), P(A(w), e, Z(h)), P(A(0), e, Z(h))], n: N(0, 1, 0), pinta: 0, w, h }, { kulmat: [P(A(0), t, Z(0)), P(A(w), t, Z(0)), P(A(w), t, Z(h)), P(A(0), t, Z(h))], n: N(0, -1, 0), pinta: 0, w, h }];
+  const pinnat = [{ w, h, data: etu }];
+  // reunat: peräkkäiset reunapikselit yhdeksi nauhaksi. Nauhan kuva on pituus x D: u nauhaa pitkin, v etupinnasta taakse.
+  const kylki = (n, kulmat, norm) => { neliot.push({ kulmat, n: norm, pinta: pinnat.length, w: n, h: D }); pinnat.push({ w: n, h: D, data: new Uint8ClampedArray(n * D * 4) }); };
+  for (const [dv, z] of [[-1, 1], [1, -1]]) for (let v = 0; v < h; v++) for (let i = 0; i < w; i++) {
+    if (!on(i, v) || on(i, v + dv)) continue; const a = i; while (on(i + 1, v) && !on(i + 1, v + dv)) i++;
+    const y = Z(dv < 0 ? v : v + 1); kylki(i + 1 - a, [P(A(a), e, y), P(A(i + 1), e, y), P(A(i + 1), t, y), P(A(a), t, y)], N(0, 0, z));
+  }
+  for (const di of [-1, 1]) for (let i = 0; i < w; i++) for (let v = 0; v < h; v++) {
+    if (!on(i, v) || on(i + di, v)) continue; const a = v; while (on(i, v + 1) && !on(i + di, v + 1)) v++;
+    const x = A(di < 0 ? i : i + 1); kylki(v + 1 - a, [P(x, e, Z(a)), P(x, e, Z(v + 1)), P(x, t, Z(v + 1)), P(x, t, Z(a))], N(di, 0, 0));
+  }
+  // kylkien värit: hotellin kuvan jokainen pikseli sille kyljelle, joka siinä näkyy. Muu osa lähimmästä nähdystä, ja kylki, joka ei näy, saa kylkien keskivärin.
+  const kpl = { mitat: null, levy: { 0: neliot }, arkki: { paikat: [] } }; let y = 0; for (const r of pinnat) { kpl.arkki.paikat.push([0, y]); y += r.h; }
+  const omat = neliot.map(r => levynNelio(r, kpl.arkki.paikat, keski)), kuva = rasteri(omat, k0, (r, u, v) => { if (r.pinta) return false; const [x, z] = kohta(r, u, v); return !etu[(z * w + x) * 4 + 3]; });
+  const varit = akseli ? peilaaKuva(vari) : vari, summa = [0, 0, 0]; let maara = 0;
+  for (let m = 0; m < kuva.nro.length; m++) {
+    const r = omat[kuva.nro[m]]; if (!r || !r.pinta || k0.data[m * 4 + 3] < PEITTAA) continue;
+    const [x, z] = kohta(r, kuva.U[m], kuva.V[m]), b = pinnat[r.pinta], X = m % k0.w + k0.l - varit.l, Y = (m - m % k0.w) / k0.w + k0.t - varit.t;
+    b.data.set(k0.data.subarray(m * 4, m * 4 + 3), (z * b.w + x) * 4); b.data[(z * b.w + x) * 4 + 3] = 255; maara++; for (let j = 0; j < 3; j++) summa[j] += varit.data[(Y * varit.w + X) * 4 + j];
+  }
+  const vali = maara ? summa.map(v => v / maara) : [128, 128, 128];
+  pinnat.forEach((b, nro) => {
+    if (!nro) return; const jono = []; for (let m = 0; m < b.w * b.h; m++) if (b.data[m * 4 + 3]) jono.push(m);
+    if (!jono.length) { for (let m = 0; m < b.w * b.h; m++) b.data.set([...vali, 255], m * 4); return; }
+    for (let j = 0; j < jono.length; j++) { const m = jono[j], x = m % b.w; for (const r of [x ? m - 1 : -1, x < b.w - 1 ? m + 1 : -1, m - b.w, m + b.w]) if (r >= 0 && r < b.w * b.h && !b.data[r * 4 + 3]) { b.data.copyWithin(r * 4, m * 4, m * 4 + 4); jono.push(r); } }
+  });
+  return { neliot, pinnat };
+}
+const kohta = (r, u, v) => { const raja = (x, n) => Math.min(n - 1, Math.max(0, Math.floor(x))); return [raja((r.uv[0] + (r.uv[2] - r.uv[0]) * u) - r.x, r.w), raja((r.uv[1] + (r.uv[3] - r.uv[1]) * v) - r.y, r.h)]; };
+const levynNelio = (r, paikat, keski) => {   // yksi neliö omassa suunnassaan valmiina rasteri-kutsuun (sama kiertosuunta kuin neliot-funktiossa)
+  const [x, y] = paikat[r.pinta], k = { mitat: { x: 1, y: 1 }, levy: { 0: [r] }, arkki: { paikat } }, q = neliot(k, 0).neliot[0];
+  return Object.assign(q, { kulmat: q.kulmat.map(c => [c[0] + keski.cx, c[1], c[2] + keski.cy]), pinta: r.pinta, w: r.w, h: r.h, x, y });
+};
+// Koko kappale: joka suunta samaan arkkiin. Vastaavuus lasketaan suunnan omasta kuvasta ja riippumattomasti niistä kuvista, joissa levy on toisella akselilla:
+//   levy käännetään 90 astetta kumpaankin suuntaan (näkyviin tulee etu- tai takapinta) ja paras vastaavuus otetaan. Huonoin suunta ratkaisee.
+function levyKappale(kuvat, mitat, muoto) {
+  const suunnat = [0, 2, 4, 6].filter(d => kuvat[d]); if (!suunnat.length || suunnat.some(d => !muoto.levy[d])) return null;
+  const pinnat = [], levy = {};
+  for (const d of suunnat) { const q = teeLevy(kuvat[d], muoto.levy[d][0], muoto.levy[d][1], muoto.D, nakyma(d, mitat)); if (!q) return null; levy[d] = q.neliot.map(r => Object.assign(r, { pinta: r.pinta + pinnat.length })); pinnat.push(...q.pinnat); }
+  const k = { mitat: { x: mitat.x, y: mitat.y }, muoto, levy, kierto: Object.fromEntries(suunnat.map(d => [d, d])), arkki: arkiksi(pinnat), oma: {}, toinen: {} };
+  for (const d of suunnat) {
+    k.oma[d] = samuus(vertaa(kuvat[d], piirraVerkko(k, d, kuvat[d]))); k.toinen[d] = 0;
+    for (const e of suunnat) if (muoto.levy[e][0] !== muoto.levy[d][0]) for (const s of [-2, 2]) k.toinen[d] = Math.max(k.toinen[d], samuus(vertaa(kuvat[e], piirraVerkko(k, e, kuvat[e], d, s))));
+  }
+  k.sama = Math.min(...Object.values(k.oma), ...Object.values(k.toinen));
+  return k;
+}
+
+const api = { kappale, levyKappale, teeLevy, nakyma, samuus, kokoa, teeNakymat, arvioi, kierrot, laske, pakkaa, pura, tiedosto, neliot, pyoreaKappale, piirraVerkko, vastaako, piirra, vertaa, laatikot, TAHOT, tahonPiste, ASKEL };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 return api;
