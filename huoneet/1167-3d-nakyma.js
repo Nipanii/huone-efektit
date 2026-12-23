@@ -581,7 +581,7 @@ const pintaMat = (c, kaista) => {
 const vapautaPinnat = kaytossa => { for (const [c, q] of pintaMats) if (!kaytossa.has(c)) { q.tex.dispose(); for (const m of q.m) if (m) m.dispose(); pintaMats.delete(c); } };
 siivoukset.push(() => vapautaPinnat(new Set()));
 function paivitaLiike(r) {   // true = kaluste on pinta, eikä siitä tarvita kameraan kääntyvää kuvaa
-  if (!r.kappale || !KAPPALEET) return false;
+  if (!r.kappale || !KAPPALEET || !KAPPALEET.paivita) return false;   // vanha nappi (sivu auki ennen päivitystä) ei tunne liikkuvia: ne jäävät kuviksi
   const m = KAPPALEET.paivita(r); if (m) for (const c of [m.c, m.lisa]) { const q = c && pintaMats.get(c); if (q) q.tex.needsUpdate = true; }
   return true;
 }
@@ -646,7 +646,7 @@ const rakennaMuut = () => {
       continue;
     }
     if (r.laji === 'levy') { r.kierto = kiertoKamerasta(r); suuntaiset.push(r); }
-    if (r.elava && !(H3D && r.laji === 'lattia')) { const q = KAPPALEET && KAPPALEET.liikkuva(r, { nelio, tyhja, osumat: malliOsumat }); r.kappale = !!q; if (q) { q.r = r; liikkuvat.push(q); r.osat = [[q.pinta, 0, q.pinta.p.length / 3], [q.hehku, 0, q.hehku.p.length / 3]]; kpl.push(r); } else if (!r.nakyma) katso(r, true); continue; }
+    if (r.elava && !(H3D && r.laji === 'lattia')) { const q = KAPPALEET && KAPPALEET.liikkuva && KAPPALEET.liikkuva(r, { nelio, tyhja, osumat: malliOsumat }); r.kappale = !!q; if (q) { q.r = r; liikkuvat.push(q); r.osat = [[q.pinta, 0, q.pinta.p.length / 3], [q.hehku, 0, q.hehku.p.length / 3]]; kpl.push(r); } else if (!r.nakyma) katso(r, true); continue; }
     const karki = mallit.p.length / 3, karkiT = tasot.p.length / 3, karkiL = pintaLisat.p.length / 3;
     if (KAPPALEET && (r.kappale = KAPPALEET.piirra(r, { verkko: mallit, nelio, atlas, osumat: malliOsumat, pinnat: tasot, hehku: pintaLisat, kaikki: kalusteet }))) {
       const a = Math.round(r.x) + ',' + Math.round(r.y), q = kappaleRuudut.get(a); if (q) q.push(r); else kappaleRuudut.set(a, [r]);
