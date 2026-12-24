@@ -379,13 +379,21 @@ function arvioi(kpl, nakymat) {
   return kpl;
 }
 
-function kappale(kuvat, mitat) {
+// Yltääkö laatikko sovitusaskeleen tarkkuudella jalanjäljen joka reunaan
+const tayttaa = (b, mitat) => b[0] <= ASKEL - mitat.x / 2 && b[3] >= mitat.x / 2 - ASKEL && b[1] <= ASKEL - mitat.y / 2 && b[4] >= mitat.y / 2 - ASKEL;
+
+// rakennus = laji on rakennuspalikka (3d-kalusteet-muodot.json rakennus)
+function kappale(kuvat, mitat, rakennus) {
   const suunnat = [0, 2, 4, 6].filter(d => kuvat[d]);
   if (!suunnat.length || !(mitat.x > 0 && mitat.y > 0)) return null;
-  const { eri, kierto } = kierrot(kuvat, mitat), nakymat = teeNakymat(kuvat, eri, kierto, mitat), s = sovita(mitat, nakymat);
-  if (!s) return null;
-  const kpl = kokoa(kuvat, mitat, s.p, kierto, nakymat);
-  return kpl && arvioi(kpl, nakymat);
+  const { eri, kierto } = kierrot(kuvat, mitat), yrita = kierto => { const nakymat = teeNakymat(kuvat, eri, kierto, mitat), s = sovita(mitat, nakymat), kpl = s && kokoa(kuvat, mitat, s.p, kierto, nakymat); return kpl ? arvioi(kpl, nakymat) : null; };
+  const kpl = yrita(kierto), pari = eri.join();
+  // Neliön muotoisella jalanjäljellä mitat eivät kerro, kiertääkö toinen kuva +90 vai -90 astetta. Jos oletus antaa pelkän laatikon, joka täyttää jalanjäljen, kokeillaan toista:
+  //   porras (kivi, jonka takapuolisko on korkeampi) sopii vain siihen. Kelpaa vain, kun muoto on oikeasti porras (korkein osa jää yli sovitusaskeleen vajaaksi
+  //   jalanjäljestä) ja sekä ääriviiva että vastaavuus paranevat.
+  if (!rakennus || !kpl || mitat.x !== mitat.y || (pari !== '0,2' && pari !== '2,4') || kpl.laatikot.length !== 1 || !tayttaa(kpl.laatikot[0], mitat)) return kpl;
+  const d = pari === '0,2' ? 0 : 4, v = kierto[d === 0 ? 2 : 4], toinen = yrita(Object.assign({}, kierto, d === 0 ? { 2: (v + 4) % 8 } : { 4: (v + 4) % 8 }));
+  return toinen && toinen.laatikot.length > 1 && !tayttaa(toinen.laatikot.reduce((a, b) => (b[5] > a[5] ? b : a)), mitat) && toinen.iou > kpl.iou && toinen.sama > kpl.sama ? toinen : kpl;
 }
 
 // Kappale valmiiksi lasketusta muodosta (sovitus ohitetaan): laatikot ja pinnat.
@@ -457,7 +465,7 @@ function laskeKappale(q) {
     const suunnat = [0, 2, 4, 6].filter(d => q.kuvat[d] && q.kierto[d] !== undefined), nakymat = teeNakymat(q.kuvat, suunnat, q.kierto, q.mitat);
     k = kokoa(q.kuvat, q.mitat, q.muoto, Object.fromEntries(suunnat.map(d => [d, q.kierto[d]])), nakymat); if (k) arvioi(k, nakymat);
   }
-  if (!k || k.sama < q.kynnys) { k = kappale(q.kuvat, q.mitat); laskettu = true; }
+  if (!k || k.sama < q.kynnys) { k = kappale(q.kuvat, q.mitat, q.rakennus); laskettu = true; }
   if (!k) return { sama: 0, laskettu, kierto: {}, muoto: pura(new Array(14).fill(0)).muoto };
   const r = { sama: k.sama, laskettu, muoto: k.muoto, kierto: k.kierto, mitat: k.mitat };
   if (k.sama < q.kynnys) return r;
@@ -1019,6 +1027,6 @@ function laske(q) {
   return Object.assign(k, { laskettu: true, laatikot: [], tahot: [] });
 }
 
-const api = { kappale, laskePinnat, piirraPinnat, rasteri, levyKappale, teeLevy, nakyma, samuus, kokoa, teeNakymat, arvioi, kierrot, laske, pakkaa, pura, tiedosto, neliot, pyoreaKappale, piirraVerkko, vastaako, piirra, vertaa, laatikot, TAHOT, tahonPiste, ASKEL };
+const api = { kappale, laskePinnat, piirraPinnat, rasteri, levyKappale, teeLevy, nakyma, samuus, kokoa, teeNakymat, arvioi, kierrot, laske, pakkaa, pura, tiedosto, neliot, pyoreaKappale, piirraVerkko, vastaako, piirra, vertaa, laatikot, tayttaa, TAHOT, tahonPiste, ASKEL };
 if (typeof module !== 'undefined' && module.exports) module.exports = api;
 return api;

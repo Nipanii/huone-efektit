@@ -601,6 +601,10 @@ const jalki = r => {   // ruudun kohta -> kappaleen etäisyys kohti katsojaa: [t
   }
   return M;
 };
+const rajaY = r => {   // piirretyn kappaleen [alin, ylin] korkeus
+  if (!r.rajaY) { let a = Infinity, y = -Infinity; for (const [b, i, z] of r.osat) for (let k = i; k < z; k++) { const v = b.p[k * 3 + 1]; if (v < a) a = v; if (v > y) y = v; } r.rajaY = [a, y]; }
+  return r.rajaY;
+};
 // Kumpi on hotellissa päällä siinä, missä kuvat osuvat päällekkäin: kerrosten suorakaiteet hotellin syvyyksillä, suurempi yhteinen ala ratkaisee.
 const paalla2D = (r, o) => {
   const sx = ((r.x - r.y) - (o.x - o.y)) * 32, sy = ((r.x + r.y) - (o.x + o.y)) * 16 - (r.z - o.z) * 32, ero = (r.x + r.y - o.x - o.y) * Math.SQRT1_2 + (r.z - o.z) * 0.00712; let ala = 0;
@@ -617,13 +621,14 @@ const kohoumat = kpl => {
     let nousu = 0; const nahty = new Set();
     for (const a of omat(r)) for (const o of ruudut.get(a) || []) if (!nahty.has(o)) {
       nahty.add(o); if (!(o.z < r.z) || !paalla2D(r, o)) continue;
+      if (r.palikka && o.palikka && !o.nousu && rajaY(o)[1] <= rajaY(r)[0] + 1e-6) continue;   // alempi loppuu ylemmän pohjaan: se ei voi olla edessä mistään yläpuolelta, ja torni kasvattaisi nousua kerros kerrokselta. 1e-6 = liukulukujen pyöristys
       const A = jalki(r), B = jalki(o); let ero = 0; for (const [k, e] of A) { const q = B.get(k); if (q && q[1] > e[1]) ero = Math.max(ero, q[1] - e[1]); }
       if (ero) nousu = Math.max(nousu, (ero + 0.02) * SADE_NOUSU + (o.nousu || 0));   // 0,02 ruutua: selvästi edessä, ei samassa tasossa
     }
     r.nousu = nousu; if (nousu) for (const [b, a, z] of r.osat) (b.nousut || (b.nousut = [])).push([a, z, nousu]);
     for (const a of omat(r)) { const q = ruudut.get(a); if (q) q.push(r); else ruudut.set(a, [r]); }
   }
-  for (const r of kpl) r.jalki = r.osat = null;
+  for (const r of kpl) r.jalki = r.rajaY = r.osat = null;
 };
 const rakennaMuut = () => {
   muutVanhat = false; levyOsumat = []; malliOsumat = []; suuntaiset = [];

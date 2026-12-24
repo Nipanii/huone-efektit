@@ -75,7 +75,8 @@ class Visualisointi {
   dispose() {}
 }
 
-async function avaa({ puu, esineet, koko = [900, 700], vanhaNappi = false }) {   // vanhaNappi = sivu, jolla nappi on ajalta ennen liikkuvia kappaleita (nappi päivittyy vasta sivun latauksessa, näkymä joka avauksessa)
+async function avaa({ puu, esineet, koko = [900, 700], vanhaNappi = false, rakennus = [] }) {   // rakennus = testin lajit, jotka lisätään rakennuspalikoiden luetteloon
+    // vanhaNappi = sivu, jolla nappi on ajalta ennen liikkuvia kappaleita (nappi päivittyy vasta sivun latauksessa, näkymä joka avauksessa)
   const lue = p => fs.readFileSync(path.join(puu, p), 'utf8'), pyynnot = [], ennen = {}, virheloki = [];
   let kello = 1000, valitys = []; const kehykset = [];
   const HUONE = 1, geo = { scale: 64, direction: { x: -135 } }, oliot = esineet.map(q => {
@@ -95,6 +96,7 @@ async function avaa({ puu, esineet, koko = [900, 700], vanhaNappi = false }) {  
     fetch: async osoite => { const p = osoite.replace('puu/', ''); pyynnot.push(p); if (!fs.existsSync(path.join(puu, p))) return { ok: false, status: 404 }; let t = lue(p);
       if (p.endsWith('1167-3d-three.js')) t += '\n;(typeof exports!=="undefined"?exports:THREE).WebGLRenderer=class{constructor(){this.domElement=document.createElement("canvas");this.capabilities={maxTextureSize:8192};this.info={render:{},memory:{}};}setPixelRatio(){}setSize(){}render(){}dispose(){}forceContextLoss(){}};';
       if (p.endsWith('3d-huone.js')) t = 'const M=(function(){' + t + '\n})();return Object.assign({},M,{luo:y=>M.luo(Object.assign({},y,{lahde:window.__tyhjaHuone}))});';
+      if (p.endsWith('3d-kalusteet-muodot.json') && rakennus.length) { const m = JSON.parse(t); m.rakennus = [...(m.rakennus || []), ...rakennus]; t = JSON.stringify(m); }
       if (p.endsWith('1167-3d-nakyma.js')) t = 'ymparisto=window.__tarkkaile(ymparisto);' + t;
       return { ok: true, text: async () => t }; }, __tyhjaHuone: TYHJA, __tarkkaile: y => Object.assign({}, y, { kalusteet: a => { let k = y.kalusteet(a); if (vanhaNappi) k = { piirra: k.piirra, tila: k.tila, sulje: k.sulje }; valitys = Object.keys(k); return k; } }) };
   globaalit.window = globalThis;

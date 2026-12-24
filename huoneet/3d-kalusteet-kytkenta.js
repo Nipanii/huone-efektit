@@ -20,7 +20,28 @@ const PYORISTYS = 0.005;   // sama kuva kahdella koostajalla (canvas ja node): v
 const MUISTI = 'kupla3d.muodot';   // localStorage: "luokka|tila" -> rivi; koskee vain lajeja, joita valmiissa taulukossa ei ole
 
 function kytke({ K, koodi, muodot, hae }) {
-  for (const f of ['laske', 'pakkaa', 'pura', 'tiedosto', 'neliot']) if (!K || typeof K[f] !== 'function') throw new Error('3d-kalusteet.js: puuttuu ' + f);
+  // Rakennuspalikat: muodot.rakennus luettelee lajit, koska kivi ja jääkaappi ovat muodoltaan samanlaisia eikä hotellin kalustetieto erota niitä.
+  //   Muut lajit piirretään täsmälleen kuten sovitettiin.
+  const rakennus = new Set(muodot.rakennus || []), onRakennus = nimi => rakennus.has(String(nimi).split('*')[0]);
+  // Rakennuspalikka, jonka jokin osa nousee lattiasta ja täyttää koko jalanjäljen
+  const onPalikka = (k, nimi) => onRakennus(nimi) && !k.levy && !k.pinta && !k.pyora && k.laatikot.some(b => b[2] === 0 && K.tayttaa(b, k.mitat));
+  // Lasketun palikan pinnat ilman pistereikiä: läpinäkyvä kohta saa viereisen värin sovitusaskeleen syvyydeltä (2 kuvapistettä, kuten 3d-kalusteet.js varilahde kuvan reunalla). Isompi aukko on kalusteen oma ja jää.
+  const tayta = k => {
+    const { w: W, h: H, paikat } = k.arkki, data = new Uint8ClampedArray(k.arkki.data);
+    k.tahot.forEach((f, i) => {
+      const [X, Y] = paikat[i];
+      for (let kerta = 0; kerta < K.ASKEL * 32; kerta++) {   // 32 = kuvapistettä ruudun reunaa pitkin
+        const lisaa = [];
+        for (let y = 0; y < f.h; y++) for (let x = 0; x < f.w; x++) {
+          const m = ((Y + y) * W + X + x) * 4; if (data[m + 3] >= 128) continue;   // 128 = 3d-kalusteet.js PEITTAA
+          const q = [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].find(([a, b]) => a >= 0 && b >= 0 && a < f.w && b < f.h && data[((Y + b) * W + X + a) * 4 + 3] >= 128); if (q) lisaa.push(m, ((Y + q[1]) * W + X + q[0]) * 4);
+        }
+        for (let n = 0; n < lisaa.length; n += 2) data.copyWithin(lisaa[n], lisaa[n + 1], lisaa[n + 1] + 4);
+      }
+    });
+    return data;
+  };
+  for (const f of ['laske', 'pakkaa', 'pura', 'tiedosto', 'neliot', 'tayttaa']) if (!K || typeof K[f] !== 'function') throw new Error('3d-kalusteet.js: puuttuu ' + f);
   if (!muodot || !Number.isFinite(muodot.kynnys) || !Array.isArray(muodot.valmiit) || !muodot.lajit) throw new Error('3d-kalusteet-muodot.json: väärä sisältö');
   const kynnys = muodot.kynnys, valmiit = new Set(muodot.valmiit);
   const kuvina = new Set(muodot.kuvina || []);   // pallo (kuu) näyttää samalta joka suunnasta: kuva on parempi kuin mikään pinta
@@ -60,7 +81,7 @@ function kytke({ K, koodi, muodot, hae }) {
       if (r && (!q.muoto || r.laskettu)) talleta(q.muistiAvain, K.pakkaa(r));
       if (r && r.pinta) { pintamuodot.set(q.avain, r); lajit.delete(q.avain); }   // kuva piirretään seuraavassa rakennuksessa kalusteen omista kuvista
       else if (r && r.arkki) {
-        const c = l.kanvas = uusiKanvas(r.arkki.w, r.arkki.h); c.getContext('2d').putImageData(new ImageData(r.arkki.data, r.arkki.w, r.arkki.h), 0, 0);
+        const c = l.kanvas = uusiKanvas(r.arkki.w, r.arkki.h); c.getContext('2d').putImageData(new ImageData(onPalikka(r, q.nimi) ? tayta(r) : r.arkki.data, r.arkki.w, r.arkki.h), 0, 0);
         l.kpl = r; l.neliot = new Map(); l.vaihe = 'valmis';
       } else l.vaihe = 'ei';
       // huone rakennetaan uudestaan, kun tutut lajit ovat valmiina, ja sen jälkeen joka uuden lajin kohdalla
@@ -157,7 +178,7 @@ function kytke({ K, koodi, muodot, hae }) {
       return { w, h, l, t, data };
     };
     const mitatNyt = r => (asento(r) % 4 === 2 ? { x: r.sy, y: r.sx } : { x: r.sx, y: r.sy });
-    const laskentaan = (r, avain, muistiAvain, q) => { lajit.set(avain, { vaihe: 'laskussa' }); jono.push(Object.assign({ id: ++nro, avain, muistiAvain, nimi: r.nimi, mitat: mitatNyt(r), kynnys }, q)); seuraava(); };
+    const laskentaan = (r, avain, muistiAvain, q) => { lajit.set(avain, { vaihe: 'laskussa' }); jono.push(Object.assign({ id: ++nro, avain, muistiAvain, nimi: r.nimi, mitat: mitatNyt(r), kynnys, rakennus: onRakennus(r.nimi) }, q)); seuraava(); };
     const pyydaLiikkuva = (r, avain) => {   // muoto pintana: tiedostosta tai kaikkien ruutujen yhdisteestä
       const nimi = r.nimi + '|' + r.tila; if (valmiit.has(nimi) && !eriKuvat.has(nimi) && !eiPintaa.has(nimi)) { lataa(r, avain, K.tiedosto(r.nimi, r.tila)); return; }
       if (!suunta(r)) { lajit.set(avain, { vaihe: 'ei', syy: 'ei suuntia' }); return; }
@@ -184,7 +205,7 @@ function kytke({ K, koodi, muodot, hae }) {
       }
       vapautaKloonit(r.o);
       if (!Object.keys(kuvat).length) { lajit.set(avain, { vaihe: 'ei', syy: 'ei suoria suuntia' }); return true; }
-      const luokka = String(r.nimi).split('*')[0], muistiAvain = luokka + '|' + r.tila, onLevy = !!taulu[luokka] && taulu[luokka][2] === -3, omaRivi = onLevy ? null : lueOmat().lajit[muistiAvain], rivi = omaRivi || taulu[luokka], tuttu = rivi ? K.pura(rivi) : null, hyvaksytty = !!taulu[luokka] && (!r.tila || onLevy);   // taulukon muodot on laskettu tilasta 0; pystylevy (aita, kirjain) on levy joka tilassa
+      const luokka = String(r.nimi).split('*')[0], muistiAvain = luokka + '|' + r.tila + (onRakennus(r.nimi) ? '|palikka' : ''), onLevy = !!taulu[luokka] && taulu[luokka][2] === -3, omaRivi = onLevy ? null : lueOmat().lajit[muistiAvain], rivi = omaRivi || taulu[luokka], tuttu = rivi ? K.pura(rivi) : null, hyvaksytty = !!taulu[luokka] && (!r.tila || onLevy);   // taulukon muodot on laskettu tilasta 0; pystylevy (aita, kirjain) on levy joka tilassa
       if (omaRivi && tuttu.pinta && tuttu.pinta.valinta[0] === 'ei') { lajit.set(avain, { vaihe: 'ei', syy: 'kynnys', sama: tuttu.sama }); return true; }
       // hylätty laatikko (taulukon pelkkä luku tai oma alle kynnyksen jäänyt rivi) lasketaan suoraan pinnoiksi
       const pinta = tuttu && (tuttu.pinta || (!tuttu.muoto || omaRivi && tuttu.sama < kynnys ? {} : undefined)), muoto = tuttu && !pinta ? tuttu.muoto : undefined;
@@ -193,9 +214,9 @@ function kytke({ K, koodi, muodot, hae }) {
     };
 
     // Neliöt yhdelle asennolle kalusteen alkuruudun kulmasta; valmiina näkymän nelio-kutsua varten.
-    const neliot = (l, g) => {
+    const neliot = (l, g, r) => {
       let q = l.neliot.get(g);
-      if (!q) l.neliot.set(g, q = K.neliot(l.kpl, g));
+      if (!q) { q = K.neliot(l.kpl, g); if (palikka(l, r)) q = l.kpl.laatikot.length > 1 ? Object.assign({ palikka: true }, q) : reunoihin(q, ...(g % 4 ? [l.kpl.mitat.y, l.kpl.mitat.x] : [l.kpl.mitat.x, l.kpl.mitat.y])); l.neliot.set(g, q); }
       return q;
     };
 
@@ -203,18 +224,43 @@ function kytke({ K, koodi, muodot, hae }) {
     //   alle (huone 698: kirjaimet korkeudella 4,4 ja kirjahyllyn yläpinta 4,625). 3D:ssä alareuna jäisi hyllyn sisään, joten levy nousee yläpinnalle,
     //   kun suurin osa siitä on yläpinnan yllä. Vierekkäiset samanlaiset levyt samalla linjalla nousevat yhdessä, jotta rivi pysyy suorana.
     const nostot = new Map();   // kalusteen id -> ruutua ylöspäin
+
+    // Palikka = kappale, jonka jokin osa nousee lattiasta ja täyttää koko jalanjäljen (laatikko tai porras). Kuvasta sovitettu reuna voi jäädä yhden sovitusaskeleen
+    //   (K.ASKEL = 2 hotellin pikseliä) vajaaksi, ja silloin vierekkäisten väliin jää rako: pelkän laatikon reuna viedään jalanjäljen reunaan. Vain piirto muuttuu, ei muoto eikä vastaavuus.
+    const palikka = (l, r) => l.palikka !== undefined ? l.palikka : (l.palikka = onPalikka(l.kpl, r.nimi));
+    const reunoihin = (q, sx, sy) => {
+      const vie = (v, L) => (v <= K.ASKEL ? 0 : v >= L - K.ASKEL ? L : v), x = [q.a[0], q.b[0]], y = [q.a[2], q.b[2]];
+      return { palikka: true, a: [vie(x[0], sx), q.a[1], vie(y[0], sy)], b: [vie(x[1], sx), q.b[1], vie(y[1], sy)], neliot: q.neliot.map(n => Object.assign({}, n, { kulmat: n.kulmat.map(p => [vie(p[0], sx), p[1], vie(p[2], sy)]) })) };
+    };
+    // Pinottu palikka: kuvan korkeus voi olla suurempi kuin korkeus, jolle hotelli pinoaa seuraavan (laatta 0,4375 ja 0,3). Hotellissa ylempi peittää alemman yläosan,
+    //   joten alempi piirretään vain ylemmän pohjaan asti; enintään askeleen vajaa (3,9375 ja 4) venytetään siihen. Ilman ylempää koko kuvan korkeus.
+    const huiput = new Map();   // kalusteen id -> piirretty korkeus
+    const huippuun = (q, H) => {
+      const vie = y => (y >= H - K.ASKEL ? H : y), neliot = [];
+      for (const n of q.neliot) {
+        const Y = n.kulmat.map(p => p[1]), yla = Math.max(...Y), ala = Math.min(...Y), [u0, v0, u1, v1] = n.uv; if (!n.n[1] && vie(yla) <= vie(ala)) continue;   // kokonaan ylemmän sisällä
+        neliot.push(Object.assign({}, n, { kulmat: n.kulmat.map(p => [p[0], vie(p[1]), p[2]]), uv: n.n[1] ? n.uv : [u0, v1 - (v1 - v0) * Math.min(1, (vie(yla) - ala) / (yla - ala)), u1, v1] }));
+      }
+      return { palikka: true, a: q.a, b: [q.b[0], H, q.b[2]], neliot };
+    };
     let rakennus = null;   // tämän rakennuksen osumalista: sijoitukset lasketaan kerran rakennusta kohti
     const kappaleena = r => {
       if (r.laji !== 'levy' || !r.kuva || r.elava) return null;
       const l = lajit.get(r.typeId + '|' + r.tila + '|' + r.nimi), s = l && l.vaihe === 'valmis' && suunta(r), g = s ? l.kpl.kierto[s(asento(r))] : null;
-      return g === undefined || g === null ? null : { r, levy: !!l.kpl.levy, q: neliot(l, g) };
+      return g === undefined || g === null ? null : { r, levy: !!l.kpl.levy, q: neliot(l, g, r) };
     };
     const sijoita = kaikki => {   // rakennuksen ensimmäisessä piirra-kutsussa
-      nostot.clear();
+      nostot.clear(); huiput.clear();
       const levyt = [], alla = new Map(), rivit = new Map(), ruudut = (r, f) => { for (let i = 0; i < r.sx; i++) for (let j = 0; j < r.sy; j++) f(Math.round(r.x + i) + ',' + Math.round(r.y + j)); };
       for (const r of kaikki) {
         const k = kappaleena(r); if (!k) continue;
         if (k.levy) levyt.push(k); else ruudut(r, a => { const v = alla.get(a); if (v) v.push(k); else alla.set(a, [k]); });
+      }
+      const palikat = new Set(); for (const v of alla.values()) for (const k of v) if (k.q.palikka) palikat.add(k);
+      for (const k of palikat) {   // joka ruudulla alin palikka, joka alkaa tämän sisältä tai enintään askeleen yläpuolelta ja yltää yhtä ylös askeleen tarkkuudella
+        const { r } = k, yla = r.z + k.q.b[1]; let pohja = -Infinity;
+        ruudut(r, a => { let p = Infinity; for (const o of alla.get(a)) if (o.q.palikka && o.r.z > r.z && o.r.z <= yla + K.ASKEL && o.r.z + o.q.b[1] >= yla - K.ASKEL) p = Math.min(p, o.r.z); pohja = Math.max(pohja, p); });
+        if (pohja < Infinity) huiput.set(r.id, pohja - r.z);
       }
       for (const k of levyt) {
         const { r, q } = k, x0 = r.x + q.a[0], x1 = r.x + q.b[0], y0 = r.y + q.a[2], y1 = r.y + q.b[2], puoli = r.z + q.b[1] / 2; let yla = r.z;
@@ -250,23 +296,23 @@ function kytke({ K, koodi, muodot, hae }) {
       const s = suunta(r), g = s && l.kpl.kierto[s(asento(r))]; if (g === undefined || g === null) return null;
       let m = liikkeet.get(r.id);
       if (!m || m.avain !== avain || m.o !== r.o) { vapautaKloonit(r.o); const A = l.kpl.arkki; liikkeet.set(r.id, m = { avain, o: r.o, k: l.kpl, c: uusiKanvas(A.w, A.h), lisa: l.kpl.pinta.hehku.length ? uusiKanvas(A.w, A.h) : null, viime: {} }); pintaKuva(l.kpl, r, m, false); }
-      const q = neliot(l, g), A = l.kpl.arkki, pinta = tyhja(), hehku = tyhja(); verkkoon(pinta, nelio, r, r.z, q.neliot, [0, 0, 1, 1], A.w, A.h); if (m.lisa) verkkoon(hehku, nelio, r, r.z, q.hehku, [0, 0, 1, 1], A.w, A.h);
+      const q = neliot(l, g, r), A = l.kpl.arkki, pinta = tyhja(), hehku = tyhja(); verkkoon(pinta, nelio, r, r.z, q.neliot, [0, 0, 1, 1], A.w, A.h); if (m.lisa) verkkoon(hehku, nelio, r, r.z, q.hehku, [0, 0, 1, 1], A.w, A.h);
       osumat.push(osuma(r, r.z, q)); return { pinta, hehku, c: m.c, lisa: m.lisa };
     };
     const paivita = r => { const m = liikkeet.get(r.id); return m && m.o === r.o && pintaKuva(m.k, r, m, false).vaihtui ? m : null; };
 
     const piirra = (r, { verkko, nelio, atlas, osumat, pinnat, hehku }) => {
-      if (r.laji !== 'levy' || !r.kuva) return false;
+      r.palikka = false; if (r.laji !== 'levy' || !r.kuva) return false;
       const avain = r.typeId + '|' + r.tila + '|' + r.nimi; let l = lajit.get(avain);
       if (!l) { if (!pyyda(r, avain)) return false; l = lajit.get(avain); }
       if (l.vaihe !== 'valmis') return false;
       const s = suunta(r), g = s && l.kpl.kierto[s(asento(r))]; if (g === undefined || g === null) return false;
       if (l.kpl.pinta) {
-        const q = neliot(l, g), A = l.kpl.arkki; verkkoon(pinnat, nelio, r, r.z, q.neliot, atlas('k:' + avain, () => l.kanvas), A.w, A.h);
+        const q = neliot(l, g, r), A = l.kpl.arkki; verkkoon(pinnat, nelio, r, r.z, q.neliot, atlas('k:' + avain, () => l.kanvas), A.w, A.h);
         if (l.lisa) verkkoon(hehku, nelio, r, r.z, q.hehku, atlas('kl:' + avain, () => l.lisa), A.w, A.h);
         osumat.push(osuma(r, r.z, q)); return true;
       }
-      const uv = atlas('k:' + avain, () => l.kanvas), W = l.kanvas.width, H = l.kanvas.height, du = (uv[2] - uv[0]) / W, dv = (uv[3] - uv[1]) / H, q = neliot(l, g), z = r.z + (nostot.get(r.id) || 0);
+      const uv = atlas('k:' + avain, () => l.kanvas), W = l.kanvas.width, H = l.kanvas.height, du = (uv[2] - uv[0]) / W, dv = (uv[3] - uv[1]) / H, taysi = neliot(l, g, r), q = huiput.has(r.id) ? huippuun(taysi, huiput.get(r.id)) : taysi, z = r.z + (nostot.get(r.id) || 0); r.palikka = !!q.palikka;   // näkymän kohoumat
       for (const n of q.neliot) {
         const [a, b, c, d] = n.uv;
         nelio(verkko, n.kulmat.map(p => [r.x + p[0], z + p[1], r.y + p[2]]), [uv[0] + a * du, uv[1] + b * dv, uv[0] + c * du, uv[1] + d * dv], n.n, 0.95);   // 0.95 = sama valo kuin pystykuvilla: hotellin sivuvarjot ovat jo kuvassa
