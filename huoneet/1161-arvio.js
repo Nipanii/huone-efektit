@@ -3,7 +3,8 @@
 // Näppäimet 1-5 = arvosana. Ne äänestävät vain, kun paneeli näkyy, mikään tekstikenttä (myöskään tyhjä chattikenttä) ei ole fokuksessa
 // ja lavalla olevaa asua ei ole vielä arvioitu; muuten numero kirjoittuu chattiin. Vaihto jälkikäteen numeronapista.
 // Hyväksytty ääni nostaa pelaajan hahmolle arvosanakyltin, ellei valintaruutu ole pois.
-// "Oma asu": pelaaja lähettää nykyisen asunsa lavalle ja voi poistaa omansa (kp 22.12. 14:59). Näytöskone lukee asun huoneesta itse.
+// "Oma asu": pelaaja lähettää nykyisen asunsa lavalle ja voi poistaa omansa (kp 22.12. 14:59). Paneeli lähettää oman figuren, sukupuolen ja
+// nimen, joten erillistä näytöskonetta ei tarvita; jos sellainen on yhteydessä, palvelin välittää pyynnön sille.
 // "Kopioi asu": näkyvän tai top-listalta valitun asun voi pukea omalle hahmolle ja oman palauttaa (kp 22.12. 15:14). Pukemisen tekee
 // huoneet/1161-puku.js (window.puku1161); ilman sitä napit eivät näy.
 // "Ihminen | Robo": katsoja valitsee kumman version asusta näkee, paneelissa ja omalla ruudullaan lavalla (kp 22.12. 15:14).
@@ -11,7 +12,7 @@
 // siihen asti kun se on verhon takana, tai uutta heti, jos poistuva on jo arvioitu. Mallia painamalla sen voi valita itse; nuoli mallin
 // yllä näyttää silloin, kumpaa arvioidaan.
 // Palvelin: re-lab vps/kupla-arvio.js. Sinne lähtee vain oma käyttäjä-id, arvosana, vapaaehtoinen kommentti ja oman asun pyyntö
-// (lähetä, poista, listaa). Ei paketteja hotellin palvelimelle.
+// (lähetä, poista, listaa). Hotellin palvelimelle lähtee vain arvosanakyltti.
 // Toimii moottorissa (new Function('kupla', koodi)(api)): palauttaa siivousfunktion. Konsolissa: arvio1161.pois()
 
 const HUONE = 1161;
@@ -392,7 +393,7 @@ const piirraOma = () => {
   for (const b of osa.omaRivit.querySelectorAll('button')) b.disabled = !!omaKysely;
   osa.omaLisaa.hidden = taynna || omaSuljettu;
   osa.omaLisaa.disabled = !!omaKysely;
-  osa.omaViestiRivi.textContent = omaKysely ? 'Odotetaan näytöstä…' : omaViesti || (omaSuljettu ? 'Asun voi lähettää, kun Herra-Robotti tai Klankku on täällä.' : taynna ? 'Poista ensin yksi, niin voit lähettää uuden.' : '');
+  osa.omaViestiRivi.textContent = omaKysely ? 'Odotetaan näytöstä…' : omaViesti || (omaSuljettu ? 'Oman asun lähetys ei ole juuri nyt käytössä.' : taynna ? 'Poista ensin yksi, niin voit lähettää uuden.' : '');
 };
 // Yksi pyyntö kerrallaan (tuplaklikkaus ei lähetä kahta). Vastausta odotetaan ilman aikarajaa; osion sulkeminen katkaisee odotuksen.
 const omaPyynto = async (teko, nro) => {
@@ -403,7 +404,10 @@ const omaPyynto = async (teko, nro) => {
   const tunnukset = () => { try { return JSON.parse(localStorage.getItem(POISTO_AVAIN)) || {}; } catch (x) { return {}; } };
   try {
     const avain = teko === 'pois' ? tunnukset()[nro] : undefined;
-    const r = await fetch(OSOITTEET[osoite] + '/oma', { method: 'POST', signal: oma.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, teko, nro, tunnus: avain }) });
+    // Oma figure mukaan vain palvelimelle, joka kertoo ottavansa sen vastaan (vanhempi hylkää ison pyynnön).
+    const u = raaka && raaka.naytos && raaka.naytos.omaSuora ? kayttajat().find(x => Number(x.webID) === Number(omaId) && (x.type === undefined || x.type === 1)) : null;
+    const oman = u ? { figure: u.figure, sp: String(u.sex || '').toUpperCase(), nimi: u.name } : {};
+    const r = await fetch(OSOITTEET[osoite] + '/oma', { method: 'POST', signal: oma.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, teko, nro, tunnus: avain, ...oman }) });
     if (r.status === 503) viesti = 'Näytös ei ole nyt käynnissä.';
     else if (!r.ok) throw new Error('HTTP ' + r.status);
     else {
