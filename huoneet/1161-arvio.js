@@ -377,7 +377,7 @@ const piirraOma = () => {
   for (const b of osa.omaRivit.querySelectorAll('button')) b.disabled = !!omaKysely;
   osa.omaLisaa.hidden = taynna || omaSuljettu;
   osa.omaLisaa.disabled = !!omaKysely;
-  osa.omaViestiRivi.textContent = omaKysely ? 'Odotetaan näytöstä…' : omaViesti || (omaSuljettu ? 'Oman asun voi lähettää, kun Klankku on paikalla.' : taynna ? 'Poista ensin yksi, niin voit lähettää uuden.' : '');
+  osa.omaViestiRivi.textContent = omaKysely ? 'Odotetaan näytöstä…' : omaViesti || (omaSuljettu ? 'Asun voi lähettää, kun Herra-Robotti tai Klankku on täällä.' : taynna ? 'Poista ensin yksi, niin voit lähettää uuden.' : '');
 };
 // Yksi pyyntö kerrallaan (tuplaklikkaus ei lähetä kahta). Vastausta odotetaan ilman aikarajaa; osion sulkeminen katkaisee odotuksen.
 const omaPyynto = async (teko, nro) => {
