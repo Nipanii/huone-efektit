@@ -227,7 +227,7 @@ function pois() {
 const api = window.naytos1161 = {
   // Feikkiasu tai null (ei näytöstä, tai Klankku hoitaa sen: silloin paneeli lukee Klankun hahmon kuten ennen). tunnus = asun julkinen
   // tunnus (nyt.asu); ilman sitä viimeksi lavalle lähtenyt.
-  // { id (feikin huoneolio, kuten Klankun roomIndex; null = hahmo ei ole vielä huoneessa), asu, nimi, nro, yht, sija (finaalissa 1-5), tekija, sukupuoli,
+  // { id (feikin huoneolio, kuten Klankun roomIndex; null = hahmo ei ole vielä huoneessa), asu, nimi, nro, yht, sija (finaalissa 1-10), tekija, sukupuoli,
   //   figure (näytöllä nyt), oletus (ilman versiovalintaa), versiot: {ihminen, robo} }
   asu: tunnus => {
     const paikalla = nytPaikalla(); if (!paikalla.length) return null;
