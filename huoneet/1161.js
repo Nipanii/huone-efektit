@@ -37,9 +37,11 @@ if (!e || huone !== HUONE) { console.warn('valot1161: toimii vain huoneessa ' + 
 const tila = window.valot1161 = { versio: '1161 valot 2', huone, valot: VALONLAHTEET, tummuus: 0.68, estoKorkeus: 1, seinaKorkeus: 2.4,
   verhoTasoitus: 12, askel: 0.1, sateet: 220, resoluutio: 3, pehmeys: 56, keilaVoima: 0.6,
   heijastus: 0.22, heijastusSade: 2.4,
-  lavaTyhja: 0.8, lavaHimmennys: 0.3, lavaHaivytys: 5000, lavaPito: 28000, spottiSade: 1.15, spottiVoima: 1, spottiHohde: 0.22, spottiVarjo: 0, spottiVari: '255,250,240', esineKeila: 0.3, spottiHaivytys: 400, kupoli: 2.2, lahteet: [], piirrot: 0, loki: [] };
+  lavaTyhja: 0.8, lavaHimmennys: 0.12, lamppuHohde: 0.4, lamppuSade: 1.3, lamppuVari: '255,246,222', lavaHaivytys: 5000, lavaPito: 28000, spottiSade: 1.15, spottiVoima: 1, spottiHohde: 0.22, spottiVarjo: 0, spottiVari: '255,250,240', esineKeila: 0.3, spottiHaivytys: 400, kupoli: 2.2, lahteet: [], piirrot: 0, loki: [] };
 // lavaTyhja: verhon osuus täydestä pimeydestä, kun lava on tyhjä · lavaHimmennys: koko huoneen (myös lamppujen alan) lisäpimeys, kun joku on lavalla,
 //   jolloin seurantaspotti erottuu valmiiksi valaistulla lavalla · lavaHaivytys: siirtymän kesto ms. Säätönuppeja, kp säätää elävänä.
+// lamppuHohde: palavan lampun oma vaalea hehku pimeyden päällä (24.12. asti lamppu vain ei tummunut) · lamppuSade: hehkun säde lampun korkeudesta.
+//   lavaHimmennys 0.3 -> 0.12, 25.12.: himmennys söi myös lamppujen valaisemat kohdat, ja valot näyttivät vaisuilta.
 // lavaPito: himmeys pysyy näin kauan (ms) lavan tyhjennyttyä = yksi asukierros (mitattu 22.12. 14:07: 28 s, lava tyhjänä 4-5 s joka kierroksella).
 //   Ilman sitä koko huone kirkastui ja himmeni joka asun välissä, ja vilkkuminen aiheutti katsojalle migreeniä (22.12. 13:59).
 // keilaVoima 0.6: 684:ssä 0.35 käsilyhdylle; studiolamppu on pääasiallinen valo -> kp säätää elävänä.
@@ -216,6 +218,12 @@ const hehku = b => { const R = tila.resoluutio, rx = b.width / R * Math.SQRT1_2,
   gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1 / 1.35, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
   cx.globalCompositeOperation = 'destination-out'; cx.fillStyle = gr; cx.fillRect(-ry * 1.35, -ry * 1.35, ry * 2.7, ry * 2.7); } finally { cx.restore(); } };
 
+// Lampun oma hehku: vaalea pyöreä kajo lampun yläosassa. Piirretään lavan himmennyksen jälkeen, jotta lamppu näyttää palavan myös esityksen aikana.
+const lampunHohde = b => { const R = tila.resoluutio, r = b.height / R * tila.lamppuSade; if (!(r > 0) || !(tila.lamppuHohde > 0)) return;
+  const x = (b.x + b.width / 2) / R, y = (b.y + b.height * 0.25) / R, gr = cx.createRadialGradient(x, y, 0, x, y, r);
+  gr.addColorStop(0, 'rgba(' + tila.lamppuVari + ',' + tila.lamppuHohde + ')'); gr.addColorStop(0.35, 'rgba(' + tila.lamppuVari + ',' + (tila.lamppuHohde * 0.35).toFixed(3) + ')'); gr.addColorStop(1, 'rgba(' + tila.lamppuVari + ',0)');
+  cx.fillStyle = gr; cx.fillRect(x - r, y - r, r * 2, r * 2); };
+
 // Päällä olevat valokalusteet juuri nyt (siirto, kääntö, tila, poisto ja lisäys näkyvät seuraavassa ruudussa).
 const valonlahteet = () => { const out = [];
   for (const o of e.getRoomObjects(huone, 10) || []) {
@@ -316,9 +324,11 @@ const koosta = h => { const W = verho.width, H = verho.height;
   cx.globalCompositeOperation = 'destination-out'; cx.drawImage(valokartta, valoNurkka.x + nx + 1, valoNurkka.y + ny + 1);
   cx.setTransform(1, 0, 0, 1, 1 - fx, 1 - fy);   // tästä eteenpäin piirto nykyisen kameran koordinaateissa
   // Hehku: seinän takana olevan lampun hehku ei puhkaise seinää.
-  for (const l of tila.lahteet) if (l.b) { cx.save(); try { rajaaPois(cx, laatikot.filter(b => takana(l, b)), 0, 0, W, H); hehku(l.b); } finally { cx.restore(); } }
+  const lampuille = piirra => { for (const l of tila.lahteet) if (l.b) { cx.save(); try { rajaaPois(cx, laatikot.filter(b => takana(l, b)), 0, 0, W, H); piirra(l.b); } finally { cx.restore(); } } };
+  lampuille(hehku);
   cx.globalCompositeOperation = 'source-over';
   if (h > 0) { cx.fillStyle = 'rgba(0,0,0,' + (tila.lavaHimmennys * h).toFixed(3) + ')'; cx.fillRect(fx - 1, fy - 1, W, H); }
+  lampuille(lampunHohde);
   for (const s of spotit.values()) if (s.a > 0) piirraSpotti(s);
   tila.spotit = spotit.size;
 };
@@ -334,7 +344,7 @@ const paivitaSpotit = (nakymaMuuttui, t) => {
   if (paalla.size) lavaNahty = t;
   const himmea = paalla.size > 0 || t - lavaNahty < tila.lavaPito;
   lava = Math.max(0, Math.min(1, lava + (himmea ? dt : -dt) / tila.lavaHaivytys)); const h = lava * lava * (3 - 2 * lava); tila.lava = lava;
-  const avain = [h, tila.lavaTyhja, tila.lavaHimmennys, tila.spottiSade, tila.spottiVoima, tila.spottiHohde, tila.spottiVarjo, tila.spottiVari];
+  const avain = [h, tila.lavaTyhja, tila.lavaHimmennys, tila.lamppuHohde, tila.lamppuSade, tila.lamppuVari, tila.spottiSade, tila.spottiVoima, tila.spottiHohde, tila.spottiVarjo, tila.spottiVari];
   for (const s of spotit.values()) avain.push(s.x, s.y, s.z, s.a);
   if (!nakymaMuuttui && samat(avain, spottiAvain)) return;
   spottiAvain = avain;
