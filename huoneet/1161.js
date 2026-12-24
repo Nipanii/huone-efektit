@@ -207,9 +207,11 @@ const rajaaPois = (c, laatikkoLista, x0, y0, W, H) => { for (const b of laatikko
 
 // Valokaluste itse ei tummu: ellipsi, joka kattaa koko rajauslaatikon (sqrt2) täydellä voimalla ja häipyy sen ulkopuolella.
 // Piirretään verhoon sumennuksen jälkeen, joten sumennus ei syö kalusteen reunoja.
-const hehku = b => { const R = tila.resoluutio, rx = b.width * kerroin.x / R * Math.SQRT1_2, ry = b.height * kerroin.y / R * Math.SQRT1_2;
+// Laatikko (getRoomObjectBoundingRectangle) on jo ruudun CSS-pikseleinä: kun client on kutistanut kanvaksen (zoom alle 1), sen kääre kertoo laatikon
+// valmiiksi (DarkUI RoomZoomController). Toinen kertominen siirsi hehkun tyhjän päälle vasempaan yläkulmaan (kp 24.12. 23:23).
+const hehku = b => { const R = tila.resoluutio, rx = b.width / R * Math.SQRT1_2, ry = b.height / R * Math.SQRT1_2;
   if (!(rx > 0 && ry > 0)) return;
-  cx.save(); try { cx.translate((b.x + b.width / 2) * kerroin.x / R, (b.y + b.height / 2) * kerroin.y / R); cx.scale(rx / ry, 1);
+  cx.save(); try { cx.translate((b.x + b.width / 2) / R, (b.y + b.height / 2) / R); cx.scale(rx / ry, 1);
   const gr = cx.createRadialGradient(0, 0, 0, 0, 0, ry * 1.35);
   gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(1 / 1.35, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
   cx.globalCompositeOperation = 'destination-out'; cx.fillStyle = gr; cx.fillRect(-ry * 1.35, -ry * 1.35, ry * 2.7, ry * 2.7); } finally { cx.restore(); } };

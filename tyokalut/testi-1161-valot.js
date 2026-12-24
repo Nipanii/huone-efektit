@@ -144,6 +144,16 @@ for (const [zoom, scale, _w, _h] of [[0.5, 1, 1800, 1200], [1, 1, 900, 600], [2,
     assert.ok(Math.abs(g[0] - p.x * G / 3) < 0.01 && Math.abs(g[1] - p.y * G / 3) < 0.01, k.type + ': keila ' + g.slice(0, 2) + ', lamppu ' + [p.x * G / 3, p.y * G / 3]);
   }
 });
+// Clientin kääre (DarkUI RoomZoomController): kutistettuna getRoomObjectBoundingRectangle palauttaa valmiiksi ruudun CSS-pikseleitä (kp 24.12. 23:23:
+// loitonnettuna hehku siirtyi vasempaan yläkulmaan tyhjän päälle).
+for (const [nimi, G, E] of [['1', 1, 1], ['0,561', 0.561, 1], ['0,5', 0.5, 1], ['1,5 (taso 2, kutistus 0,75)', 0.75, 2], ['2', 1, 2]]) testi('hehku lampun kohdalla zoomilla ' + nimi, () => {
+  const w = maailma(); Object.assign(w.rc, { scale: E, width: 900 / G * E, height: 600 / G * E, screenOffsetX: 70, screenOffsetY: -40 });
+  const ruudulla = l => ({ x: (((l.x - l.y) * 32 - 450) * E + w.rc.width / 2 + w.rc.screenOffsetX) * G, y: (((l.x + l.y) * 16 - 300) * E + w.rc.height / 2 + w.rc.screenOffsetY) * G });
+  w.e.getRoomObjectBoundingRectangle = (r, id) => { const p = ruudulla(w.kalusteet.find(k => k.id === id).loc); return { x: p.x - 20, y: p.y - 40, width: 40, height: 80 }; };
+  w.aja(undefined); w.ruutu(); const v = w.kanvakset[0].getContext().ops, hehkut = v.filter(o => o.k === 'translate').map(o => o.a);
+  for (const [i, k] of [w.kalusteet[0], w.kalusteet[1]].entries()) { const p = ruudulla(k.loc);
+    assert.ok(Math.abs(hehkut[i][0] - p.x / 3) < 0.5 && Math.abs(hehkut[i][1] - p.y / 3) < 0.5, k.type + ': hehku ' + hehkut[i].map(q => q.toFixed(1)) + ', lamppu ' + [p.x / 3, p.y / 3].map(q => q.toFixed(1))); }
+});
 testi('pimeys piirretään koko verholle', () => {
   const w = maailma(); w.aja(undefined); w.ruutu(); const { v, verho } = piirretty(w);
   const t = v.find(o => o.k === 'fillRect' && o.tila === 'source-over');

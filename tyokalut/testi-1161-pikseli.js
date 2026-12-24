@@ -17,8 +17,9 @@ function ajo(KOODI, VERTAA) {
     const rc = { scale, width: W / zoom * scale, height: H / zoom * scale, screenOffsetX: siirto[0], screenOffsetY: siirto[1] };
     const geo = p => ({ x: (p.x - p.y) * 32 - 450, y: (p.x + p.y) * 16 - p.z * 32 - 300 });
     const e = { activeRoomId: 1161, updateObjectRoomColor() {}, getRoomOwnObject: () => null, getRoomObjects: (r, c) => c === 100 ? [] : kalusteet,
+      // kuten clientin kääre (RoomZoomController): kutistettuna laatikko on valmiiksi ruudun CSS-pikseleinä
       getRoomObjectBoundingRectangle: (r, id) => { if (!hehku) return null; const p = geo(kalusteet.find(k => k.id === id).getLocation());
-        return { x: (p.x - 20) * rc.scale + Math.round(rc.width / 2) + rc.screenOffsetX, y: (p.y - 80) * rc.scale + Math.round(rc.height / 2) + rc.screenOffsetY, width: 40 * rc.scale, height: 90 * rc.scale }; },
+        return { x: ((p.x - 20) * rc.scale + Math.round(rc.width / 2) + rc.screenOffsetX) * zoom, y: ((p.y - 80) * rc.scale + Math.round(rc.height / 2) + rc.screenOffsetY) * zoom, width: 40 * rc.scale * zoom, height: 90 * rc.scale * zoom }; },
       getFurnitureStackingHeightMap: () => ({ width: 20, height: 20, getTileHeight: () => 0 }), getLegacyWallGeometry: () => ({ isRoomTile: () => true, getHeight: () => 0 }),
       getRoomInstanceGeometry: () => ({ getScreenPoint: geo }), getRoomInstanceRenderingCanvas: () => rc };
     const peli = { onmousedown() {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }) };
@@ -63,6 +64,19 @@ function ajo(KOODI, VERTAA) {
 
   // Kameran siirto vs puhdas piirto samassa kohdassa. Lamppuja seinien molemmin puolin, myös ikkunan ulkopuolelle ja spotti.
   const lamput = [[5, 6], [5, 10], [10, 12], [14, 6, 'spotlight'], [18, 18], [1, 19, 'spotlight']];
+  // Hehku muuttaa verhoa vain lampun kohdalla: ero hehkullisen ja hehkuttoman verhon välillä, lampun ellipsin ulkopuolella (= reikä tyhjässä).
+  ulos.reiat = [];
+  for (const [nimi, o] of [['1', { zoom: 1 }], ['0.561', { zoom: 0.561 }], ['0.5', { zoom: 0.5 }], ['1.5', { zoom: 0.75, scale: 2 }], ['2', { scale: 2 }]]) {
+    const lamput = [[3, 14]], a = maailma(KOODI, lamput, [], o), b = maailma(KOODI, lamput, [], { ...o, hehku: false }), da = a.lue(), db = b.lue(), G = o.zoom || 1, S = o.scale || 1, R = a.t.resoluutio;
+    const rcw = W / G * S, rch = H / G * S, p = { x: ((3 - 14) * 32 - 450) * S + rcw / 2, y: ((3 + 14) * 16 - 300) * S + rch / 2 };
+    const rx = 40 * S * G / R * Math.SQRT1_2 * 1.35, ry = 90 * S * G / R * Math.SQRT1_2 * 1.35, kx = (p.x + 0) * G / R, ky = (p.y - 35 * S) * G / R;
+    const fx = a.paikka() ? 1 - ((rcw / 2) * G / R % 1) : 0, fy = a.paikka() ? 1 - ((rch / 2) * G / R % 1) : 0;
+    let ulkona = 0, sisalla = 0;
+    for (let y = 0; y < a.v.height; y++) for (let x = 0; x < a.v.width; x++) { const i = (y * a.v.width + x) * 4 + 3; if (Math.abs(da[i] - db[i]) < 3) continue;
+      // yhden verhon pikselin pyöristysvara ellipsin reunalla
+      if (Math.hypot((x + 0.5 - fx - kx) / (rx + 2), (y + 0.5 - fy - ky) / (ry + 2)) > 1) ulkona++; else sisalla++; }
+    ulos.reiat.push({ zoom: nimi, ulkona, sisalla });
+  }
   ulos.siirrot = [];
   for (const [nimi, o] of [['zoom 1', { zoom: 1 }], ['zoom 0.5', { zoom: 0.5 }], ['skaala 2', { scale: 2 }]]) {
     const askel = 3 / (o.zoom || 1);   // ruudulla kolme kankaan pikseliä = yksi verhon pikseli (resoluutio 3)
@@ -98,12 +112,13 @@ const sleep = ms => new Promise(o => setTimeout(o, ms));
     const cdp = (method, params = {}) => new Promise(o => { const i = ++id; jono.set(i, o); ws.send(JSON.stringify({ id: i, method, params })); });
     const r = (await cdp('Runtime.evaluate', { expression: '(' + ajo + ')(' + JSON.stringify(KOODI) + ',' + JSON.stringify(VERTAA) + ')', returnByValue: true })).result;
     if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception.description);
-    const u = r.result.value, { siirrot, ...muut } = u; console.log(JSON.stringify(muut)); for (const s of siirrot) { const { kuvat, ...r } = s; console.log('  ', JSON.stringify(r));
+    const u = r.result.value, { siirrot, reiat, ...muut } = u; console.log(JSON.stringify(muut)); console.log('   reiat ' + JSON.stringify(reiat)); for (const s of siirrot) { const { kuvat, ...r } = s; console.log('  ', JSON.stringify(r));
       if (kuvat && process.env.KUVAT) kuvat.forEach((d, i) => fs.writeFileSync(path.join(process.env.KUVAT, s.nimi.replace(/[^a-z0-9]+/gi, '_') + (i ? '_vertaa' : '_uusi') + '.png'), Buffer.from(d.split(',')[1], 'base64'))); }
     const tasan = siirrot.filter(s => !s.vertailu);
     const T = [['lamppu seinän takana: etupinta jää pimeäksi', u.takana.every(a => a >= u.taysi - 3)], ['lamppu edessä: etupinta valaistu', u.edessa.every(a => a < u.taysi - 28)],
       ['seinän pään ohi takahuoneen lamppu valaisee lattiaansa', u.paassa < u.taysi - 28],
       ['valon reuna: suurin muutos 16 px matkalla <= 30/255', u.jyrkin <= 30], ['kahden lampun väliin ei jää tummaa läiskää (< 190)', u.vali < 190], ['ei virheitä', !u.virheet.length],
+      ['hehku vain lampun kohdalla, myös loitonnettuna (ei reikiä tyhjässä)', u.reiat.every(r => r.ulkona === 0 && r.sisalla > 0)],
       ['100 kameran siirtoa: ei yhtään valolaskentaa', siirrot.filter(s => !s.vertailu).every(s => s.laskennat === 0)],
       ['siirron jälkeen täsmälleen sama kuva ja paikka kuin puhtaasta piirrosta', tasan.every(s => s.suurin === 0 && s.samaPaikka) && tasan.some(s => s.valoisaa > 0)]];
     for (const [n, ok] of T) console.log(ok ? 'ok' : 'FAIL', n);
