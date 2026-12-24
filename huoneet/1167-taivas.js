@@ -664,12 +664,28 @@ const kaari = r => {   // visualisoinnin update() asettaa sprite-värit uudestaa
   irrotaKaari(r); r.vis = vis; if (!vis || typeof vis.update !== 'function') return;
   const alkup = vis.update;   // oma muuttuja: toisen skriptin käärön alle jäänyt koukku toimii purun jälkeenkin
   r.oliOma = Object.prototype.hasOwnProperty.call(vis, 'update'); r.alkup = alkup;
-  r.koukku = function (...a) { const ennen = this.updateSpriteCounter; const v = alkup.apply(this, a); if (this.updateSpriteCounter !== ennen && r.vari !== undefined && valotPaalla) try { varjaa(r); } catch (x) { kirjaaVirhe('koukku', x); } return v; };   // poikkeus täältä pysäyttäisi clientin piirtosilmukan
-  vis.update = r.koukku;
+  const koukku = r.koukku = function (...a) { const ennen = this.updateSpriteCounter; const v = alkup.apply(this, a); if ((this.updateSpriteCounter !== ennen || r.odottaa) && r.vari !== undefined && valotPaalla) try { r.odottaa = false; varjaa(r); } catch (x) { kirjaaVirhe('koukku', x); } return v; };   // poikkeus täältä pysäyttäisi clientin piirtosilmukan
+  vis.update = koukku;
+  // Client jättää paikallaan olevan kalusteen väliin, kun isAtRest sanoo, ettei update muuttaisi mitään. Se vertaa update-funktiota omaansa,
+  // joten koukku teki joka palikasta liikkuvan. Koukku ei itse muuta mitään, ellei alkuperäinen muuta: kysytään siltä, mitä sen alla on.
+  const lepo = vis.isAtRest;
+  if (r.t && typeof lepo === 'function' && !Object.prototype.hasOwnProperty.call(vis, 'isAtRest')) vis.isAtRest = r.lepo = function (...a) {
+    if (this.update !== koukku) return lepo.apply(this, a);
+    this.update = alkup;
+    try { return lepo.apply(this, a); } finally { this.update = koukku; }
+  };
 };
 const irrotaKaari = r => {
   if (r.vis && r.vis.update === r.koukku && r.koukku) { if (r.oliOma) r.vis.update = r.alkup; else delete r.vis.update; }
-  r.koukku = r.alkup = null; r.vis = undefined;
+  if (r.vis && r.lepo && r.vis.isAtRest === r.lepo) delete r.vis.isAtRest;
+  r.koukku = r.alkup = r.lepo = null; r.odottaa = false; r.vis = undefined;
+};
+// Hahmon valo muuttuu joka askeleella. Spriten muutos piirtokierroksen ulkopuolella saa clientin kopioimaan koko huoneen piirtolistan, joten pelkkä
+// valon muutos odottaa hahmon omaa updatea (enintään yksi animaatioruutu). Jos väri on jonkun muun asettama (osuman välähdys, uusi sprite), sävy heti.
+const savytaHahmo = (r, vari) => {
+  const sama = r.vari === vari; r.vari = vari;
+  const omat = r.vis && r.vis.update === r.koukku && (r.vis.sprites || []).every(q => { const m = q && spriteMuisti.get(q); return !q || q.blendMode === 'add' || (m && q.color === m.oma); });
+  if (!omat) { r.odottaa = false; varjaa(r); } else if (!sama) r.odottaa = true;
 };
 const palautaVarit = r => { const sp = r.vis && r.vis.sprites; if (!sp) return; for (const q of sp) { const m = q && spriteMuisti.get(q); if (m) { if (q.color === m.oma) q.color = m.kanta; spriteMuisti.delete(q); } } };
 
@@ -774,16 +790,17 @@ const paivitaValot = () => {
   if (kaikki) { const t0 = performance.now(); for (const r of tietueet.values()) savytaKaluste(r); tilasto.savytysMs = performance.now() - t0; }
   else for (const r of muuttuneet) savytaKaluste(r);
   // hahmot joka ruudussa (niitä on vähän): liike, välähdykset ja uudet spritet
-  const nahdyt = new Set();
+  const nahdyt = new Set(), ihmiset = new Set(e.getRoomObjects(huone, 100) || []);
   // Hahmot ja paikalliset oliot (id < 0: pelin mobit, nuolet, soihdut; myös kategoriassa 10) sävytetään elävän sijainnin mukaan.
   // Itse valaisevaa (maassa tai kädessä oleva soihtu, räjähdys) ei tummenneta: piirto merkitsee olion mallin arvolla mc1167_itsevalo.
-  for (const o of [...(e.getRoomObjects(huone, 100) || []), ...(e.getRoomObjects(huone, 10) || []).filter(q => q && q.id < 0 && !kattopalikka(q))]) {
+  for (const o of [...ihmiset, ...(e.getRoomObjects(huone, 10) || []).filter(q => q && q.id < 0 && !kattopalikka(q))]) {
     if (!o || !o.visualization) continue;
     nahdyt.add(o);
     let r = hahmot.get(o); if (!r) hahmot.set(o, r = { o });
     kaari(r);
     const L = o.getLocation(), v = pisteenValo(L.x, L.y, L.z);
-    r.vari = o.model && o.model.getValue && o.model.getValue('mc1167_itsevalo') ? 0xFFFFFF : valonVari(v.lohko, v.taivas, viimeK); varjaa(r);
+    const vari = o.model && o.model.getValue && o.model.getValue('mc1167_itsevalo') ? 0xFFFFFF : valonVari(v.lohko, v.taivas, viimeK);
+    if (ihmiset.has(o)) savytaHahmo(r, vari); else { r.vari = vari; varjaa(r); }   // vain hahmon update ajetaan varmasti joka animaatioruudussa
   }
   for (const [o, r] of hahmot) if (!nahdyt.has(o)) { irrotaKaari(r); hahmot.delete(o); }
 };
