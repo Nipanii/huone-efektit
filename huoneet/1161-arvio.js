@@ -37,7 +37,10 @@ const arvioidut = new Set();   // lavalla olevien nimet, joille ääni on juuri 
 let kylttiPaalla = true;
 let figure = '', sukupuoli = 'M', mallinIndeksi = null, suunta = 2, askelAika = 0;
 let osoite = 0, toimi = false, yhteysvirhe = false;   // toimi = virrasta on tullut viesti; sen jälkeen osoite ei enää vaihdu
-let kohde = null;                   // asu jonka kommenttia kirjoitetaan; lukittuu kun kenttään mennään, ettei asun vaihto siirrä tekstiä
+// kohde = asu, jonka kommenttikenttä on auki. Lukittuu heti äänestä (ja kun kenttään mennään), ettei asun vaihto vie kenttää alta.
+// Vapautuu, kun kommentti on lähetetty, seuraava asu on arvioitu (ei, jos kirjoittaminen on alkanut) tai kenttä on suljettu.
+let kohde = null, jonossa = null, kiinni = null;   // jonossa = kirjoittamisen aikana arvioitu asu · kiinni = asu, jonka kenttä suljettiin
+const luonnokset = new Map();       // asu -> kesken oleva teksti; kirjoitettua ei hävitetä
 const kommentoidut = new Map();     // omat lähetetyt kommentit tällä käynnillä (palvelin ei palauta niitä)
 let avattu = null, jarjestys = null;   // top-listan auki oleva rivi ja sen aikana lukittu järjestys
 let omaAuki = false, omat = null, omaMax = null, omaViesti = '', omaKysely = null;   // oma asu -osio; omaKysely = kesken oleva pyyntö
@@ -91,7 +94,8 @@ tyyli.textContent = `
 #arvio1161 .a-virhe p{margin:calc(6px*var(--a-koko)) 0;color:#ffcb78;overflow-wrap:anywhere}
 #arvio1161 .a-virhe div{display:flex;gap:calc(8px*var(--a-koko));flex-wrap:wrap}
 #arvio1161 .a-palaute{margin-top:calc(6px*var(--a-koko))}
-#arvio1161 .a-kenelle{font-size:calc(11px*var(--a-koko));color:#ffcb78}
+#arvio1161 .a-kenelle{display:flex;align-items:center;gap:calc(8px*var(--a-koko));font-size:calc(11px*var(--a-koko));color:#ffcb78}
+#arvio1161 .a-kenelle span{flex:1;min-width:0;overflow-wrap:anywhere}
 #arvio1161 .a-rivi2{display:flex;gap:calc(6px*var(--a-koko))}
 #arvio1161 input{flex:1;min-width:0;box-sizing:border-box;font:inherit;color:#e9e0cc;background:rgba(0,0,0,.28);border:1px solid #4d8a6c;border-radius:calc(4px*var(--a-koko));padding:calc(3px*var(--a-koko)) calc(6px*var(--a-koko));user-select:text}
 #arvio1161 .a-kiitos{margin-top:calc(4px*var(--a-koko));color:#a5f0c6}
@@ -171,7 +175,7 @@ juuri.innerHTML = `
 </div>
 <div data-o="pukuOsa" hidden><div class="a-puku"><span class="a-versiot" data-o="versiot" role="group" aria-label="Asun versio"><button type="button" class="a-nappi" data-versio="ihminen" aria-pressed="false">Ihminen</button><button type="button" class="a-nappi" data-versio="robo" aria-pressed="false">Robo</button></span><button type="button" class="a-nappi" data-o="kopioi">Kopioi asu</button><button type="button" class="a-nappi" data-o="palauta">Palauta oma asuni</button></div>
   <div class="a-puku-viesti" data-o="pukuViesti" role="status"></div></div>
-<div class="a-palaute" data-o="palaute" data-kuplafix-keyboard-block="true" hidden><div class="a-kenelle" data-o="kenelle" hidden></div>
+<div class="a-palaute" data-o="palaute" data-kuplafix-keyboard-block="true" hidden><div class="a-kenelle"><span data-o="kenelle"></span><button type="button" class="a-x" data-o="kenttaKiinni" title="Sulje kommenttikenttä" aria-label="Sulje kommenttikenttä">×</button></div>
   <div class="a-rivi2"><input type="text" data-o="teksti" maxlength="${TEKSTI_MAX}" placeholder="Kommentti asusta (vapaaehtoinen)" autocomplete="off" enterkeyhint="send"><button type="button" class="a-nappi" data-o="laheta">Lähetä</button></div></div>
 <div class="a-kiitos" data-o="kiitos" hidden>Kiitos!</div>
 <div class="a-ala" data-o="ala"><span data-o="edellinen"></span><button type="button" class="a-nappi" data-o="omaNappi">Oma asu</button><button type="button" class="a-nappi" data-o="listaNappi">Top-lista</button></div>
@@ -323,15 +327,19 @@ const piirra = () => {
   if (yhteysvirhe) { for (const k of ['kysely', 'ala', 'lista', 'huomio', 'palaute', 'kiitos', 'oma', 'pukuOsa', 'ohje']) osa[k].hidden = true; osa.nro.textContent = ''; return; }
   osa.ala.hidden = false;
   // Kommenttikenttä vasta arvioinnin jälkeen (paneeli pysyy pienenä); kesken oleva teksti pysyy vaikka asu vaihtuu.
-  const asu = kohde !== null ? kohde : (nyt && data.oma ? nyt.nimi : null);
+  const asu = kohde !== null ? kohde : (nyt && data.oma && nyt.nimi !== kiinni ? nyt.nimi : null);
   const tekija = n => (tulokset.find(t => t.nimi === n) || (nyt && nyt.nimi === n ? nyt : {})).tekija;
   osa.palaute.hidden = asu === null;
   if (asu !== null) {
-    const muu = !nyt || nyt.nimi !== asu;
-    osa.kenelle.hidden = !muu; osa.kenelle.textContent = muu ? 'Kommentti asulle: ' + naytaNimi(asu, tekija(asu)) : '';
+    osa.kenelle.textContent = 'Kommentti asulle: ' + naytaNimi(asu, tekija(asu));
     osa.teksti.setAttribute('aria-label', 'Kommentti asulle ' + naytaNimi(asu, tekija(asu)));
-    if (kohde === null) { const v = kommentoidut.get(asu) || ''; if (osa.teksti.value !== v) osa.teksti.value = v; }
-  } else osa.teksti.value = '';
+    const oli = osa.teksti.dataset.asu;
+    if (oli !== asu) {   // kenttä siirtyy toiselle asulle: kesken ollut teksti talteen
+      if (oli !== undefined) { if (osa.teksti.value === (kommentoidut.get(oli) || '')) luonnokset.delete(oli); else luonnokset.set(oli, osa.teksti.value); }
+      osa.teksti.dataset.asu = asu;
+      osa.teksti.value = luonnokset.get(asu) ?? kommentoidut.get(asu) ?? '';
+    }
+  }
   osa.kysely.hidden = !nyt;
   osa.nro.textContent = nyt ? (nyt.sija ? 'FINAALI · SIJA ' + nyt.sija : 'ASU ' + nyt.nro + ' / ' + nyt.yht) : 'NÄYTÖS PÄÄTTYI';
   if (nyt) {
@@ -595,21 +603,34 @@ const yhdista = () => {
 
 // Asun julkinen tunnus nimelle (lavalla oleva tai top-listan rivi); ilman sitä palvelin ratkaisee nimellä.
 const tunnus = nimi => (data && data.nyt && data.nyt.nimi === nimi ? data.nyt : tulokset.find(t => t.nimi === nimi) || {}).asu;
+const kirjoittaa = () => kohde !== null && osa.teksti.dataset.asu === kohde && osa.teksti.value !== (kommentoidut.get(kohde) || '');
 // nimi = lavalla oleva asu, tai top-listan riviltä mikä tahansa jo nähty asu
 const aanesta = async (arvo, nimi = data && data.nyt && data.nyt.nimi) => {
   if (!nimi) return;
   huomio('');
+  const ennen = kohde;
+  if (arvo) {   // kenttä tälle asulle heti, ettei seuraavaksi lavalle tuleva vie sitä
+    if (kiinni === nimi) kiinni = null;
+    if (kirjoittaa() && kohde !== nimi) jonossa = nimi;
+    else { if (kohde !== nimi) osa.kiitos.hidden = true; kohde = nimi; jonossa = null; }
+  } else if (kohde === nimi && !kirjoittaa()) kohde = null;
+  const peru = () => {   // ääni ei mennyt perille: kenttä takaisin, ellei siihen ole jo kirjoitettu
+    if (jonossa === nimi) jonossa = null;
+    if (arvo && kohde === nimi && !kirjoittaa()) kohde = ennen;
+    piirra();
+  };
   if (lavallaOlevat().some(x => x.nyt.nimi === nimi)) { if (arvo) arvioidut.add(nimi); else arvioidut.delete(nimi); }   // heti, ettei seuraava numero (esim. "10") jää paneelille ennen palvelimen vastausta
+  piirra();
   try {
     const r = await fetch(OSOITTEET[osoite] + '/aani', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, arvo, nimi, asu: tunnus(nimi) }) });
-    if (r.status === 409) { arvioidut.delete(nimi); return; }   // asu ehti vaihtua, virta tuo uuden
+    if (r.status === 409) { arvioidut.delete(nimi); return peru(); }   // asu ehti vaihtua, virta tuo uuden
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
     if (!paalla) return;
     if (arvo && kylttiPaalla) { try { e._roomSessionManager.getSession(HUONE).sendSignMessage(arvo); } catch (x) {} }
     if (raaka.nyt && d.nyt && raaka.nyt.nimi === d.nyt.nimi) { raaka = d; paivitaData(); piirra(); }
     if (!data.nyt || listaAuki) haeTulokset();
-  } catch (x) { arvioidut.delete(nimi); if (paalla) huomio('Ääni ei mennyt perille, yritä uudestaan.'); }
+  } catch (x) { arvioidut.delete(nimi); if (paalla) { huomio('Ääni ei mennyt perille, yritä uudestaan.'); peru(); } }
 };
 
 const lahetaPalaute = async () => {
@@ -621,13 +642,15 @@ const lahetaPalaute = async () => {
     const r = await fetch(OSOITTEET[osoite] + '/palaute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, nimi, asu: tunnus(nimi), teksti }) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     if (!paalla) return;
-    kommentoidut.set(nimi, teksti);
+    kommentoidut.set(nimi, teksti); luonnokset.delete(nimi);
     if (kohde === nimi && osa.teksti.value.trim() !== teksti) return;   // kirjoitus jatkui lähetyksen aikana
-    kohde = null; osa.teksti.blur(); osa.kiitos.hidden = false; piirra();
+    if (osa.teksti.dataset.asu === nimi) osa.teksti.value = teksti;
+    if (kohde === nimi || kohde === null) { kohde = jonossa; jonossa = null; }
+    osa.teksti.blur(); osa.kiitos.hidden = false; piirra();
   } catch (x) { if (paalla) huomio('Kommentti ei mennyt perille, yritä uudestaan.'); }
 };
 osa.teksti.addEventListener('focus', () => { if (kohde === null && data && data.nyt) kohde = data.nyt.nimi; osa.kiitos.hidden = true; });
-osa.teksti.addEventListener('blur', () => { if (paalla && kohde !== null && osa.teksti.value === (kommentoidut.get(kohde) || '')) { kohde = null; piirra(); } });
+const suljeKentta = () => { kiinni = osa.teksti.dataset.asu ?? null; kohde = jonossa = null; osa.teksti.blur(); piirra(); };
 // Näppäily kentässä ei kuplaudu hotellin kuuntelijoille; window-capture-kuuntelijat (mm. pelitila) ohittavat kentän keyboard-block-merkinnästä.
 for (const laji of ['keydown', 'keypress', 'keyup']) osa.teksti.addEventListener(laji, ev => {
   ev.stopPropagation();
@@ -649,6 +672,7 @@ juuri.addEventListener('click', ev => {
   else if (b === osa.x) sulje();
   else if (b === osa.auki) avaa();
   else if (b === osa.laheta) lahetaPalaute();
+  else if (b === osa.kenttaKiinni) suljeKentta();
   else if (b === osa.salli) window.open(OSOITTEET[0] + '/', '_blank', 'noopener');
   else if (b === osa.uudestaan) alustaYhteys();
   else if (b === osa.listaNappi) { listaAuki = omaAuki || ohjeAuki ? true : !listaAuki; omaKiinni(); ohjeAuki = false; avattu = jarjestys = null; piirra(); if (listaAuki) haeTulokset(); }
