@@ -75,7 +75,10 @@ if (typeof alkupVari === 'function') {
 const palautaVari = () => { neutraloi = false; if (Number(e.activeRoomId) === huone) asetaVari(himmennin); };
 
 // ---- Kerros huoneen kanvaksen päälle (kuten 684: oma säiliö bodyssa, z-index 1, pelin UI jää näkyviin).
-const kanvas = () => { for (const c of document.querySelectorAll('.roomView-background > canvas')) if (typeof c.onmousedown === 'function') return c; return null; };
+// Löydetty kangas muistetaan niin kauan kuin se on sivulla, ettei dokumentista haeta joka ruudulla.
+let kangasMuisti = null;
+const kanvas = () => { if (kangasMuisti && kangasMuisti.isConnected) return kangasMuisti;
+  for (const c of document.querySelectorAll('.roomView-background > canvas')) if (typeof c.onmousedown === 'function') return kangasMuisti = c; return null; };
 const verho = document.createElement('canvas');
 verho.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none';
 const kerros = document.createElement('div');

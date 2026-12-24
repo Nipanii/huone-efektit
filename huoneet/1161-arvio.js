@@ -692,10 +692,15 @@ window.addEventListener('keydown', nappain, true);
 // Nuoli valitun hahmon yllä, kun lavalla on kaksi. Korkeus kuten pelin omassa nimikuplassa (ContextMenuView.tsx): korkein nähty yläreuna,
 // joka laskee 3 px ruudussa, ettei nuoli hypi animaation mukana.
 let nuolenAsu = null, nuolenKorkeus = 0;
+// Elävät kokoelmat: selain pitää ne ajan tasalla, joten dokumentista ei haeta mitään joka ruudulla.
+const luokka = c => document.getElementsByClassName(c);
+const HUONENAKYMA = luokka('roomView-background'), RAIL = luokka('hud-rail'), ESTELUOKAT = ['nitro-toolbar', 'nitro-chat-input-container', 'hud-room-card', 'hud-room-card__hide', 'hud-room-card__reveal', 'hud-purse'].map(luokka);
+const huonekangas = () => { for (const n of HUONENAKYMA) for (const c of n.children) if (c.tagName === 'CANVAS') return c; return null; };
+const rektit = elementit => [...new Set(elementit)].map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
 const sijoitaNuoli = () => {
   let paikka = '';
   if (!suljettu && juuri.style.display !== 'none' && data && data.nyt && !oikeaNaytos() && lavallaOlevat().length > 1) {
-    const f = feikki(data.nyt.asu), cv = f && f.id !== null && document.querySelector('.roomView-background > canvas');
+    const f = feikki(data.nyt.asu), cv = f && f.id !== null && huonekangas();
     try {
       const p = cv && e.getRoomObjectScreenLocation(HUONE, f.id, 100, 1), b = p && e.getRoomObjectBoundingRectangle(HUONE, f.id, 100, 1);
       if (b) {
@@ -720,15 +725,15 @@ const sijoita = () => {
   if (!suljettu && data && data.nyt) { const oli = figure; paivitaHahmo(); pyorita(); if (figure !== oli) piirraPuku(); }   // asu voi vaihtua vasta virran viestin jälkeen
   if (!suljettu && !osa.lista.hidden) piirraRiviKuva();
   const W = window.innerWidth, H = window.innerHeight;
-  const laatikko = s => [...document.querySelectorAll(s)].map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+  const rail = [...RAIL], chat = document.getElementById('toolbar-chat-input-container');
   let vasen = VALI, ala = VALI;
-  for (const r of laatikko('.hud-rail.is-rail')) vasen = Math.max(vasen, r.right + VALI);
+  for (const r of rektit(rail.filter(el => el.classList.contains('is-rail')))) vasen = Math.max(vasen, r.right + VALI);
   const leveys = Math.min(LEVEYS * KOKO, W - vasen - VALI);
   // Esteet (client main-live: hud/HudViews.tsx, hud/Hud.scss): alapalkki, chat-kenttä ja huoneen tietokortti palkin yläpuolella.
   // Pienennettynä kortti on display:none ja tilalla reunakieleke (__reveal); auki sen oikealla puolella on kieleke (__hide).
   // Puhelimella kortti ja kukkaro ovat ylhäällä, jolloin ne rajaavat vain paneelin korkeutta.
   let ylä = 0;
-  for (const r of laatikko('.hud-rail:not(.is-rail), .nitro-toolbar, #toolbar-chat-input-container, .nitro-chat-input-container, .hud-room-card, .hud-room-card__hide, .hud-room-card__reveal, .hud-purse')) {
+  for (const r of rektit([...rail.filter(el => !el.classList.contains('is-rail')), ...(chat ? [chat] : []), ...ESTELUOKAT.flatMap(k => [...k])])) {
     if (r.left >= vasen + leveys || r.right <= vasen) continue;
     if ((r.top + r.bottom) / 2 > H / 2) ala = Math.max(ala, H - r.top + VALI); else ylä = Math.max(ylä, r.bottom);
   }

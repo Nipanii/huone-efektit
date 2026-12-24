@@ -77,15 +77,20 @@ nappi.addEventListener('click', () => {
   soi = !soi;
   merkitse();
   if (soi) luoSoitin(); else { soitin.remove(); soitin = soittimenPaikka = null; }   // iframen poisto lopettaa äänen heti
-  aseta();
+  viime = ''; aseta();
 });
 // Klikkaus ei mene huoneeseen eikä vie fokusta chat-kentästä.
 for (const laji of ['pointerdown', 'mousedown', 'click', 'touchstart', 'wheel']) juuri.addEventListener(laji, ev => ev.stopPropagation(), { passive: true });
 juuri.addEventListener('mousedown', ev => { if (ev.target.closest('button')) ev.preventDefault(); });
 
 // ---- Paikka. Esteet kuten 1161-arvio.js:n sijoita(): alapalkki, chat-kenttä, huonekortti, kukkaro, pystypalkki.
-const ESTEET = '.hud-rail, .hud-rail__reveal, .nitro-toolbar, #toolbar-chat-input-container, .nitro-chat-input-container, .hud-room-card, .hud-room-card__hide, .hud-room-card__reveal, .hud-purse';
-const laatikot = s => [...document.querySelectorAll(s)].map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+// Esteiden elementit elävinä kokoelmina: selain pitää ne ajan tasalla, joten dokumentista ei haeta mitään joka ruudulla.
+const luokka = c => document.getElementsByClassName(c);
+const RAIL = luokka('hud-rail'), PALKKI = luokka('nitro-toolbar'), CHATTI = luokka('nitro-chat-input-container'), KORTTI = luokka('hud-room-card'),
+  MUUT = ['hud-rail__reveal', 'hud-room-card__hide', 'hud-room-card__reveal', 'hud-purse'].map(luokka);
+const chat = () => { const el = document.getElementById('toolbar-chat-input-container'); return el ? [el] : []; };
+const rektit = elementit => [...new Set(elementit)].map(el => el.getBoundingClientRect()).filter(r => r.width > 0 && r.height > 0);
+const OSIOT = ['lista', 'oma', 'ohje']; let arvioMuisti = null, osiot = [], viime = '';
 const neliö = (x, y, w, h) => ({ left: x, top: y, right: x + w, bottom: y + h });
 const paallekkain = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
 
@@ -115,21 +120,28 @@ const aseta = () => {
   if (!paalla) return;
   const W = window.innerWidth, H = window.innerHeight;
   if (W + 'x' + H !== ruutu) { ruutu = W + 'x' + H; korkein = ankkuri = 0; soittimenPaikka = null; }
-  const esteet = laatikot(ESTEET);
+  const esteet = rektit([...RAIL, ...PALKKI, ...chat(), ...CHATTI, ...KORTTI, ...MUUT.flatMap(k => [...k])]);
   const arvio = document.getElementById('arvio1161');
-  const a = arvio && laatikot('#arvio1161')[0];
+  const a = arvio && rektit([arvio])[0];
+  if (arvio !== arvioMuisti) { arvioMuisti = arvio; osiot = arvio ? OSIOT.map(n => arvio.querySelector('[data-o="' + n + '"]')).filter(Boolean) : []; }
+  const auki = osiot.some(o => !o.hidden), pieni = !!a && arvio.classList.contains('a-pieni');
+  // Paikat lasketaan uudelleen vain, kun ruutu, esteet, arvioikkuna tai soitin muuttuvat.
+  const nyt = [W, H, auki, pieni, soitin ? soitin.offsetHeight : -1].concat(...esteet.concat(a ? [a] : []).map(r => [r.left, r.top, r.right, r.bottom])).join();
+  if (nyt === viime) return;
+  viime = nyt;
 
   // Sama vasen reuna ja alareuna kuin arvioikkunalla (myös silloin kun sitä ei ole).
   let vasen = VALI, ala = VALI;
-  for (const r of laatikot('.hud-rail.is-rail')) vasen = Math.max(vasen, r.right + VALI);
-  for (const r of laatikot('.hud-rail:not(.is-rail), .nitro-toolbar, #toolbar-chat-input-container, .nitro-chat-input-container, .hud-room-card'))
+  const rail = [...RAIL];
+  for (const r of rektit(rail.filter(el => el.classList.contains('is-rail')))) vasen = Math.max(vasen, r.right + VALI);
+  for (const r of rektit([...rail.filter(el => !el.classList.contains('is-rail')), ...PALKKI, ...chat(), ...CHATTI, ...KORTTI]))
     if (r.left < vasen + 288 && r.right > vasen && (r.top + r.bottom) / 2 > H / 2) ala = Math.max(ala, H - r.top + VALI);   // 288 = arvioikkunan leveys (1161-arvio.js LEVEYS 360 * KOKO 0.8)
 
   if (a) {
     vasen = a.left;
-    const korkeus = H - a.top + VALI, osio = ['lista', 'oma', 'ohje'].some(n => { const o = arvio.querySelector('[data-o="' + n + '"]'); return o && !o.hidden; });
-    if (arvio.classList.contains('a-pieni')) { korkein = 0; ankkuri = korkeus; }
-    else if (osio) ankkuri = Math.max(korkein, korkeus);   // avattu top-lista, oma asu tai ohje nostaa nappia vain avaamisen ajan
+    const korkeus = H - a.top + VALI;
+    if (pieni) { korkein = 0; ankkuri = korkeus; }
+    else if (auki) ankkuri = Math.max(korkein, korkeus);   // avattu top-lista, oma asu tai ohje nostaa nappia vain avaamisen ajan
     else ankkuri = korkein = Math.max(korkein, korkeus);   // kommenttikenttä tulee ja menee joka asulla: nappi pysyy ylimmässä kohdassa
   }
   const pohja = ankkuri || ala;   // ohitettu asu piilottaa ikkunan hetkeksi: nappi pysyy paikallaan
