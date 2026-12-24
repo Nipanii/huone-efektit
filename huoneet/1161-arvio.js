@@ -1,7 +1,8 @@
 // Huone 1161 (Robon Catwalk): arviopaneeli, yleisö antaa lavalla olevalle asulle 1-5 (Res 22.12. 11:14 "saisko gui missä
 // klikkaa 1234 tai 5" · "deadlock feedback survey tyylillä" · "tai painaa ite 1-5" · "näppiksestä"; kp "hyvä idea").
-// Näppäimet 1-5 = arvosana. Ne äänestävät vain, kun paneeli näkyy, mikään tekstikenttä (myöskään tyhjä chattikenttä) ei ole fokuksessa
-// ja lavalla olevaa asua ei ole vielä arvioitu; muuten numero kirjoittuu chattiin. Vaihto jälkikäteen numeronapista.
+// Näppäimet 1-5 = arvosana. Ne äänestävät vain, kun paneeli näkyy, lavalla olevaa asua ei ole vielä arvioitu eikä mikään tekstikenttä ole
+// fokuksessa. Poikkeus: hotellin chattikenttä on lähes aina fokuksessa (Res 22.12. 12:15 "miksei toi arviointi nappaa 012345 inputteja"),
+// joten TYHJÄSTÄ chattikentästä numero äänestää. Muuten numero kirjoittuu chattiin. Vaihto jälkikäteen numeronapista.
 // Hyväksytty ääni nostaa pelaajan hahmolle arvosanakyltin, ellei valintaruutu ole pois.
 // "Oma asu": pelaaja lähettää nykyisen asunsa lavalle ja voi poistaa omansa (kp 22.12. 14:59). Paneeli lähettää oman figuren, sukupuolen ja
 // nimen, joten erillistä näytöskonetta ei tarvita; jos sellainen on yhteydessä, palvelin välittää pyynnön sille.
@@ -21,6 +22,7 @@ const OSOITTEET = ['https://49-12-45-218.sslip.io/arvio/1161', 'https://static.2
 const TEKSTI_MAX = 100;            // kommentin pituus = hotellin chattikentän raja: DarkUI/public/ui-config.json:339 "chat.input.maxlength"
 const MALLI = 'Klankku';          // näytöksen mannekiini, jonka hahmo näytetään paneelissa
 const ASKEL_MS = 1000;            // ulkoasu: hahmo pyörii hitaasti, yksi kahdeksasta suunnasta kerrallaan (Res 22.12. 12:27)
+const CHAT = 'darkui-chat-input';   // hotellin chattikentän id (client DarkUI ChatInputView.tsx:928, sama työpöydällä ja puhelimella)
 const UUSINTA_MS = 3000;          // Chromen EventSourcen oma oletusväli; tarvitaan vain kun selain luovuttaa (ei-200-vastaus, esim. palvelin alhaalla)
 const VALI = 8;                   // ulkoasu: paneelin rako reunoihin ja alapalkkiin, px
 const KOKO = 0.8;                 // ulkoasu: paneelin koko, yksi luku muuttaa leveyden, fontit ja välit (Res 22.12. 12:06 "sais olla vähän pienempi")
@@ -185,7 +187,7 @@ juuri.innerHTML = `
 <div data-o="oma" hidden><div class="a-otsikko" data-o="omaOtsikko"></div><ul class="a-omat" data-o="omaRivit"></ul>
   <button type="button" class="a-nappi a-laheta-oma" data-o="omaLisaa">Lähetä nykyinen asuni lavalle</button><div class="a-oma-viesti" data-o="omaViestiRivi" role="status"></div></div>
 <div data-o="ohje" hidden><div class="a-otsikko">Ohje</div><ul class="a-ohjeet">
-  <li class="a-näppäinohje"><kbd>1</kbd>–<kbd>5</kbd> arvosana: 1 kamala, 5 upea. Toimii, kun chattikenttä ei ole valittuna ja asua ei ole vielä arvioitu.</li>
+  <li class="a-näppäinohje"><kbd>1</kbd>–<kbd>5</kbd> arvosana: 1 kamala, 5 upea. Toimii, kun chattikenttä on tyhjä ja asua ei ole vielä arvioitu.</li>
   <li>Kun <b>Näytä arvosana kyltillä</b> on päällä, hahmosi nostaa antamasi numeron.</li>
   <li>Kun lavalla on kaksi mallia, keltainen nuoli näyttää, kumpaa arvioit. Voit vaihtaa painamalla mallia.</li>
   <li>Ääntä voi vaihtaa myös jälkikäteen: paina asua <b>Top-listalla</b>.</li>
@@ -707,7 +709,8 @@ const nappain = ev => {
   if (ev.repeat && ev.key === syoty) return syo();   // pohjaan jäänyt näppäin ei valu chattiin
   syoty = null;
   if (suljettu || juuri.style.display === 'none' || !(data && data.nyt) || data.oma || arvioidut.has(data.nyt.nimi)) return;
-  for (const el of [document.activeElement, ev.target]) if (el && el.closest && (el.isContentEditable || el.closest(KENTTA))) return;
+  const tyhjaChat = el => el.id === CHAT && el.value === '';
+  for (const el of [document.activeElement, ev.target]) if (el && el.closest && (el.isContentEditable || el.closest(KENTTA)) && !tyhjaChat(el)) return;
   syo();
   if (ev.repeat) return;
   syoty = ev.key;
