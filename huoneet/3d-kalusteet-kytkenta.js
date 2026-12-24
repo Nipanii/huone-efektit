@@ -216,7 +216,7 @@ function kytke({ K, koodi, muodot, hae }) {
     // Neliöt yhdelle asennolle kalusteen alkuruudun kulmasta; valmiina näkymän nelio-kutsua varten.
     const neliot = (l, g, r) => {
       let q = l.neliot.get(g);
-      if (!q) { q = K.neliot(l.kpl, g); if (palikka(l, r)) q = l.kpl.laatikot.length > 1 ? Object.assign({ palikka: true }, q) : reunoihin(q, ...(g % 4 ? [l.kpl.mitat.y, l.kpl.mitat.x] : [l.kpl.mitat.x, l.kpl.mitat.y])); l.neliot.set(g, q); }
+      if (!q) { q = K.neliot(l.kpl, g); if (palikka(l, r)) q = l.kpl.laatikot.length > 1 ? Object.assign({ palikka: true }, q, { neliot: takaaValoon(l.kpl, q.neliot) }) : reunoihin(q, ...(g % 4 ? [l.kpl.mitat.y, l.kpl.mitat.x] : [l.kpl.mitat.x, l.kpl.mitat.y])); l.neliot.set(g, q); }
       return q;
     };
 
@@ -228,6 +228,21 @@ function kytke({ K, koodi, muodot, hae }) {
     // Palikka = kappale, jonka jokin osa nousee lattiasta ja täyttää koko jalanjäljen (laatikko tai porras). Kuvasta sovitettu reuna voi jäädä yhden sovitusaskeleen
     //   (K.ASKEL = 2 hotellin pikseliä) vajaaksi, ja silloin vierekkäisten väliin jää rako: pelkän laatikon reuna viedään jalanjäljen reunaan. Vain piirto muuttuu, ei muoto eikä vastaavuus.
     const palikka = (l, r) => l.palikka !== undefined ? l.palikka : (l.palikka = onPalikka(l.kpl, r.nimi));
+    // Portaan takasivut. Hotellin valo pysyy huoneessa: sama sivu on toisessa suunnassa edessä varjossa ja toisessa takana, joten sen oma kuva olisi takana
+    //   tummempi kuin viereisen kiven takasivu, joka on valoisan etusivun kuva. Siksi takasivu (huoneen -x ja -y) saa tässäkin valoisan etusivun kuvan:
+    //   pala, johon sivun leveys ja korkeus mahtuvat, muuten suurin pala venytettynä.
+    const takaaValoon = (kpl, neliot) => {
+      const { data, w: W } = kpl.arkki; if (!data) return neliot;
+      const ala = n => [Math.min(n.uv[0], n.uv[2]), Math.min(n.uv[1], n.uv[3]), Math.abs(n.uv[2] - n.uv[0]), Math.abs(n.uv[3] - n.uv[1])], edessa = [0, 2].map(a => neliot.filter(n => n.n[a] > 0.5));
+      const valo = lista => { let s = 0, maara = 0; for (const n of lista) { const [x, y, w, h] = ala(n); for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { const m = (j * W + i) * 4; if (data[m + 3] >= 128) { s += data[m] + data[m + 1] + data[m + 2]; maara++; } } } return maara ? s / maara : 0; };
+      const lahteet = valo(edessa[0]) > valo(edessa[1]) ? edessa[0] : edessa[1]; if (!lahteet.length) return neliot;
+      return neliot.map(n => {
+        if (n.n[0] > -0.5 && n.n[2] > -0.5) return n;
+        const [, , w, h] = ala(n), koko = q => { const [, , a, b] = ala(q); return a * b; }, mahtuu = lahteet.filter(q => { const [, , a, b] = ala(q); return a >= w && b >= h; }), q = (mahtuu.length ? mahtuu : lahteet).reduce((a, b) => (koko(b) > koko(a) ? b : a));
+        const [x, y, a, b] = ala(q), u0 = x, u1 = x + (mahtuu.length ? w : a), v0 = y, v1 = y + (mahtuu.length ? h : b), k = n.uv;
+        return Object.assign({}, n, { uv: [k[0] <= k[2] ? u0 : u1, k[1] <= k[3] ? v0 : v1, k[0] <= k[2] ? u1 : u0, k[1] <= k[3] ? v1 : v0] });
+      });
+    };
     const reunoihin = (q, sx, sy) => {
       const vie = (v, L) => (v <= K.ASKEL ? 0 : v >= L - K.ASKEL ? L : v), x = [q.a[0], q.b[0]], y = [q.a[2], q.b[2]];
       return { palikka: true, a: [vie(x[0], sx), q.a[1], vie(y[0], sy)], b: [vie(x[1], sx), q.b[1], vie(y[1], sy)], neliot: q.neliot.map(n => Object.assign({}, n, { kulmat: n.kulmat.map(p => [vie(p[0], sx), p[1], vie(p[2], sy)]) })) };

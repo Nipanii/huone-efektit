@@ -65,4 +65,20 @@ function palikat(n, valitse, korkeus) {
   }
   return ulos;
 }
-module.exports = { palikat };
+
+// Piirrettyjen sivujen keskikirkkaus (0-255) huoneen suunnissa: { "laji suunta": { x0, x1, y0, y1 } }. x1 ja y1 ovat hotellin kuvassa näkyvät sivut, x0 ja y0 takasivut.
+function sivut(n, valitse) {
+  const v = n.nakyma.vertailu(), g = v.malliVerkko.geometry.attributes, P = g.position.array, U = g.uv.array, K = v.malliVerkko.material.uniforms.map.value.image, summat = {};
+  for (const r of v.kalusteet.values()) {
+    if (!valitse(r) || !r.kappale || !r.osa) continue; const s = summat[r.nimi + ' ' + Math.round(r.d / 45)] || (summat[r.nimi + ' ' + Math.round(r.d / 45)] = {});
+    for (let i = r.osa[0]; i < r.osa[1]; i += 4) {
+      const kohta = m => [0, 1, 2, 3].map(k => P[(i + k) * 3 + m]), tasan = q => q.every(a => Math.abs(a - q[0]) < 1e-5), X = kohta(0), Y = kohta(2), x = tasan(X), y = tasan(Y); if (x === y) continue;   // yläpinta
+      const nimi = x ? (X[0] < r.x + r.sx / 2 - 1e-5 ? 'x0' : 'x1') : (Y[0] < r.y + r.sy / 2 - 1e-5 ? 'y0' : 'y1'), o = s[nimi] || (s[nimi] = [0, 0]);
+      const u = [0, 1, 2, 3].map(k => U[(i + k) * 2] * K.width), w = [0, 1, 2, 3].map(k => U[(i + k) * 2 + 1] * K.height);
+      for (let b = Math.round(Math.min(...w)); b < Math.round(Math.max(...w)); b++) for (let a = Math.round(Math.min(...u)); a < Math.round(Math.max(...u)); a++) { const d = (b * K.width + a) * 4; if (K.data[d + 3] < 128) continue; o[0] += 0.299 * K.data[d] + 0.587 * K.data[d + 1] + 0.114 * K.data[d + 2]; o[1]++; }
+    }
+  }
+  for (const s of Object.values(summat)) for (const k in s) s[k] = s[k][0] / s[k][1];
+  return summat;
+}
+module.exports = { palikat, sivut };

@@ -3,7 +3,7 @@
 // Kuvat piirretään tässä laatikoista hotellin kuvakulmasta, ja niissä on samat ansat kuin kalusteissa: kuva pari pikseliä jalanjälkeä kapeampi,
 //   kuvan korkeus suurempi kuin pinoamiskorkeus, porras, ja jalanjälki yli yhden ruudun.
 'use strict';
-const fs = require('fs'), path = require('path'), { avaa } = require('./nakyma-nodessa.js'), { palikat } = require('./3d-mittari.js');
+const fs = require('fs'), path = require('path'), { avaa } = require('./nakyma-nodessa.js'), { palikat, sivut } = require('./3d-mittari.js');
 const PUU = path.resolve(process.argv[2] || path.join(__dirname, '..')), KYNNYS = JSON.parse(fs.readFileSync(path.join(PUU, 'huoneet/3d-kalusteet-muodot.json'), 'utf8')).kynnys;
 
 // osat = [[x0, y0, z0, x1, y1, z1]] kalusteen alkuruudun kulmasta ruutuina, kun kaluste on suunnassa 2. Suunta 4 on sen peilikuva, kuten hotellin kivissä.
@@ -29,7 +29,7 @@ const V = 1 / 16;   // sovitusaskel eli 2 kuvapistettä: hotellin kiven kuva (61
 const LAJIT = {
   laatta: laji([[0, 0, 0, 1, 1, 0.4375]], [120, 120, 125]),            // kuva 0,4375 korkea, seuraava pinotaan 0,3:een
   kivi: laji([[0, 0, 0, 1, 1 - V, 2]], [170, 175, 165]),               // jää yhdeltä sivulta vajaaksi
-  porras: laji([[0, 0, 0, 1, 1, 1.5], [0, 0, 1.5, 1, 0.5, 2]], [175, 170, 160]),
+  porras: laji([[0, 0, 0, 1, 1, 1.5], [0, 0, 1.5, 1, 0.5, 2]], [170, 175, 165]),
   kaappi: laji([[0, 0, 0, 1, 1 - V, 2]], [90, 60, 50]),                // sama muoto kuin kivellä, mutta ei rakennuspalikoiden luettelossa
   pitka: laji([[0, 0, 0, 2, 1 - V, 1]], [150, 130, 110], 1, 2),   // mitat ilmoitetaan suunnasta 0: suunnassa 2 jalanjälki on 2 x 1
 };
@@ -53,6 +53,10 @@ const huone = (() => {
     kohta('jokaisen lajin vastaavuus yli kynnyksen', lajit.filter(([, q]) => !(q.sama >= KYNNYS)).map(([k]) => k));
     kohta('jokainen piirretty kappaleena', m.kuvina); kohta('vierekkäiset kohtaavat ilman rakoa', m.raot); kohta('mikään ei työnny ylemmän läpi', m.lapi); kohta('pinotut kohtaavat ilman väliä', m.valit);
     kohta('ylhäältä ja sivuilta umpinainen', m.reiat); kohta('torni ei siirry kameraa kohti', m.siirretty);
+    // Portaan jokainen sivu on samassa valossa kuin viereisen kiven sama sivu: lähempänä sitä kuin kiven toista sävyä (valoisa ja varjo)
+    const kirkkaus = sivut(n, r => /^koe_(kivi|porras)$/.test(r.nimi)), vaarat = [];
+    for (const d of [2, 4]) { const k = kirkkaus['koe_kivi ' + d], p = kirkkaus['koe_porras ' + d], valo = Math.max(k.x1, k.y1), varjo = Math.min(k.x1, k.y1); for (const s of ['x0', 'x1', 'y0', 'y1']) { const toinen = Math.abs(k[s] - valo) < Math.abs(k[s] - varjo) ? varjo : valo; if (!(Math.abs(p[s] - k[s]) < Math.abs(p[s] - toinen))) vaarat.push('suunta ' + d + ' ' + s + ': porras ' + p[s].toFixed(0) + ', kivi ' + k[s].toFixed(0)); } }
+    kohta('portaan sivut yhtä valoisat kuin kiven samat sivut', vaarat);
     const kaapit = palikat(n, r => r.nimi === 'koe_kaappi', () => 2);   // piirtyy kuten sovitettiin: reuna jää 1/16 ruutua vajaaksi. Raot: 37-38, 38-39 ja 38-40 (40 alkaa 1,9:stä ja 38 yltää 2:een)
     kohta('kaappi, joka ei ole rakennuspalikka, piirtyy kuten sovitettiin', kaapit.esineita === 4 && !kaapit.kuvina.length && kaapit.raot.length === 3 && kaapit.lapi.length === 1 ? [] : [JSON.stringify(kaapit)]);
     kohta('näkymässä ei virheitä', n.nakyma.tila().virheet.map(t => t.split('\n')[0]));
