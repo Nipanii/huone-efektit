@@ -170,7 +170,13 @@ testi('jokainen lamppu leikkaa valon pimeyteen ja saa hehkun', () => {
   assert.ok(d >= 0, 'valokartta vähennetään pimeydestä');
   const hehkut = v.slice(d + 1).filter(o => o.k === 'fillRect' && o.tila === 'destination-out');
   assert.strictEqual(hehkut.length, 2);
-  assert.deepStrictEqual(v.slice(d + 1).filter(o => o.k === 'translate').map(o => o.a), [w.kalusteet[0], w.kalusteet[1]].map(k => [(k.loc.x * 30 + 20) / 3, (k.loc.y * 20 + 40) / 3]));
+  const siirrot = v.slice(d + 1).filter(o => o.k === 'translate').map(o => o.a);
+  // kaksi reikää pimeyteen, sitten kaksi vaaleaa hehkua samojen lamppujen kohdalle
+  assert.strictEqual(siirrot.length, 4);
+  assert.deepStrictEqual(siirrot.slice(2).map(q => q[0]), siirrot.slice(0, 2).map(q => q[0]));
+  const kajot = v.slice(d + 1).filter(o => o.k === 'fillRect' && o.tila === 'source-over' && o.tyyli && o.tyyli.pysakit && o.tyyli.pysakit[0][1].startsWith('rgba(255,246,222'));
+  assert.strictEqual(kajot.length, 2, 'lampuissa näkyy oma hehku');
+  assert.deepStrictEqual(siirrot.slice(0, 2), [w.kalusteet[0], w.kalusteet[1]].map(k => [(k.loc.x * 30 + 20) / 3, (k.loc.y * 20 + 40) / 3]));
 });
 testi('keila osoittaa lampun katsesuuntaan (4 suuntaa)', () => {
   for (const [dir, ex, ey] of [[0, 0, -1], [90, 1, 0], [180, 0, 1], [270, -1, 0]]) {
