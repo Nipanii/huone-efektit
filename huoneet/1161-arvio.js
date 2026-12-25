@@ -216,6 +216,7 @@ juuri.innerHTML = `
   <li>Kun <b>Näytä arvosana kyltillä</b> on päällä, hahmosi nostaa numeron, kun arvioit lavalla olevaa asua.</li>
   <li>Kun lavalla on kaksi mallia, keltainen nuoli näyttää, kumpaa arvioit. Voit vaihtaa painamalla mallia.</li>
   <li><b>Top-listalla</b> voit avata minkä tahansa asun, antaa tai vaihtaa arvosanan ja kirjoittaa kommentin. <b>Poista ääni</b> ottaa oman arvosanasi pois.</li>
+  <li>Oman numerosi painaminen uudestaan poistaa äänesi.</li>
   <li>Jos asu muuttuu, voit arvioida sen uudelleen.</li>
   <li>Lavalla olevaa asua voi kommentoida arvosanan antamisen jälkeen.</li>
   <li><b>×</b> pienentää ikkunan, pienestä napista sen saa takaisin.</li>
@@ -764,7 +765,7 @@ const avaa = () => { suljettu = false; if (yhteysvirhe) alustaYhteys(); piirra()
 juuri.addEventListener('click', ev => {
   const b = ev.target.closest('button');
   if (!b) return;
-  if (b.dataset.arvo) aanesta(Number(b.dataset.arvo));
+  if (b.dataset.arvo) aanesta(data && data.oma === Number(b.dataset.arvo) ? 0 : Number(b.dataset.arvo));   // oman numeron painallus uudestaan poistaa äänen, kuten Top-listalla (kp 25.12.2026 05:54)
   else if (b === osa.poistaAani) aanesta(0);
   else if (b.dataset.aaniPois) aanesta(0, b.dataset.aaniPois, true);
   else if (b.dataset.aani) { const t = tulokset.find(x => x.nimi === b.dataset.asu); aanesta(t && t.oma === Number(b.dataset.aani) ? 0 : Number(b.dataset.aani), b.dataset.asu, true); }   // oman äänen painaminen peruu
