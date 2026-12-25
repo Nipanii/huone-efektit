@@ -368,4 +368,14 @@ testi('lavan varjo ei vaihdu asujen välissä eikä jää, kun lava on tyhjä pi
   o.loc.y = 3; w.ruutu(300); o.loc.y = 6; w.ruutu(100); assert.ok(varjot().length > 0); assert.deepStrictEqual([...new Set(varjot())], ['rgba(0,0,0,' + t.lavaVarjo.toFixed(4) + ')'], 'voima vakio 4,8 s tauon yli');
   o.loc.y = 3; w.ruutu(2300); assert.strictEqual(w.kanvakset[3].style.display, 'none', 'tyhjä lava: ei varjoa'); assert.strictEqual(w.virhe, undefined);
 });
+testi('kalusteen oma valokerros ei ota klikkauksia: vain valo vaihtuu, pelkkä valo jätetään rauhaan, siivous palauttaa', () => {
+  const w = maailma(), nakyma = (...blendit) => { const sp = blendit.map(blendMode => ({ blendMode, visible: true, alphaTolerance: 128, alpha: 255 })), proto = { getSprite(i) { return sp[i]; }, getLayerIgnoreMouse() { return false; }, getLayerBlendMode(a, b, l) { return sp[l].blendMode; } };
+    return Object.assign(Object.create(proto), { _layerCount: sp.length, _spriteMouseCaptures: [], sp }); };
+  const lamppu = nakyma('normal', 'add', 'add'), pelkka = nakyma('add'), tuoli = nakyma('normal', 'normal');
+  for (const [i, v] of [lamppu, pelkka, tuoli].entries()) { const k = w.kaluste(900 + i, 'koe' + i, 4, 4 + i); k.visualization = v; w.kalusteet.push(k); }
+  const t = (w.aja(undefined), w.ruutu(60), w.window.valot1161);
+  assert.deepStrictEqual(lamppu.sp.map(x => x.alphaTolerance), [128, 256, 256], 'runko klikattava, valo ei'); assert.deepStrictEqual([0, 1, 2].map(l => lamppu.getLayerIgnoreMouse(64, 90, l)), [false, true, true], 'myös pelin oma päivitys');
+  assert.strictEqual(pelkka.sp[0].alphaTolerance, 128, 'pelkkä valo'); assert.ok(!Object.hasOwn(tuoli, 'getLayerIgnoreMouse') && !Object.hasOwn(pelkka, 'getLayerIgnoreMouse'));
+  t.pois(); assert.deepStrictEqual(lamppu.sp.map(x => x.alphaTolerance), [128, 128, 128], 'siivous palauttaa'); assert.ok(!Object.hasOwn(lamppu, 'getLayerIgnoreMouse')); assert.strictEqual(w.virhe, undefined);
+});
 console.log((n - kaatui) + '/' + n + ' ok'); process.exitCode = kaatui ? 1 : 0;

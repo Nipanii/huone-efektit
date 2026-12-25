@@ -277,7 +277,21 @@ const keilat = new Map();
 const paivitaKeila = (vis, kerroinK) => { for (let l = 0; l < (vis._layerCount || 0); l++) { const sp = vis.getSprite(l), a = sp && vis._spriteAlphas && vis._spriteAlphas[l];
   if (sp && sp.blendMode === 'add' && a !== undefined) { sp.alpha = a * kerroinK; if (typeof sp.increaseUpdateCounter === 'function') sp.increaseUpdateCounter(); } } };
 let keilaArvo = null;   // säätönupin muutos näkyy heti
-const himmennaKeilat = () => { if (keilaArvo !== tila.esineKeila) { keilaArvo = tila.esineKeila; for (const vis of keilat.keys()) paivitaKeila(vis, keilaArvo); }
+// Kalusteiden oma valo (kerros, jonka blend on add) ei ota klikkauksia eikä osoitusta: aurinkovarjolampun hohto on 141 px leveä ja vei klikkaukset lattialta
+// (25.12.2026). Muut kerrokset ennallaan. Kaluste, jossa ei ole muuta klikattavaa kuin valo, jätetään rauhaan. 128 ja 256 ovat clientin AlphaTolerance-arvot.
+const valoLapi = new WeakSet();
+const valotLapi = () => { for (const o of e.getRoomObjects(huone, 10) || []) { const vis = o && o.visualization;
+  if (!vis || valoLapi.has(vis) || typeof vis.getLayerIgnoreMouse !== 'function' || typeof vis.getLayerBlendMode !== 'function') continue;
+  const valot = []; let runko = false;
+  for (let l = 0; l < (vis._layerCount || 0); l++) { const sp = vis.getSprite(l); if (!sp) continue; if (sp.blendMode === 'add') valot.push(sp); else if (sp.visible && sp.alphaTolerance < 256) runko = true; }
+  if (!valot.length || !runko) continue;
+  const oma = vis.getLayerIgnoreMouse; valoLapi.add(vis);
+  vis.getLayerIgnoreMouse = function (skaala, suunta, l) { return this.getLayerBlendMode(skaala, suunta, l) === 'add' || oma.call(this, skaala, suunta, l); };
+  for (const sp of valot) sp.alphaTolerance = 256; } };
+const palautaValotLapi = () => { for (const o of e.getRoomObjects(huone, 10) || []) { const vis = o && o.visualization; if (!vis || !valoLapi.has(vis)) continue;
+  try { delete vis.getLayerIgnoreMouse; valoLapi.delete(vis);
+    for (let l = 0; l < (vis._layerCount || 0); l++) { const sp = vis.getSprite(l); if (sp && sp.blendMode === 'add' && !(vis._spriteMouseCaptures && vis._spriteMouseCaptures[l])) sp.alphaTolerance = 128; } } catch (x) {} } };
+const himmennaKeilat = () => { valotLapi(); if (keilaArvo !== tila.esineKeila) { keilaArvo = tila.esineKeila; for (const vis of keilat.keys()) paivitaKeila(vis, keilaArvo); }
   for (const o of e.getRoomObjects(huone, 10) || []) { const vis = o && o.type === 'spotlight' && o.visualization;
   if (!vis || keilat.has(vis) || typeof vis.getLayerAlpha !== 'function' || typeof vis.getLayerBlendMode !== 'function') continue;
   const oma = vis.getLayerAlpha; keilat.set(vis, true);
@@ -1027,7 +1041,7 @@ function pois() {
     if (e.updateObjectRoomColor === variKoukku) { if (omaVari) e.updateObjectRoomColor = alkupVari; else delete e.updateObjectRoomColor; }
   }
   aktiivinen = false;   // jos joku muu on kietonut koukun päälle, se läpäisee tästä eteenpäin
-  palautaKeilat(); puraTahti(); palautaTausta(); gpuPois();
+  palautaValotLapi(); palautaKeilat(); puraTahti(); palautaTausta(); gpuPois();
   kerros.remove(); if (window.valot1161 === tila) delete window.valot1161;
 }
 tila.pois = pois;
