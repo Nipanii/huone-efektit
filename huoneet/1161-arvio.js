@@ -88,6 +88,8 @@ tyyli.textContent = `
 #arvio1161 .a-hahmo img{position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:calc(90px*var(--a-koko));max-width:none;height:auto;pointer-events:none}   /* pelin kuva on 90x130, jossa leveät tyhjät reunat */
 #arvio1161 .a-oikea{display:contents}
 #arvio1161 .a-nimi,#arvio1161 .a-asteikko,#arvio1161 .a-kyltti,#arvio1161 .a-rivi{grid-column:2}
+#arvio1161 .a-poista{grid-column:2;justify-self:start;margin-top:calc(5px*var(--a-koko))}
+#arvio1161 .a-poista[hidden]{display:none}
 #arvio1161 .a-kyltti{display:flex;align-items:center;gap:calc(6px*var(--a-koko));margin-top:calc(5px*var(--a-koko));font-size:calc(12px*var(--a-koko));color:#9db8ad;cursor:pointer}
 #arvio1161 .a-kyltti input{flex:none;margin:0;accent-color:#8ff5bd}
 #arvio1161 .a-nimi{font-size:calc(21px*var(--a-koko));line-height:1.2;overflow-wrap:anywhere}
@@ -184,6 +186,7 @@ juuri.innerHTML = `
       <div class="a-asteikko"><span class="a-selite">KAMALA</span>${[1, 2, 3, 4, 5].map(n => `<button type="button" class="a-näppäin a-arvo" data-arvo="${n}" aria-pressed="false">${n}</button>`).join('')}<span class="a-selite">UPEA</span></div>
       <label class="a-kyltti"><input type="checkbox" data-o="kyltti">Näytä arvosana kyltillä</label>
       <div class="a-rivi" data-o="ka"></div>
+      <button type="button" class="a-nappi a-poista" data-o="poistaAani" title="Ottaa oman arvosanasi pois" hidden>Poista ääni</button>
     </div>
   </div>
 </div>
@@ -203,7 +206,7 @@ juuri.innerHTML = `
   <li class="a-näppäinohje"><kbd>1</kbd>–<kbd>5</kbd> arvosana: 1 kamala, 5 upea. Toimii, kun chattikenttä on tyhjä ja asua ei ole vielä arvioitu.</li>
   <li>Kun <b>Näytä arvosana kyltillä</b> on päällä, hahmosi nostaa numeron, kun arvioit lavalla olevaa asua.</li>
   <li>Kun lavalla on kaksi mallia, keltainen nuoli näyttää, kumpaa arvioit. Voit vaihtaa painamalla mallia.</li>
-  <li><b>Top-listalla</b> voit avata minkä tahansa asun, antaa tai vaihtaa arvosanan ja kirjoittaa kommentin.</li>
+  <li><b>Top-listalla</b> voit avata minkä tahansa asun, antaa tai vaihtaa arvosanan ja kirjoittaa kommentin. <b>Poista ääni</b> ottaa oman arvosanasi pois.</li>
   <li>Jos asu muuttuu, voit arvioida sen uudelleen.</li>
   <li>Lavalla olevaa asua voi kommentoida arvosanan antamisen jälkeen.</li>
   <li><b>×</b> pienentää ikkunan, pienestä napista sen saa takaisin.</li>
@@ -367,6 +370,7 @@ const piirra = () => {
   if (nyt) {
     osa.nimi.textContent = naytaNimi(nyt.nimi, nyt.tekija);
     for (const b of napit) b.setAttribute('aria-pressed', String(Number(b.dataset.arvo) === data.oma));
+    osa.poistaAani.hidden = !data.oma;   // kp 25.12.2026 03:31 "ei voi muuten poistaa ääntä"
     // Sijoitus ja pisteet näkyvät aina, myös ennen omaa ääntä (kp 22.12. 12:41).
     osa.ka.textContent = data.n ? (data.sija ? '#' + data.sija + '/' + data.sijoja + ' · ' : '') + luku(data.ka) + ' · ' + aania(data.n) : 'ei vielä ääniä';
     paivitaHahmo();
@@ -543,6 +547,10 @@ const piirraLista = () => {
         b.type = 'button'; b.dataset.asu = t.nimi; b.dataset.aani = n; b.setAttribute('aria-pressed', String(t.oma === n));
         napisto.append(b);
       }
+      if (t.oma) {   // sama kuin oman numeron painaminen, mutta näkyvissä
+        const b = luo('button', 'a-nappi', 'Poista ääni');
+        b.type = 'button'; b.dataset.asu = t.nimi; b.dataset.aani = t.oma; b.title = 'Ottaa oman arvosanasi pois'; napisto.append(b);
+      }
       li.append(napisto);
       if (t0 && t0.haettu) {
         const asu = luo('div', 'a-rivi-asu');
@@ -702,6 +710,7 @@ juuri.addEventListener('click', ev => {
   const b = ev.target.closest('button');
   if (!b) return;
   if (b.dataset.arvo) aanesta(Number(b.dataset.arvo));
+  else if (b === osa.poistaAani) aanesta(0);
   else if (b.dataset.aani) { const t = tulokset.find(x => x.nimi === b.dataset.asu); aanesta(t && t.oma === Number(b.dataset.aani) ? 0 : Number(b.dataset.aani), b.dataset.asu, true); }   // oman äänen painaminen peruu
   else if (b.dataset.asu !== undefined) avaaRivi(b.dataset.asu);
   else if (b === osa.x) sulje();
