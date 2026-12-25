@@ -227,7 +227,7 @@ function pois() {
 const api = window.naytos1161 = {
   // Feikkiasu tai null (ei näytöstä, tai Klankku hoitaa sen: silloin paneeli lukee Klankun hahmon kuten ennen). tunnus = asun julkinen
   // tunnus (nyt.asu); ilman sitä viimeksi lavalle lähtenyt.
-  // { id (feikin huoneolio, kuten Klankun roomIndex; null = hahmo ei ole vielä huoneessa), asu, nimi, nro, yht, sija (finaalissa 1-10), tekija, sukupuoli,
+  // { id (feikin huoneolio, kuten Klankun roomIndex; null = hahmo ei ole vielä huoneessa), asu, nimi, otsikko (nimi ja tekijä kuten nimikuplassa), nro, yht, sija (finaalissa 1-10), tekija, sukupuoli,
   //   figure (näytöllä nyt), oletus (ilman versiovalintaa), versiot: {ihminen, robo} }
   asu: tunnus => {
     const paikalla = nytPaikalla(); if (!paikalla.length) return null;
@@ -235,7 +235,7 @@ const api = window.naytos1161 = {
     const s = tunnus ? naytos.kavelijat.find(k => k.asu === tunnus) : viimeisin && viimeisin.k;
     if (!s) return null;
     const h = hahmot.get(s.avain);
-    return { id: h ? h.id : null, asu: s.asu, nimi: s.nimi, nro: s.nro, yht: s.yht, sija: s.sija, tekija: s.tekija || null,
+    return { id: h ? h.id : null, asu: s.asu, nimi: s.nimi, otsikko: nimiOn(s), nro: s.nro, yht: s.yht, sija: s.sija, tekija: s.tekija || null,
       sukupuoli: s.sp, figure: valittu(s), oletus: s.figure.oletus, versiot: { ihminen: s.figure.ihminen, robo: s.figure.robo } };
   },
   // Lavalla nyt näkyvien asujen tunnukset: lähtöhetkestä siihen, kun hahmo on verhon takana.
