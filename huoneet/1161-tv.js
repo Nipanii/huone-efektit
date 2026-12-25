@@ -262,8 +262,8 @@ const mallinKuva = (m, vis, kierto) => {
 // Pyörivät tuulettimet eivät ole taustakuvissa (kp 25.12.2026 09:49 "saisko tuulettimien animaation kans tohon tesuun"). TV piirtää ne kuten hahmot pelin omista
 // kuvista: suunta on kameran mukainen, ja kopio lukee animaation ruudun huoneen tuulettimelta, joten tahti on sama. Ritilän raoista näkyy, mitä takana on.
 // Jokainen ruutu luetaan näytönohjaimelta kerran.
-// PYORII = false: tuuletin näkyy paikallaan yhtenä kuvana. Pyöriminen vaatii uuden kuvan joka ruudunvaihdolla, eikä sen vaikutusta fps:ään ole vielä mitattu pelissä.
-const PYORII = false, TUULETIN = 'runway_fan', tuulettimet = new Map(), spritet = new WeakMap();   // tuulettimet: tunnus/suunta -> { oma, kopio, kuvat }
+// PYORII = false pysäyttää tuulettimet yhteen kuvaan. Pyöriminen ei muuttanut fps:ää: 58,6 kummallakin (25.12.2026, 4 kävelevää mallia, 2560x1313, 5 kierrosta vuorotellen).
+const PYORII = true, TUULETIN = 'runway_fan', tuulettimet = new Map(), spritet = new WeakMap();   // tuulettimet: tunnus/suunta -> { oma, kopio, kuvat }
 const tuulettimenKuva = (o, kierto) => { const vis = o.visualization, r = renderoija(), aste = o.getDirection().x; if (!r || !vis || !vis._data || !vis.sprites) return null;
   const suunta = vis._data.getValidDirection(64, (Math.round(aste / 45) + kierto + 8) % 8 * 45), id = o.id + '/' + suunta; let t = tuulettimet.get(id);
   if (!t || t.oma !== vis) { const c = new vis.constructor(); c.asset = vis.asset; if (!c.initialize(vis._data)) return null; c.object = o;
