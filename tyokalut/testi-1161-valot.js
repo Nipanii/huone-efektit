@@ -273,7 +273,38 @@ testi('spotti seuraa askelten välissä ilman lamppujen uudelleenpiirtoa, syttyy
   const paikat = () => v.filter(x => x.k === 'translate').length, lamput = L.length, ennen = paikat();
   o.loc.y = 8.25; w.ruutu(); assert.ok(paikat() > ennen, 'spotti piirretty uudelleen'); assert.strictEqual(t.piirrot, 1); assert.strictEqual(L.length, lamput);
   const paikallaan = v.length; w.ruutu(20); assert.strictEqual(v.length, paikallaan, 'ei piirtoa kun mikään ei liiku');
-  o.loc.y = 4; w.ruutu(); assert.strictEqual(t.spotit, 1, 'häipyy vielä'); w.ruutu(40); assert.strictEqual(t.spotit, 0);
+  o.loc.y = 4; w.ruutu(); assert.strictEqual(t.spotit, 1, 'häipyy vielä'); w.ruutu(Math.ceil(t.spottiHaivytys / 16) + 1); assert.strictEqual(t.spotit, 0);
   o.loc.y = 8; w.ruutu(); assert.strictEqual(t.spotit, 1); const n0 = v.length; w.ruutu(); assert.ok(v.length > n0, 'syttyminen jatkuu seuraavassa ruudussa');
+});
+testi('kävely 100 askelta: spotin valo seuraa joka askeleella, lamppujen valokarttaa ei lasketa', () => {
+  const w = maailma(), o = hahmo(w, 1, 10, 6); w.aja(undefined); w.ruutu(200); const t = w.window.valot1161, L = w.kanvakset[2].getContext().ops, lamput = L.length, alku = t.valoPiirrot;
+  for (let i = 1; i <= 100; i++) { o.loc.y = 6 + i * 0.07; w.ruutu(); }
+  assert.strictEqual(t.valoPiirrot - alku, 100); assert.strictEqual(t.piirrot, 1); assert.strictEqual(L.length, lamput); assert.strictEqual(w.virhe, undefined);
+  const levossa = t.valoPiirrot; w.ruutu(100); assert.strictEqual(t.valoPiirrot, levossa, 'paikallaan ei piirretä');
+});
+testi('kameran siirto ja zoom vain siirtävät valmista spotin valoa', () => {
+  const w = maailma(); hahmo(w, 1, 10, 8); w.aja(undefined); w.ruutu(400); const t = w.window.valot1161, valo = w.kanvakset[3], ennen = t.valoPiirrot, [, x, y] = valo.style.transform.match(/translate\((.*)px,(.*)px\)/), koko = [valo.width, valo.height];
+  for (let i = 1; i <= 100; i++) { w.rc.screenOffsetX = i * 7; w.rc.screenOffsetY = -i * 3; w.ruutu(); const [, a, b] = valo.style.transform.match(/translate\((.*)px,(.*)px\)/); assert.deepStrictEqual([a - x, b - y], [i * 7, -i * 3]); }
+  Object.assign(w.rc, { width: 1800, height: 1200 }); w.ruutu(3); assert.ok(valo.style.transform.endsWith('scale(0.5,0.5)'), valo.style.transform);
+  assert.strictEqual(t.valoPiirrot, ennen); assert.deepStrictEqual([valo.width, valo.height], koko);
+});
+testi('spotti syttyy ja sammuu portaitta (ei hyppyä kirkkaudessa)', () => {
+  const w = maailma(), o = hahmo(w, 1, 10, 4); w.aja(undefined); w.ruutu(20); const t = w.window.valot1161, valo = w.kanvakset[3]; assert.ok(!t.valoPiirrot, 'verhon takana ei valoa');
+  o.loc.y = 5; const alku = t.valoPiirrot; w.ruutu(100); const askelia = t.valoPiirrot - alku; assert.ok(askelia * 16 >= t.spottiHaivytys - 32 && askelia < 100, 'syttymisen askeleet ' + askelia);
+  o.loc.y = 4; w.ruutu(100); assert.strictEqual(valo.style.display, 'none', 'sammunut'); assert.strictEqual(w.virhe, undefined);
+});
+testi('virhe spotin valossa ei sammuta huoneen valoja ja kirjataan kerran', () => {
+  const w = maailma(); hahmo(w, 1, 10, 8); w.aja(undefined); w.ruutu(5); w.kanvakset[3].getContext().drawImage = () => { throw new Error('valovika'); }; w.hahmot[0].loc.y = 9; w.ruutu(50);
+  assert.strictEqual(w.kanvakset[3].style.display, 'none'); assert.notStrictEqual([...w.body][0].style.display, 'none'); assert.strictEqual(w.virheita, 1); assert.deepStrictEqual(w.varit.at(-1), [1161, 0xFFFFFF, 0xFF, false]);
+});
+testi('hahmon tekstuuriolio kierrätetään uudella kuvalla: ääriviiva luetaan uudelleen, sama ruutu vain kerran', () => {
+  const w = maailma(), o = hahmo(w, 1, 10, 8), luetut = [], ruudut = new Map();
+  const lahde = { _events: { update: { context: { _renderer: { extract: { canvas: t => (luetut.push(t.nimi), {}) } } } } } }, tex = nimi => ({ nimi, width: 90, height: 130, source: lahde });
+  const A = tex('A'), B = tex('B'), sp = { visible: true, alpha: 255, blendMode: 'normal', offsetX: -45, offsetY: -114, updateCounter: 1, texture: A };
+  const nayta = (avain, t) => { ruudut.set(avain, t); sp.texture = t; sp.updateCounter++; w.ruutu(); };
+  o.visualization = { totalSprites: 1, getSprite: () => sp, _avatarImage: { _frameTextures: ruudut } }; ruudut.set('askel1', A);
+  w.aja(undefined); w.ruutu(100); assert.deepStrictEqual(luetut, ['A']);
+  nayta('askel2', B); nayta('askel1', A); nayta('askel2', B); assert.deepStrictEqual(luetut, ['A', 'B'], 'tuttuja ruutuja ei lueta uudelleen');
+  ruudut.clear(); nayta('istuu', A); assert.deepStrictEqual(luetut, ['A', 'B', 'A'], 'sama olio, uusi kuva'); assert.strictEqual(w.virhe, undefined);
 });
 console.log((n - kaatui) + '/' + n + ' ok'); process.exitCode = kaatui ? 1 : 0;
