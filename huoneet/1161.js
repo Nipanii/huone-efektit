@@ -339,6 +339,21 @@ const leikkaa = (c, lista, tapa = 'destination-out') => { c.save(); try { c.glob
     else if (kuva) spriteen(c, k, kuva, 0, 0);
     else if (k.hahmo) { c.save(); c.translate(k.x + k.w / 2, k.y + k.h * 0.6); c.scale(1, 2); const g = c.createRadialGradient(0, 0, 0, 0, 0, k.w * 0.32); liuku(g, YDIN, '0,0,0', 1); c.fillStyle = g; c.fillRect(-k.w, -k.h, k.w * 2, k.h * 2); c.restore(); } }
   } finally { c.restore(); } };
+// Hahmon kuva osina: peittava = pikselit, jotka peittävät taustan kokonaan (alfa 255, kuvan suurin arvo), osittain = savu, liekit ja siivet (alfa 1-254) omine
+// väreineen tai null, kaikki = molemmat. Luetaan kerran jokaista hahmon uutta kuvaa kohti.
+const hahmonMuoto = (tex, kuva) => { const m = kuvat.get(tex); if (m && m.muoto) return m.muoto;
+  const W = kuva.width, H = kuva.height, d = kuva.getContext('2d').getImageData(0, 0, W, H).data; let onko = false; for (let i = 3; i < d.length && !onko; i += 4) onko = d[i] > 0 && d[i] < 255;
+  const tee = (ehto, varit) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), q = g.createImageData(W, H);
+    for (let i = 3; i < d.length; i += 4) if (ehto(d[i])) { q.data[i] = varit ? d[i] : 255; if (varit) for (let n = 1; n < 4; n++) q.data[i - n] = d[i - n]; } g.putImageData(q, 0, 0); return c; };
+  const muoto = { peittava: onko ? tee(a => a === 255) : kuva, kaikki: onko ? tee(a => a > 0) : kuva, osittain: onko ? tee(a => a > 0 && a < 255, true) : null }; if (m) m.muoto = muoto; return muoto; };
+// Hahmot valon edessä, takimmaisesta etummaiseen. Peittävän pikselin kohdalta valo leikataan pois. Osittain läpinäkyvä pikseli piirretään valon päälle (source-atop):
+// valon peitto säilyy ja lopputulos on alfa * oma väri + (1 - alfa) * valaistu tausta. Pelkkä leikkaus alfalla olisi vaalentanut myös hahmon oman värin.
+const hahmotEteen = (c, lista) => { for (const k of lista.slice().sort((a, b) => a.L.x + a.L.y - b.L.x - b.L.y)) { let kuva = null, muoto = null; try { kuva = spritenKuva(k.tex, k.versio); muoto = kuva && hahmonMuoto(k.tex, kuva); } catch (x) { valoVirhe(x); }
+  if (!muoto) { leikkaa(c, [k]); continue; }
+  c.save(); try { for (const p of k.takana || []) ulkopuolelle(c, p, k); c.globalAlpha = k.alfa;
+    if (k.alfa < 1) { c.globalCompositeOperation = 'source-atop'; spriteen(c, k, kuva, 0, 0); continue; }
+    c.globalCompositeOperation = 'destination-out'; spriteen(c, k, muoto.peittava, 0, 0);
+    if (muoto.osittain) { c.globalCompositeOperation = 'source-atop'; spriteen(c, k, muoto.osittain, 0, 0); } } finally { c.restore(); } } };
 // Rajaa leikkauksen monikulmion ulkopuolelle: lavan osa peittää takanaan olevan esineen, joten esine ei saa jättää aukkoa lavan pintaan.
 const ulkopuolelle = (c, poly, k) => { c.beginPath(); c.rect(k.x - 1, k.y - 1, k.w + 2, k.h + 2); poly.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); c.closePath(); c.clip('evenodd'); };
 const spriteen = (c, k, kuva, dx, dy) => { if (!k.kaannetty) return c.drawImage(kuva, k.x + dx, k.y + dy, k.w, k.h);
@@ -426,14 +441,16 @@ const piirraVarjo = (osat, palavat, voima) => { const R = tila.spottiSade * 1.5,
     for (const s of palavat) { vx.save(); vx.translate(s.x - o.x0, s.y - o.y0); vx.fillStyle = liuku(vx.createRadialGradient(0, 0, 0, 0, 0, R), AUKKO, '0,0,0', pehmea(s.a)); vx.fillRect(-R, -R, R * 2, R * 2); vx.restore(); }
   } finally { vx.restore(); } } };
 // Valoreunus: mallin oma kuva siirrettynä ylös ja sivuille, siitä leikataan malli itse pois. Jäljelle jää ohut reuna ääriviivan ulkopuolelle, asun värit eivät muutu.
-const piirraReuna = (s, esteet) => { const oma = esteet.find(k => k.hahmo && k.id === s.id); if (!oma || !oma.tex) return;
-  let kuva = null; try { kuva = spritenKuva(oma.tex, oma.versio); } catch (x) { valoVirhe(x); } if (!kuva) return;
+// Reuna tulee vain peittävien pikselien ympärille eikä koskaan läpikuultavan osan päälle.
+const piirraReuna = (s, esteet) => { const oma = esteet.find(k => k.hahmo && k.id === s.id); if (!oma || !oma.tex || oma.alfa < 1) return;
+  let muoto = null; try { const kuva = spritenKuva(oma.tex, oma.versio); muoto = kuva && hahmonMuoto(oma.tex, kuva); } catch (x) { valoVirhe(x); } if (!muoto) return;
   const x0 = oma.x - 3, y0 = oma.y - 3, W = Math.ceil(oma.w) + 6, H = Math.ceil(oma.h) + 6; if (kerta.width !== W || kerta.height !== H) { kerta.width = W; kerta.height = H; }
   tx.setTransform(1, 0, 0, 1, -x0, -y0); tx.globalCompositeOperation = 'source-over'; tx.globalAlpha = 1; tx.clearRect(x0, y0, W, H);
-  for (const [dx, dy, a] of REUNUS) { tx.globalAlpha = a; spriteen(tx, oma, kuva, dx, dy); }
+  for (const [dx, dy, a] of REUNUS) { tx.globalAlpha = a; spriteen(tx, oma, muoto.peittava, dx, dy); }
   tx.globalAlpha = 1; tx.globalCompositeOperation = 'source-in'; tx.fillStyle = 'rgba(' + tila.spottiVari + ',' + (tila.spottiReuna * pehmea(s.a)).toFixed(4) + ')'; tx.fillRect(x0, y0, W, H);
+  tx.globalCompositeOperation = 'destination-out'; spriteen(tx, oma, muoto.kaikki, 0, 0);
   const reuna = alueeksi([{ x: x0, y: y0 }, { x: x0 + W, y: y0 }, { x: x0 + W, y: y0 + H }, { x: x0, y: y0 + H }]);
-  leikkaa(tx, esteet.concat(maskiLista).filter(k => k === oma || (k.L.x + k.L.y > s.x + s.y && osuu(reuna, k)))); vx.drawImage(kerta, x0, y0); };
+  leikkaa(tx, esteet.concat(maskiLista).filter(k => k !== oma && k.L.x + k.L.y > s.x + s.y && osuu(reuna, k))); vx.drawImage(kerta, x0, y0); };
 
 const piirraValo = (s, osat) => { const r = tila.spottiSade, a = pehmea(s.a), { D, rx, ry } = s, H = 1.7;   // H = hohdon säde kiekon säteinä
   // Esirippu mallin takana: valo osuu kankaaseen pystyssä. Voimakkuus laskee, kun malli kävelee pois verholta.
@@ -501,8 +518,8 @@ const paivitaValo = dt => { const palavat = [...spotit.values()].filter(s => s.a
   for (const a of muuttuneet) { vx.save(); try { vx.beginPath(); vx.rect(a.x, a.y, a.w, a.h); vx.clip(); vx.clearRect(a.x, a.y, a.w, a.h);
     if (varjo > 0) piirraVarjo(osat.map(o => osuu(o, a) ? o : null), palavat, varjo);
     for (const s of palavat) if (limittain(s.ala, a)) piirraValo(s, osat);
+    hahmotEteen(vx, esteet.filter(k => limittain(k, a)));
     vx.globalCompositeOperation = 'destination-out'; vx.drawImage(maski, ala.x0, ala.y0); vx.globalCompositeOperation = 'source-over';
-    leikkaa(vx, esteet.filter(k => limittain(k, a)));
     if (tila.spottiReuna > 0) for (const s of palavat) if (limittain(s.ala, a)) piirraReuna(s, esteet); } finally { vx.restore(); } }
   piirretyt = { yleinen, kohteet: nyt };
   valo.style.display = ''; tila.valoPiirrot++;

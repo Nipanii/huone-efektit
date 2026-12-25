@@ -299,7 +299,7 @@ testi('virhe spotin valossa ei sammuta huoneen valoja ja kirjataan kerran', () =
 });
 testi('hahmon tekstuuriolio kierrätetään uudella kuvalla: ääriviiva luetaan uudelleen, sama ruutu vain kerran', () => {
   const w = maailma(), o = hahmo(w, 1, 10, 8), luetut = [], ruudut = new Map();
-  const lahde = { _events: { update: { context: { _renderer: { extract: { canvas: t => (luetut.push(t.nimi), {}) } } } } } }, tex = nimi => ({ nimi, width: 90, height: 130, source: lahde });
+  const lahde = { _events: { update: { context: { _renderer: { extract: { canvas: t => (luetut.push(t.nimi), { getContext: () => ({ getImageData: () => ({ data: [0, 0, 0, 255] }) }) }) } } } } } }, tex = nimi => ({ nimi, width: 90, height: 130, source: lahde });
   const A = tex('A'), B = tex('B'), sp = { visible: true, alpha: 255, blendMode: 'normal', offsetX: -45, offsetY: -114, updateCounter: 1, texture: A };
   const nayta = (avain, t) => { ruudut.set(avain, t); sp.texture = t; sp.updateCounter++; w.ruutu(); };
   o.visualization = { totalSprites: 1, getSprite: () => sp, _avatarImage: { _frameTextures: ruudut } }; ruudut.set('askel1', A);
