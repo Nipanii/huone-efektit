@@ -277,7 +277,7 @@ testi('spotti seuraa askelten välissä ilman lamppujen uudelleenpiirtoa, syttyy
   o.loc.y = 8; w.ruutu(); assert.strictEqual(t.spotit, 1); const n0 = v.length; w.ruutu(); assert.ok(v.length > n0, 'syttyminen jatkuu seuraavassa ruudussa');
 });
 testi('kävely 100 askelta: spotin valo seuraa joka askeleella, lamppujen valokarttaa ei lasketa', () => {
-  const w = maailma(), o = hahmo(w, 1, 10, 6); w.aja(undefined); w.ruutu(200); const t = w.window.valot1161, L = w.kanvakset[2].getContext().ops, lamput = L.length, alku = t.valoPiirrot;
+  const w = maailma(), o = hahmo(w, 1, 10, 6); w.aja(undefined); w.ruutu(400); const t = w.window.valot1161, L = w.kanvakset[2].getContext().ops, lamput = L.length, alku = t.valoPiirrot;
   for (let i = 1; i <= 100; i++) { o.loc.y = 6 + i * 0.07; w.ruutu(); }
   assert.strictEqual(t.valoPiirrot - alku, 100); assert.strictEqual(t.piirrot, 1); assert.strictEqual(L.length, lamput); assert.strictEqual(w.virhe, undefined);
   const levossa = t.valoPiirrot; w.ruutu(100); assert.strictEqual(t.valoPiirrot, levossa, 'paikallaan ei piirretä');
@@ -289,7 +289,7 @@ testi('kameran siirto ja zoom vain siirtävät valmista spotin valoa', () => {
   assert.strictEqual(t.valoPiirrot, ennen); assert.deepStrictEqual([valo.width, valo.height], koko);
 });
 testi('spotti syttyy ja sammuu portaitta (ei hyppyä kirkkaudessa)', () => {
-  const w = maailma(), o = hahmo(w, 1, 10, 4); w.aja(undefined); w.ruutu(20); const t = w.window.valot1161, valo = w.kanvakset[3]; assert.ok(!t.valoPiirrot, 'verhon takana ei valoa');
+  const w = maailma(), o = hahmo(w, 1, 10, 4); w.aja(undefined); w.ruutu(20); const t = w.window.valot1161, valo = w.kanvakset[3]; t.lavaVarjo = 0; assert.ok(!t.valoPiirrot, 'verhon takana ei valoa');
   o.loc.y = 5; const alku = t.valoPiirrot; w.ruutu(100); const askelia = t.valoPiirrot - alku; assert.ok(askelia * 16 >= t.spottiHaivytys - 32 && askelia < 100, 'syttymisen askeleet ' + askelia);
   o.loc.y = 4; w.ruutu(100); assert.strictEqual(valo.style.display, 'none', 'sammunut'); assert.strictEqual(w.virhe, undefined);
 });
@@ -306,5 +306,39 @@ testi('hahmon tekstuuriolio kierrätetään uudella kuvalla: ääriviiva luetaan
   w.aja(undefined); w.ruutu(100); assert.deepStrictEqual(luetut, ['A']);
   nayta('askel2', B); nayta('askel1', A); nayta('askel2', B); assert.deepStrictEqual(luetut, ['A', 'B'], 'tuttuja ruutuja ei lueta uudelleen');
   ruudut.clear(); nayta('istuu', A); assert.deepStrictEqual(luetut, ['A', 'B', 'A'], 'sama olio, uusi kuva'); assert.strictEqual(w.virhe, undefined);
+});
+// ---- baarin kattolamput ja valotuubit (25.12.2026)
+const varit = w => w.kanvakset[2].getContext().ops.filter(o => o.k === 'fillRect' && o.tyyli && o.tyyli.pysakit).map(o => o.tyyli.pysakit[0][1]);
+testi('kattolamppu ja valotuubi ovat valoja ja niillä on oma väri', () => {
+  const w = maailma(); w.kalusteet.splice(0, 9, w.kaluste(1, 'usva4_lamp', 3, 14, 0), w.kaluste(2, 'ads_idol_tube', 6, 6, 90)); w.aja(undefined); w.ruutu();
+  assert.strictEqual(w.virhe, undefined); assert.deepStrictEqual(w.window.valot1161.lahteet.map(l => l.tyyppi), ['usva4_lamp', 'ads_idol_tube']);
+  assert.ok(varit(w).some(v => v.startsWith('rgba(255,176,92')), 'lämmin'); assert.ok(varit(w).some(v => v.startsWith('rgba(70,130,255')), 'sininen');
+  w.kalusteet[0].state = 0; w.kalusteet[1].state = 0; w.ruutu(); assert.strictEqual(w.window.valot1161.lahteet.length, 0, 'sammutettu ei valaise');
+});
+testi('ilman uusia lamppuja värillistä valoa ei piirretä', () => { const w = maailma(); w.aja(undefined); w.ruutu(); assert.ok(varit(w).every(v => v.startsWith('rgba(255,255,255'))); });
+for (const [nimi, G, E] of [['0,5', 0.5, 1], ['1', 1, 1], ['2', 1, 2]]) testi('kattolampun palava osa oikeassa kohdassa zoomilla ' + nimi, () => {
+  const w = maailma(); Object.assign(w.rc, { scale: E, width: 900 / G * E, height: 600 / G * E, screenOffsetX: 70, screenOffsetY: -40 }); w.kalusteet.splice(0, 9, w.kaluste(1, 'usva4_lamp', 3, 14, 0));
+  w.aja(undefined); w.ruutu(); const t = w.kanvakset[1].getContext().ops, h = t.filter(o => o.k === 'translate').map(o => o.a);   // valokartta: huoneen koordinaatit ilman kameraa
+  const x = ((3 - 14) * 32 - 450) * E * G / 3, y = ((3 + 14) * 16 - 5.2 * 32 - 300) * E * G / 3; assert.strictEqual(h.length, 1);
+  assert.ok(Math.abs(h[0][0] - x) < 0.01 && Math.abs(h[0][1] - y) < 0.01, h[0] + ' odotus ' + [x, y]); assert.ok(t.some(o => o.k === 'fillRect' && o.tila === 'lighter'), 'hehku piirretty');
+});
+testi('vierekkäiset kattolamput eivät varjosta toisiaan', () => {
+  const ala = korkeus => { const w = maailma(); w.e.getFurnitureStackingHeightMap = () => ({ width: 20, height: 20, getTileHeight: (x, y) => x === 3 && y === 14 ? korkeus : 0 });
+    w.kalusteet.splice(0, 9, w.kaluste(1, 'usva4_lamp', 3, 16, 0)); w.aja(undefined); w.ruutu(); return JSON.stringify(w.kanvakset[2].getContext().ops.filter(o => o.k === 'clip').map(o => o.a[0].osat[0])); };
+  assert.strictEqual(ala(6), ala(0));
+});
+testi('spotin valo piirretään pelin render-kutsun perässä hahmon silloiseen paikkaan, ja koukku puretaan', () => {
+  const w = maailma(), o = hahmo(w, 1, 10, 6); class Kanvas { render(x) { this.n = (this.n || 0) + 1; return x; } } Object.setPrototypeOf(w.rc, Kanvas.prototype);
+  w.aja(undefined); w.ruutu(400); const t = w.window.valot1161; assert.ok(!t.valoPiirrot, 'ei omassa tahdissa');
+  assert.strictEqual(w.rc.render(5), 5, 'pelin paluuarvo säilyy'); assert.strictEqual(w.rc.n, 1); assert.strictEqual(t.valoPiirrot, 1);
+  o.loc.y = 6.5; w.rc.render(); assert.strictEqual(t.valoPiirrot, 2, 'uusi paikka samassa ruudussa'); w.rc.render(); assert.strictEqual(t.valoPiirrot, 2, 'paikallaan ei piirretä');
+  t.pois(); assert.ok(!Object.prototype.hasOwnProperty.call(w.rc, 'render'), 'koukku purettu'); w.rc.render(); assert.strictEqual(w.virhe, undefined);
+});
+testi('lavan varjo ei vaihdu asujen välissä eikä jää, kun lava on tyhjä pidon jälkeen', () => {
+  const w = maailma(), o = hahmo(w, 1, 10, 8); w.aja(undefined); w.ruutu(400); const t = w.window.valot1161, tx = w.kanvakset[3].getContext().ops;
+  const varjot = () => tx.filter(q => q.k === 'fillRect' && typeof q.tyyli === 'string' && q.tyyli.startsWith('rgba(0,0,0,')).map(q => q.tyyli); assert.ok(varjot().length > 0, 'varjo piirretty');
+  assert.strictEqual(varjot().at(-1), 'rgba(0,0,0,' + t.lavaVarjo.toFixed(4) + ')'); tx.length = 0;
+  o.loc.y = 3; w.ruutu(300); o.loc.y = 6; w.ruutu(100); assert.ok(varjot().length > 0); assert.deepStrictEqual([...new Set(varjot())], ['rgba(0,0,0,' + t.lavaVarjo.toFixed(4) + ')'], 'voima vakio 4,8 s tauon yli');
+  o.loc.y = 3; w.ruutu(2300); assert.strictEqual(w.kanvakset[3].style.display, 'none', 'tyhjä lava: ei varjoa'); assert.strictEqual(w.virhe, undefined);
 });
 console.log((n - kaatui) + '/' + n + ' ok'); process.exitCode = kaatui ? 1 : 0;
