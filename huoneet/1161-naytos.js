@@ -190,8 +190,9 @@ const haeKoroke = d => {
     korokeAsut = l.filter(a => a.figure && a.sp).map(a => ({ ...a, figure: avaaFigure(a.figure) })); korokeAvain = avain;
   }).catch(x => { console.warn('naytos1161 koroke: ' + (x && x.message)); }).finally(() => { if (korokeHaku === avain) korokeHaku = null; });
 };
-// MILLOIN KOROKKEEN HAHMOT NÄKYVÄT: aina paitsi finaalissa, jossa samat asut kävelevät lavalla. Avoinna kp:llä: koko ajan vai vain kun TV näyttää Top-listan.
-const korokeNakyy = () => { const n = api.viesti && api.viesti.nyt; return !(n && n.sija); };
+// MILLOIN KOROKKEEN HAHMOT NÄKYVÄT: aina, myös finaalissa (lavan mallit eivät kävele korokkeen ruuduissa). Avoinna kp:llä: koko ajan vai vain kun TV
+// näyttää Top-listan.
+const korokeNakyy = () => true;
 // Vaatteet ladataan ennen kuin hahmo tehdään tai vaihtaa asua: keskeneräisenä peli piirtäisi kasvottoman varahahmon. Peli kutsuu resetFigure-funktiota,
 // kun lataus on valmis (client AvatarAssetDownloadManager.ts), ja silloin kokeillaan uudestaan.
 const vaatteet = new Map();        // figure + sukupuoli -> true (valmis) tai false (latautuu)
