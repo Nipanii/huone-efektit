@@ -304,9 +304,9 @@ const sateile = (l, a0, a1, n, r, vainSeinat) => { const pts = [];
     const dd = osui ? Math.min(r, d + 0.45) : r; pts.push({ x: l.x + dx * dd, y: l.y + dy * dd, osui }); }
   return pts; };
 
-let g = null, rc = null, rr = null;
+let g = null, rc = null, rr = null, kerroin = { x: 1, y: 1 };
 const ruudulle = (x, y, z) => { const p = g.getScreenPoint({ x, y, z }); if (!p) return null; const R = tila.resoluutio;
-  return { x: (p.x * rc.scale + rc.width / 2 + rc.screenOffsetX + rr.left) / R, y: (p.y * rc.scale + rc.height / 2 + rc.screenOffsetY + rr.top) / R }; };
+  return { x: ((p.x * rc.scale + rc.width / 2 + rc.screenOffsetX) * kerroin.x + rr.left) / R, y: ((p.y * rc.scale + rc.height / 2 + rc.screenOffsetY) * kerroin.y + rr.top) / R }; };
 const monikulmio = (polku, pisteet) => { const q = pisteet.filter(Boolean); if (q.length < 3) return; let A = 0;
   for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length]; A += a.x * b.y - b.x * a.y; }
   if (A < 0) q.reverse();   // sama kiertosuunta kaikille -> nonzero-täyttö on unioni, ei reikiä
@@ -400,6 +400,7 @@ const piirra = () => {
     const c = e._activeRoomActiveCanvas; g = e.getRoomInstanceGeometry(huone, c); rc = e.getRoomInstanceRenderingCanvas(huone, c); rr = { left: 0, top: 0 };   // kerros = huoneen kanvaksen laatikko, joten kanvaksen koordinaatit sellaisenaan
     cx.globalCompositeOperation = 'source-over'; cx.clearRect(0, 0, W, H); cx.fillStyle = 'rgba(0,0,0,' + tila.tummuus + ')'; cx.fillRect(0, 0, W, H);
     if (!kartta || !g || !rc) return;
+    kerroin = rc.width && rc.height && rc.scale ? { x: kr.width / (rc.width / rc.scale), y: kr.height / (rc.height / rc.scale) } : { x: 1, y: 1 };
     const lepatus = 1 + Math.sin(t0 / 120) * 0.03 + Math.sin(t0 / 47) * 0.02;
     for (const l of valonlahteet()) { const v = l.v, f = v.liekki ? lepatus : 1;
       const th = (l.suunta || 0) * Math.PI / 180, kesk = Math.atan2(-Math.cos(th), Math.sin(th)), eteen = v.keila && l.suunta != null ? tila.eteen : 0;
