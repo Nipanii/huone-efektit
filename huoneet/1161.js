@@ -373,7 +373,7 @@ const palikatPaalla = (o, k, palikat) => { const z = palikat.jarjestys.get(o.vis
   return palikat.kuvat.filter(p => p.z < z && p.x < k.x + k.w && p.x + p.w > k.x && p.y < k.y + k.h && p.y + p.h > k.y); };
 const lavanPalikat = () => { const jarjestys = new Map(), kuvat = []; for (const q of rc._sortableSprites || []) if (q && q.sprite) jarjestys.set(q.sprite, q.z);
   if (jarjestys.size) for (const o of e.getRoomObjects(huone, 10) || []) { if (!o || o.type !== LAVAN_PALIKKA || !o.visualization) continue;
-    for (const p of oliolta(o, false)) { const z = jarjestys.get(p.sp); if (z !== undefined) kuvat.push(Object.assign(p, { z, id: o.id })); } }   // palikan jokaisella kuvalla on oma järjestyksensä (mitattu: kuva 0 hahmon takana, kuva 1 edessä)
+    for (const p of kalusteenKuvat(o)) { const z = jarjestys.get(p.sp); if (z !== undefined) kuvat.push(Object.assign(p, { z, id: o.id })); } }   // palikan jokaisella kuvalla on oma järjestyksensä (mitattu: kuva 0 hahmon takana, kuva 1 edessä)
   kuvat.sort((a, b) => b.z - a.z);
   return { jarjestys, kuvat, raja: sp => { const z = jarjestys.get(sp), i = z === undefined ? -1 : kuvat.findIndex(p => p.z < z); return i + 1; } }; };   // raja: monesko palikan kuva on ensimmäinen hahmon edessä, 0 = ei mikään
 // Hahmon kuva ilman kohtia, jotka palikat peittävät, hahmon omissa mitoissa. Ilman palikoita kuva sellaisenaan.
@@ -396,6 +396,7 @@ let maskiVanha = true, maskiAvain = null, maskiKohteet = new Map(), maskiLista =
 const piilossa = (o, L) => L.z < LAVAN_PINTA / 2 && L.x - 0.5 < o.x1 && L.y - 0.5 < o.y1;
 // Näytönohjainpolulla kalusteen kuvat luetaan uudelleen vain, kun sen omat laskurit muuttuivat: tuuletin ja muut liikkuvat kalusteet päivittävät maskia lähes joka ruudulla.
 const kalusteKuvat = new Map(), kalusteenVersio = o => (o.updateCounter || 0) + ',' + ((o.visualization && o.visualization.updateSpriteCounter) || 0);
+const kalusteenKuvat = o => { if (!gpu) return oliolta(o, false); const v = kalusteenVersio(o); let m = kalusteKuvat.get(o.id); if (!m || m.v !== v) kalusteKuvat.set(o.id, m = { v, kuvat: oliolta(o, false) }); return m.kuvat; };
 const paivitaMaski = (ala, osat) => { maskiVanha = false; const lista = [], avain = [ala.x0, ala.y0, ala.x1, ala.y1], kohteet = new Map();
   for (const o of spotinKalusteet) { const L = o.getLocation(); if (!L) continue;
     const v = kalusteenVersio(o), muistissa = gpu && kalusteKuvat.get(o.id), valmis = muistissa && muistissa.v === v, kuvat = valmis ? muistissa.kuvat : oliolta(o, false); if (gpu && !valmis) kalusteKuvat.set(o.id, { v, kuvat });
