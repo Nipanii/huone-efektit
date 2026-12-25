@@ -197,9 +197,10 @@ const yhdista = () => {
   oma.onmessage = ev => {
     if (oma !== virta) return;
     let d; try { d = JSON.parse(ev.data); } catch (x) { return; }
-    toimi = yhteys = true;
+    toimi = yhteys = true; api.viesti = d;
     naytos = avaaNaytos(d);
     if (naytos) { const n = naytos.aika - performance.now(); ero = uusiNayte ? n : Math.max(ero, n); uusiNayte = false; }
+    for (const f of api.viestit) f(d);
   };
   oma.onerror = () => {
     if (oma !== virta) return;
@@ -228,7 +229,7 @@ const api = window.naytos1161 = {
   // Feikkiasu tai null (ei näytöstä, tai Klankku hoitaa sen: silloin paneeli lukee Klankun hahmon kuten ennen). tunnus = asun julkinen
   // tunnus (nyt.asu); ilman sitä viimeksi lavalle lähtenyt.
   // { id (feikin huoneolio, kuten Klankun roomIndex; null = hahmo ei ole vielä huoneessa), asu, nimi, otsikko (nimi ja tekijä kuten nimikuplassa), nro, yht, sija (finaalissa 1-10), tekija, sukupuoli,
-  //   figure (näytöllä nyt), oletus (ilman versiovalintaa), versiot: {ihminen, robo} }
+  //   figure (näytöllä nyt), oletus (ilman versiovalintaa), versiot: {ihminen, robo}, jana ja sen alku (palvelimen kello), t (ms lähdöstä) }
   asu: tunnus => {
     const paikalla = nytPaikalla(); if (!paikalla.length) return null;
     const lahteneet = paikalla.filter(p => p.t >= 0), viimeisin = lahteneet[lahteneet.length - 1];
@@ -236,12 +237,18 @@ const api = window.naytos1161 = {
     if (!s) return null;
     const h = hahmot.get(s.avain);
     return { id: h ? h.id : null, asu: s.asu, nimi: s.nimi, otsikko: nimiOn(s), nro: s.nro, yht: s.yht, sija: s.sija, tekija: s.tekija || null,
-      sukupuoli: s.sp, figure: valittu(s), oletus: s.figure.oletus, versiot: { ihminen: s.figure.ihminen, robo: s.figure.robo } };
+      sukupuoli: s.sp, figure: valittu(s), oletus: s.figure.oletus, versiot: { ihminen: s.figure.ihminen, robo: s.figure.robo },
+      alku: s.alku, t: performance.now() + ero - s.alku, jana: s.jana };
   },
   // Lavalla nyt näkyvien asujen tunnukset: lähtöhetkestä siihen, kun hahmo on verhon takana.
   lavalla: () => nytPaikalla().filter(p => p.t >= 0 && (!p.k.jana.verho[3] || p.t < p.k.jana.verho[3][0])).map(p => p.k.asu),
   // Katsojan versiovalinta 'ihminen' | 'robo' (vain tällä ruudulla), muistissa asusta toiseen; muu arvo palauttaa oletuksen.
   nayta: v => { versio = v === 'ihminen' || v === 'robo' ? v : null; },
+  // Seuraavaksi lavalle lähtevä { otsikko, figure, sukupuoli } tai null
+  seuraava: () => { const s = naytos && !naytos.oikea && naytos.seuraava; return s ? { otsikko: nimiOn(s), figure: valittu(s), sukupuoli: s.sp } : null; },
+  // Virran viimeisin viesti ja kuuntelijat f(viesti), jotta valkokangas (1161-tv.js) ei avaa omaa yhteyttä. kello = palvelimen aika nyt,
+  // kohta(jana, t) = hahmon paikka ja suunta aikajanalla
+  viesti: null, viestit: new Set(), osoite: () => OSOITTEET[osoite], kello: () => performance.now() + ero, kohta,
   pois,
   virhe: null,
 };
