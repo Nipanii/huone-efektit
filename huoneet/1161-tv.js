@@ -181,15 +181,16 @@ const valaistuHahmo = (c, v, L, spotti) => { const i = kartalla(L.x, L.y), auki 
 // Kohdevalot: lavalla olevat hahmot, joille huoneen valoskriptin spotti palaa (a = voima 0-1). Kiekko, hohto ja kiilto piirretään kerran kuviksi, keilan kuva tulee valoskriptiltä,
 // ja joka ruudulla niitä vain siirretään ja sekoitetaan: mitään ei lasketa pisteittäin eikä lueta takaisin näytönohjaimelta.
 const spotit = (v, hahmot) => hahmot.flatMap(q => { const s = v.muodot.spotit.get(q.id), a = s ? v.muodot.pehmea(s.a) : 0; return a > 0 ? [{ id: q.id, L: q.L, a }] : []; });
-const apu = kangas(W, H), ax = apu.getContext('2d');
+const kiekot = new Map();          // mallin tunnus -> oma apukangas; yhteinen kangas olisi hidas samasta syystä kuin hahmoilla (piirraTakaa)
 let valokuvat = null;
 const haeValokuvat = v => { const M = v.muodot, avain = [v.spottiVari, v.spottiHohto, v.spottiHohde, v.spottiKiilto].join('/'); if (valokuvat && valokuvat.M === M && valokuvat.avain === avain) return valokuvat;
   const ympyra = (...kerrokset) => { const c = kangas(256, 256), g = c.getContext('2d'); for (const [sade, muoto, vari, voima] of kerrokset) { g.fillStyle = M.liuku(g.createRadialGradient(128, 128, 0, 128, 128, 128 * sade), muoto, vari, voima); g.fillRect(0, 0, 256, 256); } return c; };
   return (valokuvat = { M, avain, aukko: ympyra([1, M.AUKKO, '0,0,0', 1]), kiekko: ympyra([1, M.HOHTO, v.spottiVari, v.spottiHohto], [1 / M.HOHDON_SADE, M.KIEKKO, v.spottiVari, v.spottiHohde]), kiilto: ympyra([1, M.HOHTO, '255,255,255', v.spottiKiilto]) }); };
 // Kiekko lavan pintaan: lavan varjo ja salin pimeys aukeavat, päälle hohto, kiekko ja kiilto. Lavan pinta leikkaa valon, joten se ei valu reunan yli eikä esineiden päälle.
-const piirraKiekko = (k, v, { L, a }, vasen, yla, s) => { const M = v.muodot, q = haeValokuvat(v), r = v.spottiSade, p = (x, y) => { const c = kuvaan(k, L.x + x, L.y + y, M.LAVAN_PINTA); return { x: (c.x - vasen) * s, y: (c.y - yla) * s, w: c.w }; }, D = p(0, 0), X0 = p(-0.5, 0), X1 = p(0.5, 0), Y0 = p(0, -0.5), Y1 = p(0, 0.5);
+const piirraKiekko = (k, v, { id, L, a }, vasen, yla, s) => { const M = v.muodot, q = haeValokuvat(v), r = v.spottiSade, p = (x, y) => { const c = kuvaan(k, L.x + x, L.y + y, M.LAVAN_PINTA); return { x: (c.x - vasen) * s, y: (c.y - yla) * s, w: c.w }; }, D = p(0, 0), X0 = p(-0.5, 0), X1 = p(0.5, 0), Y0 = p(0, -0.5), Y1 = p(0, 0.5);
   if (D.w <= 0.5 || X0.w <= 0 || X1.w <= 0 || Y0.w <= 0 || Y1.w <= 0) return;
   const ax0 = X1.x - X0.x, ay0 = X1.y - X0.y, bx0 = Y1.x - Y0.x, by0 = Y1.y - Y0.y, R = r * M.HOHDON_SADE, lx = Math.hypot(ax0, bx0), ly = Math.hypot(ay0, by0), x = Math.max(0, Math.floor(D.x - lx * R)), y = Math.max(0, Math.floor(D.y - ly * R)), w = Math.min(W, Math.ceil(D.x + lx * R)) - x, h = Math.min(H, Math.ceil(D.y + ly * R)) - y; if (w <= 0 || h <= 0) return;
+  let apu = kiekot.get(id); if (!apu) kiekot.set(id, apu = kangas(W, H)); const ax = apu.getContext('2d');
   const pinnalla = (kuva, sade) => { ax.setTransform(ax0, ay0, bx0, by0, D.x, D.y); ax.globalAlpha = a; ax.drawImage(kuva, -sade, -sade, sade * 2, sade * 2); }, samaan = kuva => { ax.setTransform(1, 0, 0, 1, 0, 0); ax.globalAlpha = 1; ax.drawImage(kuva, vasen + x / s, yla + y / s, w / s, h / s, x, y, w, h); };
   ax.save(); ax.setTransform(1, 0, 0, 1, 0, 0); ax.beginPath(); ax.rect(x, y, w, h); ax.clip(); ax.clearRect(x, y, w, h); pinnalla(q.aukko, r * 1.5); ax.globalCompositeOperation = 'source-in'; samaan(k.tausta);
   ax.globalCompositeOperation = 'source-over'; pinnalla(q.kiekko, R); const kw = lx * r * M.KIILTO.leveys, kh = ly * r * M.KIILTO.korkeus; ax.setTransform(1, 0, 0, 1, 0, 0); ax.drawImage(q.kiilto, D.x - kw, D.y + ly * r * M.KIILTO.alas - kh, kw * 2, kh * 2);
@@ -583,7 +584,7 @@ const paivitaKuva = hetki => {
   const lisaa = (q, r, h, jalat, tarkka) => { const m = q.m; const a = alue(r, h);
     const x = Math.floor(r.x - h.x * r.koko), y = Math.floor(r.y - h.y * r.koko), edessa = peitto(m, k, x, y, Math.ceil(h.c.width * r.koko) + 1, Math.ceil(h.c.height * r.koko) + 1, r.etaisyys, jalat);
     const spotti = palavat.find(p => p.id === q.id), c = valo ? valaistuHahmo(h.c, valo, q.L, spotti) : h.c;
-    piirto.push({ c, hehku: h.hehku, a, edessa, etaisyys: r.etaisyys, tarkka }); avain.push(c, hahmonValo, a.x, a.y, edessa && edessa.nro); };
+    piirto.push({ c, hehku: h.hehku, a, edessa, etaisyys: r.etaisyys, tarkka, m }); avain.push(c, hahmonValo, a.x, a.y, edessa && edessa.nro); };
   const alue = (r, h) => { const x = Math.round((r.x - h.x * r.koko - vasen) * s), y = Math.round((r.y - h.y * r.koko - yla) * s), w = Math.round(h.c.width * r.koko * s), hh = Math.round(h.c.height * r.koko * s);
     return { x, y, w, h: hh, ulkona: x >= W || y >= H || x + w <= 0 || y + hh <= 0 }; };
   for (const q of hahmot) {
@@ -605,14 +606,19 @@ const paivitaKuva = hetki => {
   const osuu = a => !osat || osat.some(q => a.x < q.x + q.w && q.x < a.x + a.w && a.y < q.y + q.h && q.y < a.y + a.h);
   cx.save(); try { if (osat) { cx.beginPath(); for (const q of osat) cx.rect(q.x, q.y, q.w, q.h); cx.clip(); }
   cx.imageSmoothingEnabled = true; cx.drawImage(k.valaistu || k.tausta, vasen, yla, W / s, H / s, 0, 0, W, H);
+  for (const id of kiekot.keys()) if (!palavat.some(p => p.id === id)) kiekot.delete(id);
   if (palavat.length) { for (const p of palavat) piirraKiekko(k, valo, p, vasen, yla, s); piirraKeilat(k, valo, palavat, vasen, yla, s, !!osat); }
   // Edessä olevat kalusteet leikataan pois kuvasta itsestään. Jos ne piirrettäisiin sen päälle uudestaan, pala peittäisi myös valokiekon ja keilat.
-  const piirraTakaa = (c, a, q, tarkka, tapa = 'source-over') => { const kuva = q ? apu : c;
-    if (q) { ax.setTransform(1, 0, 0, 1, 0, 0); ax.clearRect(a.x, a.y, a.w, a.h); ax.imageSmoothingEnabled = !tarkka; ax.drawImage(c, a.x, a.y, a.w, a.h); ax.imageSmoothingEnabled = true;
-      ax.globalCompositeOperation = 'destination-out'; ax.drawImage(q.c, 0, 0, q.w, q.h, (q.x - vasen) * s, (q.y - yla) * s, q.w * s, q.h * s); ax.globalCompositeOperation = 'source-over'; }
-    cx.globalCompositeOperation = tapa; if (q) { const x = Math.max(0, a.x), y = Math.max(0, a.y), w = Math.min(W, a.x + a.w) - x, h = Math.min(H, a.y + a.h) - y; cx.drawImage(kuva, x, y, w, h, x, y, w, h); } else { cx.imageSmoothingEnabled = !tarkka; cx.drawImage(kuva, a.x, a.y, a.w, a.h); cx.imageSmoothingEnabled = true; } cx.globalCompositeOperation = 'source-over'; };
-  for (const { c, hehku, a, edessa: q, tarkka } of piirto.sort((a, b) => b.etaisyys - a.etaisyys)) {   // kaukaisin ensin
-    if (!osuu(a)) continue; piirraTakaa(c, a, q, tarkka); if (hehku) piirraTakaa(hehku, a, q, false, 'lighter');
+  // Jokaisella hahmolla on oma pieni apukangas. Yhteinen koko ruudun apukangas maksoi noin 4 ms joka hahmosta, koska sitä muutettiin heti sen jälkeen, kun se
+  // oli piirretty TV:hen (25.12.2026: viisi hahmoa 26 ms yhteisellä, 0,3 ms omilla).
+  const piirraTakaa = (c, a, q, tarkka, m, apu, tapa = 'source-over') => {
+    if (q) { const x = Math.max(0, a.x), y = Math.max(0, a.y), w = Math.min(W, a.x + a.w) - x, h = Math.min(H, a.y + a.h) - y; let p = m[apu]; if (!p || p.width < w || p.height < h) p = m[apu] = kangas(Math.max(w, p ? p.width : 0), Math.max(h, p ? p.height : 0));
+      const g = p.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.setTransform(1, 0, 0, 1, -x, -y); g.imageSmoothingEnabled = !tarkka; g.drawImage(c, a.x, a.y, a.w, a.h); g.imageSmoothingEnabled = true;
+      g.globalCompositeOperation = 'destination-out'; g.drawImage(q.c, 0, 0, q.w, q.h, (q.x - vasen) * s, (q.y - yla) * s, q.w * s, q.h * s); g.globalCompositeOperation = 'source-over';
+      cx.globalCompositeOperation = tapa; cx.drawImage(p, 0, 0, w, h, x, y, w, h); }
+    else { cx.globalCompositeOperation = tapa; cx.imageSmoothingEnabled = !tarkka; cx.drawImage(c, a.x, a.y, a.w, a.h); cx.imageSmoothingEnabled = true; } cx.globalCompositeOperation = 'source-over'; };
+  for (const { c, hehku, a, edessa: q, tarkka, m } of piirto.sort((a, b) => b.etaisyys - a.etaisyys)) {   // kaukaisin ensin
+    if (!osuu(a)) continue; piirraTakaa(c, a, q, tarkka, m, 'leikattu'); if (hehku) piirraTakaa(hehku, a, q, false, m, 'leikattuHehku', 'lighter');
   }
   // Tekstit yläreunassa: alhaalla ovat lähimpien penkkien kyltit.
   const nakyy = pisteet && laji !== 'top' && laji !== 'tulos', vas = nakyy && kuvaus.vasen, oikea = nakyy && !vas ? taulunX(lapunLeveys()) - 8 : W - 8;
