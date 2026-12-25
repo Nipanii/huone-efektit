@@ -24,6 +24,9 @@ const KAMERAT = [
 ];
 const KORKEUS = 110;               // seisovan hahmon korkeus kuvassaan, px
 const PIKSELI = 1 / 39;            // hahmokuvan pikseli ruutuina, sama kuin taustojen piirrossa (1167-3d-nakyma.js SC)
+// Tuomarinpöydän pokaali ja mikit peittävät lavan mallia: silloin ne piirretään sen päälle läpikuultavina (kp 25.12.2026 08:20 "tehää siit
+// semi-transparent" · "sama mikin kaa"). Esineen ruutu, pöydän korkeus ja kuvan mitat pikseleinä samasta kalustuksesta kuin taustakuvat.
+const LAPIKUULTAVAT = [{ x: 9, y: 16, z: 1, w: 26, h: 45 }, { x: 10, y: 16, z: 1, w: 26, h: 63 }, { x: 11, y: 16, z: 1, w: 26, h: 35 }], PEITTAVYYS = 0.3;
 const KAVELIJAT = [-19161161, -19161162, -19161163, -19161164];   // näytöksen mallien tunnukset (1161-naytos.js IDT)
 const TYHJA = { x: 10.5, y: 5.5, z: 0.8 };   // mihin kamera 1 katsoo, kun lavalla ei ole ketään: verhon edusta
 // Catwalk: verhon etupuoli, varsi ja poikki, samat ruudut kuin 1161.js:n seurantaspotilla. Verhon takaa ei näytetä mitään.
@@ -58,7 +61,7 @@ for (const [i, k] of KAMERAT.entries()) {
   const hae = (nimi, valmis) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { if (paalla) { valmis(im); viimeksi = null; } }; im.src = KUVAT + (i + 1) + nimi + '.webp'; return im; };
   const pisteet = im => { const c = document.createElement('canvas'); c.width = k.w; c.height = k.h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); return new Uint32Array(g.getImageData(0, 0, k.w, k.h).data.buffer); };
   k.tausta = hae('', im => { k.vari = pisteet(im); });
-  k.etaisyydet = hae('-syvyys', im => { k.savy = Uint8Array.from(pisteet(im), v => v & 255); });
+  k.etaisyydet = hae('-syvyys', im => { k.savy = Uint8Array.from(pisteet(im), v => v & 255); k.lapi = lapikuultavat(k); });
   k.pala = new ImageData(k.w, k.h); k.palaVari = new Uint32Array(k.pala.data.buffer);
 }
 let viimeksi = null;               // viimeksi piirretyn kuvan avain; null = piirrä uudelleen
@@ -74,6 +77,12 @@ const paikka = (k, o, L, istuu) => { if (!istuu) return kuvaan(k, L.x, L.y, L.z)
 // Kuvarivin j raja syvyyskuvan sävynä: tätä pienempi sävy on hahmon edessä ja sen jalkojen tason yläpuolella.
 const peitonRaja = (k, etaisyys, jalat, j) => { const q = k.pv, z = jalat + RAKO, [s0, s1] = k.syvyys, Y = 1 - (j + 0.5) / k.h * 2, taso = (Y * (q[7] * z + q[15]) - q[5] * z - q[13]) / (k.p - Y * k.n);   // missä rivi kohtaa jalkojen tason
   return (Math.min(etaisyys - RAKO / 2, k.n * taso + q[7] * z + q[15] > 0 ? taso : Infinity) - s0) / (s1 - s0) * 254; };
+// Taustan pisteet, joissa näkyy läpikuultava esine: esineen kuvan alalla ja samalla etäisyydellä kuin esineen ruutu.
+const lapikuultavat = k => { const ulos = new Uint8Array(k.w * k.h), [s0, s1] = k.syvyys;
+  for (const { x, y, z, w, h } of LAPIKUULTAVAT) { const r = kuvaan(k, x, y, z); if (r.w <= 0) continue;
+    const savy = (r.etaisyys - s0) / (s1 - s0) * 254, vara = 2 * RAKO / (s1 - s0) * 254, x0 = Math.max(0, Math.floor(r.x - w / 2 * r.koko)), x1 = Math.min(k.w, r.x + w / 2 * r.koko + 1);
+    for (let j = Math.max(0, Math.floor(r.y - h * r.koko)); j < Math.min(k.h, r.y + 1); j++) for (let i = x0; i < x1; i++) if (Math.abs(k.savy[j * k.w + i] - savy) <= vara) ulos[j * k.w + i] = 1; }
+  return ulos; };
 // Hahmon eteen jäävät taustan pisteet omaksi kuvakseen (null = mitään ei ole edessä). Piste on edessä, kun se on lähempänä kuin hahmo ja jalkojen
 // tasoa ylempänä: lattia ja lava hahmon edessä eivät peitä jalkoja. Lasketaan uudestaan vain, kun hahmo tai kamera on siirtynyt.
 const peitto = (m, k, x, y, w, h, etaisyys, jalat) => {
@@ -81,10 +90,10 @@ const peitto = (m, k, x, y, w, h, etaisyys, jalat) => {
   if (!k.savy || !k.vari || x1 <= x0 || y1 <= y0) return null;
   const v = m.peitto;
   if (v && v.k === k && v.x === x && v.y === y && v.w === w && v.h === h && v.etaisyys === etaisyys && v.jalat === jalat) return v.kuva;
-  const { savy, vari, palaVari: ulos } = k; let osui = false;
+  const { savy, vari, palaVari: ulos } = k, lapi = m.lava ? k.lapi : null, alfa = Math.round(PEITTAVYYS * 255) << 24; let osui = false;
   for (let j = y0; j < y1; j++) {
     const raja = peitonRaja(k, etaisyys, jalat, j);
-    for (let i = j * k.w + x0, loppu = j * k.w + x1; i < loppu; i++) if (savy[i] < raja) { ulos[i] = vari[i]; osui = true; } else ulos[i] = 0;
+    for (let i = j * k.w + x0, loppu = j * k.w + x1; i < loppu; i++) if (savy[i] < raja) { ulos[i] = lapi && lapi[i] ? vari[i] & 0xffffff | alfa : vari[i]; osui = true; } else ulos[i] = 0;
   }
   let kuva = null;
   if (osui) {
