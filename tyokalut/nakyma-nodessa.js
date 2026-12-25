@@ -79,13 +79,13 @@ async function avaa({ puu, esineet, koko = [900, 700], vanhaNappi = false, raken
     // vanhaNappi = sivu, jolla nappi on ajalta ennen liikkuvia kappaleita (nappi päivittyy vasta sivun latauksessa, näkymä joka avauksessa)
   const lue = p => fs.readFileSync(path.join(puu, p), 'utf8'), pyynnot = [], ennen = {}, virheloki = [];
   let kello = 1000, valitys = []; const kehykset = [];
-  const HUONE = 1, geo = { scale: 64, direction: { x: -135 } }, oliot = esineet.map(q => {
+  const HUONE = 1, geo = { scale: 64, direction: { x: -135 } }, luoOlio = q => {
     const suunnat = q.kuvat.suunnat, model = { updateCounter: 1, getValue: k => ({ furniture_type_id: q.typeId, furniture_size_x: q.kuvat.sx || 1, furniture_size_y: q.kuvat.sy || 1, furniture_size_z: q.kuvat.sz, furniture_allow_walk: 0 })[k] };
     const o = { id: q.id, type: q.nimi, model, updateCounter: 1, getLocation: () => ({ x: q.x, y: q.y, z: q.z }), getDirection: () => ({ x: q.suunta * 45 }), getState: () => q.tila };
     const V = o.visualization = new Visualisointi(); V.asset = {}; V.object = o;
     if (!q.kuvat.data) q.kuvat.data = Object.assign({}, q.kuvat, { getValidDirection: (s, a) => { const d = Math.round(((a % 360) + 360) % 360 / 45) % 8; let paras = suunnat[0], ero = 99; for (const v of suunnat) { const e = Math.min((v - d + 8) % 8, (d - v + 8) % 8); if (e < ero) { ero = e; paras = v; } } return paras; } });
     V.initialize(q.kuvat.data); V.update(geo); return o;
-  });
+  }, oliot = esineet.map(luoOlio);
   // hotellin suunta 0..7 -> kopion geometria antaa saman suunnan (näkymän paivitaKopio)
   const e = new Proxy({ activeRoomId: HUONE, getRoomObjects: (h, laji) => (laji === 10 ? oliot : []), getRoomObject: (h, id) => oliot.find(o => o.id === id) || null, getRoomInstanceGeometry: () => geo,
     getFurnitureStackingHeightMap: () => ({ width: Math.max(...esineet.map(q => q.x)) + 3, height: Math.max(...esineet.map(q => q.y)) + 3 }), getRoomInstanceRenderingCanvas: () => null, objectEventHandler: null, events: { addEventListener() {}, removeEventListener() {} } }, { get: (t, k) => (k in t ? t[k] : vaiti('e.' + String(k))) });
@@ -112,7 +112,7 @@ async function avaa({ puu, esineet, koko = [900, 700], vanhaNappi = false, raken
   // yksi kehys: hotellin oma piirto (animaatio etenee), sitten näkymän kehys; vuoro ajastimille (kappaleiden laskenta)
   const askel = async () => { kello += 300; for (const o of oliot) o.visualization.update(geo); for (const f of kehykset.splice(0)) f(); await new Promise(r => setTimeout(r, 0)); };
   const valmiiksi = async () => { for (let n = 0; n < 3;) { await askel(); n = (nakyma.kappaleet() || {}).jonossa ? 0 : n + 1; } };   // jono tyhjä kolmella peräkkäisellä kehyksellä: tiedostot haettu, lajit laskettu, huone rakennettu niistä
-  return { nakyma, askel, valmiiksi, sulje, virheloki, oliot, kuva: q => piirra(nakyma, q), verkot: () => verkot(nakyma), valitys: () => valitys };
+  return { nakyma, askel, valmiiksi, sulje, virheloki, oliot, esine: id => esineet.find(q => q.id === id), lisaa: q => { esineet.push(q); oliot.push(luoOlio(q)); }, kuva: q => piirra(nakyma, q), verkot: () => verkot(nakyma), valitys: () => valitys };
 }
 
 // ---- kuva näkymän verkosta: varjostimien palikka ja levyt laskettuna prosessorilla ---------------------------------------------------

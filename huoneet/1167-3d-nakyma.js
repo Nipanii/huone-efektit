@@ -30,7 +30,7 @@ const siivoukset = [], virheet = [];
 const virhe = (missa, x) => { const v = missa + ': ' + String(x && x.stack || x); if (virheet.indexOf(v) < 0) { virheet.push(v); console.error('mc3d', v); } };
 const kuuntele = (kohde, nimi, fn, opt) => { kohde.addEventListener(nimi, fn, opt); siivoukset.push(() => kohde.removeEventListener(nimi, fn, opt)); };
 let kiinni = false;
-const mittaus = { avausMs: 0, atlasMs: 0, geometriaMs: 0, valoMs: 0, valoLaskentoja: 0, kuvia: 0, fps: 0, piirtoMs: 0 };
+const mittaus = { rakennuksia: 0, avausMs: 0, atlasMs: 0, geometriaMs: 0, valoMs: 0, valoLaskentoja: 0, kuvia: 0, fps: 0, piirtoMs: 0 };
 
 let H3D = null;   // muu huone kuin 1167: lattia, seinät, matot ja kävely (3d-huone.js); 1167:ssä aina null
 
@@ -247,7 +247,7 @@ const katso = (r, anim, kierto = r.kierto) => {
         if (q.d !== oma) {
           const c = klooni(r.o, q.d), uusi = c && kooste(c, !anim);
           if (c && uusi) c.mc3dKuva = uusi;
-          kk = c && c.mc3dKuva;
+          kk = c && c.mc3dKuva; if (!kk) r.vajaa = true;
         }
         if (kk) { k = q.peili ? peilaa(kk) : kk; kaytetty = d; kuvattu = q.d; peili = q.peili; }   // kuva purkautuu vielä: oma kuva siihen asti
       }
@@ -345,6 +345,12 @@ const viimeistele = () => {   // sivuvarjostus pois uusista tyypeistä, kun mitt
 const kindi = n => /^bc_block_glass/.test(n) ? 'lasi' : /^bc_block_water/.test(n) ? 'vesi' : /^bc_lavarock/.test(n) ? 'laava' : 'kiintea';
 
 let kuutiotVanhat = true, muutVanhat = true;
+// Irtaimet: kun huone on kerran rakennettu, muuttunut kaluste irrotetaan koko huoneen verkosta omaksi verkokseen, ja vain se lasketaan uudestaan.
+//   Koko huone maksaa satoja millisekunteja tai sekunteja (huone 1219: 1691 kalustetta, 6,9 s, 26.12.2026), ja hissi tai rakentaja muuttaa
+//   kalusteita joka luvulla. Vain muissa huoneissa kuin 1167. Koko huoneen rakennus (atlas kasvoi, uudet kappaleet valmistuivat) kokoaa ne takaisin yhteen.
+let rakennettu = false;
+const irtaimet = new Map(), likaiset = new Set(), siivottavat = new Set();   // id -> oma ryhmä · rakennettavat · poistuneet tai vanhentuneet osumalistoissa
+const irrota = r => { poistaVerkosta(r); siivottavat.add(r.id); likaiset.add(r.id); };
 let talo = null;   // 1167-katot.js valinta3d: talo, jonka katto ja kameran puoleiset seinät jätetään pois; null = ei mitään
 const paivitaTalo = () => {   // true = valinta vaihtui, huone luetaan heti eikä vasta LUKU_MS:n päästä
   const k = window.katot1167, vanha = talo ? talo.avain : '';
@@ -373,24 +379,28 @@ const lue = () => {
     const t_ = [laji, loc.x, loc.y, loc.z, d, tila, o.type].join(), q = { o, loc: { x: loc.x, y: loc.y, z: loc.z }, d, tila, laji };
     // vain kuvan muutos (animaatio): ei rakenneta huonetta uudestaan, vaan kaluste siirtyy omaksi spritekseen
     if (w && w.paikka === t_ && ennen && ennen.kuva && anim !== w.an) animoituneet.add(o.id);
-    uudet.set(o.id, t_ + (vailla ? ',' + anim : '')); oliot.set(o.id, q);
+    // sama paikka ja tila, kuva jo saatu: vanha tunniste jää, muuten jokainen kaluste näyttäisi kerran muuttuneelta, kun sen laskuri nousee
+    uudet.set(o.id, HOTELLI && !vailla && w && w.paikka === t_ ? w.t : t_ + (vailla ? ',' + anim : '')); oliot.set(o.id, q);
     luetut.set(o.id, { o, uc: o.updateCounter, ml, anim: !!anim, an: anim, paikka: t_, t: uudet.get(o.id), q });
   }
   for (const id of animoituneet) {
     const rr = kalusteet.get(id); if (!rr) continue;
     const k = kooste(rr.o.visualization, false);
     if (k === undefined || k === rr.kuva) continue;   // laskuri nousee myös ilman uutta kuvaa (valosävytys, mallin päivitys): kaluste pysyy kappaleena
-    if (!rr.elava) { rr.elava = true; muutVanhat = true; }
+    const eka = !rr.elava; rr.elava = true;
     if (k) rr.kuva = k;
+    if (eka) { if (HOTELLI && rakennettu) irrota(rr); else muutVanhat = true; }
   }
   for (const r of kalusteet.values()) if (r.elava && r.kuva && !paivitaLiike(r)) katso(r, true);   // animaation kopio samaan tahtiin kuin oma kuva
   const eka = animoituneet.size > 0; animoituneet.clear();
-  const m = L.muutokset(tunnisteet, uudet), uudestaan = atlasKasvoi || kuvaSaapui; atlasKasvoi = false; kuvaSaapui = false;
+  const m = L.muutokset(tunnisteet, uudet), odottaa = r => r.vajaa || r.kesken || !r.kuva && !r.tyyppi, irto = HOTELLI && rakennettu && !atlasKasvoi && !(kuvaSaapui && [...kalusteet.values()].some(r => !irtaimet.has(r.id) && odottaa(r)));
+  const uudestaan = (atlasKasvoi || kuvaSaapui) && !irto, saapui = kuvaSaapui && irto; atlasKasvoi = false; kuvaSaapui = false;
   tunnisteet = uudet;
-  if (!m.n && !uudestaan) return eka && muutVanhat;
+  if (!m.n && !uudestaan && !saapui) return eka && muutVanhat;
   lattiaMuisti = null;
-  for (const id of m.poistettu) { const v = kalusteet.get(id); if (v) vapautaKloonit(v.o); if ((v || {}).laji === 'kuutio') kuutiotVanhat = true; else muutVanhat = true; kalusteet.delete(id); }
+  for (const id of m.poistettu) { const v = kalusteet.get(id); if (v) vapautaKloonit(v.o); if ((v || {}).laji === 'kuutio') kuutiotVanhat = true; else if (irto) { if (v) poistaVerkosta(v); siivottavat.add(id); likaiset.delete(id); } else muutVanhat = true; kalusteet.delete(id); }
   const kasiteltavat = uudestaan ? [...oliot.keys()] : [...m.lisatty, ...m.muuttunut];
+  if (saapui) { const on = new Set(kasiteltavat); for (const id of irtaimet.keys()) if (!on.has(id) && oliot.has(id) && odottaa(kalusteet.get(id))) kasiteltavat.push(id); }
   for (const id of kasiteltavat) {
     const q = oliot.get(id), o = q.o, vanha = kalusteet.get(id);
     const ruutuja = v => (Number.isFinite(+v) ? Math.max(1, Math.round(+v)) : 1), sx = ruutuja(mallista(o, 'furniture_size_x') || 1), sy = ruutuja(mallista(o, 'furniture_size_y') || 1), kaanto = Math.round(q.d / 45) % 4 === 2;
@@ -402,9 +412,9 @@ const lue = () => {
       if (!ty.tahkot && !ty.raaka) { const k = kooste(o.visualization); if (k && k.c.width >= 48) ty.raaka = teeTahkot({ c: yhdista(k) }); }   // 64 px:n palikka; kapeampi = vajaa kuva
       kuutiotVanhat = true;
     } else {
-      r.kuva = kooste(o.visualization) || (vanha && vanha.kuva) || null;
+      const k = kooste(o.visualization); r.vajaa = !k; r.kuva = k || (vanha && vanha.kuva) || null;
       if (H3D && r.laji === 'levy' && H3D.matto(r)) r.laji = 'lattia';
-      muutVanhat = true;
+      if (irto) { if (vanha) poistaVerkosta(vanha); siivottavat.add(id); likaiset.add(id); } else muutVanhat = true;
     }
     kalusteet.set(id, r);
   }
@@ -454,22 +464,59 @@ const TAHKOT = [
   { n: [0, -1, 0], c: [[0, 0, 1], [1, 0, 1], [1, 0, 0], [0, 0, 0]], t: 1, s: 0.55 },
 ];
 const tyhja = () => ({ p: [], u: [], n: [], s: [], i: [], k: [] });
+// Kasvava tyypitetty taulukko isoille verkoille (huone 1219: noin miljoona kolmiota): tavallinen taulukko maksoi lisätessä ja uudestaan puskuriksi muutettaessa.
+//   Paikat 64-bittisinä: kohoumat vertaa korkeuksia 1e-6:n tarkkuudella.
+class Lista {
+  constructor(Tyyppi) { this.d = new Tyyppi(1024); this.length = 0; }
+  tila(n) { const alku = this.length, loppu = alku + n; if (loppu > this.d.length) { const u = new this.d.constructor(Math.max(loppu, this.d.length * 2)); u.set(this.d.subarray(0, alku)); this.d = u; } this.length = loppu; return alku; }
+  valmis() { return this.d.subarray(0, this.length); }
+}
+const iso = () => ({ p: new Lista(Float64Array), u: new Lista(Float32Array), n: new Lista(Float32Array), s: new Lista(Float32Array), i: new Lista(Uint32Array), k: [], iso: true });
+const paikat = b => b.p.d || b.p;
 const nelio = (b, kulmat, uv, n, s) => {
+  if (b.iso) {
+    const base = b.p.length / 3, p = b.p.tila(12), P = b.p.d, u = b.u.tila(8), U = b.u.d, m = b.n.tila(12), N = b.n.d, j = b.s.tila(4), i = b.i.tila(6), I = b.i.d;
+    for (let k = 0; k < 4; k++) {
+      const c = kulmat[k]; P[p + k * 3] = c[0]; P[p + k * 3 + 1] = c[1]; P[p + k * 3 + 2] = c[2]; N[m + k * 3] = n[0]; N[m + k * 3 + 1] = n[1]; N[m + k * 3 + 2] = n[2]; b.s.d[j + k] = s;
+      U[u + k * 2] = k === 1 || k === 2 ? uv[2] : uv[0]; U[u + k * 2 + 1] = k > 1 ? uv[3] : uv[1];
+    }
+    I[i] = base; I[i + 1] = base + 2; I[i + 2] = base + 1; I[i + 3] = base; I[i + 4] = base + 3; I[i + 5] = base + 2; return;
+  }
   const [u0, v0, u1, v1] = uv, base = b.p.length / 3, uvs = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]];
   kulmat.forEach((p, k) => { b.p.push(...p); b.u.push(...uvs[k]); b.n.push(...n); b.s.push(s); });
   b.i.push(base, base + 2, base + 1, base, base + 3, base + 2);
 };
 const verkko = (ryhma, b, mat, levy) => {
   if (!b.i.length) return;
-  const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.Float32BufferAttribute(b.p, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(b.u, 2));
-  if (levy) g.setAttribute('kulma', new T.Float32BufferAttribute(b.k, 4)); else g.setAttribute('normaali', new T.Float32BufferAttribute(b.n, 3));
-  if (b.nousut) { const a = new Float32Array(b.p.length / 3); for (const [i, j, n] of b.nousut) a.fill(n, i, j); g.setAttribute('nousu', new T.BufferAttribute(a, 1)); }
-  g.setAttribute('varjo', new T.Float32BufferAttribute(b.s, 1)); g.setIndex(b.i);
+  let g = b.geometria;   // saman verkon eri vaiheet (peittävä, läpikuultava) piirtävät samat puskurit
+  if (!g) {
+    g = b.geometria = new T.BufferGeometry(); const f = (q, n) => new T.Float32BufferAttribute(q.valmis ? q.valmis() : q, n);
+    g.setAttribute('position', f(b.p, 3)); g.setAttribute('uv', f(b.u, 2));
+    if (levy) g.setAttribute('kulma', f(b.k, 4)); else g.setAttribute('normaali', f(b.n, 3));
+    if (b.nousut) { const a = new Float32Array(b.p.length / 3); for (const [i, j, n] of b.nousut) a.fill(n, i, j); g.setAttribute('nousu', new T.BufferAttribute(a, 1)); }
+    g.setAttribute('varjo', f(b.s, 1)); g.setIndex(b.i.valmis ? new T.BufferAttribute(b.i.d.slice(0, b.i.length), 1) : b.i); b.puskurit = [levy ? g.attributes.kulma : g.attributes.position];
+  }
   const me = new T.Mesh(g, mat); me.frustumCulled = false; ryhma.add(me); return me;
 };
 const tyhjenna = r => { for (const m of [...r.children]) { r.remove(m); m.geometry.dispose(); } };
-const kuutioRyhma = new T.Group(), muuRyhma = new T.Group(); world.add(kuutioRyhma, muuRyhma);
+const kuutioRyhma = new T.Group(), muuRyhma = new T.Group(), irtoRyhma = new T.Group(); world.add(kuutioRyhma, muuRyhma, irtoRyhma);
+// Verkkojen lähtölistat vapaaksi. Paikat jäävät näkyviin verkon omasta puskurista: kohoumat ja kalusteen irrotus tarvitsevat ne.
+const tiivista = b => { if (b.puskurit) { b.p = b.puskurit[0].array; b.geometria = b.u = b.n = b.s = b.i = b.k = b.nousut = null; } };
+const poistaIrtain = id => { const g = irtaimet.get(id); if (g) { tyhjenna(g); irtoRyhma.remove(g); irtaimet.delete(id); } };
+// Kaluste pois verkosta: oma ryhmä kokonaan, koko huoneen verkossa sen kulmat samaan pisteeseen (muut kalusteet pysyvät paikoillaan puskurissa).
+const poistaVerkosta = r => {
+  if (irtaimet.has(r.id)) poistaIrtain(r.id);
+  else {
+    for (const [b, a, z] of r.palat || []) for (const q of b.puskurit || []) {
+      const n = q.itemSize; q.array.fill(0, a * n, z * n);
+      if (n === 3) q.addUpdateRange(a * n, (z - a) * n); else q.clearUpdateRanges();   // levyn puskuri viedään aina kokonaan (kaannaKuva)
+      q.needsUpdate = true;
+    }
+    for (const m of [...muuRyhma.children]) if (m.kaluste === r.id) { muuRyhma.remove(m); m.geometry.dispose(); }
+  }
+  r.palat = null;
+  for (const M of [kappaleRuudut, kplRuudut]) for (const a of jalanRuudut(r)) { const v = M.get(a), i = v ? v.indexOf(r) : -1; if (i >= 0) v.splice(i, 1); }
+};
 const rakennaKuutiot = () => {
   kuutiotVanhat = false; solut = new Map(); let zm = 1;
   const lista = [];
@@ -532,8 +579,11 @@ const aitaKuva = k => { const lahde = yhdista(k);   // aidan sarakkeet maan taso
 };
 const elaimet = () => (window.mc5 && window.mc5.luokat && window.mc5.luokat.elain) || [];
 // Kalusteet kappaleina (3d-kalusteet-kytkenta.js): vain kun avaaja antaa ymparisto.kalusteet; 1167:ssä null.
-const KAPPALEET = ymparisto.kalusteet ? ymparisto.kalusteet({ uusiKanvas, uusiKopio, paivitaKopio, klooni, vapautaKloonit, kooste, mittakaava: () => mittakaava, valmis: () => { muutVanhat = true; } }) : null;
-if (KAPPALEET) siivoukset.push(() => KAPPALEET.sulje());
+const KAPPALEET = ymparisto.kalusteet ? ymparisto.kalusteet({ uusiKanvas, uusiKopio, paivitaKopio, klooni, vapautaKloonit, kooste, mittakaava: () => mittakaava, valmis: () => {
+  const odottavat = [...kalusteet.values()].filter(r => r.kesken || r.vajaa);
+  if (!HOTELLI || !rakennettu || !odottavat.length || odottavat.some(r => !irtaimet.has(r.id))) muutVanhat = true; else for (const r of odottavat) likaiset.add(r.id);
+} }) : null;
+if (KAPPALEET) siivoukset.push(() => KAPPALEET.sulje()); siivoukset.push(() => { for (const id of [...irtaimet.keys()]) poistaIrtain(id); });
 let esiLista = [];     // [tietue, kierto]: kuvat, jotka tehdään valmiiksi joutoajalla (esiJatka)
 // Jokaisella litteällä kalusteella on oma suuntansa r.kierto (0..3) sen mukaan, mistä kamera katsoo juuri sitä. Kuvan pystysuora on ruudun
 //   pystysuora, joten suunta on se lattian suunta, joka esineen kohdalla osoittaa ruudulla suoraan alas: linja esineestä kameraan, ja
@@ -559,16 +609,18 @@ const kaannaKuva = r => {
   esiAtlas('b:' + n.avain, n.c); if (n.lisa) esiAtlas('bl:' + n.avain, n.lisa);
   const uv = atlas('b:' + n.avain, () => n.c), luv = n.lisa && atlas('bl:' + n.avain, () => n.lisa); if (atlasKasvoi) return true;
   o.sivu = ox * SX; o.w = n.c.width * SX; o.h = n.c.height * SY; o.nosto = nosto * SY; o.maa = maa; o.c = n.c;
-  for (const v of n.lisa ? [...levyVerkot, lisaVerkko] : levyVerkot) {
-    const g = v.geometry.attributes, l = v === lisaVerkko;
+  const { levyt, lisa } = r.levy.verkot;
+  for (const v of n.lisa ? [...levyt, lisa] : levyt) {
+    const g = v.geometry.attributes, l = v === lisa; g.kulma.clearUpdateRanges();
     levynKulmat(g.kulma.array, g.uv.array, l ? r.levy.lisa : r.levy.alku, l ? luv : uv, o.w, o.h, o.nosto, o.sivu, maa, taso - maa); g.kulma.needsUpdate = g.uv.needsUpdate = true;
   }
   return false;
 };
 const paivitaSuunnat = () => {
   let uudestaan = false;
-  for (let i = 0; i < suuntaiset.length; i++) { const r = suuntaiset[i], k = kiertoKamerasta(r); if (k !== r.kierto) { r.kierto = k; if (kaannaKuva(r)) uudestaan = true; } }
-  if (uudestaan) { muutVanhat = true; if (atlasKasvoi) kuutiotVanhat = true; if (rakenna(true)) paivitaValo(true); }
+  for (let i = 0; i < suuntaiset.length; i++) { const r = suuntaiset[i], k = kiertoKamerasta(r); if (k !== r.kierto) { r.kierto = k; if (kaannaKuva(r)) { if (HOTELLI && !atlasKasvoi) irrota(r); else uudestaan = true; } } }
+  if (uudestaan) { muutVanhat = true; if (atlasKasvoi) kuutiotVanhat = true; }
+  if (uudestaan || likaiset.size) { if (rakenna(true)) paivitaValo(true); }
 };
 let levyOsumat = [];   // atlaksen levyt säteen osumaa varten: { id, p, w, h, nosto, c, ruutu }
 // Liikkuva kaluste paikallaan pysyvänä pintana: oma verkko ja oma kangas, jonka kuva vaihtuu (3d-kalusteet-kytkenta.js liikkuva).
@@ -591,8 +643,8 @@ function paivitaLiike(r) {   // true = kaluste on pinta, eikä siitä tarvita ka
 const RASTI = 4;   // hotellin pikseliä: tällä tarkkuudella osumat etsitään
 const jalki = r => {   // ruudun kohta -> kappaleen etäisyys kohti katsojaa: [taaimmainen, etummainen]
   if (r.jalki) return r.jalki; const M = r.jalki = new Map();
-  for (const [b, a, z] of r.osat) for (let i = a; i < z; i += 4) {
-    const P = j => { const k = (i + j) * 3, x = b.p[k], y = b.p[k + 2]; return [(x - y) * 32, (x + y) * 16 - b.p[k + 1] * 32, (x + y) * Math.SQRT1_2]; }, [p, q, t, u] = [P(0), P(1), P(2), P(3)];
+  for (const [b, a, z] of r.osat) for (let i = a, Q = paikat(b); i < z; i += 4) {
+    const P = j => { const k = (i + j) * 3, x = Q[k], y = Q[k + 2]; return [(x - y) * 32, (x + y) * 16 - Q[k + 1] * 32, (x + y) * Math.SQRT1_2]; }, [p, q, t, u] = [P(0), P(1), P(2), P(3)];
     const n = Math.ceil(Math.max(Math.hypot(q[0] - p[0], q[1] - p[1]), Math.hypot(t[0] - u[0], t[1] - u[1])) / RASTI) || 1, m = Math.ceil(Math.max(Math.hypot(u[0] - p[0], u[1] - p[1]), Math.hypot(t[0] - q[0], t[1] - q[1])) / RASTI) || 1;
     for (let c = 0; c <= n; c++) for (let d = 0; d <= m; d++) {
       const g = c / n, h = d / m, [X, Y, S] = [0, 1, 2].map(j => (p[j] * (1 - g) + q[j] * g) * (1 - h) + (u[j] * (1 - g) + t[j] * g) * h), av = Math.floor(X / RASTI) * 65536 + Math.floor(Y / RASTI), e = M.get(av);
@@ -602,7 +654,7 @@ const jalki = r => {   // ruudun kohta -> kappaleen etäisyys kohti katsojaa: [t
   return M;
 };
 const rajaY = r => {   // piirretyn kappaleen [alin, ylin] korkeus
-  if (!r.rajaY) { let a = Infinity, y = -Infinity; for (const [b, i, z] of r.osat) for (let k = i; k < z; k++) { const v = b.p[k * 3 + 1]; if (v < a) a = v; if (v > y) y = v; } r.rajaY = [a, y]; }
+  if (!r.rajaY) { let a = Infinity, y = -Infinity; for (const [b, i, z] of r.osat) for (let k = i, Q = paikat(b); k < z; k++) { const v = Q[k * 3 + 1]; if (v < a) a = v; if (v > y) y = v; } r.rajaY = [a, y]; }
   return r.rajaY;
 };
 // Kumpi on hotellissa päällä siinä, missä kuvat osuvat päällekkäin: kerrosten suorakaiteet hotellin syvyyksillä, suurempi yhteinen ala ratkaisee.
@@ -614,33 +666,60 @@ const paalla2D = (r, o) => {
   }
   return ala > 0;
 };
+const jalanRuudut = r => { const t = []; for (let i = 0; i < r.sx; i++) for (let j = 0; j < r.sy; j++) t.push(Math.round(r.x + i) + ',' + Math.round(r.y + j)); return t; };
+let kplRuudut = new Map();   // ruutu -> kaikki kappaleet, joiden jalanjälki osuu siihen
 const kohoumat = kpl => {
-  const ruudut = new Map(), omat = r => { const t = []; for (let i = 0; i < r.sx; i++) for (let j = 0; j < r.sy; j++) t.push(Math.round(r.x + i) + ',' + Math.round(r.y + j)); return t; };
+  const ruudut = kplRuudut, omat = jalanRuudut, avatut = new Set(kpl);
   kpl.sort((a, b) => a.z - b.z);
   for (const r of kpl) {
     let nousu = 0; const nahty = new Set();
     for (const a of omat(r)) for (const o of ruudut.get(a) || []) if (!nahty.has(o)) {
       nahty.add(o); if (!(o.z < r.z) || !paalla2D(r, o)) continue;
       if (r.palikka && o.palikka && !o.nousu && rajaY(o)[1] <= rajaY(r)[0] + 1e-6) continue;   // alempi loppuu ylemmän pohjaan: se ei voi olla edessä mistään yläpuolelta, ja torni kasvattaisi nousua kerros kerrokselta. 1e-6 = liukulukujen pyöristys
-      const A = jalki(r), B = jalki(o); let ero = 0; for (const [k, e] of A) { const q = B.get(k); if (q && q[1] > e[1]) ero = Math.max(ero, q[1] - e[1]); }
+      avatut.add(o); const A = jalki(r), B = jalki(o); let ero = 0; for (const [k, e] of A) { const q = B.get(k); if (q && q[1] > e[1]) ero = Math.max(ero, q[1] - e[1]); }
       if (ero) nousu = Math.max(nousu, (ero + 0.02) * SADE_NOUSU + (o.nousu || 0));   // 0,02 ruutua: selvästi edessä, ei samassa tasossa
     }
     r.nousu = nousu; if (nousu) for (const [b, a, z] of r.osat) (b.nousut || (b.nousut = [])).push([a, z, nousu]);
     for (const a of omat(r)) { const q = ruudut.get(a); if (q) q.push(r); else ruudut.set(a, [r]); }
   }
-  for (const r of kpl) r.jalki = r.rajaY = r.osat = null;
+  for (const r of avatut) { r.jalki = null; if (r.palikka) rajaY(r); }   // raja jää muistiin tarkkana: verkon puskuri on 32-bittinen
 };
 const rakennaMuut = () => {
-  muutVanhat = false; levyOsumat = []; malliOsumat = []; suuntaiset = [];
+  muutVanhat = false; levyOsumat = []; malliOsumat = []; suuntaiset = []; kappaleRuudut = new Map(); kplRuudut = new Map(); likaiset.clear(); siivottavat.clear();
   if (H3D) H3D.matot([...kalusteet.values()].filter(r => r.laji === 'lattia'));
-  const liikkuvat = [], pintaLisat = tyhja(), tasot = tyhja(), levyt = tyhja(), lisat = tyhja(), mallit = tyhja(), el = elaimet(), kaantyvat = [];
+  const { kaantyvat, verkot } = kokoa([...kalusteet.values()], muuRyhma, {});
+  for (const id of [...irtaimet.keys()]) poistaIrtain(id);
+  ({ levyt: levyVerkot, lisa: lisaVerkko, taso: tasoVerkko, malli: malliVerkko } = verkot); siivoaPinnat(); rakennettu = true; mittaus.rakennuksia++;
+  // kappaleiden ollessa kesken ei vielä: ne korvaavat osan kuvista, ja valmistuminen rakentaa tämän uudestaan
+  esiLista = KAPPALEET && (KAPPALEET.tila() || {}).jonossa ? [] : [1, 3, 2].flatMap(n => kaantyvat.map(r => [r, (r.kierto + n) % 4]).filter(([r, k]) => !(r.suunnat & 1 << k)));
+};
+const siivoaPinnat = () => vapautaPinnat(new Set([muuRyhma, ...irtaimet.values()].flatMap(g => g.pinnat || [])));
+const rakennaIrtaimet = () => {
+  const vuoro = {};   // sijoitukset lasketaan kerran koko vuorolle
+  // pino muuttui: myös ne kalusteet, joiden korkeus tai nosto riippui muuttuneesta (alempi palikka piirretään ylemmän pohjaan asti)
+  if (KAPPALEET && KAPPALEET.sijoita) for (const id of KAPPALEET.sijoita(kalusteet, vuoro)) { const r = kalusteet.get(id); if (r && !likaiset.has(id)) irrota(r); }
+  const lista = [...likaiset].map(id => kalusteet.get(id)).filter(Boolean), pois = new Set([...siivottavat, ...likaiset]); likaiset.clear(); siivottavat.clear();
+  const jaa = l => !pois.has(l.kohde.kaluste);
+  levyOsumat = levyOsumat.filter(jaa); malliOsumat = malliOsumat.filter(jaa); suuntaiset = suuntaiset.filter(r => !pois.has(r.id)); esiLista = esiLista.filter(([r]) => !pois.has(r.id));
+  if (H3D && lista.some(r => r.laji === 'lattia')) H3D.matot([...kalusteet.values()].filter(r => r.laji === 'lattia'));
+  for (const r of lista.sort((a, b) => a.z - b.z)) {   // alhaalta ylös: ylempi lukee alemman kohouman
+    poistaIrtain(r.id); const g = new T.Group(); kokoa([r], g, vuoro); irtoRyhma.add(g); irtaimet.set(r.id, g);
+  }
+  siivoaPinnat();
+};
+// Kalusteet yhteen ryhmään. Palauttaa kameraan kääntyvät kuvat ja verkot; r.palat = kalusteen kulmat kussakin verkossa (poistaVerkosta).
+const kokoa = (lista, ryhma, vuoro) => {
+  const liikkuvat = [], pintaLisat = tyhja(), tasot = lista.length > 1 ? iso() : tyhja(), levyt = tyhja(), lisat = tyhja(), mallit = lista.length > 1 ? iso() : tyhja(), el = elaimet(), kaantyvat = [];
   const levy = (p, uv, w, h, nosto, s, sivu = 0, b = levyt, maa = 0, eteen = 0) => {
     const base = b.p.length / 3; levynKulmat(b.k, b.u, base, uv, w, h, nosto, sivu, maa, eteen);
     for (let i = 0; i < 6; i++) { b.p.push(...p); b.s.push(s); }
     for (const a of [base, base + 2]) b.i.push(a, a + 3, a + 1, a, a + 2, a + 3); return base;
   };
-  kappaleRuudut = new Map(); const kuvina = [], kpl = [];   // ensin kappaleet, sitten kuvat
-  for (const r of kalusteet.values()) {
+  const kuvina = [], kpl = [], verkot = { levyt: [], lisa: null, taso: null, malli: null }, kaikki = [mallit, tasot, pintaLisat, levyt, lisat], karjet = () => kaikki.map(b => b.p.length / 3);   // ensin kappaleet, sitten kuvat
+  const merkitse = (r, alku) => { kaikki.forEach((b, i) => { const z = b.p.length / 3; if (z > alku[i]) (r.palat || (r.palat = [])).push([b, alku[i], z]); }); };
+  let edellinen = null, alku = null;
+  for (const r of lista) {
+    if (edellinen) merkitse(edellinen, alku); edellinen = r; alku = karjet(); r.palat = r.rajaY = null; r.kesken = false;
     const k = r.kuva; if (r.laji === 'kuutio' || !k || el.includes(r.nimi)) continue;
     r.osa = r.osaT = null;
     const q = mallina(r);
@@ -651,9 +730,10 @@ const rakennaMuut = () => {
       continue;
     }
     if (r.laji === 'levy') { r.kierto = kiertoKamerasta(r); suuntaiset.push(r); }
+    if (KAPPALEET && r.laji === 'levy') r.kesken = true;   // 3d-kalusteet-kytkenta.js merkitsee, kun lajin muoto on ratkennut
     if (r.elava && !(H3D && r.laji === 'lattia')) { const q = KAPPALEET && KAPPALEET.liikkuva && KAPPALEET.liikkuva(r, { nelio, tyhja, osumat: malliOsumat }); r.kappale = !!q; if (q) { q.r = r; liikkuvat.push(q); r.osat = [[q.pinta, 0, q.pinta.p.length / 3], [q.hehku, 0, q.hehku.p.length / 3]]; kpl.push(r); } else if (!r.nakyma) katso(r, true); continue; }
     const karki = mallit.p.length / 3, karkiT = tasot.p.length / 3, karkiL = pintaLisat.p.length / 3;
-    if (KAPPALEET && (r.kappale = KAPPALEET.piirra(r, { verkko: mallit, nelio, atlas, osumat: malliOsumat, pinnat: tasot, hehku: pintaLisat, kaikki: kalusteet }))) {
+    if (KAPPALEET && (r.kappale = KAPPALEET.piirra(r, { verkko: mallit, nelio, atlas, osumat: malliOsumat, pinnat: tasot, hehku: pintaLisat, kaikki: kalusteet, rakennus: vuoro }))) {
       const a = Math.round(r.x) + ',' + Math.round(r.y), q = kappaleRuudut.get(a); if (q) q.push(r); else kappaleRuudut.set(a, [r]);
       r.osa = [karki, mallit.p.length / 3]; r.osaT = [karkiT, tasot.p.length / 3];
       r.osat = [[mallit, ...r.osa], [tasot, ...r.osaT], [pintaLisat, karkiL, pintaLisat.p.length / 3]]; kpl.push(r); continue;
@@ -671,28 +751,30 @@ const rakennaMuut = () => {
       for (let i = 0; i < r.sx * 3; i++) for (let j = 0; j < r.sy * 3; j++) levy([r.x + (i + 0.5) / 3, r.z, r.y + (j + 0.5) / 3], osa, 32 * SX, 50 * SY, 0, 0.95);
     } else kuvina.push(r);
   }
+  if (edellinen) merkitse(edellinen, alku);
   if (HOTELLI) kohoumat(kpl);
   for (const r of kuvina) {
+    const alku = karjet();
     katso(r, false); r.suunnat = (r.suunnat || 0) | 1 << r.kierto; kaantyvat.push(r);
     const { k: n, ox, maa, taso } = r.nakyma, uv = atlas('b:' + n.avain, () => n.c);
     const p = [r.x + r.sx / 2, r.z, r.y + r.sy / 2], nosto = r.nakyma.nosto * SY, w = n.c.width * SX, h = n.c.height * SY;
     const valo = /torch|lava/i.test(r.nimi) ? -1 : 0.95;
-    r.levy = { alku: levy(p, uv, w, h, nosto, valo, ox * SX, levyt, maa, taso - maa), lisa: -1, osuma: null };
+    r.levy = { alku: levy(p, uv, w, h, nosto, valo, ox * SX, levyt, maa, taso - maa), lisa: -1, osuma: null, verkot };
     if (n.lisa) r.levy.lisa = levy(p, atlas('bl:' + n.avain, () => n.lisa), w, h, nosto, valo, ox * SX, lisat, maa, taso - maa);
-    levyOsumat.push(r.levy.osuma = { p, sivu: ox * SX, w, h, nosto, maa, c: n.c, kohde: { kaluste: r.id, ruutu: { x: Math.round(r.x), y: Math.round(r.y), z: r.z } } });
+    merkitse(r, alku); levyOsumat.push(r.levy.osuma = { p, sivu: ox * SX, w, h, nosto, maa, c: n.c, kohde: { kaluste: r.id, ruutu: { x: Math.round(r.x), y: Math.round(r.y), z: r.z } } });
   }
   if (atlasKasvoi) { muutVanhat = kuutiotVanhat = true; }
-  tyhjenna(muuRyhma); levyVerkot = []; lisaVerkko = null;
-  tasoVerkko = verkko(muuRyhma, tasot, atlasMats.taso); malliVerkko = verkko(muuRyhma, mallit, atlasMats.kiintea);
-  const tl = verkko(muuRyhma, tasot, atlasMats.tasoLapi); if (tl) tl.renderOrder = 4;
-  const tg = verkko(muuRyhma, pintaLisat, atlasMats.tasoLisa); if (tg) tg.renderOrder = 5;
-  for (const q of liikkuvat) for (const [b, c, kaista, jarjestys] of [[q.pinta, q.c, 1, 1], [q.pinta, q.c, 2, 4], [q.hehku, q.lisa, 3, 5]]) { const m = c && verkko(muuRyhma, b, pintaMat(c, kaista)); if (m) { m.renderOrder = jarjestys; m.kaluste = q.r.id; } }
-  vapautaPinnat(new Set(liikkuvat.flatMap(q => [q.c, q.lisa])));
+  tyhjenna(ryhma);
+  verkot.taso = verkko(ryhma, tasot, atlasMats.taso); verkot.malli = verkko(ryhma, mallit, atlasMats.kiintea);
+  const tl = verkko(ryhma, tasot, atlasMats.tasoLapi); if (tl) tl.renderOrder = 4;
+  const tg = verkko(ryhma, pintaLisat, atlasMats.tasoLisa); if (tg) tg.renderOrder = 5;
+  for (const q of liikkuvat) for (const [b, c, kaista, jarjestys] of [[q.pinta, q.c, 1, 1], [q.pinta, q.c, 2, 4], [q.hehku, q.lisa, 3, 5]]) { const m = c && verkko(ryhma, b, pintaMat(c, kaista)); if (m) { m.renderOrder = jarjestys; m.kaluste = q.r.id; } }
+  ryhma.pinnat = liikkuvat.flatMap(q => [q.c, q.lisa]);
   for (const [b, mat, jarjestys] of [[levyt, atlasMats.levytKiintea, 1], [levyt, atlasMats.levytLapi, 4], [lisat, atlasMats.levytLisa, 5]]) {
-    const m = verkko(muuRyhma, b, mat, true); if (m) { m.renderOrder = jarjestys; if (b === lisat) lisaVerkko = m; else levyVerkot.push(m); }
+    const m = verkko(ryhma, b, mat, true); if (m) { m.renderOrder = jarjestys; if (b === lisat) verkot.lisa = m; else verkot.levyt.push(m); }
   }
-  // kappaleiden ollessa kesken ei vielä: ne korvaavat osan kuvista, ja valmistuminen rakentaa tämän uudestaan
-  esiLista = KAPPALEET && (KAPPALEET.tila() || {}).jonossa ? [] : [1, 3, 2].flatMap(n => kaantyvat.map(r => [r, (r.kierto + n) % 4]).filter(([r, k]) => !(r.suunnat & 1 << k)));
+  for (const b of [...kaikki, ...liikkuvat.flatMap(q => [q.pinta, q.hehku])]) tiivista(b);
+  return { kaantyvat, verkot };
 };
 
 // ---- kalusteiden kuvat muista kamerasuunnista valmiiksi, kun huone on jo näkyvissä ---------------------------------------------
@@ -1634,10 +1716,10 @@ siivoukset.push(() => {
 // ---- silmukka -----------------------------------------------------------------------------------------------------------------
 const rakenna = muuttui => {
   let geom = false;
-  if (muuttui || kuutiotVanhat || muutVanhat || atlasKasvoi) {
+  if (muuttui || kuutiotVanhat || muutVanhat || atlasKasvoi || likaiset.size || siivottavat.size) {
     const t0 = nyt();
     if (kuutiotVanhat) { rakennaKuutiot(); geom = true; }
-    if (muutVanhat) rakennaMuut();
+    if (muutVanhat) rakennaMuut(); else if (likaiset.size || siivottavat.size) rakennaIrtaimet();
     mittaus.geometriaMs = nyt() - t0;
     if (atlasVanha) { atlasVanha = false; atlasTex.needsUpdate = true; }
     pohjataso.scale.set(W, H, 1); pohjataso.position.set(W / 2, -0.02, H / 2); pohjataso.visible = !(H3D && H3D.lattia());
@@ -1693,7 +1775,7 @@ function sulje() {
 return {
   sulje,
   kappaleet: () => KAPPALEET && KAPPALEET.tila(),
-  tila: () => Object.assign({ harvennettu: !!harvennettu, esikuvia: esiLista.length, kalusteita: kalusteet.size, palikoita: solut.size, tyyppeja: tyypit.size, ilmanKuvaa: [...kalusteet.values()].filter(r => r.tyyppi ? !(tyypit.get(r.tyyppi) || {}).tahkot : !r.kuva).length, atlas: atlasKoko, spriteja: spritet.size, hahmokuvia: hahmoKuvat.size, jonossa: jono.size, paikattu: taytto.size, kierto: L.kameranKierto(cam.kulma), kopioita: [...kloonit.values()].reduce((s, m) => s + m.size, 0),
+  tila: () => Object.assign({ harvennettu: !!harvennettu, irtaimia: irtaimet.size, esikuvia: esiLista.length, kalusteita: kalusteet.size, palikoita: solut.size, tyyppeja: tyypit.size, ilmanKuvaa: [...kalusteet.values()].filter(r => r.tyyppi ? !(tyypit.get(r.tyyppi) || {}).tahkot : !r.kuva).length, atlas: atlasKoko, spriteja: spritet.size, hahmokuvia: hahmoKuvat.size, jonossa: jono.size, paikattu: taytto.size, kierto: L.kameranKierto(cam.kulma), kopioita: [...kloonit.values()].reduce((s, m) => s + m.size, 0),
     piirtokutsut: renderer.info.render.calls, kolmiot: renderer.info.render.triangles, tekstuurit: renderer.info.memory.textures, geometriat: renderer.info.memory.geometries, leivottu, virheet: virheet.slice() }, mittaus),
   // testit ja vaiheen 2 rajapinta
   // nitro/3d-vertaa.js: kuva hotellin 2D-kuvaa vasten. cam.vertailu(kamera) asettaa silloin kameran.

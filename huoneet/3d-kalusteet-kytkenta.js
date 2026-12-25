@@ -84,8 +84,8 @@ function kytke({ K, koodi, muodot, hae }) {
         const c = l.kanvas = uusiKanvas(r.arkki.w, r.arkki.h); c.getContext('2d').putImageData(new ImageData(onPalikka(r, q.nimi) ? tayta(r) : r.arkki.data, r.arkki.w, r.arkki.h), 0, 0);
         l.kpl = r; l.neliot = new Map(); l.vaihe = 'valmis';
       } else l.vaihe = 'ei';
-      // huone rakennetaan uudestaan, kun tutut lajit ovat valmiina, ja sen jälkeen joka uuden lajin kohdalla
-      if (r && r.arkki && !jono.some(o => o.muoto) || !jono.length) valmis();
+      // huone rakennetaan uudestaan, kun tutut lajit ovat valmiina, ja toisen kerran, kun kaikki uudetkin ovat (ei joka lajin kohdalla: iso huone maksaa sekunteja, 1219 6,9 s)
+      if (q.muoto && !jono.some(o => o.muoto) || !jono.length) valmis();
       seuraava();
     };
 
@@ -264,7 +264,7 @@ function kytke({ K, koodi, muodot, hae }) {
       const l = lajit.get(r.typeId + '|' + r.tila + '|' + r.nimi), s = l && l.vaihe === 'valmis' && suunta(r), g = s ? l.kpl.kierto[s(asento(r))] : null;
       return g === undefined || g === null ? null : { r, levy: !!l.kpl.levy, q: neliot(l, g, r) };
     };
-    const sijoita = kaikki => {   // rakennuksen ensimmäisessä piirra-kutsussa
+    const sijoita = kaikki => {   // rakennuksen ensimmäisessä piirra-kutsussa tai näkymän pyynnöstä ennen irtaimia
       nostot.clear(); huiput.clear();
       const levyt = [], alla = new Map(), rivit = new Map(), ruudut = (r, f) => { for (let i = 0; i < r.sx; i++) for (let j = 0; j < r.sy; j++) f(Math.round(r.x + i) + ',' + Math.round(r.y + j)); };
       for (const r of kaikki) {
@@ -307,7 +307,7 @@ function kytke({ K, koodi, muodot, hae }) {
     const liikkuva = (r, { nelio, tyhja, osumat }) => {
       if (r.laji !== 'levy' || !r.kuva || kuvina.has(String(r.nimi).split('*')[0])) return null;
       const avain = r.typeId + '|' + r.tila + '|' + r.nimi + '|elava'; let l = lajit.get(avain); if (!l) { if (pintamuodot.has(avain)) otaPinta(r, avain, pintamuodot.get(avain)); else pyydaLiikkuva(r, avain); l = lajit.get(avain); }
-      if (!l || l.vaihe !== 'valmis' || !l.kpl.pinta) return null;
+      r.kesken = !l || l.vaihe === 'laskussa'; if (!l || l.vaihe !== 'valmis' || !l.kpl.pinta) return null;
       const s = suunta(r), g = s && l.kpl.kierto[s(asento(r))]; if (g === undefined || g === null) return null;
       let m = liikkeet.get(r.id);
       if (!m || m.avain !== avain || m.o !== r.o) { vapautaKloonit(r.o); const A = l.kpl.arkki; liikkeet.set(r.id, m = { avain, o: r.o, k: l.kpl, c: uusiKanvas(A.w, A.h), lisa: l.kpl.pinta.hehku.length ? uusiKanvas(A.w, A.h) : null, viime: {} }); pintaKuva(l.kpl, r, m, false); }
@@ -320,7 +320,7 @@ function kytke({ K, koodi, muodot, hae }) {
       r.palikka = false; if (r.laji !== 'levy' || !r.kuva) return false;
       const avain = r.typeId + '|' + r.tila + '|' + r.nimi; let l = lajit.get(avain);
       if (!l) { if (!pyyda(r, avain)) return false; l = lajit.get(avain); }
-      if (l.vaihe !== 'valmis') return false;
+      r.kesken = l.vaihe === 'laskussa'; if (l.vaihe !== 'valmis') return false;
       const s = suunta(r), g = s && l.kpl.kierto[s(asento(r))]; if (g === undefined || g === null) return false;
       if (l.kpl.pinta) {
         const q = neliot(l, g, r), A = l.kpl.arkki; verkkoon(pinnat, nelio, r, r.z, q.neliot, atlas('k:' + avain, () => l.kanvas), A.w, A.h);
@@ -336,8 +336,14 @@ function kytke({ K, koodi, muodot, hae }) {
       return true;
     };
     return {
+      // Sijoitukset uudestaan (vuoro = sama olio kuin seuraavien piirra-kutsujen kohde.rakennus). Palauttaa kalusteet, joiden korkeus tai nosto muuttui.
+      sijoita(kaikki, vuoro) {
+        const ennen = [new Map(huiput), new Map(nostot)]; rakennus = vuoro;
+        try { sijoita(kaikki.values()); } catch (x) { nostot.clear(); virheet.push('sijoitus: ' + (x && x.message || x)); }
+        const ulos = new Set(); [huiput, nostot].forEach((nyt, i) => { for (const m of [nyt, ennen[i]]) for (const id of m.keys()) if (nyt.get(id) !== ennen[i].get(id)) ulos.add(id); }); return [...ulos];
+      },
       piirra(r, kohde) {
-        if (kohde.kaikki && kohde.osumat !== rakennus) { rakennus = kohde.osumat; try { sijoita(kohde.kaikki.values()); } catch (x) { nostot.clear(); virheet.push('sijoitus: ' + (x && x.message || x)); } }
+        const vuoro = kohde.rakennus || kohde.osumat; if (kohde.kaikki && vuoro !== rakennus) { rakennus = vuoro; try { sijoita(kohde.kaikki.values()); } catch (x) { nostot.clear(); virheet.push('sijoitus: ' + (x && x.message || x)); } }
         try { return piirra(r, kohde); } catch (x) { virheet.push(r.nimi + ': ' + (x && x.message || x)); lajit.set(r.typeId + '|' + r.tila + '|' + r.nimi, { vaihe: 'ei', syy: 'virhe' }); return false; }
       },
       liikkuva(r, kohde) { try { return liikkuva(r, kohde); } catch (x) { virheet.push(r.nimi + ': ' + (x && x.message || x)); return null; } },

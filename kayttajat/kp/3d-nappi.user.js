@@ -39,7 +39,7 @@
     let k = null, tila = { jonossa: 1, virheet: [], lajit: {} }, kiinni = false;
     (kappaleet || (kappaleet = haeKalusteet())).then(f => { if (!kiinni) { k = f(apu); apu.valmis(); } }).catch(x => { kappaleet = null; tila = null; console.warn('kupla3d: kalusteet jäävät kuviksi', x); });
     // Näkymä kutsuu näitä kaikkia: puuttuva kaatoi koko huoneen rakennuksen, ja kaikki kalusteet jäivät kuviksi (24.12.2026, testi: tyokalut/testi-3d-valikerros.js)
-    return { piirra: (r, kohde) => !!k && k.piirra(r, kohde), liikkuva: (r, kohde) => (k ? k.liikkuva(r, kohde) : null), paivita: r => (k ? k.paivita(r) : null), tila: () => (k ? k.tila() : tila), sulje() { kiinni = true; if (k) k.sulje(); } };   // tila null = kalusteita ei saatu
+    return { piirra: (r, kohde) => !!k && k.piirra(r, kohde), liikkuva: (r, kohde) => (k ? k.liikkuva(r, kohde) : null), paivita: r => (k ? k.paivita(r) : null), sijoita: (kaikki, vuoro) => (k && k.sijoita ? k.sijoita(kaikki, vuoro) : []), tila: () => (k ? k.tila() : tila), sulje() { kiinni = true; if (k) k.sulje(); } };   // tila null = kalusteita ei saatu
   };
   const lataa = () => lataus || (lataus = (async () => {
     const [t, l, n, h, kt, k] = await Promise.all(['1167-3d-three.js', '1167-3d-laskenta.js', '1167-3d-nakyma.js', '3d-huone.js', '3d-kaytto.js', ...(kosketus() ? ['3d-kosketus.js'] : [])].map(hae));
