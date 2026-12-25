@@ -1,3 +1,4 @@
+// @peili  (mobiilipeili nitro/mobiili-peili.html)
 // Huone 1161 (Robon Catwalk): näytös ilman Klankkua. Feikkihahmot kävelevät lavalla vain katsojan ruudulla (kp 22.12. 15:48 "ois kova
 // jos tää huone toimis vaikka et olis tääl. Niin että feikki hahmo kävelee lavalla. Voi silti äänestää ... Ja verhon avaus voidaan
 // kans feikata?"). Seuraava asu tulee lavalle, kun edellinen poistuu, ja esitys pyörii aina kun joku on huoneessa (kp 23.12. 11:11, 12:02). Palvelin (re-lab

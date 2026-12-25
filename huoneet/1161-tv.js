@@ -1,3 +1,4 @@
+// @peili  (mobiilipeili nitro/mobiili-peili.html)
 // Huone 1161 (Robon Catwalk): valkokankaalla suora "kameran kuva" muotinäytöksestä. Kuvassa ovat lavan malli ja kaikki huoneen pelaajat samoissa
 // asuissa, asennoissa ja paikoissa, kolmesta kamerasta nähtynä. Vain katsojan ruudulla, ei paketteja palvelimelle.
 // Tausta on valmis kuva tyhjästä huoneesta (kuvat/1161-tv-e<n>.webp), ja hahmot piirretään sen päälle kameran samalla kuvauksella (KAMERAT[n].pv).
