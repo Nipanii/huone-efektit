@@ -387,7 +387,7 @@ const piirra = () => {
     for (const b of napit) b.setAttribute('aria-pressed', String(Number(b.dataset.arvo) === data.oma));
     osa.poistaAani.hidden = !data.oma;   // kp 25.12.2026 03:31 "ei voi muuten poistaa ääntä"
     // Sijoitus ja pisteet näkyvät aina, myös ennen omaa ääntä (kp 22.12. 12:41).
-    osa.ka.textContent = data.n ? (data.sija ? '#' + data.sija + '/' + data.sijoja + ' · ' : '') + luku(data.ka) + ' · ' + aania(data.n) : 'ei vielä ääniä';
+    osa.ka.textContent = data.n ? (data.sija ? '#' + data.sija + '/' + data.sijoja + (data.jaettu ? ' jaettu' : '') + ' · ' : '') + luku(data.ka) + ' · ' + aania(data.n) : 'ei vielä ääniä';
     paivitaHahmo();
   }
   piirraPuku();
@@ -549,12 +549,13 @@ const piirraLista = () => {
   let ryhma = false;
   const suodatettu = lista.map((t, i) => ({ t, i })).filter(({ t }) => !q || normalisoi(naytaNimi(t.nimi, t.tekija)).includes(q) || normalisoi(t.nimi).includes(q) || (t.tekija && normalisoi(t.tekija).includes(q)));
   suodatettu.forEach(({ t, i }) => {
+    const sija = lajittelu === 'arvosana' && t.sija ? t.sija : i + 1;   // tasapisteillä sama sija
     if (aaneton(t) && !ryhma) { ryhma = true; rivit.push(luo('li', 'a-ryhma', 'Ei vielä ääniä')); }
-    const li = luo('li', ryhma || lajittelu !== 'arvosana' ? '' : ['a-kulta', 'a-hopea', 'a-pronssi'][i] || '');   // mitali = arvosanan mukaan
+    const li = luo('li', ryhma || lajittelu !== 'arvosana' ? '' : ['a-kulta', 'a-hopea', 'a-pronssi'][sija - 1] || '');   // mitali = arvosanan mukaan
     const rivi = luo('button', 'a-tulos');
     rivi.type = 'button'; rivi.dataset.asu = t.nimi; rivi.setAttribute('aria-expanded', String(avattu === t.nimi));
     rivi.title = naytaNimi(t.nimi, t.tekija);   // pitkä nimi katkeaa rivillä
-    rivi.append(luo('i', '', ryhma ? '' : (i + 1) + '.'), luo('span', '', naytaNimi(t.nimi, t.tekija)));
+    rivi.append(luo('i', '', ryhma ? '' : sija + '.'), luo('span', '', naytaNimi(t.nimi, t.tekija)));
     for (const [on, kuva, selite] of [[t.nimi === k.kiistelty, '⚡', 'Kiistellyin: mielipiteet hajoavat eniten'], [t.nimi === k.suosittu, '🔥', 'Eniten ääniä']])
       if (on) { const m = luo('em', '', kuva); m.title = selite; m.setAttribute('aria-label', selite); rivi.append(m); }
     rivi.append(luo('b', '', t.n ? luku(t.ka) : '–'), luo('small', '', aania(t.n)));

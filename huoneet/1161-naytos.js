@@ -151,10 +151,10 @@ const avaaNaytos = d => {
   if (!n || n.oikea || !n.seg) return n || null;
   const seuraava = n.seuraava && { ...n.seuraava, figure: avaaFigure(n.seuraava.figure) };
   if (!n.kavelijat) {   // vanhempi palvelin: yksi hahmo, joka vaihtaa asua verhon takana
-    return { ...n, takana: 0, kavelijat: [{ ...n.seg, avain: 'yksi', vaihtuu: seuraava, figure: avaaFigure(n.seg.figure, d.nyt && d.nyt.versiot) }] };
+    return { ...n, seuraava, takana: 0, kavelijat: [{ ...n.seg, avain: 'yksi', vaihtuu: seuraava, figure: avaaFigure(n.seg.figure, d.nyt && d.nyt.versiot) }] };
   }
   const lavalla = [d.nyt, d.toinen && d.toinen.nyt].filter(Boolean);
-  return { ...n, kavelijat: n.kavelijat.map(k => ({ ...k, avain: k.alku + '|' + k.asu,
+  return { ...n, seuraava, kavelijat: n.kavelijat.map(k => ({ ...k, avain: k.alku + '|' + k.asu,
     figure: k.figure ? avaaFigure(k.figure, k.figure.ihminen ? null : (lavalla.find(x => x.asu === k.asu) || {}).versiot) : seuraava.figure })) };
 };
 const valittu = asu => (versio && asu.figure[versio]) || asu.figure.oletus;
