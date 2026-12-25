@@ -184,20 +184,28 @@ const valaistuHahmo = (oma, c, v, L, spotti) => { const i = kartalla(L.x, L.y), 
 // Kohdevalot: lavalla olevat hahmot, joille huoneen valoskriptin spotti palaa (a = voima 0-1). Kiekko, hohto ja kiilto piirretään kerran kuviksi, keilan kuva tulee valoskriptiltä,
 // ja joka ruudulla niitä vain siirretään ja sekoitetaan: mitään ei lasketa pisteittäin eikä lueta takaisin näytönohjaimelta.
 const spotit = (v, hahmot) => hahmot.flatMap(q => { const s = v.muodot.spotit.get(q.id), a = s ? v.muodot.pehmea(s.a) : 0; return a > 0 ? [{ id: q.id, L: q.L, a }] : []; });
-const kiekot = new Map();          // mallin tunnus -> oma apukangas; yhteinen kangas olisi hidas samasta syystä kuin hahmoilla (piirraTakaa)
+// Työarkki: kuvan kaikki kiekot ja leikatut hahmot tehdään ensin omiin kohtiinsa samalle kankaalle, ja vasta sitten ne piirretään TV:hen. Kangasta ei siis muuteta
+// sen jälkeen, kun se on piirretty: silloin selain kopioisi sen joka kerta (25.12.2026: noin 4 ms joka hahmosta). Oma kangas jokaiselle maksoi näytönohjaimelle erikseen.
+const ARKKI = 1024, arkki = kangas(ARKKI, H), ax = arkki.getContext('2d'); let tyot = [];   // tyot = { w, h, tee } tälle kuvalle, x ja y = kohta arkilla
+const arkille = (w, h, tee) => { const t = { w, h, tee, x: 0, y: 0 }; tyot.push(t); return t; };
+const teeArkki = () => { if (!tyot.length) return; let x = 0, y = 0, rivi = 0; for (const t of tyot) { if (x + t.w > ARKKI) { x = 0; y += rivi + 1; rivi = 0; } t.x = x; t.y = y; x += t.w + 1; rivi = Math.max(rivi, t.h); }
+  if (arkki.height < y + rivi) arkki.height = y + rivi; ax.setTransform(1, 0, 0, 1, 0, 0); ax.clearRect(0, 0, ARKKI, y + rivi);
+  for (const t of tyot) { ax.save(); try { ax.setTransform(1, 0, 0, 1, t.x, t.y); ax.beginPath(); ax.rect(0, 0, t.w, t.h); ax.clip(); t.tee(t); } finally { ax.restore(); } } tyot = []; };
+const arkilta = (t, x, y) => cx.drawImage(arkki, t.x, t.y, t.w, t.h, x, y, t.w, t.h);
 let valokuvat = null;
 const haeValokuvat = v => { const M = v.muodot, avain = [v.spottiVari, v.spottiHohto, v.spottiHohde, v.spottiKiilto].join('/'); if (valokuvat && valokuvat.M === M && valokuvat.avain === avain) return valokuvat;
   const ympyra = (...kerrokset) => { const c = kangas(256, 256), g = c.getContext('2d'); for (const [sade, muoto, vari, voima] of kerrokset) { g.fillStyle = M.liuku(g.createRadialGradient(128, 128, 0, 128, 128, 128 * sade), muoto, vari, voima); g.fillRect(0, 0, 256, 256); } return c; };
   return (valokuvat = { M, avain, aukko: ympyra([1, M.AUKKO, '0,0,0', 1]), kiekko: ympyra([1, M.HOHTO, v.spottiVari, v.spottiHohto], [1 / M.HOHDON_SADE, M.KIEKKO, v.spottiVari, v.spottiHohde]), kiilto: ympyra([1, M.HOHTO, '255,255,255', v.spottiKiilto]) }); };
 // Kiekko lavan pintaan: lavan varjo ja salin pimeys aukeavat, päälle hohto, kiekko ja kiilto. Lavan pinta leikkaa valon, joten se ei valu reunan yli eikä esineiden päälle.
-const piirraKiekko = (k, v, { id, L, a }, vasen, yla, s) => { const M = v.muodot, q = haeValokuvat(v), r = v.spottiSade, p = (x, y) => { const c = kuvaan(k, L.x + x, L.y + y, M.LAVAN_PINTA); return { x: (c.x - vasen) * s, y: (c.y - yla) * s, w: c.w }; }, D = p(0, 0), X0 = p(-0.5, 0), X1 = p(0.5, 0), Y0 = p(0, -0.5), Y1 = p(0, 0.5);
-  if (D.w <= 0.5 || X0.w <= 0 || X1.w <= 0 || Y0.w <= 0 || Y1.w <= 0) return;
-  const ax0 = X1.x - X0.x, ay0 = X1.y - X0.y, bx0 = Y1.x - Y0.x, by0 = Y1.y - Y0.y, R = r * M.HOHDON_SADE, lx = Math.hypot(ax0, bx0), ly = Math.hypot(ay0, by0), x = Math.max(0, Math.floor(D.x - lx * R)), y = Math.max(0, Math.floor(D.y - ly * R)), w = Math.min(W, Math.ceil(D.x + lx * R)) - x, h = Math.min(H, Math.ceil(D.y + ly * R)) - y; if (w <= 0 || h <= 0) return;
-  let apu = kiekot.get(id); if (!apu) kiekot.set(id, apu = kangas(W, H)); const ax = apu.getContext('2d');
-  const pinnalla = (kuva, sade) => { ax.setTransform(ax0, ay0, bx0, by0, D.x, D.y); ax.globalAlpha = a; ax.drawImage(kuva, -sade, -sade, sade * 2, sade * 2); }, samaan = kuva => { ax.setTransform(1, 0, 0, 1, 0, 0); ax.globalAlpha = 1; ax.drawImage(kuva, vasen + x / s, yla + y / s, w / s, h / s, x, y, w, h); };
-  ax.save(); ax.setTransform(1, 0, 0, 1, 0, 0); ax.beginPath(); ax.rect(x, y, w, h); ax.clip(); ax.clearRect(x, y, w, h); pinnalla(q.aukko, r * 1.5); ax.globalCompositeOperation = 'source-in'; samaan(k.tausta);
-  ax.globalCompositeOperation = 'source-over'; pinnalla(q.kiekko, R); const kw = lx * r * M.KIILTO.leveys, kh = ly * r * M.KIILTO.korkeus; ax.setTransform(1, 0, 0, 1, 0, 0); ax.drawImage(q.kiilto, D.x - kw, D.y + ly * r * M.KIILTO.alas - kh, kw * 2, kh * 2);
-  ax.globalCompositeOperation = 'destination-in'; samaan(k.lavaKuva); ax.restore(); cx.drawImage(apu, x, y, w, h, x, y, w, h); };
+// Palauttaa piirron, joka ajetaan arkin valmistuttua.
+const piirraKiekko = (k, v, { L, a }, vasen, yla, s, osuu) => { const M = v.muodot, q = haeValokuvat(v), r = v.spottiSade, p = (x, y) => { const c = kuvaan(k, L.x + x, L.y + y, M.LAVAN_PINTA); return { x: (c.x - vasen) * s, y: (c.y - yla) * s, w: c.w }; }, D = p(0, 0), X0 = p(-0.5, 0), X1 = p(0.5, 0), Y0 = p(0, -0.5), Y1 = p(0, 0.5);
+  if (D.w <= 0.5 || X0.w <= 0 || X1.w <= 0 || Y0.w <= 0 || Y1.w <= 0) return null;
+  const ax0 = X1.x - X0.x, ay0 = X1.y - X0.y, bx0 = Y1.x - Y0.x, by0 = Y1.y - Y0.y, R = r * M.HOHDON_SADE, lx = Math.hypot(ax0, bx0), ly = Math.hypot(ay0, by0), x = Math.max(0, Math.floor(D.x - lx * R)), y = Math.max(0, Math.floor(D.y - ly * R)), w = Math.min(W, Math.ceil(D.x + lx * R)) - x, h = Math.min(H, Math.ceil(D.y + ly * R)) - y; if (w <= 0 || h <= 0 || !osuu({ x, y, w, h })) return null;
+  const t = arkille(w, h, t => { const ox = t.x - x, oy = t.y - y;
+  const pinnalla = (kuva, sade) => { ax.setTransform(ax0, ay0, bx0, by0, D.x + ox, D.y + oy); ax.globalAlpha = a; ax.drawImage(kuva, -sade, -sade, sade * 2, sade * 2); }, samaan = kuva => { ax.setTransform(1, 0, 0, 1, ox, oy); ax.globalAlpha = 1; ax.drawImage(kuva, vasen + x / s, yla + y / s, w / s, h / s, x, y, w, h); };
+  pinnalla(q.aukko, r * 1.5); ax.globalCompositeOperation = 'source-in'; samaan(k.tausta);
+  ax.globalCompositeOperation = 'source-over'; pinnalla(q.kiekko, R); const kw = lx * r * M.KIILTO.leveys, kh = ly * r * M.KIILTO.korkeus; ax.setTransform(1, 0, 0, 1, ox, oy); ax.drawImage(q.kiilto, D.x - kw, D.y + ly * r * M.KIILTO.alas - kh, kw * 2, kh * 2);
+  ax.globalCompositeOperation = 'destination-in'; samaan(k.lavaKuva); }); return () => arkilta(t, x, y); };
 
 // Valokeilat linssistä malliin neljäsosan tarkkuudella (ne ovat pehmeitä). Kaukaisin ensin, ja jokaisen jälkeen pois sitä lähempänä olevien esineiden kohta, joten
 // keila kulkee esineiden takana. Lavan edessä olevien heittimien keilat (etu) osuvat mallin rintaan ja ovat kapeampia, eivätkä ne näy tuomarien ja pöydän päällä, kuten ei huoneessakaan. Esineiden maskit tehdään syvyyskuvasta kerran etäisyyttä kohti. Hahmot piirretään keilojen päälle, joten asujen värit eivät muutu.
@@ -616,22 +624,18 @@ const paivitaKuva = hetki => {
   viimeksi = avain; viimeAlat = alat; if (osat) tila.osia++; else tila.piirrot++;
   const osuu = a => !osat || osat.some(q => a.x < q.x + q.w && q.x < a.x + a.w && a.y < q.y + q.h && q.y < a.y + a.h);
   if (osat) osat.push(...nuolet.filter(osuu)); nuolet = [];
+  // Edessä olevat kalusteet leikataan pois kuvasta itsestään. Jos ne piirrettäisiin sen päälle uudestaan, pala peittäisi myös valokiekon ja keilat.
+  const leikattu = (c, a, q, tarkka) => { const x = Math.max(0, a.x), y = Math.max(0, a.y); return { x, y, t: arkille(Math.min(W, a.x + a.w) - x, Math.min(H, a.y + a.h) - y, t => {
+    ax.setTransform(1, 0, 0, 1, t.x - x, t.y - y); ax.imageSmoothingEnabled = !tarkka; ax.drawImage(c, a.x, a.y, a.w, a.h); ax.imageSmoothingEnabled = true;
+    ax.globalCompositeOperation = 'destination-out'; ax.drawImage(q.c, 0, 0, q.w, q.h, (q.x - vasen) * s, (q.y - yla) * s, q.w * s, q.h * s); }) }; };
+  const piirraKuva = (p, c, lahto, tarkka, tapa) => { cx.globalCompositeOperation = tapa; if (lahto) arkilta(lahto.t, lahto.x, lahto.y); else { cx.imageSmoothingEnabled = !tarkka; cx.drawImage(c, p.a.x, p.a.y, p.a.w, p.a.h); cx.imageSmoothingEnabled = true; } cx.globalCompositeOperation = 'source-over'; };
+  tyot = []; const lavalle = palavat.map(p => piirraKiekko(k, valo, p, vasen, yla, s, osuu)), kuvassa = piirto.filter(p => osuu(p.a)).sort((a, b) => b.etaisyys - a.etaisyys);   // kaukaisin ensin
+  for (const p of kuvassa) if (p.edessa) { p.lahto = leikattu(p.c, p.a, p.edessa, p.tarkka); if (p.hehku) p.hehkuLahto = leikattu(p.hehku, p.a, p.edessa, false); }
+  teeArkki();
   cx.save(); try { if (osat) { cx.beginPath(); for (const q of osat) cx.rect(q.x, q.y, q.w, q.h); cx.clip(); }
   cx.imageSmoothingEnabled = true; cx.drawImage(k.valaistu || k.tausta, vasen, yla, W / s, H / s, 0, 0, W, H);
-  for (const id of kiekot.keys()) if (!palavat.some(p => p.id === id)) kiekot.delete(id);
-  if (palavat.length) { for (const p of palavat) piirraKiekko(k, valo, p, vasen, yla, s); piirraKeilat(k, valo, palavat, vasen, yla, s, !!osat); }
-  // Edessä olevat kalusteet leikataan pois kuvasta itsestään. Jos ne piirrettäisiin sen päälle uudestaan, pala peittäisi myös valokiekon ja keilat.
-  // Jokaisella hahmolla on oma pieni apukangas. Yhteinen koko ruudun apukangas maksoi noin 4 ms joka hahmosta, koska sitä muutettiin heti sen jälkeen, kun se
-  // oli piirretty TV:hen (25.12.2026: viisi hahmoa 26 ms yhteisellä, 0,3 ms omilla).
-  const piirraTakaa = (c, a, q, tarkka, m, apu, tapa = 'source-over') => {
-    if (q) { const x = Math.max(0, a.x), y = Math.max(0, a.y), w = Math.min(W, a.x + a.w) - x, h = Math.min(H, a.y + a.h) - y; let p = m[apu]; if (!p || p.width < w || p.height < h) p = m[apu] = kangas(Math.max(w, p ? p.width : 0), Math.max(h, p ? p.height : 0));
-      const g = p.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.setTransform(1, 0, 0, 1, -x, -y); g.imageSmoothingEnabled = !tarkka; g.drawImage(c, a.x, a.y, a.w, a.h); g.imageSmoothingEnabled = true;
-      g.globalCompositeOperation = 'destination-out'; g.drawImage(q.c, 0, 0, q.w, q.h, (q.x - vasen) * s, (q.y - yla) * s, q.w * s, q.h * s); g.globalCompositeOperation = 'source-over';
-      cx.globalCompositeOperation = tapa; cx.drawImage(p, 0, 0, w, h, x, y, w, h); }
-    else { cx.globalCompositeOperation = tapa; cx.imageSmoothingEnabled = !tarkka; cx.drawImage(c, a.x, a.y, a.w, a.h); cx.imageSmoothingEnabled = true; } cx.globalCompositeOperation = 'source-over'; };
-  for (const { c, hehku, a, edessa: q, tarkka, m } of piirto.sort((a, b) => b.etaisyys - a.etaisyys)) {   // kaukaisin ensin
-    if (!osuu(a)) continue; piirraTakaa(c, a, q, tarkka, m, 'leikattu'); if (hehku) piirraTakaa(hehku, a, q, false, m, 'leikattuHehku', 'lighter');
-  }
+  if (palavat.length) { for (const f of lavalle) if (f) f(); piirraKeilat(k, valo, palavat, vasen, yla, s, !!osat); }
+  for (const p of kuvassa) { piirraKuva(p, p.c, p.lahto, p.tarkka, 'source-over'); if (p.hehku) piirraKuva(p, p.hehku, p.hehkuLahto, false, 'lighter'); }
   // Tekstit yläreunassa: alhaalla ovat lähimpien penkkien kyltit.
   const nakyy = pisteet && laji !== 'top' && laji !== 'tulos', vas = nakyy && kuvaus.vasen, oikea = nakyy && !vas ? taulunX(lapunLeveys()) - 8 : W - 8;
   const laatta = (t, x) => { cx.font = 'bold 18px Ubuntu,sans-serif'; const w = Math.min(oikea - x - 14, cx.measureText(t).width); tausta(x, 8, w + 14, 26); teksti(t, x + 7, 22, 18, '#fff', w); return x + w + 20; };
