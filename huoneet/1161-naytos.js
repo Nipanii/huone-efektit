@@ -7,11 +7,15 @@
 // Hahmo: pelin oma RoomEngine.addRoomObjectUser tunnuksella < -10000000, jonka client itse ohittaa klikkauksissa ja infotaulussa
 //   (Nitro_Render_V3 RoomObjectEventHandler.ts handleRoomObjectMouseEvent, RoomEngine.selectRoomObject, DarkUI useAvatarInfoWidget.ts).
 // Valot (1161.js) seuraavat sitä kuten muitakin hahmoja. Toimii moottorissa: palauttaa siivousfunktion.
+// Voittajakoroke (kp 25.12.2026 09:14 "saadaanko oikee top 3 sinne korokkeille"): Top-listan selvät sijat 1-3 seisovat korokkeella samanlaisina
+// hahmoina. Epäselvän sijan paikka jää tyhjäksi (kp 09:22 "ja koroke vaa tyhjäks"). Sijat päättää palvelin, ja ne vaihtuvat vain lavan mallin vaihtuessa.
 // Rajapinta paneelille: window.naytos1161 = { asu(tunnus), nayta(versio), pois() } (kuvaus alempana).
 
 const HUONE = 1161;
 const VERHO = 882459;              // verhokaluste; tila 1 = auki, 0 = kiinni (show.js)
 const IDT = [-19161161, -19161162, -19161163, -19161164];   // oma alueensa: Discord-hahmot ovat -10000000 - sid. Poistuva, lavalla oleva ja seuraava verhon takana; yksi varalla.
+const KOROKE = { 1: { x: 17, y: 12, id: -19161165 }, 2: { x: 16, y: 12, id: -19161166 }, 3: { x: 18, y: 12, id: -19161167 } };   // sija -> ruutu ja hahmon tunnus
+const KOROKE_IDT = Object.values(KOROKE).map(k => k.id);
 const OSOITTEET = ['https://49-12-45-218.sslip.io/arvio/1161', 'https://static.218.45.12.49.clients.your-server.de/arvio/1161'];   // sama kuin 1161-arvio.js
 const UUSINTA_MS = 3000;           // Chromen EventSourcen oma oletusväli (kuten 1161-arvio.js)
 
@@ -26,6 +30,7 @@ let paalla = true, virta = null, osoite = 0, toimi = false, yhteys = false, uusi
 let naytos = null, ero = -Infinity, uusiNayte = false;
 let versio = null;                 // nayta(): 'ihminen' | 'robo' | null (oletus); koskee kaikkia asuja
 const hahmot = new Map();          // kävelijän avain -> { id, k (kävelijä), piirretty (mitä hahmolle on viimeksi asetettu) }
+const korokkeella = new Map();     // sija -> samanlainen hahmo { id, asu, piirretty }
 let verhoOma = null, verhoOikea = null;   // verhoOma = tila jonka itse asetimme (null = emme ole koskeneet)
 
 const OLETUS = { suunta: 4, asento: 'std', tanssi: 0, ele: 0, kyltti: -1 };   // palvelin jättää nämä arvot pois ruuduista (naytos-ohjelma.js)
@@ -83,10 +88,10 @@ const kerroNimi = (id, nimi) => {
 const nimiPois = () => { if (!hiirenAlla) return; const { id } = hiirenAlla; hiirenAlla = null; huoneTapahtuma('REOE_MOUSE_LEAVE', id); };
 const nimiOn = asu => naytaNimi(asu.nimi, asu.tekija);
 const hiiri = ev => {
-  if (!paalla || Number(e.activeRoomId) !== HUONE || !IDT.includes(ev.objectId)) return;
+  if (!paalla || Number(e.activeRoomId) !== HUONE || !(IDT.includes(ev.objectId) || KOROKE_IDT.includes(ev.objectId))) return;
   const id = ev.objectId;
   if (ev.type === 'ROE_MOUSE_LEAVE') { if (hiirenAlla && hiirenAlla.id === id) nimiPois(); return; }
-  const h = [...hahmot.values()].find(x => x.id === id);
+  const omat = () => [...hahmot.values(), ...korokkeella.values()], h = omat().find(x => x.id === id);
   if (!h || !h.asu) return;
   if (ev.type === 'ROE_MOUSE_ENTER') return kerroNimi(id, nimiOn(h.asu));
   // Lattia saisi saman klikkauksen ja katsoja lähtisi kävelemään: merkitään se käsitellyksi kuten client tekee oikean pelaajan kohdalla
@@ -96,7 +101,7 @@ const hiiri = ev => {
   huoneTapahtuma('REOE_DESELECTED', -1);   // klikkaus: toisen hahmon infotaulu kiinni, muuten client ei näytä nimikuplaa
   // Käyttöliittymä sulkee taulun vasta seuraavilla ruudunpäivityksillä: pyydetään nimeä, kunnes peli hakee sen. Uusi valinta peruu.
   const vuoro = ++nimiVuoro;
-  const yrita = () => { if (paalla && vuoro === nimiVuoro && [...hahmot.values()].includes(h) && e.getRoomObject(HUONE, id, 100) && !kerroNimi(id, nimiOn(h.asu))) requestAnimationFrame(yrita); };
+  const yrita = () => { if (paalla && vuoro === nimiVuoro && omat().includes(h) && e.getRoomObject(HUONE, id, 100) && !kerroNimi(id, nimiOn(h.asu))) requestAnimationFrame(yrita); };
   setTimeout(yrita, 0);
 };
 const muuValinta = () => { nimiVuoro++; };
@@ -104,9 +109,9 @@ const HIIRI = ['ROE_MOUSE_ENTER', 'ROE_MOUSE_LEAVE', 'ROE_MOUSE_CLICK'];
 if (vayla) { for (const laji of HIIRI) vayla.addEventListener(laji, hiiri); vayla.addEventListener('REOE_SELECTED', muuValinta); }
 
 // ---- hahmo ----
-const poistaHahmo = avain => {
-  const { id } = hahmot.get(avain);
-  hahmot.delete(avain);
+const poistaHahmo = (avain, joukko = hahmot) => {
+  const { id } = joukko.get(avain);
+  joukko.delete(avain);
   if (hiirenAlla && hiirenAlla.id === id) nimiPois();
   if (e.getRoomObject(HUONE, id, 100)) e.removeRoomObjectUser(HUONE, id);
 };
@@ -172,11 +177,57 @@ const nytPaikalla = () => {
   return ulos;
 };
 
+// ---- voittajakoroke ----
+let korokeAsut = [], korokeAvain = null, korokeHaku = null;   // korokeAvain = palvelimen avain, jonka asut ovat korokeAsut; korokeHaku = sama kesken olevalle haulle
+// Virran viesti kertoo avaimen, ja asut haetaan vain sen vaihtuessa. Epäonnistunut haku yritetään uudestaan seuraavasta viestistä; siihen asti entiset jäävät.
+const haeKoroke = d => {
+  const avain = d.korokeAvain;
+  if (!avain) { korokeAsut = []; korokeAvain = null; return; }   // vanha palvelin
+  if (avain === korokeAvain || avain === korokeHaku) return;
+  korokeHaku = avain;
+  fetch(OSOITTEET[osoite] + '/koroke').then(r => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))).then(l => {
+    if (!paalla || korokeHaku !== avain) return;
+    korokeAsut = l.filter(a => a.figure && a.sp).map(a => ({ ...a, figure: avaaFigure(a.figure) })); korokeAvain = avain;
+  }).catch(x => { console.warn('naytos1161 koroke: ' + (x && x.message)); }).finally(() => { if (korokeHaku === avain) korokeHaku = null; });
+};
+// MILLOIN KOROKKEEN HAHMOT NÄKYVÄT: aina paitsi finaalissa, jossa samat asut kävelevät lavalla. Avoinna kp:llä: koko ajan vai vain kun TV näyttää Top-listan.
+const korokeNakyy = () => { const n = api.viesti && api.viesti.nyt; return !(n && n.sija); };
+// Vaatteet ladataan ennen kuin hahmo tehdään tai vaihtaa asua: keskeneräisenä peli piirtäisi kasvottoman varahahmon. Peli kutsuu resetFigure-funktiota,
+// kun lataus on valmis (client AvatarAssetDownloadManager.ts), ja silloin kokeillaan uudestaan.
+const vaatteet = new Map();        // figure + sukupuoli -> true (valmis) tai false (latautuu)
+const vaatteetValmiina = (figure, sp) => {
+  const avain = figure + '/' + sp;
+  if (vaatteet.has(avain)) return vaatteet.get(avain);
+  const o = (e.getRoomObjects(HUONE, 100) || []).find(q => q && q.visualization && q.visualization._data && q.visualization._data.createAvatarImage);
+  const kuva = o && o.visualization._data.createAvatarImage(figure, 64, sp, { disposed: false, dispose() {}, resetFigure() { vaatteet.delete(avain); } });
+  if (!kuva) return false;
+  const valmis = !(kuva.isPlaceholder && kuva.isPlaceholder());
+  kuva.dispose(); vaatteet.set(avain, valmis);
+  return valmis;
+};
+// Ruudussa seisova tai sen läpi kävelevä pelaaja saa paikan: oma hahmo väistyy eikä piirry hänen päälleen.
+const varattu = ({ x, y }) => (e.getRoomObjects(HUONE, 100) || []).some(o => { const L = o && !KOROKE_IDT.includes(o.id) && o.getLocation(); return !!L && Math.round(L.x) === x && Math.round(L.y) === y; });
+const piirraKoroke = () => {
+  const nakyy = korokeNakyy();
+  for (const [avain, paikka] of Object.entries(KOROKE)) {
+    const sija = Number(avain), asu = korokeAsut.find(a => a.sija === sija); let h = korokkeella.get(sija);
+    if (!nakyy || !asu || varattu(paikka)) { if (h) poistaHahmo(sija, korokkeella); continue; }
+    const figure = valittu(asu);
+    if (vaatteetValmiina(figure, asu.sp)) {
+      if (!h) korokkeella.set(sija, h = { id: paikka.id, piirretty: null });
+      h.asu = asu; h.figure = figure;
+      if (hiirenAlla && hiirenAlla.id === h.id && hiirenAlla.nimi !== nimiOn(asu)) nimiPois();
+    } else if (h && h.asu.asu !== asu.asu) { poistaHahmo(sija, korokkeella); continue; }   // väärä asu ei jää sijalle latauksen ajaksi
+    if (h) piirraHahmo(h, { ...OLETUS, x: paikka.x, y: paikka.y }, h.figure, h.asu.sp, h.asu.kasi);
+  }
+};
+
 const piirra = () => {
   if (!paalla) return;
   raf = requestAnimationFrame(piirra);
   try {
     if (Number(e.activeRoomId) !== HUONE) return;
+    piirraKoroke();
     const paikalla = nytPaikalla();
     if (!paikalla.length) return vaisty();
     for (const avain of [...hahmot.keys()]) if (!paikalla.some(p => p.k.avain === avain)) poistaHahmo(avain);
@@ -202,6 +253,7 @@ const yhdista = () => {
     toimi = yhteys = true; api.viesti = d;
     naytos = avaaNaytos(d);
     if (naytos) { const n = naytos.aika - performance.now(); ero = uusiNayte ? n : Math.max(ero, n); uusiNayte = false; }
+    haeKoroke(d);
     for (const f of api.viestit) f(d);
   };
   oma.onerror = () => {
@@ -222,6 +274,7 @@ function pois() {
   cancelAnimationFrame(raf); clearTimeout(uusinta);
   if (virta) virta.close();
   if (vayla) { for (const laji of HIIRI) vayla.removeEventListener(laji, hiiri); vayla.removeEventListener('REOE_SELECTED', muuValinta); }
+  try { for (const sija of [...korokkeella.keys()]) poistaHahmo(sija, korokkeella); } catch (x) {}
   try { if (Number(e.activeRoomId) === HUONE) vaisty(); } catch (x) {}
   if (e.updateRoomObjectFloor === kaare) { if (omaOminaisuus) e.updateRoomObjectFloor = alkup; else delete e.updateRoomObjectFloor; }
   if (window.naytos1161 === api) delete window.naytos1161;
@@ -248,6 +301,9 @@ const api = window.naytos1161 = {
   nayta: v => { versio = v === 'ihminen' || v === 'robo' ? v : null; },
   // Seuraavaksi lavalle lähtevä { otsikko, figure, sukupuoli } tai null
   seuraava: () => { const s = naytos && !naytos.oikea && naytos.seuraava; return s ? { otsikko: nimiOn(s), figure: valittu(s), sukupuoli: s.sp } : null; },
+  // Top-listan sijat 1-3 korokkeelle ja valkokankaalle (sääntö: re-lab vps/kupla-arvio.js sijat()). null = vanha palvelin tai ei vielä viestiä, muuten aina
+  // kolme riviä { sija, asu: { asu, nimi, tekija?, ka, n } | null, selitys }. asu null = sija ei ole selvä, ja selitys on valmis teksti.
+  sijat: () => (api.viesti && api.viesti.sijat) || null,
   // Virran viimeisin viesti ja kuuntelijat f(viesti), jotta valkokangas (1161-tv.js) ei avaa omaa yhteyttä. kello = palvelimen aika nyt,
   // kohta(jana, t) = hahmon paikka ja suunta aikajanalla
   viesti: null, viestit: new Set(), osoite: () => OSOITTEET[osoite], kello: () => performance.now() + ero, kohta,
@@ -255,7 +311,7 @@ const api = window.naytos1161 = {
   virhe: null,
 };
 
-for (const id of IDT) if (e.getRoomObject(HUONE, id, 100)) e.removeRoomObjectUser(HUONE, id);   // edellisen kopion hahmot eivät saa jäädä huoneeseen
+for (const id of [...IDT, ...KOROKE_IDT]) if (e.getRoomObject(HUONE, id, 100)) e.removeRoomObjectUser(HUONE, id);   // edellisen kopion hahmot eivät saa jäädä huoneeseen
 yhdista();
 raf = requestAnimationFrame(piirra);
 return pois;
