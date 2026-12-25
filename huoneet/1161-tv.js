@@ -148,13 +148,14 @@ const mallinKuva = (m, vis, kierto) => {
 // joten mikään ei jonoudu. Luvut kuuluvat yhdelle asulle ja katoavat, kun asu vaihtuu.
 const NOUSU = 1800;                // yhden äänen luku näkyvissä, ms viimeisestä saman arvon äänestä
 const SAVYT = ['', '#ff6b6b', '#ffa24d', '#ffd84d', '#b7ef6a', '#5df08a'];   // äänten 1-5 värit
-const luvut = new Map();           // asun tunnus -> { ka, n, sija, kierros, uusin, suunta (1 nousi, -1 laski, 0) }
+const luvut = new Map();           // asun tunnus -> { ka, n, sija, kierros, uusin, alku (sija lavalle tullessa), muutos (sijoja ylös +, alas -) }
 let nousut = [], tapahtuma = null, tilattu = null, karki = null;
 const otaViesti = d => {
   const lavalla = [d, d.toinen].filter(a => a && a.nyt), uusin = Math.max(0, ...lavalla.map(a => (a.uusin ? a.uusin.n : 0)));
   for (const a of lavalla) {
-    const id = a.nyt.asu, v = luvut.get(id), u = v || { suunta: 0 };
-    if (v && v.sija && a.sija && a.sija !== v.sija) u.suunta = a.sija < v.sija ? 1 : -1;
+    const id = a.nyt.asu, v = luvut.get(id), u = v || {};
+    if (!u.alku) u.alku = a.sija;   // ensimmäinen tiedossa oleva sija; uusi asu saa sijan vasta ensimmäisestä äänestä
+    u.muutos = u.alku && a.sija ? u.alku - a.sija : 0;
     if (tapahtuma !== null && a.uusin && a.uusin.n > tapahtuma) {
       const arvo = a.uusin.arvo, nyt = performance.now(), sama = nousut.find(q => q.asu === id && q.arvo === arvo && nyt - q.alku < NOUSU);
       nousut = nousut.filter(q => nyt - q.alku < NOUSU);
@@ -175,21 +176,23 @@ const tausta = (x, y, w, h) => { cx.fillStyle = 'rgba(0,0,0,.65)'; cx.fillRect(x
 const pilkku = v => v.toFixed(1).replace('.', ','), aania = n => n + (n === 1 ? ' ääni' : ' ääntä');
 const LAPPU = { x: W - 154, w: 146 };
 const piirraNuoli = (x, y, s, koko) => { cx.fillStyle = s > 0 ? SAVYT[5] : SAVYT[1]; cx.beginPath(); cx.moveTo(x, y - 1.2 * koko * s); cx.lineTo(x + koko, y + 0.8 * koko * s); cx.lineTo(x - koko, y + 0.8 * koko * s); cx.fill(); };
+// Sijan muutos lavalla olon aikana: nuoli ja sijojen määrä (kp 25.12.2026 06:08 "tv:stä ei käy ilmi montako rank asu nous tai laskee").
+const piirraMuutos = (m, x, y, koko, leveys) => { piirraNuoli(x + koko * 0.45, y, Math.sign(m), koko * 0.42); teksti(Math.abs(m) + (Math.abs(m) === 1 ? ' sija' : ' sijaa'), x + koko * 1.15, y, koko, m > 0 ? SAVYT[5] : SAVYT[1], leveys - koko * 1.15); };
 const piirraPisteet = p => {
-  const { x, w } = LAPPU, k = p.kierros;
+  const { x, w } = LAPPU, k = p.kierros, ala = p.muutos ? 28 : 0;
   if (!p.n) { tausta(x, 8, w, 34); return teksti('Ei ääniä', x + 10, 26, 22, '#fff', w - 20); }
-  tausta(x, 8, w, k ? 176 : 114);
-  if (p.sija) teksti('#' + p.sija, x + 10, 36, 46, '#fff', w - 20 - (p.suunta ? 24 : 0));
-  if (p.suunta) piirraNuoli(x + w - 20, 36, p.suunta, 11);
-  teksti(pilkku(p.ka), x + 10, 76, 34); teksti(aania(p.n), x + 10, 105, 20, '#d5d5d5', w - 20);
-  if (k) { teksti('Kierros', x + 10, 135, 20, '#d5d5d5', w - 20); teksti('+' + k.summa, x + 10, 163, 30, SAVYT[3], w / 2 - 22); teksti(aania(k.n), x + w - 10, 165, 18, '#d5d5d5', w / 2 - 4, 'right'); }
+  tausta(x, 8, w, (k ? 176 : 114) + ala);
+  if (p.sija) teksti('#' + p.sija, x + 10, 36, 46, '#fff', w - 20);
+  if (p.muutos) piirraMuutos(p.muutos, x + 10, 72, 24, w - 20);
+  teksti(pilkku(p.ka), x + 10, 76 + ala, 34); teksti(aania(p.n), x + 10, 105 + ala, 20, '#d5d5d5', w - 20);
+  if (k) { teksti('Kierros', x + 10, 135 + ala, 20, '#d5d5d5', w - 20); teksti('+' + k.summa, x + 10, 163 + ala, 30, SAVYT[3], w / 2 - 22); teksti(aania(k.n), x + w - 10, 165 + ala, 18, '#d5d5d5', w / 2 - 4, 'right'); }
 };
 // Tulos isona, kun palvelin pitää mallin lavalla ääniä saaneen vuoron lopuksi (viestin naytos.tulos = { asu, alku, loppu }).
 const piirraTulos = p => {
   const w = 236, x = W - w - 8, k = p.kierros; tausta(x, 42, w, H - 50);
-  if (p.sija) teksti('#' + p.sija, x + 14, 92, 84, '#fff', w - 28 - (p.suunta ? 44 : 0));
-  if (p.suunta) piirraNuoli(x + w - 32, 92, p.suunta, 20);
-  teksti(p.n ? pilkku(p.ka) : '', x + 14, 176, 66); teksti(aania(p.n), x + w - 14, 188, 24, '#d5d5d5', 110, 'right');
+  if (p.sija) teksti('#' + p.sija, x + 14, p.muutos ? 80 : 92, p.muutos ? 68 : 84, '#fff', w - 28);
+  if (p.muutos) piirraMuutos(p.muutos, x + 14, 130, 36, w - 28);
+  teksti(p.n ? pilkku(p.ka) : '', x + 14, p.muutos ? 184 : 176, p.muutos ? 60 : 66); teksti(aania(p.n), x + w - 14, p.muutos ? 194 : 188, 24, '#d5d5d5', 110, 'right');
   if (k) { teksti('Tällä kierroksella', x + 14, 238, 24, '#d5d5d5', w - 28); teksti('+' + k.summa, x + 14, 290, 66, SAVYT[3], w - 128); teksti(aania(k.n), x + w - 14, 302, 24, '#d5d5d5', 100, 'right'); }
 };
 const piirraNousut = nyt => { for (const q of nousut) {
