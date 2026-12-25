@@ -25,6 +25,7 @@ const TEKSTI_MAX = 100;            // kommentin pituus = hotellin chattikentän 
 const MALLI = 'Klankku';          // näytöksen mannekiini, jonka hahmo näytetään paneelissa
 const ASKEL_MS = 1000;            // ulkoasu: hahmo pyörii hitaasti, yksi kahdeksasta suunnasta kerrallaan (Res 22.12. 12:27)
 const CHAT = 'darkui-chat-input';   // hotellin chattikentän id (client DarkUI ChatInputView.tsx:928, sama työpöydällä ja puhelimella)
+const ESTETTY = 'Et voi äänestää tässä huoneessa.';   // palvelin: 403 {virhe:'estetty'}
 const UUSINTA_MS = 3000;          // Chromen EventSourcen oma oletusväli; tarvitaan vain kun selain luovuttaa (ei-200-vastaus, esim. palvelin alhaalla)
 const VALI = 8;                   // ulkoasu: paneelin rako reunoihin ja alapalkkiin, px
 const KOKO = 0.8;                 // ulkoasu: paneelin koko, yksi luku muuttaa leveyden, fontit ja välit (Res 22.12. 12:06 "sais olla vähän pienempi")
@@ -442,6 +443,7 @@ const omaPyynto = async (teko, nro) => {
     const oman = u ? { figure: u.figure, sp: String(u.sex || '').toUpperCase(), nimi: u.name } : {};
     const r = await fetch(OSOITTEET[osoite] + '/oma', { method: 'POST', signal: oma.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, teko, nro, tunnus: avain, ...oman }) });
     if (r.status === 503) viesti = 'Näytös ei ole nyt käynnissä.';
+    else if (await estetty(r)) viesti = ESTETTY;
     else if (!r.ok) throw new Error('HTTP ' + r.status);
     else {
       const d = await r.json();
@@ -660,6 +662,7 @@ const yhdista = () => {
 // Asun julkinen tunnus nimelle (lavalla oleva tai top-listan rivi); ilman sitä palvelin ratkaisee nimellä.
 const tunnus = nimi => (data && data.nyt && data.nyt.nimi === nimi ? data.nyt : tulokset.find(t => t.nimi === nimi) || {}).asu;
 const kirjoittaa = () => kohde !== null && osa.teksti.dataset.asu === kohde && osa.teksti.value !== (kommentoidut.get(kohde) || '');
+const estetty = async r => r.status === 403 && (await r.json().catch(() => null))?.virhe === 'estetty';
 // nimi = lavalla oleva asu, tai Top-listan riviltä mikä tahansa asu (listalta = true: ei kylttiä)
 const aanesta = async (arvo, nimi = data && data.nyt && data.nyt.nimi, listalta = false) => {
   if (!nimi) return;
@@ -680,6 +683,7 @@ const aanesta = async (arvo, nimi = data && data.nyt && data.nyt.nimi, listalta 
   try {
     const r = await fetch(OSOITTEET[osoite] + '/aani', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, arvo, nimi, asu: tunnus(nimi), ...(listalta ? { lista: true } : {}) }) });
     if (r.status === 409) { arvioidut.delete(nimi); return peru(); }   // asu ehti vaihtua, virta tuo uuden
+    if (await estetty(r)) { arvioidut.delete(nimi); if (paalla) { huomio(ESTETTY); peru(); } return; }
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
     if (!paalla) return;
@@ -696,6 +700,7 @@ const lahetaPalaute = async () => {
   huomio('');
   try {
     const r = await fetch(OSOITTEET[osoite] + '/palaute', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, nimi, asu: tunnus(nimi), teksti }) });
+    if (await estetty(r)) { if (paalla) huomio(ESTETTY); return; }
     if (!r.ok) throw new Error('HTTP ' + r.status);
     if (!paalla) return;
     kommentoidut.set(nimi, teksti); luonnokset.delete(nimi);
