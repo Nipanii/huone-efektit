@@ -133,7 +133,7 @@ testi('paalla(false) palauttaa himmentimen, paalla(true) neutraloi taas', () => 
 // ================= katselmus 22.12. (tmp/katselmus-1161.md) =================
 // verho = skriptin ensimmäinen canvas, valokartta = toinen
 // lampun oma valo piirretään lampun omaan kuvaan: piirtokutsut lamppujen järjestyksessä
-const lamppuOpit = w => w.kanvakset.slice(4).map(c => c.getContext().ops).filter(q => q.some(o => o.k === 'setTransform') && q.some(o => o.k === 'clip')).flat();
+const lamppuOpit = w => w.kanvakset.slice(4).map(c => c.getContext().ops).filter(q => q.some(o => o.k === 'setTransform') && q.some(o => o.k === 'clip' && o.a[0])).flat();
 const piirretty = (w) => { const [verho, kartta] = w.kanvakset; return { v: verho.getContext().ops, l: lamppuOpit(w), verho, kartta }; };
 const ruutupiste = (w, x, y) => ({ x: ((x - y) * 32 - 450) * w.rc.scale + w.rc.width / 2 + w.rc.screenOffsetX, y: ((x + y) * 16 - 300) * w.rc.scale + w.rc.height / 2 + w.rc.screenOffsetY });
 for (const [zoom, scale, _w, _h] of [[0.5, 1, 1800, 1200], [1, 1, 900, 600], [2, 2, 900, 600]]) testi('keilat lampun kohdalla zoomilla ' + zoom, () => {
@@ -320,7 +320,7 @@ testi('kattolamppu ja valotuubi ovat valoja ja niillä on oma väri', () => {
 testi('ilman uusia lamppuja värillistä valoa ei piirretä', () => { const w = maailma(); w.aja(undefined); w.ruutu(); assert.ok(varit(w).every(v => v.startsWith('rgba(255,255,255'))); });
 for (const [nimi, G, E] of [['0,5', 0.5, 1], ['1', 1, 1], ['2', 1, 2]]) testi('kattolampun palava osa oikeassa kohdassa zoomilla ' + nimi, () => {
   const w = maailma(); Object.assign(w.rc, { scale: E, width: 900 / G * E, height: 600 / G * E, screenOffsetX: 70, screenOffsetY: -40 }); w.kalusteet.splice(0, 9, w.kaluste(1, 'usva4_lamp', 3, 14, 0));
-  w.aja(undefined); w.ruutu(); const t = w.kanvakset[1].getContext().ops, h = t.filter(o => o.k === 'translate').map(o => o.a);   // valokartta: huoneen koordinaatit ilman kameraa
+  w.aja(undefined); w.ruutu(); const t = w.kanvakset.slice(4).map(c => c.getContext().ops).filter(q => q.some(o => o.k === 'clip' && !o.a[0])).flat(), h = t.filter(o => o.k === 'translate').map(o => o.a);   // lamppuryhmän kuva: huoneen koordinaatit ilman kameraa
   const x = ((3 - 14) * 32 - 450) / 3, y = ((3 + 14) * 16 - 5.2 * 32 - 300) / 3; assert.strictEqual(h.length, 1);
   assert.ok(Math.abs(h[0][0] - x) < 0.01 && Math.abs(h[0][1] - y) < 0.01, h[0] + ' odotus ' + [x, y]); assert.ok(t.some(o => o.k === 'fillRect' && o.tila === 'lighter'), 'hehku piirretty');
 });

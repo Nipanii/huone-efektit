@@ -75,10 +75,11 @@ const sleep = ms => new Promise(o => setTimeout(o, ms));
     // (zoom 0,5: selain pienensi ennen valokerroksen erikseen, nyt valo ja huone pienenevät yhdessä).
     for (const [nimi, o] of KOHTAUKSET) { const a = await ev(`S.maailma(${J(VERTAA || KOODI)}, ${J({ ...o, kaksiD: !VERTAA })})`), ka = await kaappaa(); await ev('__m.tuhoa(),1'); const b = await ev(`S.maailma(${J(KOODI)}, ${J(o)})`), kb = await kaappaa(); await ev('__m.tuhoa(),1');
       const { erokuva, ...r } = await ev(`S.kuvat(${J(ka)}, ${J(kb)})`); tallenna(nimi + ' a', ka); tallenna(nimi + ' b', kb); tallenna(nimi + ' ero', erokuva); vaite('sama kuva: ' + nimi, b.piirto === 'näytönohjain' && !b.dom && !b.loki.length && !a.loki.length && r.keskiero < 1 && r.yli10 < 0.05 && r.yli30 < 0.01, { piirto: [a.piirto, b.piirto], loki: [...a.loki, ...b.loki], ...r }); }
-    // ---- Muutoksen jälkeinen ruutu on sama kuin puhtaasta piirrosta. ero = suurin pikseliero, erot = montako pikseliä eroaa yli 1 tason.
+    // ---- Muutoksen jälkeinen ruutu on sama kuin puhtaasta piirrosta: [suurin ero, montako arvoa eroaa yli 2 tasoa]. Kaksi tasoa 255:stä tulee siitä, että selain
+    // sumentaa osan kuvasta hieman eri pyöristyksellä kuin koko kuvan (mitattu 25.12.). Vanhassa versiossa jälkihehku oli 13-151 tasoa.
     const ALKU = J({ hahmot: MALLIT }), sama = async (nimi, muutos, puhdas = muutos) => { const r = await ev(`(()=>{S.maailma(${J(KOODI)}, ${ALKU});const ennen=S.lue();${muutos};const heti=S.lue(),laskut=__m.t.lamppuLaskut;for(let i=0;i<60;i++)__m.askel(20);const myohemmin=S.lue();const loki=__m.t.loki.slice();__m.tuhoa();
         S.maailma(${J(KOODI)}, ${ALKU});${puhdas};const t=__m.t;t.resoluutio=2;__m.askel();t.resoluutio=3;for(let i=0;i<60;i++)__m.askel(20);const oikea=S.lue();__m.tuhoa();
-        const e=(a,b)=>{let m=0,n=0;for(let i=0;i<a.length;i++){const d=Math.abs(a[i]-b[i]);if(d>m)m=d;if(d>1)n++}return [m,n]};return {muuttui:e(ennen,oikea),heti:e(heti,oikea),myohemmin:e(myohemmin,oikea),loki}})()`);
+        const e=(a,b)=>{let m=0,n=0;for(let i=0;i<a.length;i++){const d=Math.abs(a[i]-b[i]);if(d>m)m=d;if(d>2)n++}return [m,n]};return {muuttui:e(ennen,oikea),heti:e(heti,oikea),myohemmin:e(myohemmin,oikea),loki}})()`);
       vaite('seuraava ruutu on oikein: ' + nimi, r.muuttui[1] > 100 && r.heti[1] === 0 && r.myohemmin[1] === 0 && !r.loki.length, r); };
     const K = id => `__m.kalusteet.find(q=>q.id===${id})`;
     await sama('valo kääntyy', K(5) + '.dir=90;' + K(5) + '.updateCounter++');
