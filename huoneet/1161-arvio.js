@@ -47,7 +47,7 @@ let osoite = 0, toimi = false, yhteysvirhe = false;   // toimi = virrasta on tul
 let kohde = null, jonossa = null, kiinni = null;   // jonossa = kirjoittamisen aikana arvioitu asu · kiinni = asu, jonka kenttä suljettiin
 const luonnokset = new Map();       // asu -> kesken oleva teksti; kirjoitettua ei hävitetä
 const kommentoidut = new Map();     // omat lähetetyt kommentit tällä käynnillä (palvelin ei palauta niitä)
-let avattu = null, jarjestys = null;   // top-listan auki oleva rivi ja sen aikana lukittu järjestys
+let avattu = null, jarjestys = null, hakuTeksti = '';   // top-listan auki oleva rivi ja sen aikana lukittu järjestys; haku = suodatus
 let omaAuki = false, omat = null, omaMax = null, omaViesti = '', omaKysely = null;   // oma asu -osio; omaKysely = kesken oleva pyyntö
 let pukuNro = 0, pukuViesti = '', kopioitu = null;   // viimeisin kopiointi/palautus ja sen asu
 const VERSIO_AVAIN = 'arvio1161.versio';
@@ -116,6 +116,8 @@ tyyli.textContent = `
 #arvio1161 ol>li{content-visibility:auto;contain-intrinsic-size:auto calc(22px*var(--a-koko))}   /* satoja rivejä: näkymättömiä ei aseteta eikä piirretä */
 #arvio1161 .a-lajittelu{display:flex;align-items:center;gap:calc(6px*var(--a-koko));margin-top:calc(4px*var(--a-koko));font-size:calc(11px*var(--a-koko));color:#9db8ad}
 #arvio1161 .a-lajittelu .a-nappi[aria-pressed="true"]{background:#8ff5bd;border-color:#8ff5bd;color:#10281f}
+#arvio1161 .a-haku{align-items:center;margin-top:calc(4px*var(--a-koko))}
+#arvio1161 .a-tyhja{padding:calc(6px*var(--a-koko)) 0;font-size:calc(12px*var(--a-koko));color:#9db8ad}
 #arvio1161 .a-muuttunut{padding-left:calc(32px*var(--a-koko));font-size:calc(11px*var(--a-koko));color:#ffcb78}
 #arvio1161 .a-tulos{display:flex;align-items:center;gap:calc(8px*var(--a-koko));width:100%;height:calc(22px*var(--a-koko));text-align:left;white-space:nowrap}
 #arvio1161 .a-tulos:hover{background:rgba(99,189,140,.18)}
@@ -167,6 +169,7 @@ tyyli.textContent = `
 #arvio1161 .a-omat .a-nappi,#arvio1161 .a-laheta-oma,#arvio1161 .a-puku .a-nappi,#arvio1161 .a-rivi-asu .a-nappi,#arvio1161 .a-versiot .a-nappi{min-height:32px}
 #arvio1161 input{font-size:16px}   /* pienempi fontti zoomaa sivun iOS:ssä kenttään mentäessä */
 #arvio1161 input::placeholder{font-size:12px}
+#arvio1161 .a-haku .a-x{min-width:32px;min-height:32px;font-size:18px}
 #arvio1161 ol{max-height:320px}
 }
 `;
@@ -199,6 +202,7 @@ juuri.innerHTML = `
 <div class="a-huomio" data-o="huomio" hidden></div>
 <div data-o="lista" hidden><div class="a-otsikko" data-o="listaOtsikko"></div>
   <div class="a-lajittelu" role="group" aria-label="Listan järjestys"><span>Järjestys:</span><button type="button" class="a-nappi" data-lajittelu="arvosana" aria-pressed="false">Arvosana</button><button type="button" class="a-nappi" data-lajittelu="maara" aria-pressed="false">Äänten määrä</button></div>
+  <div class="a-rivi2 a-haku" data-kuplafix-keyboard-block="true"><input type="text" data-o="haku" placeholder="Hae asua" autocomplete="off" aria-label="Hae asua"><button type="button" class="a-x" data-o="hakuTyhjenna" title="Tyhjennä haku" aria-label="Tyhjennä haku" hidden>×</button></div>
   <ol data-o="rivit"></ol></div>
 <div data-o="oma" hidden><div class="a-otsikko" data-o="omaOtsikko"></div><ul class="a-omat" data-o="omaRivit"></ul>
   <button type="button" class="a-nappi a-laheta-oma" data-o="omaLisaa">Lähetä nykyinen asuni lavalle</button><div class="a-oma-viesti" data-o="omaViestiRivi" role="status"></div></div>
@@ -212,6 +216,7 @@ juuri.innerHTML = `
   <li><b>×</b> pienentää ikkunan, pienestä napista sen saa takaisin.</li>
   <li><b>Oma asu</b>: lähetä nykyinen asusi lavalle (enintään 3). Poistaa voit vain omiasi.</li>
   <li>Top-listan järjestys on <b>arvosanan</b> tai <b>äänten määrän</b> mukaan.</li>
+  <li><b>Hae asua</b> suodattaa top-listaa asun tai tekijän nimellä.</li>
   <li><b>Ihminen | Robo</b> vaihtaa, kumman version näet (vain sinun ruudullasi). Näkyy, kun asusta on molemmat.</li>
   <li data-o="ohjePuku"><b>Kopioi asu</b> pukee lavan asun hahmollesi, <b>Palauta oma asuni</b> tuo vanhan takaisin.</li>
   <li data-o="ohjeMusiikki"><b>♪</b> näytöksen musiikki päälle ja pois.</li>
@@ -235,6 +240,7 @@ const naytaNimi = (nimi, tekija) => {
   if (!t || nimi.toLowerCase() === t.toLowerCase()) return nimi;
   return (om && om[1] === t ? 'Oma asu ' + om[2] : nimi) + ' (' + t + ')';
 };
+const normalisoi = s => String(s || '').toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o');
 const aania = n => n + (n === 1 ? ' ääni' : ' ääntä');
 const huomio = t => { osa.huomio.textContent = t; osa.huomio.hidden = !t; };
 
@@ -346,10 +352,10 @@ const piirra = () => {
   osa.virhe.hidden = !yhteysvirhe;
   if (yhteysvirhe) { for (const k of ['kysely', 'ala', 'lista', 'huomio', 'palaute', 'kiitos', 'oma', 'pukuOsa', 'ohje']) osa[k].hidden = true; osa.nro.textContent = ''; return; }
   osa.ala.hidden = false;
-  // Kommenttikenttä lavan asulle vasta arvioinnin jälkeen (paneeli pysyy pienenä), Top-listan avatulle riville heti; kesken oleva teksti pysyy
+  // Kommenttikenttä näkyy lavan asulle ja Top-listan avatulle riville heti, myös ilman ääntä (kp 25.12.2026 03:38 "miks en voi kommentoida ilman ääntä"); kesken oleva teksti pysyy
   // vaikka asu vaihtuu.
   const muuOsio = omaAuki || ohjeAuki, lista = !muuOsio && (!nyt || listaAuki), rivilla = lista && avattu !== null;
-  const asu = kohde !== null ? kohde : rivilla && avattu !== kiinni ? avattu : (!rivilla && nyt && data.oma && nyt.nimi !== kiinni ? nyt.nimi : null);
+  const asu = kohde !== null ? kohde : rivilla && avattu !== kiinni ? avattu : (!rivilla && nyt && nyt.nimi !== kiinni ? nyt.nimi : null);
   // Avatun rivin kenttä on listan alla. Siirretään vain kun paikka vaihtuu, koska siirto veisi fokuksen kesken kirjoituksen.
   const ennen = rivilla ? osa.oma : osa.ala;
   if (osa.kiitos.nextElementSibling !== ennen) { juuri.insertBefore(osa.palaute, ennen); juuri.insertBefore(osa.kiitos, ennen); }
@@ -390,6 +396,7 @@ const piirra = () => {
   osa.listaNappi.hidden = !nyt && !muuOsio;
   osa.listaNappi.textContent = nyt && listaAuki ? 'Sulje top-lista' : 'Top-lista';
   osa.lista.hidden = !lista;
+  if (!lista && (hakuTeksti || osa.haku.value)) { hakuTeksti = ''; osa.haku.value = ''; osa.hakuTyhjenna.hidden = true; }
   if (lista) {
     osa.listaOtsikko.textContent = 'Top-lista';
     piirraLista();
@@ -517,7 +524,8 @@ const lukitse = () => lajiteltu().map(t => ({ nimi: t.nimi, aaneton: !t.n }));
 const piirraLista = () => {
   const t0 = avattu && asuTieto && asuTieto.nimi === avattu ? asuTieto : null;
   for (const b of juuri.querySelectorAll('[data-lajittelu]')) b.setAttribute('aria-pressed', String(b.dataset.lajittelu === lajittelu));
-  const avain = JSON.stringify([tulokset, avattu, jarjestys, lajittelu, !!window.puku1161, t0 && [t0.haettu, t0.figure, kopioitu === t0.figure]]);
+  const q = normalisoi(hakuTeksti.trim());
+  const avain = JSON.stringify([tulokset, avattu, jarjestys, lajittelu, q, !!window.puku1161, t0 && [t0.haettu, t0.figure, kopioitu === t0.figure]]);
   if (osa.rivit.dataset.avain === avain) return;
   osa.rivit.dataset.avain = avain;
   let lista = lajiteltu();
@@ -528,7 +536,8 @@ const piirraLista = () => {
   const rivit = [];
   const k = merkit(tulokset);
   let ryhma = false;
-  lista.forEach((t, i) => {
+  const suodatettu = lista.map((t, i) => ({ t, i })).filter(({ t }) => !q || normalisoi(naytaNimi(t.nimi, t.tekija)).includes(q) || normalisoi(t.nimi).includes(q) || (t.tekija && normalisoi(t.tekija).includes(q)));
+  suodatettu.forEach(({ t, i }) => {
     if (aaneton(t) && !ryhma) { ryhma = true; rivit.push(luo('li', 'a-ryhma', 'Ei vielä ääniä')); }
     const li = luo('li', ryhma || lajittelu !== 'arvosana' ? '' : ['a-kulta', 'a-hopea', 'a-pronssi'][i] || '');   // mitali = arvosanan mukaan
     const rivi = luo('button', 'a-tulos');
@@ -549,7 +558,7 @@ const piirraLista = () => {
       }
       if (t.oma) {   // sama kuin oman numeron painaminen, mutta näkyvissä
         const b = luo('button', 'a-nappi', 'Poista ääni');
-        b.type = 'button'; b.dataset.asu = t.nimi; b.dataset.aani = t.oma; b.title = 'Ottaa oman arvosanasi pois'; napisto.append(b);
+        b.type = 'button'; b.dataset.aaniPois = t.nimi; b.title = 'Ottaa oman arvosanasi pois'; napisto.append(b);
       }
       li.append(napisto);
       if (t0 && t0.haettu) {
@@ -565,6 +574,7 @@ const piirraLista = () => {
     }
     rivit.push(li);
   });
+  if (q && !suodatettu.length) rivit.push(luo('li', 'a-tyhja', 'Ei löytynyt asua haulla ' + hakuTeksti.trim()));
   const vieritys = osa.rivit.scrollTop;
   osa.rivit.replaceChildren(...rivit);
   osa.rivit.scrollTop = vieritys;
@@ -699,6 +709,20 @@ for (const laji of ['keydown', 'keypress', 'keyup']) osa.teksti.addEventListener
   ev.stopPropagation();
   if (laji === 'keydown' && ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); if (!ev.repeat) lahetaPalaute(); }
 });
+const tyhjennaHaku = (fokusoi = false) => {
+  hakuTeksti = ''; osa.haku.value = ''; osa.hakuTyhjenna.hidden = true;
+  piirraLista();
+  if (fokusoi) osa.haku.focus();
+};
+osa.haku.addEventListener('input', () => {
+  hakuTeksti = osa.haku.value;
+  osa.hakuTyhjenna.hidden = !hakuTeksti;
+  piirraLista();
+});
+for (const laji of ['keydown', 'keypress', 'keyup']) osa.haku.addEventListener(laji, ev => {
+  ev.stopPropagation();
+  if (laji === 'keydown' && ev.key === 'Escape' && !ev.isComposing && (hakuTeksti || osa.haku.value)) { ev.preventDefault(); tyhjennaHaku(); }
+});
 
 const lopetaYhteys = () => { clearTimeout(uusinta); if (virta) virta.close(); };
 const alustaYhteys = () => { lopetaYhteys(); osoite = 0; yhdista(); };
@@ -711,12 +735,14 @@ juuri.addEventListener('click', ev => {
   if (!b) return;
   if (b.dataset.arvo) aanesta(Number(b.dataset.arvo));
   else if (b === osa.poistaAani) aanesta(0);
+  else if (b.dataset.aaniPois) aanesta(0, b.dataset.aaniPois, true);
   else if (b.dataset.aani) { const t = tulokset.find(x => x.nimi === b.dataset.asu); aanesta(t && t.oma === Number(b.dataset.aani) ? 0 : Number(b.dataset.aani), b.dataset.asu, true); }   // oman äänen painaminen peruu
   else if (b.dataset.asu !== undefined) avaaRivi(b.dataset.asu);
   else if (b === osa.x) sulje();
   else if (b === osa.auki) avaa();
   else if (b === osa.laheta) lahetaPalaute();
   else if (b === osa.kenttaKiinni) suljeKentta();
+  else if (b === osa.hakuTyhjenna) tyhjennaHaku(true);
   else if (b === osa.salli) window.open(OSOITTEET[0] + '/', '_blank', 'noopener');
   else if (b === osa.uudestaan) alustaYhteys();
   else if (b.dataset.lajittelu) {
@@ -742,7 +768,7 @@ juuri.addEventListener('click', ev => {
 });
 // Klikkaus paneeliin ei mene huoneeseen eikä vie fokusta chat-kentästä.
 for (const laji of ['pointerdown', 'mousedown', 'click', 'touchstart', 'wheel']) juuri.addEventListener(laji, ev => ev.stopPropagation(), { passive: true });
-juuri.addEventListener('mousedown', ev => { if (ev.target !== osa.teksti) ev.preventDefault(); });
+juuri.addEventListener('mousedown', ev => { if (ev.target !== osa.teksti && ev.target !== osa.haku) ev.preventDefault(); });
 
 // Kuplan client vie näppäimet chat-kenttään (document, bubble), joten kuunnellaan window-tasolla capture-vaiheessa
 // ja pysäytetään vain näppäin joka käytettiin.
