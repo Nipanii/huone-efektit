@@ -358,7 +358,7 @@ testi('huoneen ulkopuoli: pelin tausta on musta valojen ajan ja palautuu, väri 
   const seina = w.kaluste(-1, 'room', 0, 0), tex = { width: 600, height: 400, source: { _events: { update: { context: { _renderer: { extract: { canvas: () => { const c = w.document.createElement('canvas'); c.width = 600; c.height = 400; c.huone = true; w.kanvakset.pop(); return c; } } } } } } } };
   seina.visualization = { totalSprites: 1, getSprite: () => ({ visible: true, texture: tex, offsetX: -300, offsetY: 0, alpha: 255 }) }; w.e.getRoomObject = (r, id, c) => id === -1 && c === 0 ? seina : null;
   w.aja(undefined); w.ruutu(400); const t = w.window.valot1161; assert.strictEqual(tausta.tint, 0, 'tausta musta');
-  const rajaukset = w.kanvakset.filter(c => c.getContext().ops.some(q => q.k === 'drawImage' && q.tila === 'destination-in' && q.a[0].width >= 600)); assert.strictEqual(rajaukset.length, 2, 'värikartta ja spotin valo rajattu, nyt ' + rajaukset.length);
+  const rajaukset = w.kanvakset.filter(c => c.getContext().ops.some(q => q.k === 'drawImage' && q.tila === 'destination-in' && q.a[0].width >= 600 / 3)); /* värikartta käyttää valokartan tarkkuuteen (3) pienennettyä huonetta */ assert.strictEqual(rajaukset.length, 2, 'värikartta ja spotin valo rajattu, nyt ' + rajaukset.length);
   t.paalla(false); assert.strictEqual(tausta.tint, 0x0A0A0A, 'tausta palautuu'); t.paalla(true); w.ruutu(2); assert.strictEqual(tausta.tint, 0); t.pois(); assert.strictEqual(tausta.tint, 0x0A0A0A, 'tausta palautuu pois-kutsussa'); assert.strictEqual(w.virhe, undefined);
 });
 testi('lavan varjo ei vaihdu asujen välissä eikä jää, kun lava on tyhjä pidon jälkeen', () => {

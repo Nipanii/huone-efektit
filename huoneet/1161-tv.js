@@ -38,7 +38,7 @@ const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && k
 if (!e || huone !== HUONE) { console.warn('tv1161: toimii vain huoneessa ' + HUONE + ' (nyt ' + huone + ')'); return () => {}; }
 
 let paalla = true, raf = 0;
-const tila = { kamera: 0, malli: null, nimi: '', mallit: [], piirrot: 0, osia: 0, virhe: null };
+const tila = { kamera: 0, malli: null, nimi: '', mallit: [], piirrot: 0, osia: 0, luettu: 0, muistista: 0, virhe: null };   // luettu = hahmon kuvia näytönohjaimelta, muistista = sama kuva löytyi jo
 
 // ---- ruutu: huoneen valojen (z 1) päällä, puhekuplien (z 20) alla ----
 const kerros = document.createElement('div');
@@ -59,8 +59,9 @@ for (const [i, k] of KAMERAT.entries()) {
   const hae = (nimi, valmis) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { if (paalla) { valmis(im); viimeksi = null; } }; im.src = KUVAT + (i + 1) + nimi + '.webp'; return im; };
   const pisteet = im => { const c = document.createElement('canvas'); c.width = k.w; c.height = k.h; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0); return new Uint32Array(g.getImageData(0, 0, k.w, k.h).data.buffer); };
   k.tausta = hae('', im => { k.vari = pisteet(im); });
-  k.etaisyydet = hae('-syvyys', im => { k.savy = Uint8Array.from(pisteet(im), v => v & 255); paikanna(k); });
-  k.pala = new ImageData(k.w, k.h); k.palaVari = new Uint32Array(k.pala.data.buffer);
+  k.etaisyydet = hae('-syvyys', im => { k.savy = Uint8Array.from(pisteet(im), v => v & 255); paikanna(k); k.etaisyydet = null; });   // kuvaa ei tarvita enää
+  // Työtila pisteiden laskuun: sisältö viedään heti kankaalle, joten samankokoiset kamerat käyttävät samaa.
+  k.pala = (KAMERAT.slice(0, i).find(q => q.w === k.w && q.h === k.h) || { pala: new ImageData(k.w, k.h) }).pala; k.palaVari = new Uint32Array(k.pala.data.buffer);
 }
 let viimeksi = null;               // viimeksi piirretyn kuvan avain; null = piirrä uudelleen
 let viimeAlat = [];                // tuulettimien paikat avaimessa ja kuvassa
@@ -163,17 +164,19 @@ const valaistus = k => { const v = huoneenValot(); if (!v || !k.ruutu || !k.vari
   paivitaKartta(v); if (!kirkkaus) return null; const avain = [karttaNro, lavanTila(v), v.tummuus, v.lavaTyhja, v.lavaHimmennys, v.lavaVarjo, v.kupoli, v.pehmeys].join(); if (k.valoAvain === avain) return v;
   if (k.karttaNro !== karttaNro || k.korkeusAvain !== v.kupoli + '/' + v.pehmeys) { valmistele(k, v); k.karttaNro = karttaNro; k.korkeusAvain = v.kupoli + '/' + v.pehmeys; }
   const { w, h, vari, valo, hehku, lavalla } = k, n = w * h, f = pimeys(v), kerroin = Float32Array.from({ length: 256 }, (_, q) => f(q)), varjo = v.lavaVarjo * lavanTila(v) / 255;
-  if (!k.valoPala) { k.valoPala = new ImageData(w, h); k.valoKangas = kangas(w, h); } const ulos = new Uint32Array(k.valoPala.data.buffer);
+  if (!k.valoKangas) k.valoKangas = kangas(w, h); const ulos = k.palaVari;
   for (let i = 0; i < n; i++) { const c = vari[i], o = 1 - varjo * lavalla[i], a = hehku[i * 4 + 3] / 255 * o, m = kerroin[valo[i]] * o * (1 - a);
     ulos[i] = 0xff000000 | (c >> 16 & 255) * m + hehku[i * 4 + 2] * a << 16 | (c >> 8 & 255) * m + hehku[i * 4 + 1] * a << 8 | (c & 255) * m + hehku[i * 4] * a; }
-  k.valoKangas.getContext('2d').putImageData(k.valoPala, 0, 0); k.valaistu = k.valoKangas; k.valoAvain = avain; k.valoNro = ++laskuri;
+  k.valoKangas.getContext('2d').putImageData(k.pala, 0, 0); k.valaistu = k.valoKangas; k.valoAvain = avain; k.valoNro = ++laskuri;
   return v; };
 
 // Hahmo saa oman paikkansa valon. Kohdevalossa pimeys poistuu ja asu näkyy omissa väreissään. Läpikuultava osa pysyy läpikuultavana, koska hahmo piirretään
 // valaistun taustan päälle ja sävy tulee vain hahmon omiin pisteisiin.
-const hahmoKuvat = new WeakMap(); let hahmonValo = 0;
-const valaistuHahmo = (c, v, L, spotti) => { const i = kartalla(L.x, L.y), auki = 1 - (spotti ? v.spottiVoima * spotti.a : 0), musta = Math.round((1 - pimeys(v)(kirkkaus[i])) * auki * 32), a = Math.round(savy[i * 4 + 3] / 255 * auki * 32); hahmonValo = musta * 33 + a; if (!hahmonValo) return c;
-  let q = hahmoKuvat.get(c); if (q && q.avain === hahmonValo + '/' + i) return q.kuva; if (!q) hahmoKuvat.set(c, q = { kuva: kangas(c.width, c.height) });
+// oma = olio, jonka valaistu kuva pidetään: hahmolla yksi kangas, johon nykyinen kuva valaistaan (25.12.2026: kopio jokaisesta kuvasta vei yhtä paljon muistia kuin
+// kuvat itse), tuulettimella yksi jokaista ruutua kohti, koska ruudut toistuvat ja valo pysyy samana.
+let hahmonValo = 0;
+const valaistuHahmo = (oma, c, v, L, spotti) => { const i = kartalla(L.x, L.y), auki = 1 - (spotti ? v.spottiVoima * spotti.a : 0), musta = Math.round((1 - pimeys(v)(kirkkaus[i])) * auki * 32), a = Math.round(savy[i * 4 + 3] / 255 * auki * 32); hahmonValo = musta * 33 + a; if (!hahmonValo) return c;
+  let q = oma.valaistu; if (q && q.lahde === c && q.avain === hahmonValo + '/' + i) return q.kuva; if (!q || q.kuva.width !== c.width || q.kuva.height !== c.height) q = oma.valaistu = { kuva: kangas(c.width, c.height) }; q.lahde = c;
   const g = q.kuva.getContext('2d'); g.globalCompositeOperation = 'copy'; g.drawImage(c, 0, 0); g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(0,0,0,' + musta / 32 + ')'; g.fillRect(0, 0, c.width, c.height);
   if (a) { g.fillStyle = `rgba(${savy[i * 4]},${savy[i * 4 + 1]},${savy[i * 4 + 2]},${a / 32})`; g.fillRect(0, 0, c.width, c.height); }
   q.avain = hahmonValo + '/' + i; return q.kuva; };
@@ -234,6 +237,13 @@ const poistaMalli = id => { vapauta(mallit.get(id)); mallit.delete(id); };
 // Lavalla olija animoituu kuten pelissä. Yleisön liikkuvat vaatteet ovat paikallaan ja kävely neljä kuvaa: jokainen uusi kuva luetaan
 // näytönohjaimelta, ja täydellä penkkirivillä se veisi pelin ruudunpäivityksestä monta kertaa enemmän kuin koko muu ruutu.
 const KAVELY = 4;
+// Kuvan avain siitä, mitä kuvassa näkyy: jokaisen osan tekstuuri, paikka, peilaus ja väri. Pelin oma avain (getFrameKey) käyttää osan kuvaolion numeroa, ja peli
+// tekee olion uudelleen aina, kun toiminto vaihtuu (silmänräpäys, puhe, ele, pysähdys): vanha kuva jäi muistiin eikä osunut enää koskaan, ja sama kuva luettiin
+// näytönohjaimelta uudestaan (25.12.2026: yli 2000 kuvaa muistissa). null = osaa ei voi pitää muistissa, vaate latautuu.
+const kuvanAvain = (o, pohja) => { const osat = o.collectBodyPartImages('full'), pelin = o.getFrameKey(pohja, osat), d = o._avatarSpriteData;
+  if (!pelin || d && (d.colorTransform || d.paletteIsGrayscale)) return pelin;   // väritehoste muuttaa koko kuvan: pelin avain tuntee sen
+  let a = pelin.split('|', 1)[0]; for (const p of osat) if (p.image) { const r = p.regPoint, x = Math.floor(r.x), y = Math.floor(r.y); for (const q of p.image.children) if (q.texture !== q.texture.constructor.EMPTY) a += '|' + [q.texture.uid, x + q.x, y + q.y, q.scale.x, q.tint].join(); }
+  return a; };
 const mallinKuva = (m, vis, kierto) => {
   const a = vis._avatarImage;
   if (!a || !a._actions || (a.isPlaceholder && a.isPlaceholder())) return null;
@@ -254,10 +264,10 @@ const mallinKuva = (m, vis, kierto) => {
   if (o._frameCounter > vaihe) o.resetAnimationFrameCounter();
   if (o._frameCounter !== vaihe) o.updateAnimationByFrames(vaihe - o._frameCounter);
   m.avain = avain;
-  // Sama avain kuin pelin omassa kuvamuistissa: jo piirrettyä vaihetta ei piirretä eikä lueta näytönohjaimelta uudestaan.
-  const pohja = o._structure.getCanvas(o._scale, o._mainAction.definition.geometryType), kuvaAvain = o.getFrameKey(pohja, o.collectBodyPartImages('full'));
+  // Jo luettua kuvaa ei piirretä eikä lueta näytönohjaimelta uudestaan.
+  const kuvaAvain = kuvanAvain(o, o._structure.getCanvas(o._scale, o._mainAction.definition.geometryType));
   let c = kuvaAvain && m.kuvat.get(kuvaAvain);
-  if (!c) { const r = renderoija(), t = r && o.processAsTexture('full', false); if (!t) { m.avain = ''; return null; } c = r.texture.generateCanvas(t); if (kuvaAvain) m.kuvat.set(kuvaAvain, c); }
+  if (!c) { const r = renderoija(), t = r && o.processAsTexture('full', false); if (!t) { m.avain = ''; return null; } c = r.texture.generateCanvas(t); tila.luettu++; if (kuvaAvain) m.kuvat.set(kuvaAvain, c); } else tila.muistista++;
   const [sx = 0, sy = 0] = o.getCanvasOffsets() || [];   // sijoitus kuten AvatarVisualization.ts: kuvan alareuna 16 px ruudun keskikohdan alla
   return (m.kuva = { c, x: c.width / 2 - sx, y: c.height - 16 - sy - (vis._postureOffset || 0) });
 };
@@ -325,7 +335,8 @@ const taulunX = w => (kuvaus.vasen ? 8 : W - w - 8);
 const LEVEA = 45, RUNKO = 28;
 // Voittajakorokkeen keskikohta (x, y, z). Laajassa kuvassa taulu menee vasemmalle, jos koroke mahtuu mallin oikealle puolelle eikä se vaadi lisää suurennosta.
 const KOROKE = [17.5, 12.5, 1];
-const piirraNuoli = (x, y, s, koko) => { cx.fillStyle = s > 0 ? SAVYT[5] : SAVYT[1]; cx.beginPath(); cx.moveTo(x, y - 1.2 * koko * s); cx.lineTo(x + koko, y + 0.8 * koko * s); cx.lineTo(x - koko, y + 0.8 * koko * s); cx.fill(); };
+let nuolet = [];   // näkyvän kuvan nuolten alueet: nuolen reunapehmennys muuttuisi, jos osittaisen piirron raja kulkisi nuolen läpi
+const piirraNuoli = (x, y, s, koko) => { const vasen = Math.floor(x - koko) - 1, yla = Math.floor(y - 1.2 * koko) - 1; nuolet.push({ x: vasen, y: yla, w: Math.ceil(x + koko) + 1 - vasen, h: Math.ceil(y + 1.2 * koko) + 1 - yla }); cx.fillStyle = s > 0 ? SAVYT[5] : SAVYT[1]; cx.beginPath(); cx.moveTo(x, y - 1.2 * koko * s); cx.lineTo(x + koko, y + 0.8 * koko * s); cx.lineTo(x - koko, y + 0.8 * koko * s); cx.fill(); };
 // Sijan muutos lavalla olon aikana: nuoli ja sijojen määrä (kp 25.12.2026 06:08 "tv:stä ei käy ilmi montako rank asu nous tai laskee").
 const piirraMuutos = (m, x, y, koko, leveys) => { piirraNuoli(x + koko * 0.45, y, Math.sign(m), koko * 0.42); teksti(Math.abs(m) + (Math.abs(m) === 1 ? ' sija' : ' sijaa'), x + koko * 1.15, y, koko, m > 0 ? SAVYT[5] : SAVYT[1], leveys - koko * 1.15); };
 // Seuraavaksi-laatikon yllä lappu on laatikon levyinen ja rivit pareittain, jotta alinkin rivi mahtuu laatikon yläpuolelle.
@@ -403,7 +414,7 @@ let kuvaLuettu = false;
 const kylttikuva = (p, kierto) => { const v = p.vis, a = v._avatarImage; if (!a) return null; const avain = [v._figure, v._gender, v._posture, a._mainDirection, a._headDirection, (a._actions || []).some(t => t.actionType === 'sign')].join('|'), muisti = p.m.sivut ||= new Map(), vanha = muisti.get(kierto);
   if (vanha && vanha.avain === avain) return vanha.h; if (kuvaLuettu) return undefined;
   const h = mallinKuva(p.m, v, kierto); if (!h) return null; kuvaLuettu = true; peittavat(h.c); muisti.set(kierto, { avain, h }); return h; };
-const peittavat = c => { let p = peitot.get(c); if (!p) peitot.set(c, p = c.getContext('2d').getImageData(0, 0, c.width, c.height).data); return p; };
+const peittavat = c => { let p = peitot.get(c); if (!p) { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; peitot.set(c, p = new Uint8Array(d.length / 4)); for (let i = 0; i < p.length; i++) p[i] = d[i * 4 + 3]; } return p; };   // kuvan alfa, yksi tavu pistettä kohti
 const kylttiKamera = (q, hahmot, varattu) => { const vis = q.vis, a = vis._avatarImage, nosto = vis._postureOffset || 0, istuu = vis._posture === 'sit', jalat = q.z - nosto * PIKSELI; let paras = null; const ehdokkaat = [], esteet = [[q.id, asema(q)]];
   if (!a || !(a._actions || []).some(t => t.actionType === 'sign')) return undefined;
   // Ensin kaikki tarvittavat kuvat, yksi piirtoa kohden, sitten vasta vertailu
@@ -417,10 +428,10 @@ const kylttiKamera = (q, hahmot, varattu) => { const vis = q.vis, a = vis._avata
     // Edessä olevat hahmot ja kalusteet: yksikin peitetty numeron tai pään piste hylkää kameran
     const oma = peittavat(h.c);
     let peitossa = false;
-    for (let y = Math.floor(y0); y < y1 && !peitossa; y++) for (let x = x0; x < x1; x++) { const kylttia = sisalla(kyltti, x, y); if (!kylttia && !sisalla(paa, x, y)) continue; const hx = Math.floor(x + h.x), hy = Math.floor(y + h.y), n = (hy * h.c.width + hx) * 4; if (hx < 0 || hy < 0 || hx >= h.c.width || hy >= h.c.height || !oma[n + 3]) continue;
+    for (let y = Math.floor(y0); y < y1 && !peitossa; y++) for (let x = x0; x < x1; x++) { const kylttia = sisalla(kyltti, x, y); if (!kylttia && !sisalla(paa, x, y)) continue; const hx = Math.floor(x + h.x), hy = Math.floor(y + h.y), n = hy * h.c.width + hx; if (hx < 0 || hy < 0 || hx >= h.c.width || hy >= h.c.height || !oma[n]) continue;
       if (kylttia && !sisalla(paa, x, y) && (Math.abs(x - (kyltti[0] + kyltti[2]) / 2) > NUMERO[0] || Math.abs(y - (kyltti[1] + kyltti[3]) / 2) > NUMERO[1])) continue;   // kyltin reuna saa jäädä piiloon
       const X = Math.round(r.x + (x + 0.5) * r.koko), Y = Math.round(r.y + (y + 0.5) * r.koko); if (X < 0 || Y < 0 || X >= k.w || Y >= k.h || k.savy[Y * k.w + X] < peitonRaja(k, r.etaisyys, jalat, Y)
-        || edessa.some(p => { const px = Math.floor((X - p.r.x) / p.r.koko + p.h.x), py = Math.floor((Y - p.r.y) / p.r.koko + p.h.y), c = p.h.c; if (!(px >= 0 && py >= 0 && px < c.width && py < c.height && peittavat(c)[(py * c.width + px) * 4 + 3])) return false; esteet.push([p.q.id, asema(p.q)]); return true; })) { peitossa = true; break; } }
+        || edessa.some(p => { const px = Math.floor((X - p.r.x) / p.r.koko + p.h.x), py = Math.floor((Y - p.r.y) / p.r.koko + p.h.y), c = p.h.c; if (!(px >= 0 && py >= 0 && px < c.width && py < c.height && peittavat(c)[py * c.width + px])) return false; esteet.push([p.q.id, asema(p.q)]); return true; })) { peitossa = true; break; } }
     if (peitossa) continue;
     // Suurin rajaus, johon ala mahtuu taulun viereen ja yläpalkin alle
     const pienin = Math.max(W / k.w, H / k.h); let otos = null;
@@ -449,7 +460,7 @@ const sopivaKamera = (q, puoli, [yla, ala], hetket) => {
 const mahtuu = (k, r) => r.w > 0 && r.x > 0 && r.x < k.w && r.y < k.h && r.y - KORKEUS * r.koko > 0;
 // Kuvan näkyvät rajat hahmon pikseleinä jaloista (siivet ja hatut mukana)
 const rajat = h => { const { width: w, height: hh } = h.c, d = peittavat(h.c); let x0 = w, x1 = 0, y0 = hh, y1 = 0;
-  for (let i = 3, n = 0; i < d.length; i += 4, n++) if (d[i]) { const x = n % w, y = (n - x) / w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  for (let n = 0; n < d.length; n++) if (d[n]) { const x = n % w, y = (n - x) / w; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   return { yla: y0 - h.y, ala: y1 + 1 - h.y }; };
 // Seuraavan asun hahmokuva omasta avatar-oliosta. null, kunnes vaatteet ovat latautuneet.
 const muotokuva = (data, s) => {
@@ -583,8 +594,8 @@ const paivitaKuva = hetki => {
   const piirto = [], avain = [k.valoNro, ...palavat.flatMap(p => [p.L.x, p.L.y, p.a]), nro, s, vasen, yla, nimi, k.savy, laji, kuvaus.vasen, seuraava && muoto && muoto.c, nousut.length && performance.now()];
   const lisaa = (q, r, h, jalat, tarkka) => { const m = q.m; const a = alue(r, h);
     const x = Math.floor(r.x - h.x * r.koko), y = Math.floor(r.y - h.y * r.koko), edessa = peitto(m, k, x, y, Math.ceil(h.c.width * r.koko) + 1, Math.ceil(h.c.height * r.koko) + 1, r.etaisyys, jalat);
-    const spotti = palavat.find(p => p.id === q.id), c = valo ? valaistuHahmo(h.c, valo, q.L, spotti) : h.c;
-    piirto.push({ c, hehku: h.hehku, a, edessa, etaisyys: r.etaisyys, tarkka, m }); avain.push(c, hahmonValo, a.x, a.y, edessa && edessa.nro); };
+    const spotti = palavat.find(p => p.id === q.id), c = valo ? valaistuHahmo(h.m ? h : m, h.c, valo, q.L, spotti) : h.c;   // h.m = tuulettimen ruutu
+    piirto.push({ c, hehku: h.hehku, a, edessa, etaisyys: r.etaisyys, tarkka, m }); avain.push(h.c, hahmonValo, a.x, a.y, edessa && edessa.nro); };
   const alue = (r, h) => { const x = Math.round((r.x - h.x * r.koko - vasen) * s), y = Math.round((r.y - h.y * r.koko - yla) * s), w = Math.round(h.c.width * r.koko * s), hh = Math.round(h.c.height * r.koko * s);
     return { x, y, w, h: hh, ulkona: x >= W || y >= H || x + w <= 0 || y + hh <= 0 }; };
   for (const q of hahmot) {
@@ -604,6 +615,7 @@ const paivitaKuva = hetki => {
     if (alat.length === viimeAlat.length && alat.every((q, j) => q.i === viimeAlat[j].i && q.n === viimeAlat[j].n)) { const j = erot.map(i => alat.findIndex(q => i >= q.i && i < q.n)); if (!j.includes(-1)) osat = [...new Set(j)].flatMap(v => [alat[v].a, viimeAlat[v].a]); } }
   viimeksi = avain; viimeAlat = alat; if (osat) tila.osia++; else tila.piirrot++;
   const osuu = a => !osat || osat.some(q => a.x < q.x + q.w && q.x < a.x + a.w && a.y < q.y + q.h && q.y < a.y + a.h);
+  if (osat) osat.push(...nuolet.filter(osuu)); nuolet = [];
   cx.save(); try { if (osat) { cx.beginPath(); for (const q of osat) cx.rect(q.x, q.y, q.w, q.h); cx.clip(); }
   cx.imageSmoothingEnabled = true; cx.drawImage(k.valaistu || k.tausta, vasen, yla, W / s, H / s, 0, 0, W, H);
   for (const id of kiekot.keys()) if (!palavat.some(p => p.id === id)) kiekot.delete(id);
@@ -691,7 +703,7 @@ function pois() {
   paalla = false;
   cancelAnimationFrame(raf); tarkkailija.disconnect(); anturi.remove(); tilaa(null);
   for (const id of [...mallit.keys()]) { try { poistaMalli(id); } catch (x) {} }
-  for (const k of KAMERAT) for (const im of [k.tausta, k.etaisyydet]) { im.onload = null; im.src = ''; }
+  for (const k of KAMERAT) for (const im of [k.tausta, k.etaisyydet]) if (im) { im.onload = null; im.src = ''; }
   window.removeEventListener('mousemove', osoita, { capture: true }); document.documentElement.removeEventListener('mouseleave', lahti);
   kerros.remove(); vihje.remove();
   if (window.tv1161 === api) delete window.tv1161;
