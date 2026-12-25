@@ -46,7 +46,7 @@ let kylttiPaalla = true;
 let figure = '', sukupuoli = 'M', mallinIndeksi = null, suunta = 2, askelAika = 0;
 let osoite = 0, toimi = false, yhteysvirhe = false;   // toimi = virrasta on tullut viesti; sen jälkeen osoite ei enää vaihdu
 // kohde = asu, jonka kommenttikenttä on auki. Lukittuu heti äänestä (ja kun kenttään mennään), ettei asun vaihto vie kenttää alta.
-// Vapautuu, kun kommentti on lähetetty, seuraava asu on arvioitu (ei, jos kirjoittaminen on alkanut) tai kenttä on suljettu.
+// Vapautuu, kun kommentti on lähetetty, seuraava asu on arvioitu tai asu on verhon takana (ei, jos kirjoittaminen on alkanut) tai kenttä on suljettu.
 let kohde = null, jonossa = null, kiinni = null;   // jonossa = kirjoittamisen aikana arvioitu asu · kiinni = asu, jonka kenttä suljettiin
 const luonnokset = new Map();       // asu -> kesken oleva teksti; kirjoitettua ei hävitetä
 const kommentoidut = new Map();     // omat lähetetyt kommentit tällä käynnillä (palvelin ei palauta niitä)
@@ -364,7 +364,9 @@ const piirra = () => {
   const muuOsio = omaAuki || ohjeAuki, lista = !muuOsio && (!nyt || listaAuki), rivilla = lista && avattu !== null;
   // Jo lähetetty kommentti ei pidä kenttää, kun sen asu on poistunut (kp 25.12.2026 04:30 "kommentti aiemmalle asulle jää tohon vaikka lähetin sen jo").
   // Lähetyksen jälkeen annettu ääni lukitsi kentän takaisin samaan asuun. Lähettämätön muutos ja auki oleva kenttä pysyvät.
-  if (kohde !== null && kommentoidut.has(kohde) && !kirjoittaa() && !osa.teksti.matches(':focus') && !(nyt && nyt.nimi === kohde) && !(rivilla && avattu === kohde)) { kohde = jonossa; jonossa = null; }
+  // Sama, kun asu on jo verhon takana eikä kenttään ole kirjoitettu: muuten seuraavasta asusta kirjoitettu kommentti menisi edelliselle.
+  const lavalla = lavallaOlevat(), poissa = lavalla.length > 0 && !lavalla.some(x => x.nyt.nimi === kohde);
+  if (kohde !== null && (kommentoidut.has(kohde) || poissa) && !kirjoittaa() && !osa.teksti.matches(':focus') && !(nyt && nyt.nimi === kohde) && !(rivilla && avattu === kohde)) { kohde = jonossa; jonossa = null; }
   const asu = kohde !== null ? kohde : rivilla && avattu !== kiinni ? avattu : (!rivilla && nyt && nyt.nimi !== kiinni ? nyt.nimi : null);
   // Avatun rivin kenttä on listan alla. Siirretään vain kun paikka vaihtuu, koska siirto veisi fokuksen kesken kirjoituksen.
   const ennen = rivilla ? osa.oma : osa.ala;
