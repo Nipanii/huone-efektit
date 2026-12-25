@@ -24,9 +24,9 @@ const KAMERAT = [
 ];
 const KORKEUS = 110;               // seisovan hahmon korkeus kuvassaan, px
 const PIKSELI = 1 / 39;            // hahmokuvan pikseli ruutuina, sama kuin taustojen piirrossa (1167-3d-nakyma.js SC)
-// Tuomarinpöydän pokaali ja mikit peittävät lavan mallia: silloin ne piirretään sen päälle läpikuultavina (kp 25.12.2026 08:20 "tehää siit
+// Tuomarinpöydän pokaali, mikit ja samppanja-astia peittävät lavan mallia: silloin ne piirretään sen päälle läpikuultavina (kp 25.12.2026 08:20 "tehää siit
 // semi-transparent" · "sama mikin kaa"). Esineen ruutu, pöydän korkeus ja kuvan mitat pikseleinä samasta kalustuksesta kuin taustakuvat.
-const LAPIKUULTAVAT = [{ x: 9, y: 16, z: 1, w: 26, h: 45 }, { x: 10, y: 16, z: 1, w: 26, h: 63 }, { x: 11, y: 16, z: 1, w: 26, h: 35 }], PEITTAVYYS = 0.3;
+const LAPIKUULTAVAT = [{ x: 9, y: 16, z: 1, w: 26, h: 45 }, { x: 10, y: 16, z: 1, w: 26, h: 63 }, { x: 11, y: 16, z: 1, w: 26, h: 35 }, { x: 12, y: 16, z: 1, w: 24, h: 40 }], PEITTAVYYS = 0.3;
 const KAVELIJAT = [-19161161, -19161162, -19161163, -19161164];   // näytöksen mallien tunnukset (1161-naytos.js IDT)
 const TYHJA = { x: 10.5, y: 5.5, z: 0.8 };   // mihin kamera 1 katsoo, kun lavalla ei ole ketään: verhon edusta
 // Catwalk: verhon etupuoli, varsi ja poikki, samat ruudut kuin 1161.js:n seurantaspotilla. Verhon takaa ei näytetä mitään.
