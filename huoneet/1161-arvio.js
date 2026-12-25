@@ -550,7 +550,7 @@ const piirraLista = () => {
   let ryhma = false;
   const suodatettu = lista.map((t, i) => ({ t, i })).filter(({ t }) => !q || normalisoi(naytaNimi(t.nimi, t.tekija)).includes(q) || normalisoi(t.nimi).includes(q) || (t.tekija && normalisoi(t.tekija).includes(q)));
   suodatettu.forEach(({ t, i }) => {
-    const sija = lajittelu === 'arvosana' && t.sija ? t.sija : i + 1;   // tasapisteillä sama sija
+    const sija = lajittelu === 'maara' ? 1 + tulokset.filter(x => x.n > t.n).length : t.sija || i + 1;   // tasapisteillä ja samalla äänimäärällä sama sija
     if (aaneton(t) && !ryhma) { ryhma = true; rivit.push(luo('li', 'a-ryhma', 'Ei vielä ääniä')); }
     const li = luo('li', ryhma || lajittelu !== 'arvosana' ? '' : ['a-kulta', 'a-hopea', 'a-pronssi'][sija - 1] || '');   // mitali = arvosanan mukaan
     const rivi = luo('button', 'a-tulos');
