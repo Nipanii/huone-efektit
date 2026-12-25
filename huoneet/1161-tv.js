@@ -276,8 +276,10 @@ const muotokuva = (data, s) => {
   } finally { o.dispose(); }
 };
 const haeKarki = () => { karki = { rivit: null }; const oma = karki, os = tilattu && tilattu.osoite && tilattu.osoite(); if (!os) return;
-  fetch(os + '/tulokset').then(r => r.json()).then(t => { oma.rivit = t.slice(0, 3); viimeksi = null; }).catch(() => {}); };   // ei listaa: otos on tavallinen kokokuva
-const piirraKarki = () => { const w = TAULUT.top, x = taulunX(w); tausta(x, 44, w, 158); teksti('Top 3', x + 14, 68, 32, SAVYT[3]);
+  // Listalla ovat vain asut, joiden sija on niiden oma: ensimmäinen jaettu sija päättää listan (kp 25.12.2026 08:27 "pitäskö vaa pudottaa jos ei oo
+  // selkeesti erottuva score"). Ilman listaa otos on tavallinen laaja kuva.
+  fetch(os + '/tulokset').then(r => r.json()).then(t => { const a = t.filter(q => q.n), loppu = a.findIndex(q => q.jaettu); oma.rivit = a.slice(0, loppu < 0 ? 3 : Math.min(3, loppu)); viimeksi = null; }).catch(() => {}); };
+const piirraKarki = () => { const w = TAULUT.top, x = taulunX(w), n = karki.rivit.length; tausta(x, 44, w, 50 + 36 * n); teksti(n > 1 ? 'Top ' + n : 'Paras asu', x + 14, 68, 32, SAVYT[3]);
   karki.rivit.forEach((r, i) => { const y = 104 + i * 36; teksti((r.sija || i + 1) + '.', x + 14, y, 26, SAVYT[3]); teksti(r.nimi, x + 46, y, 26, '#fff', 186); teksti(pilkku(r.ka), x + 290, y, 26, '#fff', 60, 'right'); }); };
 const piirraSeuraava = (s, m) => { const w = TAULUT.seuraava, h = 150, x = taulunX(w), y = H - h - 8; tausta(x, y, w, h); teksti('Seuraavaksi', x + w / 2, y + 17, 22, SAVYT[3], w - 16, 'center');
   if (m) { const { c } = m; cx.save(); cx.beginPath(); cx.rect(x, y + 30, w, 90); cx.clip(); cx.imageSmoothingEnabled = false; const b = m.rajat || (m.rajat = rajat({ c, y: 0 })); cx.drawImage(c, Math.round(x + w / 2 - c.width), y + 30 + Math.min(90 - b.ala * 2 + 90, 4 - b.yla * 2), c.width * 2, c.height * 2); cx.restore(); }
@@ -325,7 +327,7 @@ const paivitaKuva = hetki => {
     if (tulosta) { laji = 'tulos'; yleisokuva = null; } else if (asu.t < s.kesto) laji = s.lajit[i];
     if (laji === 'lisa') {
       if (!s.lisa) { s.lisa = s.vuoro % 2 ? 'top' : 'laaja'; if (s.lisa === 'top') haeKarki(); }
-      laji = s.lisa === 'top' && !karki.rivit ? 'koko' : s.lisa;
+      laji = s.lisa === 'top' && karki.rivit && karki.rivit.length ? 'top' : 'laaja';
     }
     if (i >= s.lajit.length - 2 && n.seuraava) { seuraava = n.seuraava(); if (seuraava) muotokuva(kohde.vis._data, seuraava); }   // vaatteet latautuvat ennen otosta
     if (yleisokuva) { laji = 'yleiso'; kohde = hahmot.find(q => q.id === yleisokuva.id); }
