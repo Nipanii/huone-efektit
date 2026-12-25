@@ -119,14 +119,14 @@ const kohta = (jana, t) => {
   if (r.asento === 'mv') { const p = Math.max(0, Math.min(1, (t - r.t) / r.kesto)); x = r.x + (r.x2 - r.x) * p; y = r.y + (r.y2 - r.y) * p; if (p >= 1) asento = 'std'; }
   return { ...OLETUS, ...r, x, y, asento };
 };
-const piirraHahmo = (h, k, figure, sp) => {
+const piirraHahmo = (h, k, figure, sp, kasi) => {   // kasi = asun käsiesine (handitem-id), useimmilta asuilta puuttuu
   const V = vektori(), id = h.id; if (!V) return;
   const a = Math.floor(k.x), b = Math.floor(k.y), c = Math.ceil(k.x), d = Math.ceil(k.y), osuus = (k.x - a) + (k.y - b);   // kävely on suora, vain toinen muuttuu
   const z = korkeus(a, b) + (korkeus(c, d) - korkeus(a, b)) * osuus;
   const aste = k.suunta * 45;
   if (!e.getRoomObject(HUONE, id, 100)) {
     if (!e.addRoomObjectUser(HUONE, id, new V(k.x, k.y, z), new V(aste), aste, 1, figure)) return;
-    h.piirretty = { figure: '', paikka: '', asento: 'std', tanssi: 0, ele: 0, kyltti: -1 };
+    h.piirretty = { figure: '', paikka: '', asento: 'std', tanssi: 0, ele: 0, kyltti: -1, kasi: 0 };
   }
   const vanha = h.piirretty;
   if (vanha.figure !== figure + sp) { e.updateRoomObjectUserFigure(HUONE, id, figure, sp); vanha.figure = figure + sp; }
@@ -135,6 +135,8 @@ const piirraHahmo = (h, k, figure, sp) => {
   if (vanha.asento !== k.asento) { e.updateRoomObjectUserPosture(HUONE, id, k.asento, ''); vanha.asento = k.asento; }
   for (const [kentta, nimi] of [['tanssi', 'figure_dance'], ['ele', 'figure_expression'], ['kyltti', 'figure_sign']])
     if (vanha[kentta] !== k[kentta]) { e.updateRoomObjectUserAction(HUONE, id, nimi, k[kentta]); vanha[kentta] = k[kentta]; }
+  // Asu ilman esinettä nollaa sen, ettei edellisen asun esine jää käteen.
+  if (vanha.kasi !== (kasi || 0)) { e.updateRoomObjectUserAction(HUONE, id, 'figure_carry_object', kasi || 0); vanha.kasi = kasi || 0; }
 };
 
 // Virran figure-viittaukset auki: lavalla olevien versiot ovat nyt- ja toinen-kentissä ja seuraavan figure seuraava-kentässä
@@ -186,7 +188,7 @@ const piirra = () => {
       if (!h) { const varatut = new Set([...hahmot.values()].map(x => x.id)); h = { id: IDT.find(i => !varatut.has(i)), piirretty: null }; hahmot.set(k.avain, h); }
       h.asu = asu;
       if (hiirenAlla && hiirenAlla.id === h.id && hiirenAlla.nimi !== nimiOn(asu)) nimiPois();   // asu vaihtui hiiren alla
-      piirraHahmo(h, kohta(k.jana, t), valittu(asu), asu.sp);
+      piirraHahmo(h, kohta(k.jana, t), valittu(asu), asu.sp, asu.kasi);
     }
   } catch (x) { if (!api.virhe) { api.virhe = String(x && x.stack || x); console.error('naytos1161:', x); } }
 };
