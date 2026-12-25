@@ -182,7 +182,7 @@ const piirraPisteet = p => {
   if (p.sija) teksti('#' + p.sija, x + 10, 36, 46, '#fff', w - 20 - (p.suunta ? 24 : 0));
   if (p.suunta) piirraNuoli(x + w - 20, 36, p.suunta, 11);
   teksti(pilkku(p.ka), x + 10, 76, 34); teksti(aania(p.n), x + 10, 105, 20, '#d5d5d5', w - 20);
-  if (k) { teksti('Kierros', x + 10, 135, 20, '#d5d5d5', w - 20); teksti('+' + k.summa, x + 10, 163, 30, SAVYT[3], w / 2 - 12); teksti(aania(k.n), x + w - 10, 165, 18, '#d5d5d5', w / 2 - 4, 'right'); }
+  if (k) { teksti('Kierros', x + 10, 135, 20, '#d5d5d5', w - 20); teksti('+' + k.summa, x + 10, 163, 30, SAVYT[3], w / 2 - 22); teksti(aania(k.n), x + w - 10, 165, 18, '#d5d5d5', w / 2 - 4, 'right'); }
 };
 // Tulos isona, kun palvelin pitää mallin lavalla ääniä saaneen vuoron lopuksi (viestin naytos.tulos = { asu, alku, loppu }).
 const piirraTulos = p => {
