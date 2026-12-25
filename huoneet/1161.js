@@ -390,7 +390,7 @@ const paivitaMaski = (ala, osat) => { maskiVanha = false; const lista = [], avai
   for (const [id, v] of maskiKohteet) if (!kohteet.has(id)) maskiMuutokset.push(v.ala);
   maskiAvain = avain; maskiKohteet = kohteet; maskiLista = lista; maskiVersio++;
   const W = ala.x1 - ala.x0, H = ala.y1 - ala.y0; if (maski.width !== W || maski.height !== H) { maski.width = W; maski.height = H; }
-  if (gpu) return;   // näytönohjain piirtää maskit itse listasta
+  if (gpu) { maskiMuutokset = []; return; }   // näytönohjain piirtää maskit itse listasta, muutosten alueita käyttää vain 2D-polku
   mx.setTransform(1, 0, 0, 1, -ala.x0, -ala.y0); mx.clearRect(ala.x0, ala.y0, W, H); leikkaa(mx, lista, 'source-over');
   if (etuMaski.width !== W || etuMaski.height !== H) { etuMaski.width = W; etuMaski.height = H; } ex.setTransform(1, 0, 0, 1, -ala.x0, -ala.y0); ex.clearRect(ala.x0, ala.y0, W, H); 
   // Takimmaisesta etummaiseen: tuoli pöydän edessä kumoaa pöydän leikkauksen, koska siinä kohdassa näkyy tuoli.
@@ -868,12 +868,17 @@ const gpuValo = (dt, kuvaus, puoli, S, D, palavat) => { const K = gpu.valoK, var
 const gpuVuoro = () => { try { if (gpu.r.gl.isContextLost()) return true; gpuKuva(); return true; } catch (x) { valoVirhe(x); gpuKielto = true; gpuPois(); viimeAvain = valoKuva = null; maskiAvain = null; maskiVanha = true; tila.piirto = '2D'; return false; } };
 // Oma tahti: ottaa näytönohjaimen käyttöön, kun pelin renderöijä löytyy, ja huomaa huoneen tai kanvaksen vaihdon. Piirto itse tapahtuu pelin render-kutsun perässä.
 const gpuTahti = () => { if (gpuKielto || !paalla || Number(e.activeRoomId) !== huone) { if (gpu) gpu.nayta(false); return false; }
-  const kanvas2 = e.getRoomInstanceRenderingCanvas(huone, kangasId()); if (!kanvas2) return false;
+  const kanvas2 = e.getRoomInstanceRenderingCanvas(huone, kangasId()); if (!kanvas2) return false; let luotu = false;
   if (!gpu) { const nyt = performance.now(); if (nyt - gpuEtsitty < 500) return false; gpuEtsitty = nyt; let r = null; try { r = haeRenderoija(); } catch (x) { return false; } if (!r) return false;   // 2D-polku lukee samat oliot ja kirjaa virheen
       // 500 ms: sama tarkistusväli kuin kartalla
     if (!r.gl || typeof r.gl.createVertexArray !== 'function' || typeof kanvas2.render !== 'function') { gpuKielto = true; tila.piirto = '2D'; return false; }
-    rc = kanvas2; try { gpu = teeGpu(r); nollaaGpu(); tila.piirto = 'näytönohjain'; } catch (x) { gpuKielto = true; tila.piirto = '2D'; valoVirhe(x); return false; } }
-  if (!tahti || tahti.kohde !== kanvas2) { rc = kanvas2; kytkeTahti(); } return true; };
+    rc = kanvas2; try { gpu = teeGpu(r); nollaaGpu(); tila.piirto = 'näytönohjain'; } catch (x) { gpuKielto = true; tila.piirto = '2D'; valoVirhe(x); return false; }
+    luotu = true; }
+  if (!tahti || tahti.kohde !== kanvas2) { rc = kanvas2; kytkeTahti(); }
+  // Ensimmäinen kuva heti eikä vasta pelin seuraavassa piirrossa: muuten huone näkyy välissä ilman pimeyttä, kun skripti vaihtuu (mitattu 25.12.: kuvan kirkkaus 38 -> 62 -> 46).
+  // Koukku piirtää valot pelin render-kutsun perässä, ja näyttämö piirretään samassa kutsussa. Valokeilat himmenevät ensin, jotta ne ehtivät samaan kuvaan.
+  if (luotu) try { himmennaKeilat(); kanvas2.render(-1, true); const r = gpu && gpu.r; if (r && r.lastObjectRendered) r.render(r.lastObjectRendered); } catch (x) { valoVirhe(x); }
+  return true; };
 // Valo piirretään heti pelin huonekanvaksen oman piirron perään, jolloin se näkyy samassa ruudussa kuin hahmo. Omassa rAF:ssa se jäi ruudun jälkeen
 // (mitattu 25.12.: hahmo oli liikkunut enintään 7 px). Jos kanvaksella ei ole render-funktiota, valo piirretään skriptin omassa tahdissa.
 let tahti = null, tahdinAika = 0, koukkuAjoi = false, viimeRuutu = '';
@@ -990,4 +995,6 @@ tila.paalla = p => { if (p === undefined) return paalla; paalla = !!p; viimeAvai
   return paalla; };
 
 raf = requestAnimationFrame(piirra);
+// Heti käynnistyksessä, ettei yksikään ruutu ehdi näkyä ilman pimeyttä. Jos pelin kuvia ei ole vielä, ensimmäinen ruutukutsu yrittää uudelleen.
+try { if (!gpuTahti()) gpuEtsitty = -Infinity; } catch (x) { gpuEtsitty = -Infinity; valoVirhe(x); }
 return pois;
