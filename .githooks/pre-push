@@ -1,8 +1,22 @@
 #!/bin/sh
-# Estää pushin, jonka huoneet.json:n tiivisteet eivät vastaa sisältöä (rebase, cherry-pick, --no-verify).
+# Estää pushin, jonka huoneet.json:n tiivisteet eivät vastaa sisältöä (rebase, cherry-pick, --no-verify),
+# ja pushin, jonka muuttunut huoneskripti kerää kankaita muistiin (tyokalut/testi-kuvavuoto.js).
 t="$(git rev-parse --show-toplevel)/tyokalut/tiivisteet.js"
 while read paikallinen sha kauko kaukosha; do
   case "$kauko" in refs/heads/main) ;; *) continue ;; esac
+  # Testi ja skriptit luetaan työnnettävästä commitista, ei työpuusta.
+  if git cat-file -e "$sha:tyokalut/testi-kuvavuoto.js" 2>/dev/null; then
+    if git cat-file -e "$kaukosha^{commit}" 2>/dev/null; then
+      muuttuneet="$(git diff --name-only --no-renames --diff-filter=d "$kaukosha" "$sha" -- ':(glob)huoneet/*.js')"
+    else   # kauko tuntematon (ei haettu): kaikki skriptit
+      muuttuneet="$(git ls-tree -r --name-only "$sha" -- huoneet | grep '^huoneet/[^/]*\.js$')"
+    fi
+    if [ -n "$muuttuneet" ]; then
+      testi="$(mktemp)"; git cat-file blob "$sha:tyokalut/testi-kuvavuoto.js" > "$testi"
+      node "$testi" --commit "$sha" $muuttuneet; tulos=$?; rm -f "$testi"
+      [ "$tulos" = 0 ] || exit 1
+    fi
+  fi
   git cat-file -e "$sha:tyokalut/tiivisteet.js" 2>/dev/null || continue
   [ -f "$t" ] || { t="$(mktemp)"; git cat-file blob "$sha:tyokalut/tiivisteet.js" > "$t"; }
   node "$t" --tarkista "$sha" || exit 1
