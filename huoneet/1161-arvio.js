@@ -39,7 +39,8 @@ const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && k
 if (!e || huone !== HUONE) { console.warn('arvio1161: toimii vain huoneessa ' + HUONE + ' (nyt ' + huone + ')'); return () => {}; }
 const omaId = e._sessionDataManager && e._sessionDataManager.userId;
 
-let paalla = true, suljettu = false, listaAuki = false, data = null, tulokset = [], virta = null, uusinta = 0, raf = 0, haku = 0, syoty = null, annettu = null;   // annettu = viimeksi näppäimellä annettu { nimi, arvo }
+// Pienennys säilyy sivun latauksen asti ikkunassa: skriptin päivitys ei avaa pelaajan pienentämää paneelia.
+let paalla = true, suljettu = window.arvio1161Pieni === true, listaAuki = false, data = null, tulokset = [], virta = null, uusinta = 0, raf = 0, haku = 0, syoty = null, annettu = null;   // annettu = viimeksi näppäimellä annettu { nimi, arvo }
 let valinta = null, lavaTila = '';   // arvioitavan asun tunnus; lavalla olevat, kun näkymä viimeksi laskettiin
 const arvioidut = new Set();   // lavalla olevien nimet, joille ääni on juuri annettu (ennen palvelimen vastausta)
 let kylttiPaalla = true;
@@ -763,8 +764,8 @@ for (const laji of ['keydown', 'keypress', 'keyup']) osa.haku.addEventListener(l
 const lopetaYhteys = () => { clearTimeout(uusinta); if (virta) virta.close(); };
 const alustaYhteys = () => { lopetaYhteys(); osoite = 0; yhdista(); };
 // Pienennettynä virta pysyy auki, joten avattu paneeli näyttää heti lavalla olevan asun. Jos yhteyttä ei saatu, yritetään taas vasta avattaessa.
-const sulje = () => { suljettu = true; if (yhteysvirhe) lopetaYhteys(); tyhjennaHahmo(); piirra(); };
-const avaa = () => { suljettu = false; if (yhteysvirhe) alustaYhteys(); piirra(); };
+const sulje = () => { suljettu = window.arvio1161Pieni = true; if (yhteysvirhe) lopetaYhteys(); tyhjennaHahmo(); piirra(); };
+const avaa = () => { suljettu = window.arvio1161Pieni = false; if (yhteysvirhe) alustaYhteys(); piirra(); };
 
 juuri.addEventListener('click', ev => {
   const b = ev.target.closest('button');
