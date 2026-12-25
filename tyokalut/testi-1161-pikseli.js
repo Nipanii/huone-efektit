@@ -107,7 +107,7 @@ function ajo(KOODI, VERTAA) {
   const PALIKKA = kuva(128, 90, x => { x.fillStyle = '#aac8d7'; x.beginPath(); for (const [a, b] of [[64, 0], [128, 32], [128, 58], [64, 90], [0, 58], [0, 32]]) x.lineTo(a, b); x.fill(); });
   const PALIKAT = [[6, 4], [8, 4], [10, 4], [12, 4], [14, 4], [10, 6], [10, 8], [10, 10], [10, 12], [7, 14], [9, 14], [11, 14], [13, 14]];
   const PORTAAT = kuva(60, 60, x => { x.fillStyle = '#303030'; x.fillRect(0, 0, 60, 60); });
-  const spotissa = (hahmot, { zoom = 1, pylvas = null, portaat = true, siirto = [300, 40], saadot = null, asunKuva = HAHMO, lisaa = [], ilman = -1, tuoli = null } = {}) => { const rafit = [], kanvakset = []; let aika = 0;
+  const spotissa = (hahmot, { zoom = 1, pylvas = null, portaat = true, siirto = [300, 40], saadot = null, asunKuva = HAHMO, lisaa = [], ilman = -1, tuoli = null, paalla = [] } = {}) => { const rafit = [], kanvakset = []; let aika = 0;
     const el = tag => { if (tag === 'canvas') { const c = document.createElement('canvas'); kanvakset.push(c); return c; } return { style: {}, append() {}, remove() {}, isConnected: false }; };
     const rc = { scale: 1, width: W / zoom, height: H / zoom, screenOffsetX: siirto[0], screenOffsetY: siirto[1] }, geo = p => ({ x: (p.x - p.y) * 32, y: (p.x + p.y) * 16 - p.z * 32 - 300 });
     const lahde = { _events: { update: { context: { _renderer: { extract: { canvas: t => pelista(t.kuva) } } } } } };
@@ -122,6 +122,8 @@ function ajo(KOODI, VERTAA) {
     const hah = hahmot.map((h, i) => { const L = { x: h[0], y: h[1], z: 0.8 }; return Object.assign(olio(-1 - i, 'user', L, 0, asunKuva, -45, -114), { L }); });
     const e = { activeRoomId: 1161, updateObjectRoomColor() {}, getRoomOwnObject: () => null, getRoomObjects: (r, c) => c === 100 ? hah : kalusteet, getRoomObjectBoundingRectangle: () => null,
       getFurnitureStackingHeightMap: () => ({ width: 20, height: 20, getTileHeight: () => 0 }), getLegacyWallGeometry: () => ({ isRoomTile: () => true, getHeight: () => 0 }), getRoomInstanceGeometry: () => ({ getScreenPoint: geo }), getRoomInstanceRenderingCanvas: () => rc };
+    // paalla = lavan palikoiden numerot, jotka peli piirtää hahmon päälle (pienempi z piirretään myöhemmin). Pelissä palikan kuva 0 jää silloinkin hahmon taakse ja vasta kuva 1 on edessä.
+    if (paalla.length) rc._sortableSprites = hah.map(h => ({ sprite: h.visualization.getSprite(), z: 100 })).concat(PALIKAT.flatMap((p, i) => { const v = kalusteet.find(k => k.id === 70 + i).visualization, etu = v.getSprite(), taka = { ...etu }; v.totalSprites = 2; v.getSprite = n => n ? etu : taka; return [{ sprite: taka, z: 200 }, { sprite: etu, z: paalla.includes(i) ? 50 : 199 }]; }));
     const win = { NitroDevTools: { roomEngine: e } }, peli = { onmousedown() {}, isConnected: true, getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }) };
     new Function('kupla', 'window', 'document', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', koodi())(undefined, win, { createElement: el, querySelectorAll: () => [peli], body: { appendChild() {} } }, f => rafit.push(f), () => {}, { now: () => aika });
     if (saadot) Object.assign(win.valot1161, saadot);
@@ -179,6 +181,11 @@ function ajo(KOODI, VERTAA) {
     // Tuoli pöydän edessä: kiila näkyy tuolin päällä myös siinä, missä pöytä jää tuolin taakse. Verrataan samaan kohtaan ilman pöytää.
     const [P, I] = [{ x: 11, y: 16, tyyppi: 'ads_idol_desk' }, null].map(pylvas => spotissa([[11, 15]], { lisaa: [[12, 20, 0]], pylvas, tuoli: { x: 11.5, y: 16.5 } }).valokuva()), k = m.ruutu(11.5, 16.5, 0); let valoa = 0, ero = 0;
     for (let y = Math.round(k.y) - 108; y < k.y + 8; y++) for (let x = Math.round(k.x) - 8; x < k.x + 8; x++) { const i = (y * 1600 + x) * 4 + 3; if (I[i] > 1) valoa++; ero = Math.max(ero, Math.abs(P[i] - I[i])); } Object.assign(ulos.tuomarit, { valoa, ero }); }
+  // Kävelevän hahmon alareuna jää lavan palikan alle: siinä näkyy lavaa, joten valon pitää olla sama kuin ilman hahmoa. Hahmon näkyvä osa ja palikka 10 (9,14) kohdassa 11 · 13,9. Reunapikselit (naapuri eri puolella) ovat sekoittuneet, joten ne jätetään pois.
+  { const p = [11, 13.9], TYHJA = kuva(90, 130, () => {}), o = { paalla: [10, 11], saadot: { spottiReuna: 0 } }, A = spotissa([p], o), B = spotissa([p], { ...o, asunKuva: TYHJA }), P = A.ruutu(p[0], p[1], 0.8); let alla = 0, eroja = 0, asu = 0, auki = 0; const a = A.pikselit, b = B.pikselit;
+    const peitto = kuva(1600, 900, x => { for (const i of o.paalla) { const q = A.ruutu(PALIKAT[i][0], PALIKAT[i][1], 0); x.drawImage(PALIKKA, Math.round(q.x) - 64, Math.round(q.y) - 41); } }).getContext('2d').getImageData(0, 0, 1600, 900).data;
+    const va = A.valokuva(), vb = B.valokuva(); const sisalla = (d, i, arvo) => [0, 4, -4, 6400, -6400].every(q => d[i + q] === arvo); for (let i = 6403; i < A.maski.length - 6400; i += 4) { if (!sisalla(A.maski, i, 255)) continue; if (sisalla(peitto, i, 255)) { alla++; if (Math.abs(va[i] - vb[i]) > 1) eroja++; } else if (sisalla(peitto, i, 0)) { asu++; if (va[i] > 1) auki++; } }
+    ulos.helma = { alla, eroja, asu, auki }; }
   // Läpikuultava pikseli valossa: alfa * oma väri + (1 - alfa) * sama valaistu kohta ilman savua, ei mitään sen yli. Myös lavan varjossa kiekon reunalla ja lavan päässä.
   // Mitataan savun sisäosa: hahmon korkeus ruudulla on murtoluku, joten reunarivit ovat sekoittuneet. Huoneen pimeys on pois, koska se himmentää myös savun omaa väriä.
   ulos.savu = [[10, 9], [7, 14], [11, 14]].map(p => { const saadot = { tummuus: 0, lavaHimmennys: 0 }, S = spotissa([p], { asunKuva: HAHMO_SAVU, saadot }), I = spotissa([p], { saadot }); let yli = 0, ali = 0, n = 0;
@@ -227,12 +234,13 @@ const sleep = ms => new Promise(o => setTimeout(o, ms));
       ['jokaisen etuheittimen kiila näkyy vähintään yhtä selvästi kuin takaheitinten kiilat keskimäärin (4 mallin paikkaa)', u.etukiilat.every(({ etu, taka }) => Math.min(...etu) >= taka.reduce((a, b) => a + b, 0) / taka.length && Math.min(...etu) > 0)],
       ['etukiilat eivät vaalenna tuomaripöytää, tuomaria eikä mallin asua', u.tuomarit.n > 0 && u.tuomarit.asu <= 1],
       ['etukiila näkyy pöydän edessä olevan tuolin päällä samanlaisena kuin ilman pöytää', u.tuomarit.valoa > 0 && u.tuomarit.ero <= 1],
+      ['palikan alle jäävä helma ei jätä läiskää lavaan, näkyvä asu ei vaalene', u.helma.alla > 0 && u.helma.asu > 0 && u.helma.eroja === 0 && u.helma.auki === 0],
       // 2 = pyöristys kahdessa päällekkäisessä 8-bittisessä kerroksessa (valo ja hahmo), yksi kummassakin
       ['läpikuultava savu ei vaalene eikä tummu enempää kuin sen alfa sallii (3 kohtaa)', u.savu.every(v => v.n > 1000 && v.yli <= 2 && v.ali >= -2)],
       // vertailu: pehmeä syttyminen 900 ms muuttaa valoa jyrkimmillään 1,5 * 16 / 900 = 2,7 % ruudussa; kävely ei saa muuttaa valoa nopeammin
       ['ei välkettä: kävely ja mallin vaihto muuttavat valon määrää ruudussa vähemmän kuin pehmeä syttyminen', u.valke.kavely > 0 && u.valke.kavely < 2.7 && u.valke.vaihto < 2.7],
       ['huoneen ulkopuolinen musta ei muutu', S.every(s => s.musta === 0)], ['spotti: ei virheitä, yksi valolaskenta', S.every(s => !s.virheet.length && s.laskennat === 1)]];
-    if (process.env.LUVUT) console.log('LUVUT ' + JSON.stringify({ etukiilat: u.etukiilat, lisaa: u.lisaa, tuomarit: u.tuomarit, valke: u.valke }));
+    if (process.env.LUVUT) console.log('LUVUT ' + JSON.stringify({ etukiilat: u.etukiilat, lisaa: u.lisaa, tuomarit: u.tuomarit, valke: u.valke, helma: u.helma }));
     for (const [n, ok] of T) console.log(ok ? 'ok' : 'FAIL', n);
     console.log(T.filter(x => x[1]).length + '/' + T.length + ' ok'); koodi = T.every(x => x[1]) ? 0 : 1;
     await cdp('Browser.close');
