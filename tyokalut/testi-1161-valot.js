@@ -160,7 +160,7 @@ testi('pimeys piirretään koko verholle', () => {
   assert.ok(t && t.tyyli === 'rgba(0,0,0,' + w.window.valot1161.tummuus + ')'); assert.deepStrictEqual(t.a, [0, 0, verho.width, verho.height]); assert.deepStrictEqual([verho.width, verho.height], [301, 201]);
   assert.strictEqual([...w.body][0].kids[0], verho);
 });
-testi('jokainen lamppu leikkaa valon pimeyteen ja saa hehkun', () => {
+testi('jokainen lamppu leikkaa valon pimeyteen, omaa vaaleaa hehkua ei ole', () => {
   const w = maailma(); w.aja(undefined); w.ruutu(); const { v, l, kartta } = piirretty(w);
   const valot = l.filter(o => o.k === 'fillRect');
   assert.strictEqual(valot.length, 6);   // piiri + keila + heijastus kummallekin
@@ -171,11 +171,10 @@ testi('jokainen lamppu leikkaa valon pimeyteen ja saa hehkun', () => {
   const hehkut = v.slice(d + 1).filter(o => o.k === 'fillRect' && o.tila === 'destination-out');
   assert.strictEqual(hehkut.length, 2);
   const siirrot = v.slice(d + 1).filter(o => o.k === 'translate').map(o => o.a);
-  // kaksi reikää pimeyteen, sitten kaksi vaaleaa hehkua samojen lamppujen kohdalle
-  assert.strictEqual(siirrot.length, 4);
-  assert.deepStrictEqual(siirrot.slice(2).map(q => q[0]), siirrot.slice(0, 2).map(q => q[0]));
+  // vain kaksi reikää pimeyteen: oma vaalea hehku on oletuksena pois (se valaisi huoneen ulkopuolista mustaa, pelikuva 25.12.)
+  assert.strictEqual(siirrot.length, 2);
   const kajot = v.slice(d + 1).filter(o => o.k === 'fillRect' && o.tila === 'source-over' && o.tyyli && o.tyyli.pysakit && o.tyyli.pysakit[0][1].startsWith('rgba(255,246,222'));
-  assert.strictEqual(kajot.length, 2, 'lampuissa näkyy oma hehku');
+  assert.strictEqual(kajot.length, 0, 'ei vaaleaa hehkua oletuksena');
   assert.deepStrictEqual(siirrot.slice(0, 2), [w.kalusteet[0], w.kalusteet[1]].map(k => [(k.loc.x * 30 + 20) / 3, (k.loc.y * 20 + 40) / 3]));
 });
 testi('keila osoittaa lampun katsesuuntaan (4 suuntaa)', () => {
