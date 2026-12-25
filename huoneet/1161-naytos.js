@@ -8,7 +8,7 @@
 //   (Nitro_Render_V3 RoomObjectEventHandler.ts handleRoomObjectMouseEvent, RoomEngine.selectRoomObject, DarkUI useAvatarInfoWidget.ts).
 // Valot (1161.js) seuraavat sitä kuten muitakin hahmoja. Toimii moottorissa: palauttaa siivousfunktion.
 // Voittajakoroke (kp 25.12.2026 09:14 "saadaanko oikee top 3 sinne korokkeille"): Top-listan selvät sijat 1-3 seisovat korokkeella samanlaisina
-// hahmoina. Epäselvän sijan paikka jää tyhjäksi (kp 09:22 "ja koroke vaa tyhjäks"). Sijat päättää palvelin, ja ne vaihtuvat vain lavan mallin vaihtuessa.
+// hahmoina. Epäselvän sijan paikka jää tyhjäksi (kp 09:22 "ja koroke vaa tyhjäks"). Sijat päättää palvelin, ja ne vaihtuvat heti, kun top 3 muuttuu (kp 09:43).
 // Rajapinta paneelille: window.naytos1161 = { asu(tunnus), nayta(versio), pois() } (kuvaus alempana).
 
 const HUONE = 1161;
@@ -183,15 +183,15 @@ let korokeAsut = [], korokeAvain = null, korokeHaku = null;   // korokeAvain = p
 const haeKoroke = d => {
   const avain = d.korokeAvain;
   if (!avain) { korokeAsut = []; korokeAvain = null; return; }   // vanha palvelin
-  if (avain === korokeAvain || avain === korokeHaku) return;
+  if (avain === korokeAvain) { korokeHaku = null; return; }   // sijat ehtivät palata: kesken oleva haku on vanha
+  if (avain === korokeHaku) return;
   korokeHaku = avain;
   fetch(OSOITTEET[osoite] + '/koroke').then(r => (r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status)))).then(l => {
     if (!paalla || korokeHaku !== avain) return;
     korokeAsut = l.filter(a => a.figure && a.sp).map(a => ({ ...a, figure: avaaFigure(a.figure) })); korokeAvain = avain;
   }).catch(x => { console.warn('naytos1161 koroke: ' + (x && x.message)); }).finally(() => { if (korokeHaku === avain) korokeHaku = null; });
 };
-// MILLOIN KOROKKEEN HAHMOT NÄKYVÄT: aina, myös finaalissa (lavan mallit eivät kävele korokkeen ruuduissa). Avoinna kp:llä: koko ajan vai vain kun TV
-// näyttää Top-listan.
+// MILLOIN KOROKKEEN HAHMOT NÄKYVÄT: koko ajan (kp 25.12.2026 09:43 "koko ajan"), myös finaalissa: lavan mallit eivät kävele korokkeen ruuduissa.
 const korokeNakyy = () => true;
 // Vaatteet ladataan ennen kuin hahmo tehdään tai vaihtaa asua: keskeneräisenä peli piirtäisi kasvottoman varahahmon. Peli kutsuu resetFigure-funktiota,
 // kun lataus on valmis (client AvatarAssetDownloadManager.ts), ja silloin kokeillaan uudestaan.
