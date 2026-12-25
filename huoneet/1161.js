@@ -339,21 +339,22 @@ const leikkaa = (c, lista, tapa = 'destination-out') => { c.save(); try { c.glob
     else if (kuva) spriteen(c, k, kuva, 0, 0);
     else if (k.hahmo) { c.save(); c.translate(k.x + k.w / 2, k.y + k.h * 0.6); c.scale(1, 2); const g = c.createRadialGradient(0, 0, 0, 0, 0, k.w * 0.32); liuku(g, YDIN, '0,0,0', 1); c.fillStyle = g; c.fillRect(-k.w, -k.h, k.w * 2, k.h * 2); c.restore(); } }
   } finally { c.restore(); } };
-// Hahmon kuva osina: peittava = pikselit, jotka peittävät taustan kokonaan (alfa 255, kuvan suurin arvo), osittain = savu, liekit ja siivet (alfa 1-254) omine
-// väreineen tai null, kaikki = molemmat. Luetaan kerran jokaista hahmon uutta kuvaa kohti.
+// Hahmon kuva osina: peittava = pikselit, jotka peittävät taustan kokonaan (alfa 255, kuvan suurin arvo), kaikki = myös savu, liekit ja siivet (alfa 1-254),
+// varit = koko kuva oikeissa väreissä tai null, kun mikään ei kuulla läpi. Pelistä luetussa kuvassa väri on valmiiksi kerrottu alfalla, joten se jaetaan alfalla
+// (muuten vaalean höyryn reunat olisivat harmaat). Luetaan kerran jokaista hahmon uutta kuvaa kohti.
 const hahmonMuoto = (tex, kuva) => { const m = kuvat.get(tex); if (m && m.muoto) return m.muoto;
   const W = kuva.width, H = kuva.height, d = kuva.getContext('2d').getImageData(0, 0, W, H).data; let onko = false; for (let i = 3; i < d.length && !onko; i += 4) onko = d[i] > 0 && d[i] < 255;
   const tee = (ehto, varit) => { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), q = g.createImageData(W, H);
-    for (let i = 3; i < d.length; i += 4) if (ehto(d[i])) { q.data[i] = varit ? d[i] : 255; if (varit) for (let n = 1; n < 4; n++) q.data[i - n] = d[i - n]; } g.putImageData(q, 0, 0); return c; };
-  const muoto = { peittava: onko ? tee(a => a === 255) : kuva, kaikki: onko ? tee(a => a > 0) : kuva, osittain: onko ? tee(a => a > 0 && a < 255, true) : null }; if (m) m.muoto = muoto; return muoto; };
+    for (let i = 3; i < d.length; i += 4) if (ehto(d[i])) { q.data[i] = varit ? d[i] : 255; if (varit) for (let n = 1; n < 4; n++) q.data[i - n] = Math.min(255, Math.round(d[i - n] * 255 / d[i])); } g.putImageData(q, 0, 0); return c; };
+  const muoto = { peittava: onko ? tee(a => a === 255) : kuva, kaikki: onko ? tee(a => a > 0) : kuva, varit: onko ? tee(a => a > 0, true) : null }; if (m) m.muoto = muoto; return muoto; };
 // Hahmot valon edessä, takimmaisesta etummaiseen. Peittävän pikselin kohdalta valo leikataan pois. Osittain läpinäkyvä pikseli piirretään valon päälle (source-atop):
 // valon peitto säilyy ja lopputulos on alfa * oma väri + (1 - alfa) * valaistu tausta. Pelkkä leikkaus alfalla olisi vaalentanut myös hahmon oman värin.
 const hahmotEteen = (c, lista) => { for (const k of lista.slice().sort((a, b) => a.L.x + a.L.y - b.L.x - b.L.y)) { let kuva = null, muoto = null; try { kuva = spritenKuva(k.tex, k.versio); muoto = kuva && hahmonMuoto(k.tex, kuva); } catch (x) { valoVirhe(x); }
   if (!muoto) { leikkaa(c, [k]); continue; }
   c.save(); try { for (const p of k.takana || []) ulkopuolelle(c, p, k); c.globalAlpha = k.alfa;
-    if (k.alfa < 1) { c.globalCompositeOperation = 'source-atop'; spriteen(c, k, kuva, 0, 0); continue; }
+    if (k.alfa < 1) { c.globalCompositeOperation = 'source-atop'; spriteen(c, k, muoto.varit || kuva, 0, 0); continue; }
     c.globalCompositeOperation = 'destination-out'; spriteen(c, k, muoto.peittava, 0, 0);
-    if (muoto.osittain) { c.globalCompositeOperation = 'source-atop'; spriteen(c, k, muoto.osittain, 0, 0); } } finally { c.restore(); } } };
+    if (muoto.varit) { c.globalCompositeOperation = 'source-atop'; spriteen(c, k, muoto.varit, 0, 0); } } finally { c.restore(); } } };
 // Rajaa leikkauksen monikulmion ulkopuolelle: lavan osa peittää takanaan olevan esineen, joten esine ei saa jättää aukkoa lavan pintaan.
 const ulkopuolelle = (c, poly, k) => { c.beginPath(); c.rect(k.x - 1, k.y - 1, k.w + 2, k.h + 2); poly.forEach((p, i) => i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)); c.closePath(); c.clip('evenodd'); };
 const spriteen = (c, k, kuva, dx, dy) => { if (!k.kaannetty) return c.drawImage(kuva, k.x + dx, k.y + dy, k.w, k.h);

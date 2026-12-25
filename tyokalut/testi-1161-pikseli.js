@@ -100,6 +100,8 @@ function ajo(KOODI, VERTAA) {
   const HAHMO = kuva(90, 130, x => { x.fillStyle = '#201008'; x.fillRect(33, 20, 24, 24); x.fillStyle = '#c02040'; x.fillRect(30, 44, 30, 34); x.fillStyle = '#103060'; x.fillRect(34, 78, 22, 34); x.fillStyle = '#101010'; x.fillRect(32, 112, 26, 8); });
   // sama hahmo ja savu, jonka läpi tausta näkyy (alfa 128). Savu on yli reunavalon (2 px) päässä vartalosta.
   const SAVU = [200, 16, 48, 128], HAHMO_SAVU = kuva(90, 130, x => { x.drawImage(HAHMO, 0, 0); x.fillStyle = 'rgba(' + SAVU.slice(0, 3) + ',' + SAVU[3] / 255 + ')'; x.fillRect(4, 30, 20, 60); });
+  // Peli antaa tekstuurin kuvan, jossa väri on valmiiksi kerrottu alfalla (mitattu 25.12.: valkoinen höyry alfalla 1-31 luettiin arvona 9).
+  const pelista = k => kuva(k.width, k.height, x => { const q = k.getContext('2d').getImageData(0, 0, k.width, k.height), d = q.data; for (let i = 0; i < d.length; i += 4) for (let j = 0; j < 3; j++) d[i + j] = Math.round(d[i + j] * d[i + 3] / 255); x.putImageData(q, 0, 0); });
   const PYLVAS = kuva(20, 120, x => { x.fillStyle = '#303030'; x.fillRect(0, 0, 20, 120); });
   // lavan palikka 2 x 2 ruutua kuten pelissä: kuva peittää lavan pinnan, joten se ei saa leikata valoa eikä varjoa pois
   const PALIKKA = kuva(128, 90, x => { x.fillStyle = '#aac8d7'; x.beginPath(); for (const [a, b] of [[64, 0], [128, 32], [128, 58], [64, 90], [0, 58], [0, 32]]) x.lineTo(a, b); x.fill(); });
@@ -108,7 +110,7 @@ function ajo(KOODI, VERTAA) {
   const spotissa = (hahmot, { zoom = 1, pylvas = null, portaat = true, siirto = [300, 40], saadot = null, asunKuva = HAHMO } = {}) => { const rafit = [], kanvakset = []; let aika = 0;
     const el = tag => { if (tag === 'canvas') { const c = document.createElement('canvas'); kanvakset.push(c); return c; } return { style: {}, append() {}, remove() {}, isConnected: false }; };
     const rc = { scale: 1, width: W / zoom, height: H / zoom, screenOffsetX: siirto[0], screenOffsetY: siirto[1] }, geo = p => ({ x: (p.x - p.y) * 32, y: (p.x + p.y) * 16 - p.z * 32 - 300 });
-    const lahde = { _events: { update: { context: { _renderer: { extract: { canvas: t => t.kuva } } } } } };
+    const lahde = { _events: { update: { context: { _renderer: { extract: { canvas: t => pelista(t.kuva) } } } } } };
     const olio = (id, type, L, dir, k, ox, oy) => { const sp = k && { visible: true, alpha: 255, blendMode: 'normal', offsetX: ox, offsetY: oy, updateCounter: 1, texture: { width: k.width, height: k.height, source: lahde, kuva: k } };
       return { id, type, getLocation: () => L, getDirection: () => ({ x: dir }), getState: () => 1, visualization: sp && { totalSprites: 1, getSprite: () => sp } }; };
     const kalusteet = HEITTIMET.map((h, i) => olio(i + 1, 'spotlight', { x: h[0], y: h[1], z: 0 }, h[2])).concat([[8, 8], [13, 8], [11, 17], [7, 17], [14, 17], [7, 3], [13, 3]].map((p, i) => olio(50 + i, 'runway_umbrellalight', { x: p[0], y: p[1], z: 0 }, 90)));
