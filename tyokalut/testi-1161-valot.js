@@ -132,7 +132,9 @@ testi('paalla(false) palauttaa himmentimen, paalla(true) neutraloi taas', () => 
 });
 // ================= katselmus 22.12. (tmp/katselmus-1161.md) =================
 // verho = skriptin ensimmäinen canvas, valokartta = toinen
-const piirretty = (w) => { const [verho, kartta] = w.kanvakset; return { v: verho.getContext().ops, l: w.kanvakset[2].getContext().ops, verho, kartta }; };
+// lampun oma valo piirretään lampun omaan kuvaan: piirtokutsut lamppujen järjestyksessä
+const lamppuOpit = w => w.kanvakset.slice(4).map(c => c.getContext().ops).filter(q => q.some(o => o.k === 'setTransform') && q.some(o => o.k === 'clip')).flat();
+const piirretty = (w) => { const [verho, kartta] = w.kanvakset; return { v: verho.getContext().ops, l: lamppuOpit(w), verho, kartta }; };
 const ruutupiste = (w, x, y) => ({ x: ((x - y) * 32 - 450) * w.rc.scale + w.rc.width / 2 + w.rc.screenOffsetX, y: ((x + y) * 16 - 300) * w.rc.scale + w.rc.height / 2 + w.rc.screenOffsetY });
 for (const [zoom, scale, _w, _h] of [[0.5, 1, 1800, 1200], [1, 1, 900, 600], [2, 2, 900, 600]]) testi('keilat lampun kohdalla zoomilla ' + zoom, () => {
   const w = maailma(); Object.assign(w.rc, { scale, width: _w * scale, height: _h * scale });
@@ -308,7 +310,7 @@ testi('hahmon tekstuuriolio kierrätetään uudella kuvalla: ääriviiva luetaan
   ruudut.clear(); nayta('istuu', A); assert.deepStrictEqual(luetut, ['A', 'B', 'A'], 'sama olio, uusi kuva'); assert.strictEqual(w.virhe, undefined);
 });
 // ---- baarin kattolamput ja valotuubit (25.12.2026)
-const varit = w => w.kanvakset[2].getContext().ops.filter(o => o.k === 'fillRect' && o.tyyli && o.tyyli.pysakit).map(o => o.tyyli.pysakit[0][1]);
+const varit = w => lamppuOpit(w).filter(o => o.k === 'fillRect' && o.tyyli && o.tyyli.pysakit).map(o => o.tyyli.pysakit[0][1]);
 testi('kattolamppu ja valotuubi ovat valoja ja niillä on oma väri', () => {
   const w = maailma(); w.kalusteet.splice(0, 9, w.kaluste(1, 'usva4_lamp', 3, 14, 0), w.kaluste(2, 'ads_idol_tube', 6, 6, 90)); w.aja(undefined); w.ruutu();
   assert.strictEqual(w.virhe, undefined); assert.deepStrictEqual(w.window.valot1161.lahteet.map(l => l.tyyppi), ['usva4_lamp', 'ads_idol_tube']);
@@ -324,7 +326,7 @@ for (const [nimi, G, E] of [['0,5', 0.5, 1], ['1', 1, 1], ['2', 1, 2]]) testi('k
 });
 testi('vierekkäiset kattolamput eivät varjosta toisiaan', () => {
   const ala = korkeus => { const w = maailma(); w.e.getFurnitureStackingHeightMap = () => ({ width: 20, height: 20, getTileHeight: (x, y) => x === 3 && y === 14 ? korkeus : 0 });
-    w.kalusteet.splice(0, 9, w.kaluste(1, 'usva4_lamp', 3, 16, 0)); w.aja(undefined); w.ruutu(); return JSON.stringify(w.kanvakset[2].getContext().ops.filter(o => o.k === 'clip').map(o => o.a[0].osat[0])); };
+    w.kalusteet.splice(0, 9, w.kaluste(1, 'usva4_lamp', 3, 16, 0)); w.aja(undefined); w.ruutu(); return JSON.stringify(lamppuOpit(w).filter(o => o.k === 'clip').map(o => o.a[0].osat[0])); };
   assert.strictEqual(ala(6), ala(0));
 });
 testi('spotin valo piirretään pelin render-kutsun perässä hahmon silloiseen paikkaan, ja koukku puretaan', () => {
