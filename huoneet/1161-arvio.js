@@ -217,7 +217,7 @@ juuri.innerHTML = `
   <li><b>Oma asu</b>: lähetä nykyinen asusi lavalle (enintään 3). Poistaa voit vain omiasi.</li>
   <li>Top-listan järjestys on <b>arvosanan</b> tai <b>äänten määrän</b> mukaan.</li>
   <li><b>Hae asua</b> suodattaa top-listaa asun tai tekijän nimellä.</li>
-  <li><b>Ihminen | Robo</b> vaihtaa, kumman version näet (vain sinun ruudullasi). Näkyy, kun asusta on molemmat.</li>
+  <li><b>Ihminen / Robo</b> vaihtaa, kumman version näet (vain sinun ruudullasi). Näkyy, kun asusta on molemmat.</li>
   <li data-o="ohjePuku"><b>Kopioi asu</b> pukee lavan asun hahmollesi, <b>Palauta oma asuni</b> tuo vanhan takaisin.</li>
   <li data-o="ohjeMusiikki"><b>♪</b> näytöksen musiikki päälle ja pois.</li>
 </ul></div>
@@ -355,6 +355,9 @@ const piirra = () => {
   // Kommenttikenttä näkyy lavan asulle ja Top-listan avatulle riville heti, myös ilman ääntä (kp 25.12.2026 03:38 "miks en voi kommentoida ilman ääntä"); kesken oleva teksti pysyy
   // vaikka asu vaihtuu.
   const muuOsio = omaAuki || ohjeAuki, lista = !muuOsio && (!nyt || listaAuki), rivilla = lista && avattu !== null;
+  // Jo lähetetty kommentti ei pidä kenttää, kun sen asu on poistunut (kp 25.12.2026 04:30 "kommentti aiemmalle asulle jää tohon vaikka lähetin sen jo").
+  // Lähetyksen jälkeen annettu ääni lukitsi kentän takaisin samaan asuun. Lähettämätön muutos ja auki oleva kenttä pysyvät.
+  if (kohde !== null && kommentoidut.has(kohde) && !kirjoittaa() && !osa.teksti.matches(':focus') && !(nyt && nyt.nimi === kohde) && !(rivilla && avattu === kohde)) { kohde = jonossa; jonossa = null; }
   const asu = kohde !== null ? kohde : rivilla && avattu !== kiinni ? avattu : (!rivilla && nyt && nyt.nimi !== kiinni ? nyt.nimi : null);
   // Avatun rivin kenttä on listan alla. Siirretään vain kun paikka vaihtuu, koska siirto veisi fokuksen kesken kirjoituksen.
   const ennen = rivilla ? osa.oma : osa.ala;
