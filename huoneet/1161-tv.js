@@ -198,7 +198,9 @@ const piirraKiekko = (k, v, { L, a }, vasen, yla, s) => { const M = v.muodot, q 
 // Valokeilat linssistä malliin neljäsosan tarkkuudella (ne ovat pehmeitä). Kaukaisin ensin, ja jokaisen jälkeen pois sitä lähempänä olevien esineiden kohta, joten
 // keila kulkee esineiden takana. Lavan edessä olevien heittimien keilat (etu) osuvat mallin rintaan ja ovat kapeampia, eivätkä ne näy tuomarien ja pöydän päällä, kuten ei huoneessakaan. Esineiden maskit tehdään syvyyskuvasta kerran etäisyyttä kohti. Hahmot piirretään keilojen päälle, joten asujen värit eivät muutu.
 const RUUTU_K = 4, keilat = kangas(Math.max(...KAMERAT.map(k => k.w)) / RUUTU_K, Math.max(...KAMERAT.map(k => k.h)) / RUUTU_K), lx = keilat.getContext('2d');
-const lahemmat = (k, e) => { const [s0, s1] = k.syvyys, raja = Math.floor((e - s0) / (s1 - s0) * 254 / 8) * 8; k.maskit ||= new Map(); let c = k.maskit.get(raja); if (c) return c;
+// Maskeja on 8 sävyn välein. Kun malli kävelee, väliin jäävät esineet peittävät keilan osittain (osa 0-1), joten keila ei hyppää esineen päälle eikä pois siitä.
+const rajalla = (k, e) => { const [s0, s1] = k.syvyys, r = (e - s0) / (s1 - s0) * 254 / 8, i = Math.floor(r); return { r, osa: r - i, varma: lahemmat(k, i * 8), osin: lahemmat(k, i * 8 + 8) }; };
+const lahemmat = (k, raja) => { k.maskit ||= new Map(); let c = k.maskit.get(raja); if (c) return c;
   const nw = k.w / RUUTU_K, nh = k.h / RUUTU_K; c = kangas(nw, nh); const g = c.getContext('2d'), d = g.createImageData(nw, nh); for (let j = 0, i = 3; j < nh; j++) for (let x = 0; x < nw; x++, i += 4) if (k.savy[(j * RUUTU_K + 2) * k.w + x * RUUTU_K + 2] < raja) d.data[i] = 255;
   g.putImageData(d, 0, 0); k.maskit.set(raja, c); return c; };
 let keiloja = false;   // keilat-kankaalla on viimeksi piirretyn kuvan keilat
@@ -208,10 +210,10 @@ const piirraKeilat = (k, v, palavat, vasen, yla, s, valmiina) => { const kuvaan2
     for (const q of M.heittimet(L)) { const D = q.etu ? De : D0, dz = q.etu ? L.z + korkealla(E.korkeus) : L.z, rx = q.etu ? sx * E.leveys : sx, ry = q.etu ? sx * E.leveys : sy, voima = Math.min(1, (q.etu ? v.spottiEtu : v.spottiKiila) * q.paino * p.a); if (voima < 0.004) continue; const z = q.z - M.LINSSI.z + korkealla(M.LINSSI.z); let A = kuvaan(k, q.x, q.y, z), alku = 0;
       if (A.w < 0.5) { if (q.etu) continue; alku = (0.5 - A.w) / (D.w - A.w); A = kuvaan(k, q.x + (L.x - q.x) * alku, q.y + (L.y - q.y) * alku, z + (dz - z) * alku); }   // linssi on kameran takana: keila alkaa kuvan edestä, etukeila jää pois, koska kameran takaa tuleva valo ei näy keilana vaan utuna
       const e = q.etu ? D.etaisyys : Math.min(A.etaisyys, D.etaisyys), dx = D.x - A.x, dy = D.y - A.y, matka = Math.hypot(dx, dy); if (matka < 1) continue; const ux = dx / matka, uy = dy / matka;
-      joukko.push({ kuva: M.haeKiila(!!q.etu), voima, ux, uy, pituus: matka / (1 - alku), leveys: Math.hypot(rx * uy, ry * ux), D, maski: lahemmat(k, e - 0.4), e }); } }
+      joukko.push({ kuva: M.haeKiila(!!q.etu), voima, ux, uy, pituus: matka / (1 - alku), leveys: Math.hypot(rx * uy, ry * ux), D, maski: rajalla(k, e - 0.4), e }); } }
   if (!joukko.length) return; keiloja = true; joukko.sort((a, b) => b.e - a.e); lx.setTransform(1, 0, 0, 1, 0, 0); lx.clearRect(0, 0, keilat.width, keilat.height);
   joukko.forEach(({ kuva, voima, ux, uy, pituus, leveys, D, maski }, i) => { const u = 1 / RUUTU_K; lx.setTransform(ux * pituus * u, uy * pituus * u, -uy * leveys * u, ux * leveys * u, (D.x - ux * pituus) * u, (D.y - uy * pituus) * u); lx.globalAlpha = voima; lx.drawImage(kuva, 0, -loppu, loppu, loppu * 2);
-    if (i + 1 < joukko.length && joukko[i + 1].maski === maski) return; lx.setTransform(1, 0, 0, 1, 0, 0); lx.globalAlpha = 1; lx.globalCompositeOperation = 'destination-out'; lx.drawImage(maski, 0, 0); lx.globalCompositeOperation = 'source-over'; });
+    if (i + 1 < joukko.length && joukko[i + 1].maski.r === maski.r) return; lx.setTransform(1, 0, 0, 1, 0, 0); lx.globalAlpha = 1; lx.globalCompositeOperation = 'destination-out'; lx.drawImage(maski.varma, 0, 0); lx.globalAlpha = maski.osa; lx.drawImage(maski.osin, 0, 0); lx.globalCompositeOperation = 'source-over'; });
   kuvaan2(); };
 
 // ---- mallit ----

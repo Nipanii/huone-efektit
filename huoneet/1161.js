@@ -317,6 +317,8 @@ const AUKKO = [[0, 1], [0.6, 1], [0.8, 0.45], [1, 0]], REUNUS = [[-2, 0, 0.35], 
 const ETUKIILAN_EDESSA = /^(ads_idol_desk|ads_drsports_microphone2|tray_champagne|prizetrophy_cine|spotlight)$/;
 const KIILAN_POIKKI = [[0, 0], [0.06, 0.4], [0.16, 0.74], [0.5, 1], [0.84, 0.74], [0.94, 0.4], [1, 0]];
 const liuku = (g, pysakit, vari, a) => { for (const [k, m] of pysakit) g.addColorStop(k, 'rgba(' + vari + ',' + (a * m).toFixed(4) + ')'); return g; };
+// HOHDON_SADE = hohdon säde kiekon säteinä · KIILTO = pystyjuovan paikka jalkojen alla ja puolikkaat mitat kiekon puolikkaina.
+const HOHDON_SADE = 1.7, KIILTO = { alas: 0.42, leveys: 0.2, korkeus: 0.62 };
 const valilla = (pysakit, k) => { for (let i = 1; i < pysakit.length; i++) if (k <= pysakit[i][0]) { const [a, p] = pysakit[i - 1], [b, q] = pysakit[i]; return p + (q - p) * (k - a) / (b - a); } return 0; };
 const pehmea = k => { const c = Math.max(0, Math.min(1, k)); return c * c * (3 - 2 * c); };
 
@@ -493,7 +495,7 @@ const piirraReuna = (s, esteet) => { const oma = esteet.find(k => k.hahmo && k.i
   const reuna = alueeksi([{ x: x0, y: y0 }, { x: x0 + W, y: y0 }, { x: x0 + W, y: y0 + H }, { x: x0, y: y0 + H }]);
   leikkaa(tx, esteet.concat(maskiLista).filter(k => k !== oma && k.L.x + k.L.y > s.x + s.y && osuu(reuna, k))); vx.drawImage(kerta, x0, y0); };
 
-const piirraValo = (s, osat) => { const r = tila.spottiSade, a = pehmea(s.a), { D, rx, ry } = s, H = 1.7;   // H = hohdon säde kiekon säteinä
+const piirraValo = (s, osat) => { const r = tila.spottiSade, a = pehmea(s.a), { D, rx, ry } = s, H = HOHDON_SADE;
   // Esirippu mallin takana: valo osuu kankaaseen pystyssä. Voimakkuus laskee, kun malli kävelee pois verholta.
   if (s.verholla > 0) { const L = esirippu, kesk = s.verhoKohta, sv = r * 1.7;
     vx.save(); try { tasolle(kesk, X, Z); vx.beginPath(); vx.rect(L.x + ESIRIPPU.x[0] - s.x, L.z + ESIRIPPU.z[0] - kesk.z, ESIRIPPU.x[1] - ESIRIPPU.x[0], ESIRIPPU.z[1] - ESIRIPPU.z[0]); vx.clip();
@@ -503,7 +505,7 @@ const piirraValo = (s, osat) => { const r = tila.spottiSade, a = pehmea(s.a), { 
     vx.save(); try { tasolle(s, X, Y); vx.beginPath(); vx.rect(o.x0 - s.x, o.y0 - s.y, o.x1 - o.x0, o.y1 - o.y0); vx.clip();
       for (const [sade, muoto, voima] of [[r * H, HOHTO, tila.spottiHohto], [r, KIEKKO, tila.spottiHohde]]) { vx.fillStyle = liuku(vx.createRadialGradient(0, 0, 0, 0, 0, sade), muoto, tila.spottiVari, voima * a); vx.fillRect(-sade, -sade, sade * 2, sade * 2); }
       // Kiilto: lasi heijastaa valon pystyjuovana jalkojen alle.
-      if (tila.spottiKiilto > 0) { vx.setTransform(1, 0, 0, 1, -valoAla.x0, -valoAla.y0); vx.translate(D.x, D.y + ry * 0.42); vx.scale(rx * 0.2, ry * 0.62);
+      if (tila.spottiKiilto > 0) { vx.setTransform(1, 0, 0, 1, -valoAla.x0, -valoAla.y0); vx.translate(D.x, D.y + ry * KIILTO.alas); vx.scale(rx * KIILTO.leveys, ry * KIILTO.korkeus);
         vx.fillStyle = liuku(vx.createRadialGradient(0, 0, 0, 0, 0, 1), HOHTO, '255,255,255', tila.spottiKiilto * a); vx.fillRect(-1, -1, 2, 2); } } finally { vx.restore(); } }
   for (const m of s.kiilat) if (!m.etu) piirraKiila(m, tila.spottiKiila * m.paino * a);
 };
@@ -873,8 +875,8 @@ const gpuValo = (dt, kuvaus, puoli, S, D, palavat) => { const K = gpu.valoK, var
     s.verholla = esirippu && esirippuKiinni > 0 && s.y > yv ? pehmea(1 - (s.y - yv) / 2.2) * pehmea(esirippuKiinni) : 0;
     if (s.verholla > 0) { const sv = r * 1.7, z = s.z + 1.35, C = geo.getScreenPoint({ x: s.x, y: yv, z }), x0 = Math.max(-sv, esirippu.x + ESIRIPPU.x[0] - s.x), x1 = Math.min(sv, esirippu.x + ESIRIPPU.x[1] - s.x), z0 = Math.max(-sv, esirippu.z + ESIRIPPU.z[0] - z), z1 = Math.min(sv, esirippu.z + ESIRIPPU.z[1] - z);
       if (x1 > x0 && z1 > z0) gpu.nelio('normaali', null, LAJI.sade, summaa(C, ax, x0, az, z0), sivu(ax, x1 - x0), sivu(az, z1 - z0), [x0 / sv, z0 / sv], [(x1 - x0) / sv, 0], [0, (z1 - z0) / sv], { x1: 0, c: [...vari(tila.spottiVerhoVari), tila.spottiVerho * a * s.verholla] }); }
-    kiekko('normaali', P, ax, ay, r * 1.7, 2, [...valkea, tila.spottiHohto * a], { z: s.z, x2: 1 }); kiekko('normaali', P, ax, ay, r, 1, [...valkea, tila.spottiHohde * a], { z: s.z, x2: 1 });
-    if (tila.spottiKiilto > 0) gpu.nelio('normaali', null, LAJI.sade, { x: P.x - rx * 0.2, y: P.y + ry * 0.42 - ry * 0.62 }, { x: rx * 0.4, y: 0 }, { x: 0, y: ry * 1.24 }, [-1, -1], [2, 0], [0, 2], { x1: 2, x2: 1, z: s.z, c: [1, 1, 1, tila.spottiKiilto * a] });
+    kiekko('normaali', P, ax, ay, r * HOHDON_SADE, 2, [...valkea, tila.spottiHohto * a], { z: s.z, x2: 1 }); kiekko('normaali', P, ax, ay, r, 1, [...valkea, tila.spottiHohde * a], { z: s.z, x2: 1 });
+    if (tila.spottiKiilto > 0) gpu.nelio('normaali', null, LAJI.sade, { x: P.x - rx * KIILTO.leveys, y: P.y + ry * (KIILTO.alas - KIILTO.korkeus) }, { x: rx * KIILTO.leveys * 2, y: 0 }, { x: 0, y: ry * KIILTO.korkeus * 2 }, [-1, -1], [2, 0], [0, 2], { x1: 2, x2: 1, z: s.z, c: [1, 1, 1, tila.spottiKiilto * a] });
     s.kiilat = tila.spottiKiila > 0 ? heittimet(s).map(h => spotinKiila(s, h)).filter(m => m.poly) : [];
     for (const m of s.kiilat) if (!m.etu) kiila(m, tila.spottiKiila * m.paino * a, valkea); }
   gpu.oma('pois', gpu.r.texture.getGlSource(gpu.maskiK.lahde).texture, LAJI.peite, ala.x0, ala.y0, W, H, ala);
@@ -1017,6 +1019,9 @@ tila.paalla = p => { if (p === undefined) return paalla; paalla = !!p; viimeAvai
   if (paalla) { neutraloi = true; asetaVari({ color: 0xFFFFFF, light: 0xFF, bgOnly: false }); }
   else { palautaVari(); palautaKeilat(); palautaTausta(); kerros.style.display = 'none'; if (gpu) gpu.nayta(false); }
   return paalla; };
+
+// TV (1161-tv.js) piirtää samat valot omista kuvakulmistaan: arvot se lukee tästä oliosta, muodot, säteet, heittimien painot ja spottien tilan täältä.
+tila.muodot = { LIUKUMA, KIEKKO, HOHTO, AUKKO, LINSSI, LAVAN_PINTA, HOHDON_SADE, KIILTO, KIILAN_LOPPU, ETUKIILA, haeKiila, pehmea, liuku, sateile, heittimet, spotit };
 
 raf = requestAnimationFrame(piirra);
 // Heti käynnistyksessä, ettei yksikään ruutu ehdi näkyä ilman pimeyttä. Jos pelin kuvia ei ole vielä, ensimmäinen ruutukutsu yrittää uudelleen.
