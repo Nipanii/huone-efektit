@@ -386,7 +386,9 @@ const paivitaMaski = (ala, osat) => { maskiVanha = false; const lista = [], avai
   maskiAvain = avain; maskiKohteet = kohteet; maskiLista = lista; maskiVersio++;
   const W = ala.x1 - ala.x0, H = ala.y1 - ala.y0; if (maski.width !== W || maski.height !== H) { maski.width = W; maski.height = H; }
   mx.setTransform(1, 0, 0, 1, -ala.x0, -ala.y0); mx.clearRect(ala.x0, ala.y0, W, H); leikkaa(mx, lista, 'source-over');
-  if (etuMaski.width !== W || etuMaski.height !== H) { etuMaski.width = W; etuMaski.height = H; } ex.setTransform(1, 0, 0, 1, -ala.x0, -ala.y0); ex.clearRect(ala.x0, ala.y0, W, H); leikkaa(ex, lista.filter(k => k.edessa), 'source-over'); };
+  if (etuMaski.width !== W || etuMaski.height !== H) { etuMaski.width = W; etuMaski.height = H; } ex.setTransform(1, 0, 0, 1, -ala.x0, -ala.y0); ex.clearRect(ala.x0, ala.y0, W, H); 
+  // Takimmaisesta etummaiseen: tuoli pöydän edessä kumoaa pöydän leikkauksen, koska siinä kohdassa näkyy tuoli.
+  if (lista.some(k => k.edessa)) for (const k of lista.slice().sort((a, b) => a.L.x + a.L.y - b.L.x - b.L.y)) leikkaa(ex, [k], k.edessa ? 'source-over' : 'destination-out'); };
 
 let valoAla = null, spotinKalusteet = [], esirippu = null, esirippuKiinni = 0, valoKuva = null, piirretyt = null;
 // Osuuko kuvan laatikko kuperaan monikulmioon (erottava akseli). Hahmon kuva luetaan näytönohjaimelta vain, jos se on oikeasti valon tai varjon kohdalla.
