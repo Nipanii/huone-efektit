@@ -404,12 +404,15 @@ const X = { x: 1, y: 0, z: 0 }, Y = { x: 0, y: 1, z: 0 }, Z = { x: 0, y: 0, z: 1
 
 // Kuinka paljon kukin valonheitin valaisee tätä kohtaa: katsesuunta ja etäisyys ratkaisevat, neliösumma on aina 1. Painot riippuvat vain paikasta ja muuttuvat
 // pehmeästi, joten valo siirtyy kävelijän mukana heittimeltä toiselle ilman sytytyksiä ja sammutuksia.
+// KIILOJA = kiilojen painojen summa. Se on sama, osuipa malliin neljä tai kymmenen heitintä, joten uusi heitin jakaa valon eikä lisää sitä. Arvo on kuuden heittimen
+// keskiarvo lavan reitillä 25.12., jolloin valon voimakkuus valittiin.
+const KIILOJA = 2.1;
 const heittimet = s => { const out = []; let summa = 0;
   for (const l of tila.lahteet) { if (l.tyyppi !== 'spotlight') continue;
     const th = (l.suunta || 0) * Math.PI / 180, sx = Math.sin(th), sy = -Math.cos(th), dx = s.x - l.x, dy = s.y - l.y, d = Math.hypot(dx, dy); if (d < 1e-3) continue;
     const kulma = pehmea(((dx * sx + dy * sy) / d + 0.1) / 0.9), paino = kulma * kulma * (d * d / (d * d + 5)) / (1 + Math.pow(d / 6, 4));
-    if (paino > 0) { out.push({ paino, x: l.x + sx * LINSSI.eteen, y: l.y + sy * LINSSI.eteen, z: l.z + LINSSI.z }); summa += paino * paino; } }
-  for (const h of out) h.paino /= Math.sqrt(summa);
+    if (paino > 0) { out.push({ paino, x: l.x + sx * LINSSI.eteen, y: l.y + sy * LINSSI.eteen, z: l.z + LINSSI.z }); summa += paino; } }
+  for (const h of out) h.paino = Math.min(1, h.paino * KIILOJA / summa);
   return out; };
 // Hento pöly: hiukkaset ovat paikallaan huoneessa ja näkyvät vain kiilan sisällä, joten ne syttyvät ja sammuvat kiilan liikkuessa eikä ilman liikettä tarvita piirtoa.
 const arvo = (i, j, n) => { const s = Math.sin(i * 127.1 + j * 311.7 + n * 74.7) * 43758.5453; return s - Math.floor(s); };

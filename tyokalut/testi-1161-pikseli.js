@@ -107,13 +107,13 @@ function ajo(KOODI, VERTAA) {
   const PALIKKA = kuva(128, 90, x => { x.fillStyle = '#aac8d7'; x.beginPath(); for (const [a, b] of [[64, 0], [128, 32], [128, 58], [64, 90], [0, 58], [0, 32]]) x.lineTo(a, b); x.fill(); });
   const PALIKAT = [[6, 4], [8, 4], [10, 4], [12, 4], [14, 4], [10, 6], [10, 8], [10, 10], [10, 12], [7, 14], [9, 14], [11, 14], [13, 14]];
   const PORTAAT = kuva(60, 60, x => { x.fillStyle = '#303030'; x.fillRect(0, 0, 60, 60); });
-  const spotissa = (hahmot, { zoom = 1, pylvas = null, portaat = true, siirto = [300, 40], saadot = null, asunKuva = HAHMO } = {}) => { const rafit = [], kanvakset = []; let aika = 0;
+  const spotissa = (hahmot, { zoom = 1, pylvas = null, portaat = true, siirto = [300, 40], saadot = null, asunKuva = HAHMO, lisaa = [] } = {}) => { const rafit = [], kanvakset = []; let aika = 0;
     const el = tag => { if (tag === 'canvas') { const c = document.createElement('canvas'); kanvakset.push(c); return c; } return { style: {}, append() {}, remove() {}, isConnected: false }; };
     const rc = { scale: 1, width: W / zoom, height: H / zoom, screenOffsetX: siirto[0], screenOffsetY: siirto[1] }, geo = p => ({ x: (p.x - p.y) * 32, y: (p.x + p.y) * 16 - p.z * 32 - 300 });
     const lahde = { _events: { update: { context: { _renderer: { extract: { canvas: t => pelista(t.kuva) } } } } } };
     const olio = (id, type, L, dir, k, ox, oy) => { const sp = k && { visible: true, alpha: 255, blendMode: 'normal', offsetX: ox, offsetY: oy, updateCounter: 1, texture: { width: k.width, height: k.height, source: lahde, kuva: k } };
       return { id, type, getLocation: () => L, getDirection: () => ({ x: dir }), getState: () => 1, visualization: sp && { totalSprites: 1, getSprite: () => sp } }; };
-    const kalusteet = HEITTIMET.map((h, i) => olio(i + 1, 'spotlight', { x: h[0], y: h[1], z: 0 }, h[2])).concat([[8, 8], [13, 8], [11, 17], [7, 17], [14, 17], [7, 3], [13, 3]].map((p, i) => olio(50 + i, 'runway_umbrellalight', { x: p[0], y: p[1], z: 0 }, 90)));
+    const kalusteet = HEITTIMET.concat(lisaa).map((h, i) => olio(i + 1, 'spotlight', { x: h[0], y: h[1], z: 0 }, h[2])).concat([[8, 8], [13, 8], [11, 17], [7, 17], [14, 17], [7, 3], [13, 3]].map((p, i) => olio(50 + i, 'runway_umbrellalight', { x: p[0], y: p[1], z: 0 }, 90)));
     PALIKAT.forEach((p, i) => kalusteet.push(olio(70 + i, 'runway_block_1', { x: p[0], y: p[1], z: 0 }, 0, PALIKKA, -64, -41)));
     // lavan takana lattialla olevat portaat: kuva ulottuu ruudulla lavan pinnan alle, mutta lava peittää sen, joten se ei saa näkyä varjossa haamuna
     if (portaat) kalusteet.push(olio(90, 'portaat', { x: 9, y: 12, z: 0 }, 0, PORTAAT, -30, -20));
@@ -164,6 +164,9 @@ function ajo(KOODI, VERTAA) {
       for (let i = 0; i < 70; i++) m.askel();   // häivytykset (900 ms) loppuun, jotta vertailun aikana ei muutu mikään
       const osin = m.valo().slice(); const kiilto = m.asetus('spottiKiilto'); m.saada({ spottiKiilto: kiilto / 2 }); m.askel(); m.saada({ spottiKiilto: kiilto }); m.askel(); const kaikki = m.valo(); let ero = 0, valoisia = 0; B.y = yb;
       for (let i = 3; i < osin.length; i += 4) { if (Math.abs(osin[i] - kaikki[i]) > 1) ero++; if (kaikki[i]) valoisia++; } ulos.osittain.push([ero, valoisia]); } }
+  // Neljä lisäheitintä lavan edessä: lavan kirkkaus mallin ympärillä (kiekon säde 1,15 ruutua) ei saa kasvaa, valo vain jakautuu useammalle.
+  ulos.lisaa = [[11, 14], [8, 15], [13, 15]].map(p => [[], [[7, 16, 90], [16, 16, 270], [9, 20, 0], [12, 20, 0]]].map(lisaa => { const m = spotissa([p], { lisaa }); let q = 0, n = 0;
+    for (let y = p[1] - 1; y <= p[1] + 1; y += 0.1) for (let x = p[0] - 1; x <= p[0] + 1; x += 0.1) if (Math.hypot(x - p[0], y - p[1]) < 1.15 && LAVA.some(l => x > l[0] && x < l[2] && y > l[1] && y < l[3])) { q += m.valoisuus(x, y); n++; } return +(q / n).toFixed(1); }));
   // Läpikuultava pikseli valossa: alfa * oma väri + (1 - alfa) * sama valaistu kohta ilman savua, ei mitään sen yli. Myös lavan varjossa kiekon reunalla ja lavan päässä.
   // Mitataan savun sisäosa: hahmon korkeus ruudulla on murtoluku, joten reunarivit ovat sekoittuneet. Huoneen pimeys on pois, koska se himmentää myös savun omaa väriä.
   ulos.savu = [[10, 9], [7, 14], [11, 14]].map(p => { const saadot = { tummuus: 0, lavaHimmennys: 0 }, S = spotissa([p], { asunKuva: HAHMO_SAVU, saadot }), I = spotissa([p], { saadot }); let yli = 0, ali = 0, n = 0;
@@ -208,6 +211,7 @@ const sleep = ms => new Promise(o => setTimeout(o, ms));
       ['lavan takana olevan esineen kuva ei näy lavan varjossa', u.haamu[0] === u.haamu[1]],
       ['kiekko ei valu lavan reunan yli (9 kohtaa reunoilla, kulmissa ja verholla)', u.yli.every(v => v === 0)],
       ['osittain piirretty valo on sama kuin kokonaan alusta piirretty', u.osittain.every(([eroja, n]) => eroja <= n / 1000 && n > 1000)],
+      ['neljä lisäheitintä ei kirkasta lavaa mallin ympärillä', u.lisaa.every(([kuusi, kymmenen]) => kymmenen <= kuusi)],
       // 2 = pyöristys kahdessa päällekkäisessä 8-bittisessä kerroksessa (valo ja hahmo), yksi kummassakin
       ['läpikuultava savu ei vaalene eikä tummu enempää kuin sen alfa sallii (3 kohtaa)', u.savu.every(v => v.n > 1000 && v.yli <= 2 && v.ali >= -2)],
       // vertailu: pehmeä syttyminen 900 ms muuttaa valoa jyrkimmillään 1,5 * 16 / 900 = 2,7 % ruudussa; kävely ei saa muuttaa valoa nopeammin
