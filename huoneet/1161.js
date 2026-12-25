@@ -738,7 +738,7 @@ const teeGpu = r => { const gl = r.gl, maski0 = rc._mask, Sprite = maski0 && mas
     for (const q of erat) { gl.blendFuncSeparate(...SEKOITUS[q.sekoitus]); if (q.tex) gl.bindTexture(gl.TEXTURE_2D, q.tex); for (let i = 0; i < 7; i++) gl.vertexAttribPointer(i, 4, gl.FLOAT, false, LUKUJA * 4, (q.alku * LUKUJA + i * 4) * 4); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, q.maara); }
     for (let i = 0; i < 6; i++) gl.bindSampler(i, null); r.resetState(); n = 0; erat = []; if (k.kuva) k.kuva.onViewUpdate(); };   // onViewUpdate: peli piirtää näyttämön vain, kun jokin siinä muuttui
   const kiinnita = () => { const isanta = rc._master; if (sailio && !sailio.destroyed && sailio.parent === isanta && !verhoK.kuva.destroyed) return;
-    if (sailio && !sailio.destroyed) sailio.destroy({ children: true }); sailio = new Sailio(); for (const k of [verhoK, valoK]) sailio.addChild(k.kuva = new Sprite(k.tex)); isanta.addChildAt(sailio, isanta.children.indexOf(rc._display) + 1); return true; };
+    if (sailio && !sailio.destroyed) sailio.destroy({ children: true }); sailio = new Sailio(); sailio.label = 'valot1161'; for (const k of [verhoK, valoK]) sailio.addChild(k.kuva = new Sprite(k.tex)); isanta.addChildAt(sailio, isanta.children.indexOf(rc._display) + 1); return true; };
   const palautui = () => { gpu = null; gpuKielto = false; };   // näytönohjain palautui katkon jälkeen: kaikki luodaan uudelleen
   gl.canvas.addEventListener('webglcontextrestored', palautui);
   return { r, verhoK, valoK, maskiK, etuK, reunaK, omat, nelio, sprite, oma, piirra, kiinnita, vie: (nimi, ...q) => { vie(omat[nimi], ...q); r.resetState(); }, tilat: tila2, nayta: p => { if (sailio && !sailio.destroyed) sailio.visible = p; },
