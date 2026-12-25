@@ -222,12 +222,13 @@ const piirraKoroke = () => {
   }
 };
 
+const virhe = x => { if (!api.virhe) { api.virhe = String(x && x.stack || x); console.error('naytos1161:', x); } };
 const piirra = () => {
   if (!paalla) return;
   raf = requestAnimationFrame(piirra);
   try {
     if (Number(e.activeRoomId) !== HUONE) return;
-    piirraKoroke();
+    try { piirraKoroke(); } catch (x) { virhe(x); }   // korokkeen virhe ei saa viedä mallia lavalta
     const paikalla = nytPaikalla();
     if (!paikalla.length) return vaisty();
     for (const avain of [...hahmot.keys()]) if (!paikalla.some(p => p.k.avain === avain)) poistaHahmo(avain);
@@ -241,7 +242,7 @@ const piirra = () => {
       if (hiirenAlla && hiirenAlla.id === h.id && hiirenAlla.nimi !== nimiOn(asu)) nimiPois();   // asu vaihtui hiiren alla
       piirraHahmo(h, kohta(k.jana, t), valittu(asu), asu.sp, asu.kasi);
     }
-  } catch (x) { if (!api.virhe) { api.virhe = String(x && x.stack || x); console.error('naytos1161:', x); } }
+  } catch (x) { virhe(x); }
 };
 
 const yhdista = () => {
