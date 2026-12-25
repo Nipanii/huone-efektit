@@ -67,7 +67,7 @@ testi('siirto, kääntö, tila, lisäys ja poisto laskevat valot uudelleen', () 
   muutos(() => { spot.state = 1; }); assert.ok(t.lahteet.some(l => l.id === 882493));
   muutos(() => { w.kalusteet.push(w.kaluste(882999, 'spotlight', 2, 2)); }); assert.strictEqual(t.lahteet.length, 3);
   muutos(() => { w.kalusteet.pop(); }); assert.strictEqual(t.lahteet.length, 2);
-  muutos(() => { w.rc.scale = 2; });
+  const ennen = t.piirrot; w.rc.scale = 2; w.ruutu(40); assert.strictEqual(t.piirrot, ennen, 'zoom vain venyttää valmista valokuvaa');
 });
 testi('100 kameran siirtoa: ei yhtään uutta valolaskentaa, valmis valokuva siirtyy siirron verran', () => {
   const w = maailma(); w.aja(undefined); w.ruutu(5); const t = w.window.valot1161, [verho, kartta] = w.kanvakset, v = verho.getContext().ops, L = w.kanvakset[2].getContext().ops;
@@ -136,7 +136,7 @@ const piirretty = (w) => { const [verho, kartta] = w.kanvakset; return { v: verh
 const ruutupiste = (w, x, y) => ({ x: ((x - y) * 32 - 450) * w.rc.scale + w.rc.width / 2 + w.rc.screenOffsetX, y: ((x + y) * 16 - 300) * w.rc.scale + w.rc.height / 2 + w.rc.screenOffsetY });
 for (const [zoom, scale, _w, _h] of [[0.5, 1, 1800, 1200], [1, 1, 900, 600], [2, 2, 900, 600]]) testi('keilat lampun kohdalla zoomilla ' + zoom, () => {
   const w = maailma(); Object.assign(w.rc, { scale, width: _w * scale, height: _h * scale });
-  w.aja(undefined); w.ruutu(); const { l } = piirretty(w), G = 900 / _w;
+  w.aja(undefined); w.ruutu(); const { l } = piirretty(w), G = 1 / scale;   // valokuva on huoneen pikseleissä zoomista riippumatta
   const liukumat = l.filter(o => o.k === 'translate').map(o => o.a);   // valojen keskipisteet: piiri, keila, heijastus
   for (const [i, k] of [[0, w.kalusteet[0]], [1, w.kalusteet[1]]]) {
     // valokuva lasketaan huoneen koordinaateissa: ilman kameran siirtoa (ikkunan puolikas + screenOffset)
@@ -319,7 +319,7 @@ testi('ilman uusia lamppuja värillistä valoa ei piirretä', () => { const w = 
 for (const [nimi, G, E] of [['0,5', 0.5, 1], ['1', 1, 1], ['2', 1, 2]]) testi('kattolampun palava osa oikeassa kohdassa zoomilla ' + nimi, () => {
   const w = maailma(); Object.assign(w.rc, { scale: E, width: 900 / G * E, height: 600 / G * E, screenOffsetX: 70, screenOffsetY: -40 }); w.kalusteet.splice(0, 9, w.kaluste(1, 'usva4_lamp', 3, 14, 0));
   w.aja(undefined); w.ruutu(); const t = w.kanvakset[1].getContext().ops, h = t.filter(o => o.k === 'translate').map(o => o.a);   // valokartta: huoneen koordinaatit ilman kameraa
-  const x = ((3 - 14) * 32 - 450) * E * G / 3, y = ((3 + 14) * 16 - 5.2 * 32 - 300) * E * G / 3; assert.strictEqual(h.length, 1);
+  const x = ((3 - 14) * 32 - 450) / 3, y = ((3 + 14) * 16 - 5.2 * 32 - 300) / 3; assert.strictEqual(h.length, 1);
   assert.ok(Math.abs(h[0][0] - x) < 0.01 && Math.abs(h[0][1] - y) < 0.01, h[0] + ' odotus ' + [x, y]); assert.ok(t.some(o => o.k === 'fillRect' && o.tila === 'lighter'), 'hehku piirretty');
 });
 testi('vierekkäiset kattolamput eivät varjosta toisiaan', () => {
@@ -333,6 +333,31 @@ testi('spotin valo piirretään pelin render-kutsun perässä hahmon silloiseen 
   assert.strictEqual(w.rc.render(5), 5, 'pelin paluuarvo säilyy'); assert.strictEqual(w.rc.n, 1); assert.strictEqual(t.valoPiirrot, 1);
   o.loc.y = 6.5; w.rc.render(); assert.strictEqual(t.valoPiirrot, 2, 'uusi paikka samassa ruudussa'); w.rc.render(); assert.strictEqual(t.valoPiirrot, 2, 'paikallaan ei piirretä');
   t.pois(); assert.ok(!Object.prototype.hasOwnProperty.call(w.rc, 'render'), 'koukku purettu'); w.rc.render(); assert.strictEqual(w.virhe, undefined);
+});
+// Zoomaus (25.12.: "välähtää voidis valot"): client piirtää huoneen uuteen kokoon ja vaihtaa kanvaksen CSS-koon vasta piirron jälkeen. Kun ruutu näkyy, jokaisen kerroksen
+// pitää olla samassa zoomissa kuin huone. pelikanvas.koko = kanvaksen koko ruudulla.
+const zoomimaailma = () => { const w = maailma(), o = hahmo(w, 1, 10, 6); w.kalusteet.push(w.kaluste(5, 'usva4_lamp', 3, 14, 0)); class Kanvas { render(x) { return x; } } Object.setPrototypeOf(w.rc, Kanvas.prototype);
+  w.pelikanvas = w.document.querySelectorAll()[0]; w.pelikanvas.koko = [900, 600]; w.pelikanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: w.pelikanvas.koko[0], height: w.pelikanvas.koko[1] });
+  w.zoomaa = (G, E, valissa) => { Object.assign(w.rc, { scale: E, width: 900 / G * E, height: 600 / G * E, screenOffsetX: 30 * E, screenOffsetY: -20 * E }); w.rc.render(-1); if (valissa) valissa(); w.pelikanvas.koko = [900, 600]; };
+  w.aja(undefined); for (let i = 0; i < 100; i++) { w.rc.render(); w.ruutu(); } return { w, o }; };
+testi('zoomatessa spotin valo ja valokartta ovat näkyvässä ruudussa samassa zoomissa ja paikassa kuin huone, eikä mitään lasketa uudelleen', () => {
+  const { w } = zoomimaailma(), t = w.window.valot1161, laskut = t.piirrot, [verho, kartta, , valo] = w.kanvakset; let ed = 1;
+  const osat = () => valo.style.transform.match(/translate\((.*)px,(.*)px\) scale\((.*),(.*)\)/).slice(1).map(Number), alku = osat(), x0 = alku[0] - 450, y0 = alku[1] - 300;   // valon kulma huoneen pikseleinä, kun zoom on 1 eikä kameraa ole siirretty
+  for (const [G, E] of [[0.891, 1], [0.5, 1], [0.25, 1], [0.707, 1], [1, 1], [0.561, 2], [1, 2], [0.75, 3], [1, 1]]) {
+    // kanvas on hetken vanhassa CSS-koossa: uusi koko kankaalla, vanha kutistus elementillä
+    w.zoomaa(G, E, () => { w.pelikanvas.koko = [900 / G * ed, 600 / G * ed]; w.rc.render(-1); }); ed = G; w.ruutu();
+    const Z = G * E, m = osat(); assert.ok(Math.abs(m[2] - Z) < 1e-6 && Math.abs(m[3] - Z) < 1e-6, 'valon zoom ' + m[2] + ', huoneen ' + Z);
+    const k = verho.getContext().ops.filter(q => q.k === 'drawImage' && q.a[0] === kartta).at(-1).a; assert.ok(Math.abs(k[3] / kartta.width - Z) < 1e-6, 'valokartan zoom ' + k[3] / kartta.width + ', huoneen ' + Z);
+    const odotus = [(Math.trunc(450 / G) + x0) * Z + w.rc.screenOffsetX * G, (Math.trunc(300 / G) + y0) * Z + w.rc.screenOffsetY * G]; assert.ok(Math.abs(m[0] - odotus[0]) < 0.01 && Math.abs(m[1] - odotus[1]) < 0.01, 'valon paikka ' + m.slice(0, 2) + ', huoneen ' + odotus); }
+  assert.strictEqual(t.piirrot, laskut, 'valokarttaa ei lasketa zoomatessa'); assert.strictEqual(w.virhe, undefined);
+});
+testi('huoneen ulkopuoli: pelin tausta on musta valojen ajan ja palautuu, väri ja spotin valo leikataan huoneen muotoon', () => {
+  const w = maailma(); hahmo(w, 1, 10, 6); w.kalusteet.push(w.kaluste(5, 'usva4_lamp', 3, 14, 0)); class Kuva {} Kuva.WHITE = new Kuva(); const tausta = { texture: Kuva.WHITE, tint: 0x0A0A0A }; w.rc.master = { children: [tausta, {}] };
+  const seina = w.kaluste(-1, 'room', 0, 0), tex = { width: 600, height: 400, source: { _events: { update: { context: { _renderer: { extract: { canvas: () => { const c = w.document.createElement('canvas'); c.width = 600; c.height = 400; c.huone = true; w.kanvakset.pop(); return c; } } } } } } } };
+  seina.visualization = { totalSprites: 1, getSprite: () => ({ visible: true, texture: tex, offsetX: -300, offsetY: 0, alpha: 255 }) }; w.e.getRoomObject = (r, id, c) => id === -1 && c === 0 ? seina : null;
+  w.aja(undefined); w.ruutu(400); const t = w.window.valot1161; assert.strictEqual(tausta.tint, 0, 'tausta musta');
+  const rajaukset = w.kanvakset.filter(c => c.getContext().ops.some(q => q.k === 'drawImage' && q.tila === 'destination-in' && q.a[0].width >= 600)); assert.strictEqual(rajaukset.length, 2, 'värikartta ja spotin valo rajattu, nyt ' + rajaukset.length);
+  t.paalla(false); assert.strictEqual(tausta.tint, 0x0A0A0A, 'tausta palautuu'); t.paalla(true); w.ruutu(2); assert.strictEqual(tausta.tint, 0); t.pois(); assert.strictEqual(tausta.tint, 0x0A0A0A, 'tausta palautuu pois-kutsussa'); assert.strictEqual(w.virhe, undefined);
 });
 testi('lavan varjo ei vaihdu asujen välissä eikä jää, kun lava on tyhjä pidon jälkeen', () => {
   const w = maailma(), o = hahmo(w, 1, 10, 8); w.aja(undefined); w.ruutu(400); const t = w.window.valot1161, tx = w.kanvakset[3].getContext().ops;
