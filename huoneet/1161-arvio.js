@@ -44,7 +44,7 @@ let paalla = true, suljettu = window.arvio1161Pieni === true, listaAuki = false,
 let valinta = null, lavaTila = '';   // arvioitavan asun tunnus; lavalla olevat, kun näkymä viimeksi laskettiin
 const arvioidut = new Set();   // lavalla olevien nimet, joille ääni on juuri annettu (ennen palvelimen vastausta)
 let kylttiPaalla = true;
-let figure = '', sukupuoli = 'M', mallinIndeksi = null, suunta = 2, askelAika = 0;
+let figure = '', sukupuoli = 'M', mallinIndeksi = null, suunta = 2, askelAika = 0, kaannos = false;
 let osoite = 0, toimi = false, yhteysvirhe = false;   // toimi = virrasta on tullut viesti; sen jälkeen osoite ei enää vaihdu
 // kohde = asu, jonka kommenttikenttä on auki. Lukittuu heti äänestä (ja kun kenttään mennään), ettei asun vaihto vie kenttää alta.
 // Vapautuu, kun kommentti on lähetetty, seuraava asu on arvioitu tai asu on verhon takana (ei, jos kirjoittaminen on alkanut) tai kenttä on suljettu.
@@ -329,21 +329,28 @@ const paivitaHahmo = () => {
   const f = valittu || aito;
   if (f === figure) return;
   tyhjennaHahmo();
-  figure = f; suunta = 2; askelAika = performance.now();
+  figure = f; suunta = 2; askelAika = performance.now(); kaannos = false;
   osa.hahmo.hidden = !f;
   if (!f) return;
   osa.hahmo.replaceChildren(...[0, 1, 2, 3, 4, 5, 6, 7].map(() => { const k = document.createElement('img'); k.alt = ''; k.hidden = true; return k; }));
   if (!document.hidden) piirraSuunta(suunta);
   naytaSuunta();
 };
+// Yksi piirto maksaa noin 5 ms (mitattu pelissä 25.12.): nykyisen suunnan vahvistus ja seuraavan ensimmäinen piirto tehdään peräkkäisissä ruuduissa, ei samassa.
 const pyorita = () => {
   const t = performance.now();
-  if (document.hidden || !figure || t - askelAika < ASKEL_MS) return;
-  askelAika = t;
-  if (piirraSuunta(suunta) && !(vahemmanLiiketta && vahemmanLiiketta.matches)) {
+  if (document.hidden || !figure || !kaannos && t - askelAika < ASKEL_MS) return;
+  if (!kaannos) {
+    askelAika = t;
+    const valmis = osa.hahmo.children[suunta].dataset.valmis;
+    kaannos = piirraSuunta(suunta);
+    if (!valmis) return naytaSuunta();
+  }
+  if (kaannos && !(vahemmanLiiketta && vahemmanLiiketta.matches)) {
     const seuraava = (suunta + 1) % 8;
     if (piirraSuunta(seuraava)) suunta = seuraava;
   }
+  kaannos = false;
   naytaSuunta();
 };
 
