@@ -12,6 +12,8 @@
 // Seuraava asu tulee lavalle, kun edellinen poistuu (kp 23.12. 12:02), joten lavalla voi hetken olla kaksi. Paneeli arvioi yhtä: poistuvaa
 // siihen asti kun se on verhon takana, tai uutta heti, jos poistuva on jo arvioitu. Mallia painamalla sen voi valita itse; nuoli mallin
 // yllä näyttää silloin, kumpaa arvioidaan.
+// Top-listalla on kaikki asut: rivin avaamalla voi antaa tai vaihtaa arvosanan ja kommentoida, ja järjestyksen voi valita (kp 25.12.2026 "jos vois
+// kommentoida/äänestää myös sen kautta" · "filtteröidä kans äänien mukaa"). Muuttunut asu on uusi arvioitava (palvelin: asun figuurin tiiviste).
 // Palvelin: re-lab vps/kupla-arvio.js. Sinne lähtee vain oma käyttäjä-id, arvosana, vapaaehtoinen kommentti ja oman asun pyyntö
 // (lähetä, poista, listaa). Hotellin palvelimelle lähtee vain arvosanakyltti.
 // Toimii moottorissa (new Function('kupla', koodi)(api)): palauttaa siivousfunktion. Konsolissa: arvio1161.pois()
@@ -50,11 +52,14 @@ let omaAuki = false, omat = null, omaMax = null, omaViesti = '', omaKysely = nul
 let pukuNro = 0, pukuViesti = '', kopioitu = null;   // viimeisin kopiointi/palautus ja sen asu
 const VERSIO_AVAIN = 'arvio1161.versio';
 const KYLTTI_AVAIN = 'arvio1161.kyltti';   // '0' = arvosanaa ei näytetä kyltillä
+const LAJI_AVAIN = 'arvio1161.lajittelu';   // Top-listan järjestys: 'arvosana' (oletus) tai 'maara' (äänten määrä)
 const POISTO_AVAIN = 'arvio1161.poisto.' + omaId;   // { nro: poistotunnus } omille lähetetyille asuille
 let raaka = null, omaSuljettu = false;   // raaka = palvelimen viimeisin viesti; data = sama valitun asun kannalta (nakyma)
 let versio = null, aito = '', lavalla = null;   // valittu versio (muistissa selaimessa), mannekiinin oikea figure, puvulle annettu lavahahmo
 try { const v = localStorage.getItem(VERSIO_AVAIN); if (v === 'ihminen' || v === 'robo') versio = v; } catch (x) {}
 try { kylttiPaalla = localStorage.getItem(KYLTTI_AVAIN) !== '0'; } catch (x) {}
+let lajittelu = 'arvosana';
+try { if (localStorage.getItem(LAJI_AVAIN) === 'maara') lajittelu = 'maara'; } catch (x) {}
 let ohjeAuki = false;   // "?"-osio (kp 22.12. 16:13 "info nappi mis kerrotaan säännöt ja toiminnallisuus")
 let asuTieto = null;   // top-listalta valittu asu: { nimi, haettu, figure, sp, url, valmis }
 
@@ -106,6 +111,10 @@ tyyli.textContent = `
 #arvio1161 .a-otsikko{margin-top:calc(8px*var(--a-koko));font-weight:700;color:#6ff0a6}
 #arvio1161 ol{margin:calc(4px*var(--a-koko)) 0 0;padding:0;list-style:none;max-height:calc(220px*var(--a-koko));min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#4d8a6c transparent}
 #arvio1161 li{border-left:3px solid transparent}
+#arvio1161 ol>li{content-visibility:auto;contain-intrinsic-size:auto calc(22px*var(--a-koko))}   /* satoja rivejä: näkymättömiä ei aseteta eikä piirretä */
+#arvio1161 .a-lajittelu{display:flex;align-items:center;gap:calc(6px*var(--a-koko));margin-top:calc(4px*var(--a-koko));font-size:calc(11px*var(--a-koko));color:#9db8ad}
+#arvio1161 .a-lajittelu .a-nappi[aria-pressed="true"]{background:#8ff5bd;border-color:#8ff5bd;color:#10281f}
+#arvio1161 .a-muuttunut{padding-left:calc(32px*var(--a-koko));font-size:calc(11px*var(--a-koko));color:#ffcb78}
 #arvio1161 .a-tulos{display:flex;align-items:center;gap:calc(8px*var(--a-koko));width:100%;height:calc(22px*var(--a-koko));text-align:left;white-space:nowrap}
 #arvio1161 .a-tulos:hover{background:rgba(99,189,140,.18)}
 #arvio1161 .a-tulos i{width:calc(24px*var(--a-koko));text-align:right;font-style:normal;color:#5fae82}
@@ -149,6 +158,8 @@ tyyli.textContent = `
 #arvio1161 .a-selite{order:1;flex:1 1 40%}
 #arvio1161 .a-selite:last-child{text-align:right}
 #arvio1161 .a-tulos{height:32px}
+#arvio1161 ol>li{contain-intrinsic-size:auto 32px}
+#arvio1161 .a-lajittelu .a-nappi{min-height:32px}
 #arvio1161 .a-kyltti{min-height:32px}
 #arvio1161 .a-auki{padding:9px 16px;font-size:15px}
 #arvio1161 .a-omat .a-nappi,#arvio1161 .a-laheta-oma,#arvio1161 .a-puku .a-nappi,#arvio1161 .a-rivi-asu .a-nappi,#arvio1161 .a-versiot .a-nappi{min-height:32px}
@@ -183,18 +194,21 @@ juuri.innerHTML = `
 <div class="a-kiitos" data-o="kiitos" hidden>Kiitos!</div>
 <div class="a-ala" data-o="ala"><span data-o="edellinen"></span><button type="button" class="a-nappi" data-o="omaNappi">Oma asu</button><button type="button" class="a-nappi" data-o="listaNappi">Top-lista</button></div>
 <div class="a-huomio" data-o="huomio" hidden></div>
-<div data-o="lista" hidden><div class="a-otsikko" data-o="listaOtsikko"></div><ol data-o="rivit"></ol></div>
+<div data-o="lista" hidden><div class="a-otsikko" data-o="listaOtsikko"></div>
+  <div class="a-lajittelu" role="group" aria-label="Listan järjestys"><span>Järjestys:</span><button type="button" class="a-nappi" data-lajittelu="arvosana" aria-pressed="false">Arvosana</button><button type="button" class="a-nappi" data-lajittelu="maara" aria-pressed="false">Äänten määrä</button></div>
+  <ol data-o="rivit"></ol></div>
 <div data-o="oma" hidden><div class="a-otsikko" data-o="omaOtsikko"></div><ul class="a-omat" data-o="omaRivit"></ul>
   <button type="button" class="a-nappi a-laheta-oma" data-o="omaLisaa">Lähetä nykyinen asuni lavalle</button><div class="a-oma-viesti" data-o="omaViestiRivi" role="status"></div></div>
 <div data-o="ohje" hidden><div class="a-otsikko">Ohje</div><ul class="a-ohjeet">
   <li class="a-näppäinohje"><kbd>1</kbd>–<kbd>5</kbd> arvosana: 1 kamala, 5 upea. Toimii, kun chattikenttä on tyhjä ja asua ei ole vielä arvioitu.</li>
-  <li>Kun <b>Näytä arvosana kyltillä</b> on päällä, hahmosi nostaa antamasi numeron.</li>
+  <li>Kun <b>Näytä arvosana kyltillä</b> on päällä, hahmosi nostaa numeron, kun arvioit lavalla olevaa asua.</li>
   <li>Kun lavalla on kaksi mallia, keltainen nuoli näyttää, kumpaa arvioit. Voit vaihtaa painamalla mallia.</li>
-  <li>Ääntä voi vaihtaa myös jälkikäteen: paina asua <b>Top-listalla</b>.</li>
-  <li>Kommentin voi jättää äänestyksen jälkeen.</li>
+  <li><b>Top-listalla</b> voit avata minkä tahansa asun, antaa tai vaihtaa arvosanan ja kirjoittaa kommentin.</li>
+  <li>Jos asu muuttuu, voit arvioida sen uudelleen.</li>
+  <li>Lavalla olevaa asua voi kommentoida arvosanan antamisen jälkeen.</li>
   <li><b>×</b> pienentää ikkunan, pienestä napista sen saa takaisin.</li>
   <li><b>Oma asu</b>: lähetä nykyinen asusi lavalle (enintään 3). Poistaa voit vain omiasi.</li>
-  <li><b>Top-lista</b>: parhaat asut ensin, riviltä näet oman äänesi.</li>
+  <li>Top-listan järjestys on <b>arvosanan</b> tai <b>äänten määrän</b> mukaan.</li>
   <li><b>Ihminen | Robo</b> vaihtaa, kumman version näet (vain sinun ruudullasi). Näkyy, kun asusta on molemmat.</li>
   <li data-o="ohjePuku"><b>Kopioi asu</b> pukee lavan asun hahmollesi, <b>Palauta oma asuni</b> tuo vanhan takaisin.</li>
   <li data-o="ohjeMusiikki"><b>♪</b> näytöksen musiikki päälle ja pois.</li>
@@ -329,8 +343,13 @@ const piirra = () => {
   osa.virhe.hidden = !yhteysvirhe;
   if (yhteysvirhe) { for (const k of ['kysely', 'ala', 'lista', 'huomio', 'palaute', 'kiitos', 'oma', 'pukuOsa', 'ohje']) osa[k].hidden = true; osa.nro.textContent = ''; return; }
   osa.ala.hidden = false;
-  // Kommenttikenttä vasta arvioinnin jälkeen (paneeli pysyy pienenä); kesken oleva teksti pysyy vaikka asu vaihtuu.
-  const asu = kohde !== null ? kohde : (nyt && data.oma && nyt.nimi !== kiinni ? nyt.nimi : null);
+  // Kommenttikenttä lavan asulle vasta arvioinnin jälkeen (paneeli pysyy pienenä), Top-listan avatulle riville heti; kesken oleva teksti pysyy
+  // vaikka asu vaihtuu.
+  const muuOsio = omaAuki || ohjeAuki, lista = !muuOsio && (!nyt || listaAuki), rivilla = lista && avattu !== null;
+  const asu = kohde !== null ? kohde : rivilla && avattu !== kiinni ? avattu : (!rivilla && nyt && data.oma && nyt.nimi !== kiinni ? nyt.nimi : null);
+  // Avatun rivin kenttä on listan alla. Siirretään vain kun paikka vaihtuu, koska siirto veisi fokuksen kesken kirjoituksen.
+  const ennen = rivilla ? osa.oma : osa.ala;
+  if (osa.kiitos.nextElementSibling !== ennen) { juuri.insertBefore(osa.palaute, ennen); juuri.insertBefore(osa.kiitos, ennen); }
   const tekija = n => (tulokset.find(t => t.nimi === n) || (nyt && nyt.nimi === n ? nyt : {})).tekija;
   osa.palaute.hidden = asu === null;
   if (asu !== null) {
@@ -364,10 +383,8 @@ const piirra = () => {
   osa.ohjePuku.hidden = !window.puku1161;
   osa.ohjeMusiikki.hidden = !window.musiikki1161;
   // Näytöksen jälkeen top-lista on näkyvissä ilman nappia; muun osion ollessa auki nappi vie takaisin listaan.
-  const muuOsio = omaAuki || ohjeAuki;
   osa.listaNappi.hidden = !nyt && !muuOsio;
   osa.listaNappi.textContent = nyt && listaAuki ? 'Sulje top-lista' : 'Top-lista';
-  const lista = !muuOsio && (!nyt || listaAuki);
   osa.lista.hidden = !lista;
   if (lista) {
     osa.listaOtsikko.textContent = 'Top-lista';
@@ -489,22 +506,27 @@ const merkit = lista => {
   return { kiistelty: kiistelty && kiistelty.nimi, suosittu: suosittu && suosittu.nimi };
 };
 
-// Järjestys tulee palvelimelta (paras ensin, äänettömät lopussa). Kun rivi on auki, rivit pysyvät paikallaan vaikka oma ääni muuttaa järjestystä.
+// Palvelimen järjestys on paras ensin, äänettömät lopussa; äänten määrän mukaan lajiteltuna tasapelit pysyvät siinä järjestyksessä.
+// Kun rivi on auki, rivit pysyvät paikallaan vaikka oma ääni muuttaa järjestystä.
+const lajiteltu = () => (lajittelu === 'maara' ? [...tulokset].sort((a, b) => b.n - a.n) : tulokset);
+const lukitse = () => lajiteltu().map(t => ({ nimi: t.nimi, aaneton: !t.n }));
 const piirraLista = () => {
   const t0 = avattu && asuTieto && asuTieto.nimi === avattu ? asuTieto : null;
-  const avain = JSON.stringify([tulokset, avattu, jarjestys, !!window.puku1161, t0 && [t0.haettu, t0.figure, kopioitu === t0.figure]]);
+  for (const b of juuri.querySelectorAll('[data-lajittelu]')) b.setAttribute('aria-pressed', String(b.dataset.lajittelu === lajittelu));
+  const avain = JSON.stringify([tulokset, avattu, jarjestys, lajittelu, !!window.puku1161, t0 && [t0.haettu, t0.figure, kopioitu === t0.figure]]);
   if (osa.rivit.dataset.avain === avain) return;
   osa.rivit.dataset.avain = avain;
-  let lista = tulokset;
-  if (jarjestys) { const paikka = t => { const i = jarjestys.findIndex(j => j.nimi === t.nimi); return i < 0 ? jarjestys.length : i; }; lista = [...tulokset].sort((a, b) => paikka(a) - paikka(b)); }
-  const aaneton = t => { const j = jarjestys && jarjestys.find(x => x.nimi === t.nimi); return j ? j.aaneton : !t.n; };
+  let lista = lajiteltu();
+  const lukittu = new Map((jarjestys || []).map((j, i) => [j.nimi, { ...j, i }]));
+  if (jarjestys) { const paikka = t => (lukittu.has(t.nimi) ? lukittu.get(t.nimi).i : jarjestys.length); lista = [...lista].sort((a, b) => paikka(a) - paikka(b)); }
+  const aaneton = t => (lukittu.has(t.nimi) ? lukittu.get(t.nimi).aaneton : !t.n);
   const luo = (laji, luokka, teksti) => { const el = document.createElement(laji); if (luokka) el.className = luokka; if (teksti !== undefined) el.textContent = teksti; return el; };
   const rivit = [];
   const k = merkit(tulokset);
   let ryhma = false;
   lista.forEach((t, i) => {
     if (aaneton(t) && !ryhma) { ryhma = true; rivit.push(luo('li', 'a-ryhma', 'Ei vielä ääniä')); }
-    const li = luo('li', ryhma ? '' : ['a-kulta', 'a-hopea', 'a-pronssi'][i] || '');
+    const li = luo('li', ryhma || lajittelu !== 'arvosana' ? '' : ['a-kulta', 'a-hopea', 'a-pronssi'][i] || '');   // mitali = arvosanan mukaan
     const rivi = luo('button', 'a-tulos');
     rivi.type = 'button'; rivi.dataset.asu = t.nimi; rivi.setAttribute('aria-expanded', String(avattu === t.nimi));
     rivi.title = naytaNimi(t.nimi, t.tekija);   // pitkä nimi katkeaa rivillä
@@ -513,6 +535,7 @@ const piirraLista = () => {
       if (on) { const m = luo('em', '', kuva); m.title = selite; m.setAttribute('aria-label', selite); rivi.append(m); }
     rivi.append(luo('b', '', t.n ? luku(t.ka) : '–'), luo('small', '', aania(t.n)));
     li.append(rivi);
+    if (t.muuttunut && !t.oma) li.append(luo('div', 'a-muuttunut', 'Asu on muuttunut, voit äänestää uudelleen'));
     if (avattu === t.nimi) {
       const napisto = luo('div', 'a-muokkaa');
       for (const n of [1, 2, 3, 4, 5]) {
@@ -541,18 +564,24 @@ const piirraLista = () => {
 
 const avaaRivi = nimi => {
   avattu = avattu === nimi ? null : nimi;
-  if (!avattu) jarjestys = null;
-  else if (!jarjestys) jarjestys = tulokset.map(t => ({ nimi: t.nimi, aaneton: !t.n }));
+  osa.kiitos.hidden = true;
+  if (!avattu) { jarjestys = null; if (!kirjoittaa()) kohde = null; }
+  else {
+    if (!jarjestys) jarjestys = lukitse();
+    kohde = avattu; jonossa = null; if (kiinni === avattu) kiinni = null;   // kesken ollut toisen asun teksti jää talteen (luonnokset)
+  }
   if (avattu) haeAsu(avattu); else asuTieto = null;
   piirra();
   const nakyviin = avattu && osa.rivit.querySelector('.a-muokkaa');
   if (nakyviin && nakyviin.scrollIntoView) nakyviin.scrollIntoView({ block: 'nearest' });
 };
 
+// Lista kiinni muun osion tai napin takia: rivin mukana avattu kommenttikenttä sulkeutuu, ellei siihen ole kirjoitettu.
+const suljeRivi = () => { if (avattu !== null && !kirjoittaa()) kohde = null; avattu = jarjestys = null; };
 const haeTulokset = async () => {
   const oma = ++haku;
   try {
-    const r = await fetch(OSOITTEET[osoite] + '/tulokset' + (omaId ? '?id=' + omaId : ''));
+    const r = await fetch(OSOITTEET[osoite] + '/tulokset?kaikki=1' + (omaId ? '&id=' + omaId : ''));   // vanha palvelin ohittaa kaikki-kentän
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const t = await r.json();
     if (paalla && oma === haku) { tulokset = t; piirra(); }
@@ -610,8 +639,8 @@ const yhdista = () => {
 // Asun julkinen tunnus nimelle (lavalla oleva tai top-listan rivi); ilman sitä palvelin ratkaisee nimellä.
 const tunnus = nimi => (data && data.nyt && data.nyt.nimi === nimi ? data.nyt : tulokset.find(t => t.nimi === nimi) || {}).asu;
 const kirjoittaa = () => kohde !== null && osa.teksti.dataset.asu === kohde && osa.teksti.value !== (kommentoidut.get(kohde) || '');
-// nimi = lavalla oleva asu, tai top-listan riviltä mikä tahansa jo nähty asu
-const aanesta = async (arvo, nimi = data && data.nyt && data.nyt.nimi) => {
+// nimi = lavalla oleva asu, tai Top-listan riviltä mikä tahansa asu (listalta = true: ei kylttiä)
+const aanesta = async (arvo, nimi = data && data.nyt && data.nyt.nimi, listalta = false) => {
   if (!nimi) return;
   huomio('');
   const ennen = kohde;
@@ -628,19 +657,19 @@ const aanesta = async (arvo, nimi = data && data.nyt && data.nyt.nimi) => {
   if (lavallaOlevat().some(x => x.nyt.nimi === nimi)) { if (arvo) arvioidut.add(nimi); else arvioidut.delete(nimi); }   // heti, ettei seuraava numero (esim. "10") jää paneelille ennen palvelimen vastausta
   piirra();
   try {
-    const r = await fetch(OSOITTEET[osoite] + '/aani', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, arvo, nimi, asu: tunnus(nimi) }) });
+    const r = await fetch(OSOITTEET[osoite] + '/aani', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, arvo, nimi, asu: tunnus(nimi), ...(listalta ? { lista: true } : {}) }) });
     if (r.status === 409) { arvioidut.delete(nimi); return peru(); }   // asu ehti vaihtua, virta tuo uuden
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
     if (!paalla) return;
-    if (arvo && kylttiPaalla) { try { e._roomSessionManager.getSession(HUONE).sendSignMessage(arvo); } catch (x) {} }
+    if (arvo && kylttiPaalla && !listalta) { try { e._roomSessionManager.getSession(HUONE).sendSignMessage(arvo); } catch (x) {} }
     if (raaka.nyt && d.nyt && raaka.nyt.nimi === d.nyt.nimi) { raaka = d; paivitaData(); piirra(); }
     if (!data.nyt || listaAuki) haeTulokset();
   } catch (x) { arvioidut.delete(nimi); if (paalla) { huomio('Ääni ei mennyt perille, yritä uudestaan.'); peru(); } }
 };
 
 const lahetaPalaute = async () => {
-  const nimi = kohde !== null ? kohde : (data && data.nyt && data.nyt.nimi);
+  const nimi = kohde !== null ? kohde : osa.teksti.dataset.asu;   // asu jonka nimi kentän yllä lukee
   if (!nimi) return;
   const teksti = osa.teksti.value.trim();
   huomio('');
@@ -655,7 +684,7 @@ const lahetaPalaute = async () => {
     osa.teksti.blur(); osa.kiitos.hidden = false; piirra();
   } catch (x) { if (paalla) huomio('Kommentti ei mennyt perille, yritä uudestaan.'); }
 };
-osa.teksti.addEventListener('focus', () => { if (kohde === null && data && data.nyt) kohde = data.nyt.nimi; osa.kiitos.hidden = true; });
+osa.teksti.addEventListener('focus', () => { if (kohde === null) kohde = osa.teksti.dataset.asu ?? (data && data.nyt ? data.nyt.nimi : null); osa.kiitos.hidden = true; });
 const suljeKentta = () => { kiinni = osa.teksti.dataset.asu ?? null; kohde = jonossa = null; osa.teksti.blur(); piirra(); };
 // Näppäily kentässä ei kuplaudu hotellin kuuntelijoille; window-capture-kuuntelijat (mm. pelitila) ohittavat kentän keyboard-block-merkinnästä.
 for (const laji of ['keydown', 'keypress', 'keyup']) osa.teksti.addEventListener(laji, ev => {
@@ -673,7 +702,7 @@ juuri.addEventListener('click', ev => {
   const b = ev.target.closest('button');
   if (!b) return;
   if (b.dataset.arvo) aanesta(Number(b.dataset.arvo));
-  else if (b.dataset.aani) { const t = tulokset.find(x => x.nimi === b.dataset.asu); aanesta(t && t.oma === Number(b.dataset.aani) ? 0 : Number(b.dataset.aani), b.dataset.asu); }   // oman äänen painaminen peruu
+  else if (b.dataset.aani) { const t = tulokset.find(x => x.nimi === b.dataset.asu); aanesta(t && t.oma === Number(b.dataset.aani) ? 0 : Number(b.dataset.aani), b.dataset.asu, true); }   // oman äänen painaminen peruu
   else if (b.dataset.asu !== undefined) avaaRivi(b.dataset.asu);
   else if (b === osa.x) sulje();
   else if (b === osa.auki) avaa();
@@ -681,9 +710,15 @@ juuri.addEventListener('click', ev => {
   else if (b === osa.kenttaKiinni) suljeKentta();
   else if (b === osa.salli) window.open(OSOITTEET[0] + '/', '_blank', 'noopener');
   else if (b === osa.uudestaan) alustaYhteys();
-  else if (b === osa.listaNappi) { listaAuki = omaAuki || ohjeAuki ? true : !listaAuki; omaKiinni(); ohjeAuki = false; avattu = jarjestys = null; piirra(); if (listaAuki) haeTulokset(); }
-  else if (b === osa.omaNappi) { if (omaAuki) omaKiinni(); else { omaAuki = true; ohjeAuki = listaAuki = false; avattu = jarjestys = null; } piirra(); if (omaAuki) omaPyynto('asut'); }
-  else if (b === osa.ohjeNappi) { ohjeAuki = !ohjeAuki; if (ohjeAuki) { omaKiinni(); listaAuki = false; avattu = jarjestys = null; } piirra(); }
+  else if (b.dataset.lajittelu) {
+    lajittelu = b.dataset.lajittelu;
+    try { localStorage.setItem(LAJI_AVAIN, lajittelu); } catch (x) {}
+    if (jarjestys) jarjestys = lukitse();
+    piirra(); osa.rivit.scrollTop = 0;
+  }
+  else if (b === osa.listaNappi) { listaAuki = omaAuki || ohjeAuki ? true : !listaAuki; omaKiinni(); ohjeAuki = false; suljeRivi(); piirra(); if (listaAuki) haeTulokset(); }
+  else if (b === osa.omaNappi) { if (omaAuki) omaKiinni(); else { omaAuki = true; ohjeAuki = listaAuki = false; suljeRivi(); } piirra(); if (omaAuki) omaPyynto('asut'); }
+  else if (b === osa.ohjeNappi) { ohjeAuki = !ohjeAuki; if (ohjeAuki) { omaKiinni(); listaAuki = false; suljeRivi(); } piirra(); }
   else if (b === osa.omaLisaa) omaPyynto('lisää');
   else if (b.dataset.poista !== undefined) omaPyynto('pois', Number(b.dataset.poista));
   else if (b.dataset.versio) {
