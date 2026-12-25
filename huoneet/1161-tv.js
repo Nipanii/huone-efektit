@@ -1,7 +1,7 @@
 // Huone 1161 (Robon Catwalk): valkokankaalla suora "kameran kuva" muotinäytöksestä. Kuvassa ovat lavan malli ja kaikki huoneen pelaajat samoissa
 // asuissa, asennoissa ja paikoissa, kolmesta kamerasta nähtynä. Vain katsojan ruudulla, ei paketteja palvelimelle.
-// Tausta on valmis kuva tyhjästä huoneesta (kuvat/1161-tv-b<n>.webp), ja hahmot piirretään sen päälle kameran samalla kuvauksella (KAMERAT[n].pv).
-// Kalusteet peittävät takanaan olevat hahmot: kuvat/1161-tv-b<n>-syvyys.webp kertoo, kuinka kaukana kamerasta kukin taustan piste on.
+// Tausta on valmis kuva tyhjästä huoneesta (kuvat/1161-tv-c<n>.webp), ja hahmot piirretään sen päälle kameran samalla kuvauksella (KAMERAT[n].pv).
+// Kalusteet peittävät takanaan olevat hahmot: kuvat/1161-tv-c<n>-syvyys.webp kertoo, kuinka kaukana kamerasta kukin taustan piste on.
 // Malli tulee pelin omasta huoneoliosta, joten näytöksen kävelijät (1161-naytos.js) ja lavalla olevat pelaajat toimivat samalla tavalla.
 // Näytöksen asusta otetaan sen lava-aikana laaja kuva, lähikuvia, selkäkuva, yleisökuva ja lisäotos (otokset alempana). Laajassa kuvassa
 // kamera vaihtuu mallin paikan mukaan: verholta tullessa 1, lavalla kävellessä 2, lavan päässä 3 (suoraan edestä). Tyhjä lava näkyy kamerasta 1.
@@ -13,12 +13,12 @@ const KANGAS = 'cine_screen';
 // Kankaan oma ruutu suunnassa 0, pikseleinä esineen paikasta (esineen kuvakerrokset i-n, 64 px:n ruutu). Yläreuna laskee 1:2.
 const RUUTU = { x: -32, y: -170, w: 192, h: 138 };
 const W = 480, H = 345;            // piirtokuvan koko: ruutu 2,5-kertaisena, jotta se on tarkka myös lähellä
-const KUVAT = 'https://nipanii.github.io/huone-efektit/kuvat/1161-tv-b';   // uudet kuvat aina uudella nimellä: selain muistaa vanhan vielä julkaisun jälkeen
+const KUVAT = 'https://nipanii.github.io/huone-efektit/kuvat/1161-tv-c';   // uudet kuvat aina uudella nimellä: selain muistaa vanhan vielä julkaisun jälkeen
 // pv = kameran projektio x näkymä (sarakkeittain, akselit x, korkeus, y), polttoväli kuvapisteinä, kierto = montako kahdeksasosaa mallia käännetään
 //   verrattuna pelin omaan kulmaan, syvyys = syvyyskuvan sävyjen 0 ja 254 etäisyydet ruutuina (255 = tyhjää). Laskettu samassa ajossa kuin kuvat,
 //   joten ne vaihdetaan aina yhdessä.
 const KAMERAT = [
-  { w: 640, h: 420, kierto: -2, fov: 52.9, syvyys: [-1.4132, 11.8712], pv: [0.9327554, 0.4739991, 0.6667764, 0.6666282, 0, 1.895013, -0.3335612, -0.3334871, 0.9327554, -0.4739991, -0.6667764, -0.6666282, -16.7896, -5.496521, 5.268305, 5.467113] },
+  { w: 640, h: 420, kierto: -2, fov: 52.9, syvyys: [-1.4132, 11.8116], pv: [0.9327554, 0.4739991, 0.6667764, 0.6666282, 0, 1.895013, -0.3335612, -0.3334871, 0.9327554, -0.4739991, -0.6667764, -0.6666282, -16.7896, -5.496521, 5.268305, 5.467113] },
   { w: 640, h: 420, kierto: 2, fov: 48.2, syvyys: [-3.5347, 15.1421], pv: [-1.037372, -0.7017741, -0.6337456, -0.6336048, 0, 2.00315, -0.4440468, -0.4439481, -1.037372, 0.7017741, 0.6337456, 0.6336048, 23.85955, -4.10713, 8.523023, 8.721107] },
   { w: 640, h: 420, kierto: -1, fov: 48.4, syvyys: [-18.4993, -0.9995], pv: [1.460222, 0, 0, 0, 0, 2.031715, -0.4078511, -0.4077605, 0, -0.9073082, -0.9132919, -0.9130889, -16.06245, 9.157668, 21.68997, 21.88513] },
 ];
@@ -190,7 +190,7 @@ const lapunLeveys = () => (kuvaus.laji === 'seuraava' ? TAULUT.seuraava : LAPPU)
 const piirraPisteet = p => {
   const w = lapunLeveys(), x = taulunX(w), k = p.kierros, tiivis = w > LAPPU, jaettu = p.jaettu && !tiivis ? 24 : 0, muutos = p.muutos || (tiivis && p.jaettu) ? 28 : 0, ka = 76 + muutos + jaettu, ala = muutos + jaettu - (tiivis ? 29 : 0);
   if (!p.n) { tausta(x, 8, w, 34); return teksti('Ei ääniä', x + 10, 26, 22, '#fff', w - 20); }
-  tausta(x, 8, w, (k ? 176 : 114) + ala);
+  tausta(x, 8, w, (k ? 176 : tiivis ? 124 : 114) + ala);
   if (p.sija) teksti('#' + p.sija, x + 10, 36, 46, '#fff', w - 20);
   if (p.jaettu) teksti('jaettu sija', x + 10, tiivis ? 72 : 68, 20, '#d5d5d5', tiivis && p.muutos ? w / 2 - 14 : w - 20);   // sama keskiarvo ja äänimäärä kuin muilla
   if (p.muutos) { if (tiivis && p.jaettu) piirraMuutos(p.muutos, x + w / 2, 72, 20, w / 2 - 10); else piirraMuutos(p.muutos, x + 10, 72 + jaettu, 24, w - 20); }
