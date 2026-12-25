@@ -1,8 +1,9 @@
 // Huone 1161 (Robon Catwalk): arviopaneeli, yleisö antaa lavalla olevalle asulle 1-5 (Res 22.12. 11:14 "saisko gui missä
 // klikkaa 1234 tai 5" · "deadlock feedback survey tyylillä" · "tai painaa ite 1-5" · "näppiksestä"; kp "hyvä idea").
-// Näppäimet 1-5 = arvosana. Ne äänestävät vain, kun paneeli näkyy, lavalla olevaa asua ei ole vielä arvioitu eikä mikään tekstikenttä ole
+// Näppäimet 1-5 = arvosana. Ne äänestävät vain, kun paneeli näkyy eikä mikään tekstikenttä ole
 // fokuksessa. Poikkeus: hotellin chattikenttä on lähes aina fokuksessa (Res 22.12. 12:15 "miksei toi arviointi nappaa 012345 inputteja"),
-// joten TYHJÄSTÄ chattikentästä numero äänestää. Muuten numero kirjoittuu chattiin. Vaihto jälkikäteen numeronapista.
+// joten TYHJÄSTÄ chattikentästä numero äänestää. Muuten numero kirjoittuu chattiin. Uusi numero vaihtaa arvosanan
+// niin kauan kuin asu on lavalla (kp 25.12.2026 07:37 "nyt se rekisteröi vaa ekan numeron"); oman arvosanan numero menee chattiin.
 // Hyväksytty ääni nostaa pelaajan hahmolle arvosanakyltin, ellei valintaruutu ole pois.
 // "Oma asu": pelaaja lähettää nykyisen asunsa lavalle ja voi poistaa omansa (kp 22.12. 14:59). Paneeli lähettää oman figuren, sukupuolen ja
 // nimen, joten erillistä näytöskonetta ei tarvita; jos sellainen on yhteydessä, palvelin välittää pyynnön sille.
@@ -38,7 +39,7 @@ const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && k
 if (!e || huone !== HUONE) { console.warn('arvio1161: toimii vain huoneessa ' + HUONE + ' (nyt ' + huone + ')'); return () => {}; }
 const omaId = e._sessionDataManager && e._sessionDataManager.userId;
 
-let paalla = true, suljettu = false, listaAuki = false, data = null, tulokset = [], virta = null, uusinta = 0, raf = 0, haku = 0, syoty = null;
+let paalla = true, suljettu = false, listaAuki = false, data = null, tulokset = [], virta = null, uusinta = 0, raf = 0, haku = 0, syoty = null, annettu = null;   // annettu = viimeksi näppäimellä annettu { nimi, arvo }
 let valinta = null, lavaTila = '';   // arvioitavan asun tunnus; lavalla olevat, kun näkymä viimeksi laskettiin
 const arvioidut = new Set();   // lavalla olevien nimet, joille ääni on juuri annettu (ennen palvelimen vastausta)
 let kylttiPaalla = true;
@@ -212,7 +213,7 @@ juuri.innerHTML = `
   <div class="a-ehdotus" data-o="ehdotusOsa" data-kuplafix-keyboard-block="true" hidden><div class="a-rivi2"><input type="text" data-o="ehdotus" maxlength="${TEKSTI_MAX}" placeholder="Ehdota uutta asua" aria-label="Ehdota uutta asua" autocomplete="off" enterkeyhint="send"><button type="button" class="a-nappi" data-o="ehdotusLaheta">Lähetä</button></div>
     <div class="a-puku-viesti" data-o="ehdotusViesti" role="status"></div></div></div>
 <div data-o="ohje" hidden><div class="a-otsikko">Ohje</div><ul class="a-ohjeet">
-  <li class="a-näppäinohje"><kbd>1</kbd>–<kbd>5</kbd> arvosana: 1 kamala, 5 upea. Toimii, kun chattikenttä on tyhjä ja asua ei ole vielä arvioitu.</li>
+  <li class="a-näppäinohje"><kbd>1</kbd>–<kbd>5</kbd> arvosana: 1 kamala, 5 upea. Uusi numero vaihtaa arvosanan. Toimii, kun chattikenttä on tyhjä.</li>
   <li>Kun <b>Näytä arvosana kyltillä</b> on päällä, hahmosi nostaa numeron, kun arvioit lavalla olevaa asua.</li>
   <li>Kun lavalla on kaksi mallia, keltainen nuoli näyttää, kumpaa arvioit. Voit vaihtaa painamalla mallia.</li>
   <li><b>Top-listalla</b> voit avata minkä tahansa asun, antaa tai vaihtaa arvosanan ja kirjoittaa kommentin. <b>Poista ääni</b> ottaa oman arvosanasi pois.</li>
@@ -807,18 +808,22 @@ juuri.addEventListener('mousedown', ev => { if (ev.target !== osa.teksti && ev.t
 // Kuplan client vie näppäimet chat-kenttään (document, bubble), joten kuunnellaan window-tasolla capture-vaiheessa
 // ja pysäytetään vain näppäin joka käytettiin.
 const KENTTA = 'input,textarea,select,[contenteditable]:not([contenteditable="false"]),[role="dialog"],[aria-modal="true"],[data-kuplafix-keyboard-block="true"]';
+const matkalla = nimi => !!annettu && annettu.nimi === nimi;
 const nappain = ev => {
   if (ev.defaultPrevented || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey || ev.isComposing || !/^[1-5]$/.test(ev.key)) return;
   const syo = () => { ev.preventDefault(); ev.stopImmediatePropagation(); };
   if (ev.repeat && ev.key === syoty) return syo();   // pohjaan jäänyt näppäin ei valu chattiin
   syoty = null;
-  if (suljettu || juuri.style.display === 'none' || !(data && data.nyt) || data.oma || arvioidut.has(data.nyt.nimi)) return;
+  if (suljettu || juuri.style.display === 'none' || !(data && data.nyt)) return;
+  const arvo = Number(ev.key), nimi = data.nyt.nimi;
+  if (data.oma === arvo && !matkalla(nimi) || matkalla(nimi) && annettu.arvo === arvo) return;   // sama arvosana on jo annettu tai matkalla
   const tyhjaChat = el => el.id === CHAT && el.value === '';
   for (const el of [document.activeElement, ev.target]) if (el && el.closest && (el.isContentEditable || el.closest(KENTTA)) && !tyhjaChat(el)) return;
   syo();
   if (ev.repeat) return;
   syoty = ev.key;
-  aanesta(Number(ev.key));
+  const oma = annettu = { nimi, arvo };
+  aanesta(arvo).finally(() => { if (annettu === oma) annettu = null; });
 };
 window.addEventListener('keydown', nappain, true);
 
