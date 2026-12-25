@@ -45,7 +45,7 @@ const tila = window.valot1161 = { versio: '1161 valot 2', huone, valot: VALONLAH
   verhoTasoitus: 12, askel: 0.1, sateet: 220, resoluutio: 3, pehmeys: 56, savyPehmeys: 14, keilaVoima: 0.6,
   heijastus: 0.22, heijastusSade: 2.4,
   lavaTyhja: 0.8, lavaHimmennys: 0.1, lamppuHohde: 0, lamppuVari: '255,246,222', lavaHaivytys: 5000, lavaPito: 28000, esineKeila: 0.3,
-  spottiSade: 1.15, spottiVoima: 1, spottiHohde: 0.5, spottiHohto: 0.18, spottiKiila: 0.54, spottiPoly: 0.8, spottiKiilto: 0.36, spottiVerho: 0.24, spottiReuna: 0.15, lavaVarjo: 0.45,
+  spottiSade: 1.15, spottiVoima: 1, spottiHohde: 0.5, spottiHohto: 0.18, spottiKiila: 0.54, spottiEtu: 1, spottiEtuVari: '176,212,255', spottiPoly: 0.8, spottiKiilto: 0.36, spottiVerho: 0.24, spottiReuna: 0.15, lavaVarjo: 0.45,
   spottiVari: '244,249,255', spottiVerhoVari: '255,120,104', spottiHaivytys: 900, kupoli: 2.2, lahteet: [], piirrot: 0, valoPiirrot: 0, loki: [] };
 // lavaTyhja: verhon osuus täydestä pimeydestä, kun lava on tyhjä · lavaHimmennys: koko huoneen (myös lamppujen alan) lisäpimeys, kun joku on lavalla,
 //   jolloin seurantaspotti erottuu valmiiksi valaistulla lavalla · lavaHaivytys: siirtymän kesto ms. Säätönuppeja, kp säätää elävänä.
@@ -54,7 +54,7 @@ const tila = window.valot1161 = { versio: '1161 valot 2', huone, valot: VALONLAH
 //   lavaHimmennys 0.3 -> 0.1, 25.12.: lavalla on nyt aina joku, joten huone jäi pysyvästi himmeäksi ja himmennys söi myös lamppujen valon.
 // lavaPito: himmeys pysyy näin kauan (ms) lavan tyhjennyttyä = yksi asukierros (mitattu 22.12. 14:07: 28 s, lava tyhjänä 4-5 s joka kierroksella).
 //   Ilman sitä koko huone kirkastui ja himmeni joka asun välissä, ja vilkkuminen aiheutti katsojalle migreeniä (22.12. 13:59).
-// spotti*: seurantaspotti (25.12.). Hohde = kiekon vaaleus lavassa, Hohto = heikko valo kiekon ympärillä, Kiila = valokiila linssistä malliin, Poly = pölyhiukkaset
+// spotti*: seurantaspotti (25.12.). Hohde = kiekon vaaleus lavassa, Hohto = heikko valo kiekon ympärillä, Kiila = valokiila linssistä malliin, Etu = lavan edessä olevien heittimien kiilat, Poly = pölyhiukkaset
 //   kiilassa, Kiilto = heijastus lasissa, Verho = valo esiripussa mallin takana. Vari on viileä valkoinen, koska aiempi sävy oli liian kellertävä;
 //   VerhoVari on punainen, jotta kangas kirkastuu eikä haalistu. Haivytys = syttyminen ja sammuminen ms, 400 -> 900 pehmeämmäksi.
 // lavaVarjo: vain lavan pinta tummuu esityksen ajaksi, muu huone pysyy valoisana (25.12. "kun lisättii valoo huoneesee nii spotlight erottuu aika huonosti").
@@ -312,7 +312,9 @@ const ESIRIPPU = { tyyppi: 'cine_curtain_red', x: [0.2, 6.9], y: -0.3, z: [0, 5.
 // Kiekko: tasainen keskusta, hieman kirkkaampi reuna ja lyhyt pehmeä häipymä (seurantaspotin linssin kuva) · HOHTO: kiekon ympärille leviävä heikko valo.
 const KIEKKO = [[0, 0.82], [0.55, 0.86], [0.8, 1], [0.87, 0.82], [0.94, 0.34], [1, 0]], HOHTO = [[0, 1], [0.5, 0.8], [0.75, 0.3], [1, 0]];
 // AUKKO: kiekon kohta lavan varjossa · REUNUS: valoreunuksen siirrot pikseleinä ja voima (valo tulee ylhäältä, joten alas ei piirretä) · LAVAN_PINTA: lavan korkeus.
-const AUKKO = [[0, 1], [0.6, 1], [0.8, 0.45], [1, 0]], REUNUS = [[-2, 0, 0.35], [2, 0, 0.35], [0, -2, 0.45], [-1, 0, 1], [1, 0, 1], [0, -1, 1]], LAVAN_PINTA = 0.8, LAVAN_PALIKKA = 'runway_block_1';   // palikat ovat itse pinta, jolle valo piirretään
+const AUKKO = [[0, 1], [0.6, 1], [0.8, 0.45], [1, 0]], REUNUS = [[-2, 0, 0.35], [2, 0, 0.35], [0, -2, 0.45], [-1, 0, 1], [1, 0, 1], [0, -1, 1]], LAVAN_PINTA = 0.8, LAVAN_ETUREUNA = 15.5, LAVAN_PALIKKA = 'runway_block_1';   // palikat ovat itse pinta, jolle valo piirretään
+// Tuomaripöytä, sillä olevat esineet ja heittimet: etukiila ei piirry näiden päälle. LAVAN_ETUREUNA = lavan etureunan y.
+const ETUKIILAN_EDESSA = /^(ads_idol_desk|ads_drsports_microphone2|tray_champagne|prizetrophy_cine|spotlight)$/;
 const KIILAN_POIKKI = [[0, 0], [0.06, 0.4], [0.16, 0.74], [0.5, 1], [0.84, 0.74], [0.94, 0.4], [1, 0]];
 const liuku = (g, pysakit, vari, a) => { for (const [k, m] of pysakit) g.addColorStop(k, 'rgba(' + vari + ',' + (a * m).toFixed(4) + ')'); return g; };
 const valilla = (pysakit, k) => { for (let i = 1; i < pysakit.length; i++) if (k <= pysakit[i][0]) { const [a, p] = pysakit[i - 1], [b, q] = pysakit[i]; return p + (q - p) * (k - a) / (b - a); } return 0; };
@@ -371,22 +373,25 @@ const valoVirhe = x => { const v = 'valo: ' + String(x); if (!nahdytVirheet.has(
 
 // Kalusteiden maski: kaikkien lavan ja kiilojen edessä olevien esineiden kuvat yhdessä kuvassa. Esineet liikkuvat harvoin, joten maski tarkistetaan kartan tahdissa
 // (500 ms) ja joka piirto leikkaa sen yhdellä kuvalla. Yksitellen leikattuna noin 70 esinettä vei puolet valon piirtoajasta (mitattu 25.12.).
-const maski = document.createElement('canvas'), mx = maski.getContext('2d');
+const maski = document.createElement('canvas'), mx = maski.getContext('2d'), etuMaski = document.createElement('canvas'), ex = etuMaski.getContext('2d');
 let maskiVanha = true, maskiAvain = null, maskiKohteet = new Map(), maskiLista = [], maskiVersio = 0, maskiMuutokset = [];
 // Lavan osat, jotka peittävät kuvan k: esine tai hahmo seisoo lattialla lavan takana, ei lavan korkeudella. Niiden kohdalla ei leikata.
 const piilossa = (o, L) => L.z < LAVAN_PINTA / 2 && L.x - 0.5 < o.x1 && L.y - 0.5 < o.y1;
 const paivitaMaski = (ala, osat) => { maskiVanha = false; const lista = [], avain = [ala.x0, ala.y0, ala.x1, ala.y1], kohteet = new Map();
   for (const o of spotinKalusteet) { const L = o.getLocation(); if (!L) continue;
     oliolta(o, false).forEach((k, i) => { if (k.x > ala.x1 || k.y > ala.y1 || k.x + k.w < ala.x0 || k.y + k.h < ala.y0) return;
-      k.L = L; k.id = o.id; k.takana = osat.filter(q => piilossa(q, L) && osuu(q, k)).map(q => q.poly); lista.push(k);
+      k.L = L; k.id = o.id; k.edessa = ETUKIILAN_EDESSA.test(o.type); k.takana = osat.filter(q => piilossa(q, L) && osuu(q, k)).map(q => q.poly); lista.push(k);
       const arvot = [k.tex, k.x, k.y, k.alfa, L.x, L.y, L.z]; avain.push(...arvot); kohteet.set(o.id + ',' + i, { ala: rajat([k, { x: k.x + k.w, y: k.y + k.h }]), arvot }); }); }
   if (samat(avain, maskiAvain)) return;
   for (const [id, v] of kohteet) { const e2 = maskiKohteet.get(id); if (!e2) maskiMuutokset.push(v.ala); else if (!samat(v.arvot, e2.arvot)) maskiMuutokset.push(v.ala, e2.ala); }
   for (const [id, v] of maskiKohteet) if (!kohteet.has(id)) maskiMuutokset.push(v.ala);
   maskiAvain = avain; maskiKohteet = kohteet; maskiLista = lista; maskiVersio++;
   const W = ala.x1 - ala.x0, H = ala.y1 - ala.y0; if (maski.width !== W || maski.height !== H) { maski.width = W; maski.height = H; }
-  if (gpu) return;   // näytönohjain piirtää maskin itse listasta
-  mx.setTransform(1, 0, 0, 1, -ala.x0, -ala.y0); mx.clearRect(ala.x0, ala.y0, W, H); leikkaa(mx, lista, 'source-over'); };
+  if (gpu) return;   // näytönohjain piirtää maskit itse listasta
+  mx.setTransform(1, 0, 0, 1, -ala.x0, -ala.y0); mx.clearRect(ala.x0, ala.y0, W, H); leikkaa(mx, lista, 'source-over');
+  if (etuMaski.width !== W || etuMaski.height !== H) { etuMaski.width = W; etuMaski.height = H; } ex.setTransform(1, 0, 0, 1, -ala.x0, -ala.y0); ex.clearRect(ala.x0, ala.y0, W, H); 
+  // Takimmaisesta etummaiseen: tuoli pöydän edessä kumoaa pöydän leikkauksen, koska siinä kohdassa näkyy tuoli.
+  if (lista.some(k => k.edessa)) for (const k of lista.slice().sort((a, b) => a.L.x + a.L.y - b.L.x - b.L.y)) leikkaa(ex, [k], k.edessa ? 'source-over' : 'destination-out'); };
 
 let valoAla = null, spotinKalusteet = [], esirippu = null, esirippuKiinni = 0, valoKuva = null, piirretyt = null;
 // Osuuko kuvan laatikko kuperaan monikulmioon (erottava akseli). Hahmon kuva luetaan näytönohjaimelta vain, jos se on oikeasti valon tai varjon kohdalla.
@@ -407,29 +412,37 @@ const X = { x: 1, y: 0, z: 0 }, Y = { x: 0, y: 1, z: 0 }, Z = { x: 0, y: 0, z: 1
 
 // Kuinka paljon kukin valonheitin valaisee tätä kohtaa: katsesuunta ja etäisyys ratkaisevat, neliösumma on aina 1. Painot riippuvat vain paikasta ja muuttuvat
 // pehmeästi, joten valo siirtyy kävelijän mukana heittimeltä toiselle ilman sytytyksiä ja sammutuksia.
+// KIILOJA = kiilojen painojen summa. Se on sama, osuipa malliin neljä tai kymmenen heitintä, joten uusi heitin jakaa valon eikä lisää sitä. Arvo on kuuden heittimen
+// keskiarvo lavan reitillä 25.12., jolloin valon voimakkuus valittiin.
+// Lavan edessä olevan heittimen (etu) kiila kulkee katsojan ja lavan välissä, joten se piirretään erikseen tuolien ja kasvien eteen eikä se kuulu takaheittimien summaan.
+const KIILOJA = 2.1;
 const heittimet = s => { const out = []; let summa = 0;
-  for (const l of tila.lahteet) { if (l.tyyppi !== 'spotlight') continue;
+  let etusumma = 0; for (const l of tila.lahteet) { if (l.tyyppi !== 'spotlight') continue; const etu = tila.spottiEtu > 0 && l.y > LAVAN_ETUREUNA;
     const th = (l.suunta || 0) * Math.PI / 180, sx = Math.sin(th), sy = -Math.cos(th), dx = s.x - l.x, dy = s.y - l.y, d = Math.hypot(dx, dy); if (d < 1e-3) continue;
-    const kulma = pehmea(((dx * sx + dy * sy) / d + 0.1) / 0.9), paino = kulma * kulma * (d * d / (d * d + 5)) / (1 + Math.pow(d / 6, 4));
-    if (paino > 0) { out.push({ paino, x: l.x + sx * LINSSI.eteen, y: l.y + sy * LINSSI.eteen, z: l.z + LINSSI.z }); summa += paino * paino; } }
-  for (const h of out) h.paino /= Math.sqrt(summa);
+    const kulma = pehmea(((dx * sx + dy * sy) / d + 0.1) / 0.9), paino = kulma * kulma * (d * d / (d * d + (etu ? 2 : 5))) / (etu ? 1 : 1 + Math.pow(d / 6, 4)) * (etu ? pehmea((s.y - 5) / 3) : 1);   // etukiila kantaa lavan yli, mutta syttyy vasta mallin kävellessä verholta (y 5) kolme ruutua, ettei valo hyppää
+    if (paino > 0) { out.push({ paino, etu, x: l.x + sx * LINSSI.eteen, y: l.y + sy * LINSSI.eteen, z: l.z + LINSSI.z }); if (etu) etusumma += paino; else summa += paino; } }
+  for (const h of out) h.paino = h.etu ? h.paino * Math.min(1, KIILOJA / etusumma) : Math.min(1, h.paino * KIILOJA / summa);
   return out; };
 // Hento pöly: hiukkaset ovat paikallaan huoneessa ja näkyvät vain kiilan sisällä, joten ne syttyvät ja sammuvat kiilan liikkuessa eikä ilman liikettä tarvita piirtoa.
 const arvo = (i, j, n) => { const s = Math.sin(i * 127.1 + j * 311.7 + n * 74.7) * 43758.5453; return s - Math.floor(s); };
 
 // Kiilan muoto on valmis kuva (linssi vasemmalla, malli kohdassa 1, häipymä kohtaan KIILAN_LOPPU), joka venytetään linssistä malliin.
 const KIILAN_LOPPU = 1.25, KIILAN_PITKIN = [[0, 0], [0.02, 1], [0.5, 0.88], [1, 0.72], [KIILAN_LOPPU, 0]], KIILAN_ALKU = 0.14;   // ALKU = linssin leveys verrattuna kiekkoon
-let kiilaKuva = null, kiilaVari = null;
-const haeKiila = () => { if (kiilaVari === tila.spottiVari) return kiilaKuva; const c = document.createElement('canvas'), W = c.width = 250, H = c.height = 128, g = c.getContext('2d');
+// Etukiila on kapeampi ja selvärajaisempi, ja sen sävy on viileä, koska valkoinen kiila ei erotu vaaleasta lattiasta. Se osuu mallin rintaan (korkeus ruutuina jaloista) eikä lattiaan, joten se kulkee ruudulla tuomaripöydän yläpuolella
+// eikä tee lavalle toista kiekkoa.
+const ETUKIILA = { korkeus: 1.4, leveys: 0.5, pitkin: [[0, 0], [0.02, 1], [0.35, 0.8], [0.7, 0.6], [0.9, 0.35], [1, 0.2], [1.08, 0], [KIILAN_LOPPU, 0]], poikki: [[0, 0], [0.1, 0.55], [0.22, 0.85], [0.5, 1], [0.78, 0.85], [0.9, 0.55], [1, 0]] };
+let kiilaKuvat = {}, kiilaVari = null;
+const haeKiila = etu => { const varit = tila.spottiVari + '/' + tila.spottiEtuVari; if (kiilaVari !== varit) { kiilaKuvat = {}; kiilaVari = varit; } if (kiilaKuvat[etu]) return kiilaKuvat[etu]; const c = document.createElement('canvas'), W = c.width = 250, H = c.height = 128, g = c.getContext('2d');
   for (let x = 0; x < W; x++) { const t = (x + 0.5) / W * KIILAN_LOPPU, h = (KIILAN_ALKU + (1 - KIILAN_ALKU) * t) / KIILAN_LOPPU * H / 2;
-    g.fillStyle = liuku(g.createLinearGradient(0, H / 2 - h, 0, H / 2 + h), KIILAN_POIKKI, tila.spottiVari, valilla(KIILAN_PITKIN, t)); g.fillRect(x, H / 2 - h, 1, h * 2); }
-  kiilaVari = tila.spottiVari; return kiilaKuva = c; };
+    g.fillStyle = liuku(g.createLinearGradient(0, H / 2 - h, 0, H / 2 + h), etu ? ETUKIILA.poikki : KIILAN_POIKKI, etu ? tila.spottiEtuVari : tila.spottiVari, valilla(etu ? ETUKIILA.pitkin : KIILAN_PITKIN, t)); g.fillRect(x, H / 2 - h, 1, h * 2); }
+  return kiilaKuvat[etu] = c; };
 // Kiilan mitat ruudulla: A = linssi, u = suunta, leveys = kiekon puolikas kohtisuoraan kiilaa vastaan, poly = ääriviiva leikkausta varten.
 const kiilanMitat = (h, D, rx, ry) => { const A = geo.getScreenPoint(h); if (!A) return null; const dx = D.x - A.x, dy = D.y - A.y, pituus = Math.hypot(dx, dy); if (pituus < 1) return null;
   const ux = dx / pituus, uy = dy / pituus, leveys = Math.hypot(rx * uy, ry * ux), piste = (t, w) => ({ x: A.x + dx * t - uy * w, y: A.y + dy * t + ux * w }), loppu = leveys * (KIILAN_ALKU + (1 - KIILAN_ALKU) * KIILAN_LOPPU);
   return { A, ux, uy, pituus, leveys, poly: [piste(0, -leveys * KIILAN_ALKU), piste(KIILAN_LOPPU, -loppu), piste(KIILAN_LOPPU, loppu), piste(0, leveys * KIILAN_ALKU)] }; };
+const spotinKiila = (s, h) => { const m = h.etu ? ETUKIILA.leveys : 1; return Object.assign({ paino: h.paino, etu: h.etu }, kiilanMitat(h, h.etu ? geo.getScreenPoint({ x: s.x, y: s.y, z: s.z + ETUKIILA.korkeus }) : s.D, s.rx * m, (h.etu ? s.rx : s.ry) * m)); };
 const piirraKiila = (m, a) => { const { A, ux, uy, pituus, leveys, poly } = m;
-  vx.save(); try { vx.transform(ux * pituus, uy * pituus, -uy * leveys, ux * leveys, A.x, A.y); vx.globalAlpha = Math.min(1, a); vx.drawImage(haeKiila(), 0, -KIILAN_LOPPU, KIILAN_LOPPU, KIILAN_LOPPU * 2); } finally { vx.restore(); }
+  vx.save(); try { vx.transform(ux * pituus, uy * pituus, -uy * leveys, ux * leveys, A.x, A.y); vx.globalAlpha = Math.min(1, a); vx.drawImage(haeKiila(!!m.etu), 0, -KIILAN_LOPPU, KIILAN_LOPPU, KIILAN_LOPPU * 2); } finally { vx.restore(); }
   if (!(tila.spottiPoly > 0)) return;
   const xs = poly.map(p => p.x), ys = poly.map(p => p.y), V = 11;   // V = hiukkasväli pikseleinä
   vx.save(); try { vx.fillStyle = 'rgb(' + tila.spottiVari + ')';
@@ -474,7 +487,7 @@ const piirraValo = (s, osat) => { const r = tila.spottiSade, a = pehmea(s.a), { 
       // Kiilto: lasi heijastaa valon pystyjuovana jalkojen alle.
       if (tila.spottiKiilto > 0) { vx.setTransform(1, 0, 0, 1, -valoAla.x0, -valoAla.y0); vx.translate(D.x, D.y + ry * 0.42); vx.scale(rx * 0.2, ry * 0.62);
         vx.fillStyle = liuku(vx.createRadialGradient(0, 0, 0, 0, 0, 1), HOHTO, '255,255,255', tila.spottiKiilto * a); vx.fillRect(-1, -1, 2, 2); } } finally { vx.restore(); } }
-  for (const m of s.kiilat) piirraKiila(m, tila.spottiKiila * m.paino * a);
+  for (const m of s.kiilat) if (!m.etu) piirraKiila(m, tila.spottiKiila * m.paino * a);
 };
 // Joka ruudulla kun jokin spotti palaa. Piirretään vain kun jokin kuvassa näkyvä muuttui; kameran liike vain siirtää valmista kuvaa.
 const paivitaValo = dt => { const palavat = [...spotit.values()].filter(s => s.a > 0);
@@ -493,7 +506,7 @@ const paivitaValo = dt => { const palavat = [...spotit.values()].filter(s => s.a
   const { x: sx, y: sy } = zoomi(), muunnos = 'translate(' + ((Math.trunc(nk.width / nk.scale / 2) + ala.x0) * sx + nk.screenOffsetX * kerroin.x) + 'px,' + ((Math.trunc(nk.height / nk.scale / 2) + ala.y0) * sy + nk.screenOffsetY * kerroin.y) + 'px) scale(' + sx + ',' + sy + ')';
   if (valo.style.transform !== muunnos) valo.style.transform = muunnos;
   // Esteet: hahmot (esiripun takana olevat vain kun se on auki). Esineet ovat maskissa.
-  const esteet = [], avain = [ala.x0, ala.y0, ala.x1, ala.y1, esirippuKiinni, tila.spottiSade, tila.spottiVari, tila.spottiHohde, tila.spottiHohto, tila.spottiKiila, tila.spottiPoly, tila.spottiKiilto, tila.spottiVerho, tila.spottiVerhoVari, tila.spottiReuna, varjo];
+  const esteet = [], avain = [ala.x0, ala.y0, ala.x1, ala.y1, esirippuKiinni, tila.spottiSade, tila.spottiVari, tila.spottiHohde, tila.spottiHohto, tila.spottiKiila, tila.spottiEtu, tila.spottiEtuVari, tila.spottiPoly, tila.spottiKiilto, tila.spottiVerho, tila.spottiVerhoVari, tila.spottiReuna, varjo];
   for (const l of tila.lahteet) if (l.tyyppi === 'spotlight') avain.push(l.x, l.y, l.z, l.suunta);
   const yleisia = avain.length;   // tähän asti: muutos piirtää koko valon uudelleen
   for (const s of palavat) avain.push(s.x, s.y, s.z, s.a);
@@ -502,7 +515,7 @@ const paivitaValo = dt => { const palavat = [...spotit.values()].filter(s => s.a
   for (const s of palavat) { s.D = geo.getScreenPoint(s); const E = geo.getScreenPoint({ x: s.x + r * Math.SQRT1_2, y: s.y - r * Math.SQRT1_2, z: s.z }); s.rx = Math.abs(E.x - s.D.x); s.ry = s.rx / 2; alueet.push(laatikko(s.D.x, s.D.y - 60, 48, 75));   // mallin oma kuva (90 x 130) reunuksineen
     const yv = esirippu ? esirippu.y + ESIRIPPU.y : 0; s.verholla = esirippu && esirippuKiinni > 0 && s.y > yv ? pehmea(1 - (s.y - yv) / 2.2) * pehmea(esirippuKiinni) : 0;
     if (s.verholla > 0) { s.verhoKohta = { x: s.x, y: yv, z: s.z + 1.35 }; const C = geo.getScreenPoint(s.verhoKohta); s.verhoAlue = laatikko(C.x, C.y, s.rx * 1.8, s.rx * 2.2); alueet.push(s.verhoAlue); }
-    s.kiilat = tila.spottiKiila > 0 ? heittimet(s).map(h => Object.assign({ paino: h.paino }, kiilanMitat(h, s.D, s.rx, s.ry))).filter(m => m.poly) : [];
+    s.kiilat = tila.spottiKiila > 0 ? heittimet(s).map(h => spotinKiila(s, h)).filter(m => m.poly) : [];
     for (const m of s.kiilat) alueet.push(alueeksi(m.poly));
     s.ala = yhteen([rajat(laatikko(s.D.x, s.D.y, s.rx * 1.8, s.ry * 1.8).poly), rajat(laatikko(s.D.x, s.D.y - 60, 48, 75).poly), ...s.kiilat.map(m => rajat(m.poly)),
       ...(s.verholla > 0 ? [rajat(s.verhoAlue.poly)] : [])]); }
@@ -528,8 +541,10 @@ const paivitaValo = dt => { const palavat = [...spotit.values()].filter(s => s.a
   for (const a of muuttuneet) { vx.save(); try { vx.beginPath(); vx.rect(a.x, a.y, a.w, a.h); vx.clip(); vx.clearRect(a.x, a.y, a.w, a.h);
     if (varjo > 0) piirraVarjo(osat.map(o => osuu(o, a) ? o : null), palavat, varjo);
     for (const s of palavat) if (limittain(s.ala, a)) piirraValo(s, osat);
-    hahmotEteen(vx, esteet.filter(k => limittain(k, a)));
     vx.globalCompositeOperation = 'destination-out'; vx.drawImage(maski, ala.x0, ala.y0); vx.globalCompositeOperation = 'source-over';
+    let etuja = 0; for (const s of palavat) if (limittain(s.ala, a)) for (const m of s.kiilat) if (m.etu) { etuja++; piirraKiila(m, tila.spottiEtu * m.paino * pehmea(s.a)); }
+    if (etuja) { vx.globalCompositeOperation = 'destination-out'; vx.drawImage(etuMaski, ala.x0, ala.y0); vx.globalCompositeOperation = 'source-over'; }
+    hahmotEteen(vx, esteet.filter(k => limittain(k, a)));
     if (tila.spottiReuna > 0) for (const s of palavat) if (limittain(s.ala, a)) piirraReuna(s, esteet);
     if (huoneMaski) { vx.globalCompositeOperation = 'destination-in'; vx.drawImage(huoneMaski.kuva, huoneMaski.x, huoneMaski.y); vx.globalCompositeOperation = 'source-over'; } } finally { vx.restore(); } }   // huoneMaski: ei valoa huoneen ulkopuolelle
   piirretyt = { yleinen, kohteet: nyt };
@@ -670,9 +685,9 @@ float peittava(vec2 p) { return step(0.998, kuva(p).a); }
 void main() { float a = 0.0; ulos = vec4(0.0);
   if (vLaji == 1) { int i = int(vLisa.x + 0.5); a = vVari.a * osassa(i, vP); if (i == 0) a *= clamp((vP.y - uOsat[0].y) / (uOsat[0].w - uOsat[0].y), 0.0, 1.0); }
   else if (vLaji == 2) { float d = length(vP); if (d >= 1.0) return; a = vVari.a * liuku(d, vLisa.x); if (vLisa.y > 0.5) a *= lavalla(lattia(vZ)); }
-  else if (vLaji == 3) { float L = uKiilanMitat.y, t = vP.x, muoto = texture(uKiila, vec2(t / L, (vP.y + L) / (2.0 * L))).a, w = vP.y / (uKiilanMitat.x + (1.0 - uKiilanMitat.x) * t), p = 0.0;
-    if (abs(w) < 1.0 && t > 0.0 && t < L) p = min(1.0, vLisa.x * muoto * texelFetch(uPoly, ivec2(floor(vHuone - uAla.xy)), 0).r);
-    a = 1.0 - (1.0 - min(1.0, vVari.a) * muoto) * (1.0 - p); }
+  else if (vLaji == 3) { float L = uKiilanMitat.y, t = vP.x, q = (vP.y + L) / (2.0 * L), muoto = texture(uKiila, vec2(t / L, (q + vLisa.y) / 2.0)).a, w = vP.y / (uKiilanMitat.x + (1.0 - uKiilanMitat.x) * t), p = 0.0;
+    if (abs(w) < 1.0 && t > 0.0 && t < L) p = min(1.0, vLisa.x * texture(uKiila, vec2(t / L, q / 2.0)).a * texelFetch(uPoly, ivec2(floor(vHuone - uAla.xy)), 0).r);
+    a = min(1.0, vVari.a) * muoto * (1.0 - p); ulos = vec4(vVari.rgb * a + vUv.rgb * p, a + p); return; }
   else if (vLaji == 4) { a = kuva(vP).a; if (vLisa.x > 0.5) a = step(0.998, a); a *= vVari.a * takana(vLisa.y); }
   else if (vLaji == 5) { vec4 k = kuva(vP); if (vLisa.x > 0.5 && k.a >= 0.998) return; ulos = k * vVari.a * takana(vLisa.y); return; }
   else if (vLaji == 6) { if (kuva(vP).a > 0.0) return; float s = 1.0;
@@ -705,7 +720,7 @@ const teeGpu = r => { const gl = r.gl, maski0 = rc._mask, Sprite = maski0 && mas
   for (const t of [omat.poly, omat.valot, omat.varit, omat.huone]) vie(t, new Uint8Array(1), 1, 1); r.resetState();
   // Kaksi kuvaa näyttämölle ja kalusteiden maski. Peli saa kertoa niiden suodatuksen vain meille: muuten se vaihtaisi sen omaan asetukseensa.
   const kohde = () => { const lahde = new Lahde({ width: 1, height: 1, resolution: 1, scaleMode: 'linear', autoGarbageCollect: false }); lahde.nitroFixedScaleMode = true; return { lahde, tex: new Texture({ source: lahde }), kuva: null }; };
-  const verhoK = kohde(), valoK = kohde(), maskiK = kohde(); let sailio = null, data = new Float32Array(LUKUJA * 128), n = 0, erat = [], tila2 = { ala: null, osat: null, lattia: null, nolla: null, verho: [0, 0] };
+  const verhoK = kohde(), valoK = kohde(), maskiK = kohde(), etuK = kohde(), reunaK = kohde(); let sailio = null, data = new Float32Array(LUKUJA * 128), n = 0, erat = [], tila2 = { ala: null, osat: null, lattia: null, nolla: null, verho: [0, 0] };
   const SEKOITUS = { normaali: [gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA], pois: [gl.ZERO, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE_MINUS_SRC_ALPHA], paalle: [gl.DST_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE], sisaan: [gl.ZERO, gl.SRC_ALPHA, gl.ZERO, gl.SRC_ALPHA] };
   // Yksi nelikulmio: kulma o, sivut a ja b (huoneen pikseleinä), p = kulman arvo ja sen muutos sivuja pitkin. Peräkkäiset samalla sekoituksella ja kuvalla menevät yhtenä piirtona.
   const nelio = (sekoitus, tex, laji, o, a, b, p, pa, pb, { z = 0, x1 = 0, x2 = 0, c = [0, 0, 0, 1], uv = null, w = 1, h = 1 } = {}) => { const e2 = erat[erat.length - 1]; if (!e2 || e2.sekoitus !== sekoitus || (tex && e2.tex && e2.tex !== tex)) erat.push({ sekoitus, tex, alku: n, maara: 1 }); else { e2.maara++; e2.tex = e2.tex || tex; }
@@ -726,8 +741,8 @@ const teeGpu = r => { const gl = r.gl, maski0 = rc._mask, Sprite = maski0 && mas
     if (sailio && !sailio.destroyed) sailio.destroy({ children: true }); sailio = new Sailio(); for (const k of [verhoK, valoK]) sailio.addChild(k.kuva = new Sprite(k.tex)); isanta.addChildAt(sailio, isanta.children.indexOf(rc._display) + 1); return true; };
   const palautui = () => { gpu = null; gpuKielto = false; };   // näytönohjain palautui katkon jälkeen: kaikki luodaan uudelleen
   gl.canvas.addEventListener('webglcontextrestored', palautui);
-  return { r, verhoK, valoK, maskiK, omat, nelio, sprite, oma, piirra, kiinnita, vie: (nimi, ...q) => { vie(omat[nimi], ...q); r.resetState(); }, tilat: tila2, nayta: p => { if (sailio && !sailio.destroyed) sailio.visible = p; },
-    pois: () => { gl.canvas.removeEventListener('webglcontextrestored', palautui); if (sailio && !sailio.destroyed) sailio.destroy({ children: true }); for (const k of [verhoK, valoK, maskiK]) k.tex.destroy(true);
+  return { r, verhoK, valoK, maskiK, etuK, reunaK, omat, nelio, sprite, oma, piirra, kiinnita, vie: (nimi, ...q) => { vie(omat[nimi], ...q); r.resetState(); }, tilat: tila2, nayta: p => { if (sailio && !sailio.destroyed) sailio.visible = p; },
+    pois: () => { gl.canvas.removeEventListener('webglcontextrestored', palautui); if (sailio && !sailio.destroyed) sailio.destroy({ children: true }); for (const k of [verhoK, valoK, maskiK, etuK, reunaK]) k.tex.destroy(true);
       if (!gl.isContextLost()) { for (const t of Object.values(omat)) gl.deleteTexture(t); gl.deleteProgram(ohjelma); gl.deleteBuffer(puskuri); gl.deleteVertexArray(vao); gl.deleteSampler(tarkka); gl.deleteSampler(pehmeaN); r.resetState(); } } }; };
 const gpuPois = () => { const g = gpu; gpu = null; if (g) try { g.pois(); } catch (x) { valoVirhe(x); } };
 
@@ -787,14 +802,17 @@ const gpuValo = (dt, kuvaus, puoli, S, D, palavat) => { const K = gpu.valoK, var
   // Kalusteet valon edessä: maski piirretään uudelleen vain, kun jokin niistä muuttui.
   let leima = 0; for (const o of spotinKalusteet) leima += (o.updateCounter || 0) + ((o.visualization && o.visualization.updateSpriteCounter) || 0);
   if (maskiVanha || leima !== maskinLeima || !maskiAvain || !samat(maskiAvain.slice(0, 4), [ala.x0, ala.y0, ala.x1, ala.y1])) { maskinLeima = leima; const ennen = maskiVersio; paivitaMaski(ala, osat);
-    if (maskiVersio !== ennen) { for (const k of maskiLista) if (k.tex) { k.bitit = osat.reduce((b, o, i) => b + (k.takana.includes(o.poly) ? 1 << i : 0), 0); gpu.sprite('normaali', LAJI.pois, k, { z: LAVAN_PINTA, x2: k.bitit, c: [0, 0, 0, k.alfa] }); } gpu.piirra(gpu.maskiK, W, H, ala); } }
-  const avain = [ala.x0, ala.y0, W, H, esirippuKiinni, varjo, maskiVersio, huoneVersio, r, tila.spottiVari, tila.spottiHohde, tila.spottiHohto, tila.spottiKiila, tila.spottiPoly, tila.spottiKiilto, tila.spottiVerho, tila.spottiVerhoVari, tila.spottiReuna, ...lAvain];
+    if (maskiVersio !== ennen) { for (const k of maskiLista) if (k.tex) { k.bitit = osat.reduce((b, o, i) => b + (k.takana.includes(o.poly) ? 1 << i : 0), 0); gpu.sprite('normaali', LAJI.pois, k, { z: LAVAN_PINTA, x2: k.bitit, c: [0, 0, 0, k.alfa] }); } gpu.piirra(gpu.maskiK, W, H, ala);
+      // Etukiilan maski kuten paivitaMaski: tuoli pöydän edessä kumoaa pöydän leikkauksen.
+      if (maskiLista.some(k => k.edessa)) for (const k of maskiLista.slice().sort((a, b) => a.L.x + a.L.y - b.L.x - b.L.y)) if (k.tex) gpu.sprite(k.edessa ? 'normaali' : 'pois', LAJI.pois, k, { z: LAVAN_PINTA, x2: k.bitit, c: [0, 0, 0, k.alfa] });
+      gpu.piirra(gpu.etuK, W, H, ala); } }
+  const avain = [ala.x0, ala.y0, W, H, esirippuKiinni, varjo, maskiVersio, huoneVersio, r, tila.spottiVari, tila.spottiHohde, tila.spottiHohto, tila.spottiKiila, tila.spottiEtu, tila.spottiEtuVari, tila.spottiPoly, tila.spottiKiilto, tila.spottiVerho, tila.spottiVerhoVari, tila.spottiReuna, ...lAvain];
   for (const l of tila.lahteet) if (l.tyyppi === 'spotlight') avain.push(l.suunta); for (const s of palavat) avain.push(s.id, s.x, s.y, s.z, s.a);
   const hahmot = []; for (const o of e.getRoomObjects(huone, 100) || []) { const L = o && o.getLocation(); if (!L || (kiinni && L.y < esirippu.y + ESIRIPPU.y)) continue;
     for (const k of oliolta(o, true)) { if (!k.tex || !k.tex.uvs || k.x > ala.x1 || k.y > ala.y1 || k.x + k.w < ala.x0 || k.y + k.h < ala.y0) continue; const sp = o.visualization.getSprite(0);
       k.bitit = osat.reduce((b, q, i) => b + (piilossa(q, L) && osuu(q, k) ? 1 << i : 0), 0); k.L = L; k.id = o.id; k.hahmo = true; hahmot.push(k); avain.push(k.tex, sp && sp.updateCounter, k.x, k.y, k.alfa, k.kaannetty, k.bitit); } }
   if (samat(avain, valoAvain2)) return; valoAvain2 = avain;
-  if (vietyKiila !== tila.spottiVari) { vietyKiila = tila.spottiVari; gpu.vie('kiila', haeKiila()); }
+  const kVari = tila.spottiVari + '/' + tila.spottiEtuVari; if (vietyKiila !== kVari) { vietyKiila = kVari; const a = haeKiila(false), b = haeKiila(true), c = document.createElement('canvas'), g = c.getContext('2d'); c.width = a.width; c.height = a.height * 2; g.drawImage(a, 0, 0); g.drawImage(b, 0, a.height); gpu.vie('kiila', c); }
   if (vietyHuone !== huoneVersio && huoneMaski) { vietyHuone = huoneVersio; gpu.vie('huone', huoneMaski.kuva); }
   const pAvain = [ala.x0, ala.y0, W, H].join(); if (polyAvain !== pAvain) { polyAvain = pAvain; const V = 11, d = new Uint8Array(W * H);   // V = hiukkasväli pikseleinä, sama kuin piirraKiila
     for (let j = Math.floor(ala.y0 / V); j * V < ala.y1; j++) for (let i = Math.floor(ala.x0 / V); i * V < ala.x1; i++) { const x = Math.floor((i + arvo(i, j, 1)) * V) - ala.x0, y = Math.floor((j + arvo(i, j, 2)) * V) - ala.y0; if (x >= 0 && y >= 0 && x < W && y < H) d[y * W + x] = Math.round(255 * Math.pow(arvo(i, j, 3), 3)); }
@@ -802,6 +820,14 @@ const gpuValo = (dt, kuvaus, puoli, S, D, palavat) => { const K = gpu.valoK, var
   const ax = { x: kuvaus[2] - kuvaus[0], y: kuvaus[3] - kuvaus[1] }, ay = { x: kuvaus[4] - kuvaus[0], y: kuvaus[5] - kuvaus[1] }, az = { x: kuvaus[6] - kuvaus[0], y: kuvaus[7] - kuvaus[1] }, sivu = (v, n) => ({ x: v.x * n, y: v.y * n }), summaa = (p, u, a, w, b) => ({ x: p.x + u.x * a + w.x * b, y: p.y + u.y * a + w.y * b }), valkea = vari(tila.spottiVari);
   // Taso huoneessa kuten tasolle(): säteen q neliö pisteen o ympärillä.
   const kiekko = (sekoitus, o, u, w, q, rivi, c, lisa) => gpu.nelio(sekoitus, null, LAJI.sade, summaa(o, u, -q, w, -q), sivu(u, 2 * q), sivu(w, 2 * q), [-1, -1], [2, 0], [0, 2], Object.assign({ x1: rivi, c }, lisa));
+  const kiila = ({ A, ux, uy, pituus, leveys, etu }, v, savy) => { const pit = { x: ux * pituus, y: uy * pituus }, lev = { x: -uy * leveys, y: ux * leveys };
+      gpu.nelio('normaali', null, LAJI.kiila, summaa(A, lev, -KIILAN_LOPPU, pit, 0), sivu(pit, KIILAN_LOPPU), sivu(lev, 2 * KIILAN_LOPPU), [0, -KIILAN_LOPPU], [KIILAN_LOPPU, 0], [0, 2 * KIILAN_LOPPU], { x1: tila.spottiPoly * v / (tila.spottiKiila || 1), x2: etu ? 1 : 0, c: [...savy, v], uv: [...valkea, 0, 0, 0] }); };
+  // Valoreunukset omaan kuvaansa takimmaisesta etummaiseen: edempänä olevat hahmot ja kalusteet leikkaavat reunuksen, mutta eivät muuta valoa.
+  const reunat = new Map(tila.spottiReuna > 0 ? palavat.map(s => [s.id, s]) : []);
+  if (reunat.size) { const omat = hahmot.filter(q => reunat.has(q.id) && q.alfa === 1), lahella = k => omat.some(q => k.id !== q.id && k.L.x + k.L.y > q.L.x + q.L.y && limittain({ x: q.x - 3, y: q.y - 3, w: q.w + 6, h: q.h + 6 }, k));
+    for (const k of hahmot.concat(maskiLista.filter(k => k.tex)).sort((a, b) => a.L.x + a.L.y - b.L.x - b.L.y)) { if (lahella(k)) gpu.sprite('pois', LAJI.pois, k, { z: LAVAN_PINTA, x2: k.bitit, c: [0, 0, 0, k.alfa] });
+      if (omat.includes(k)) gpu.sprite('normaali', LAJI.reuna, k, { c: [...valkea, tila.spottiReuna * pehmea(reunat.get(k.id).a)] }, 3); }
+    gpu.piirra(gpu.reunaK, W, H, ala); }
   if (varjo > 0) { for (const [i, o] of osat.entries()) { const v = 0.1, p = geo.getScreenPoint({ x: o.x0 - v, y: o.y0 - v, z: LAVAN_PINTA }), l = o.x1 - o.x0 + 2 * v, k = o.y1 - o.y0 + 2 * v; gpu.nelio('normaali', null, LAJI.lava, p, sivu(ax, l), sivu(ay, k), [o.x0 - v, o.y0 - v], [l, 0], [0, k], { x1: i, c: [0, 0, 0, varjo] }); }
     for (const s of palavat) kiekko('pois', geo.getScreenPoint({ x: s.x, y: s.y, z: LAVAN_PINTA }), ax, ay, r * 1.5, 3, [0, 0, 0, pehmea(s.a)]); }
   for (const s of palavat) { const a = pehmea(s.a), P = s.D = geo.getScreenPoint(s), E = geo.getScreenPoint({ x: s.x + r * Math.SQRT1_2, y: s.y - r * Math.SQRT1_2, z: s.z }), rx = s.rx = Math.abs(E.x - P.x), ry = s.ry = rx / 2, yv = esirippu ? esirippu.y + ESIRIPPU.y : 0;
@@ -810,16 +836,15 @@ const gpuValo = (dt, kuvaus, puoli, S, D, palavat) => { const K = gpu.valoK, var
       if (x1 > x0 && z1 > z0) gpu.nelio('normaali', null, LAJI.sade, summaa(C, ax, x0, az, z0), sivu(ax, x1 - x0), sivu(az, z1 - z0), [x0 / sv, z0 / sv], [(x1 - x0) / sv, 0], [0, (z1 - z0) / sv], { x1: 0, c: [...vari(tila.spottiVerhoVari), tila.spottiVerho * a * s.verholla] }); }
     kiekko('normaali', P, ax, ay, r * 1.7, 2, [...valkea, tila.spottiHohto * a], { z: s.z, x2: 1 }); kiekko('normaali', P, ax, ay, r, 1, [...valkea, tila.spottiHohde * a], { z: s.z, x2: 1 });
     if (tila.spottiKiilto > 0) gpu.nelio('normaali', null, LAJI.sade, { x: P.x - rx * 0.2, y: P.y + ry * 0.42 - ry * 0.62 }, { x: rx * 0.4, y: 0 }, { x: 0, y: ry * 1.24 }, [-1, -1], [2, 0], [0, 2], { x1: 2, x2: 1, z: s.z, c: [1, 1, 1, tila.spottiKiilto * a] });
-    s.kiilat = tila.spottiKiila > 0 ? heittimet(s).map(q => Object.assign({ paino: q.paino }, kiilanMitat(q, P, rx, ry))).filter(m => m.poly) : [];
-    for (const { A, ux, uy, pituus, leveys, paino } of s.kiilat) { const v = tila.spottiKiila * paino * a, pit = { x: ux * pituus, y: uy * pituus }, lev = { x: -uy * leveys, y: ux * leveys };
-      gpu.nelio('normaali', null, LAJI.kiila, summaa(A, lev, -KIILAN_LOPPU, pit, 0), sivu(pit, KIILAN_LOPPU), sivu(lev, 2 * KIILAN_LOPPU), [0, -KIILAN_LOPPU], [KIILAN_LOPPU, 0], [0, 2 * KIILAN_LOPPU], { x1: tila.spottiPoly * v / (tila.spottiKiila || 1), c: [...valkea, v] }); } }
+    s.kiilat = tila.spottiKiila > 0 ? heittimet(s).map(h => spotinKiila(s, h)).filter(m => m.poly) : [];
+    for (const m of s.kiilat) if (!m.etu) kiila(m, tila.spottiKiila * m.paino * a, valkea); }
   gpu.oma('pois', gpu.r.texture.getGlSource(gpu.maskiK.lahde).texture, LAJI.peite, ala.x0, ala.y0, W, H, ala);
-  // Takimmaisesta etummaiseen: jokainen hahmo leikataan valosta, ja sen reunus piirretään heti perään, joten edempänä olevat leikkaavat myös reunuksen.
-  const reunat = new Map(tila.spottiReuna > 0 ? palavat.map(s => [s.id, s]) : []), eteen = hahmot.slice();
-  for (const k of maskiLista) if (k.tex && hahmot.some(q => reunat.has(q.id) && k.L.x + k.L.y > q.L.x + q.L.y && limittain({ x: q.x - 3, y: q.y - 3, w: q.w + 6, h: q.h + 6 }, k))) eteen.push(k);
-  for (const k of eteen.sort((a, b) => a.L.x + a.L.y - b.L.x - b.L.y)) { const q = { z: LAVAN_PINTA, x2: k.bitit, c: [0, 0, 0, k.alfa] }; if (!k.hahmo) { gpu.sprite('pois', LAJI.pois, k, q); continue; }
-    if (k.alfa < 1) gpu.sprite('paalle', LAJI.paalle, k, q); else { gpu.sprite('pois', LAJI.pois, k, { ...q, x1: 1 }); gpu.sprite('paalle', LAJI.paalle, k, { ...q, x1: 1 }); }
-    const s = reunat.get(k.id); if (s && k.alfa === 1) gpu.sprite('normaali', LAJI.reuna, k, { c: [...valkea, tila.spottiReuna * pehmea(s.a)] }, 3); }
+  // Etukiilat kulkevat katsojan ja lavan välissä, joten kalusteiden maski ei leikkaa niitä, vain niiden oma maski.
+  let etuja = 0; for (const s of palavat) for (const m of s.kiilat) if (m.etu) { etuja++; kiila(m, tila.spottiEtu * m.paino * pehmea(s.a), vari(tila.spottiEtuVari)); }
+  if (etuja) gpu.oma('pois', gpu.r.texture.getGlSource(gpu.etuK.lahde).texture, LAJI.peite, ala.x0, ala.y0, W, H, ala);
+  for (const k of hahmot.sort((a, b) => a.L.x + a.L.y - b.L.x - b.L.y)) { const q = { z: LAVAN_PINTA, x2: k.bitit, c: [0, 0, 0, k.alfa] };
+    if (k.alfa < 1) gpu.sprite('paalle', LAJI.paalle, k, q); else { gpu.sprite('pois', LAJI.pois, k, { ...q, x1: 1 }); gpu.sprite('paalle', LAJI.paalle, k, { ...q, x1: 1 }); } }
+  if (reunat.size) gpu.oma('normaali', gpu.r.texture.getGlSource(gpu.reunaK.lahde).texture, LAJI.paalle, ala.x0, ala.y0, W, H, ala);
   if (huoneMaski) gpu.oma('sisaan', gpu.omat.huone, LAJI.peite, huoneMaski.x, huoneMaski.y, huoneMaski.kuva.width, huoneMaski.kuva.height, ala);   // ei valoa huoneen ulkopuolelle
   gpu.piirra(K, W, H, ala); tila.valoPiirrot++; };
 
