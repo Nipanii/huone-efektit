@@ -185,14 +185,16 @@ const LEVEA = 45, RUNKO = 28;
 const piirraNuoli = (x, y, s, koko) => { cx.fillStyle = s > 0 ? SAVYT[5] : SAVYT[1]; cx.beginPath(); cx.moveTo(x, y - 1.2 * koko * s); cx.lineTo(x + koko, y + 0.8 * koko * s); cx.lineTo(x - koko, y + 0.8 * koko * s); cx.fill(); };
 // Sijan muutos lavalla olon aikana: nuoli ja sijojen määrä (kp 25.12.2026 06:08 "tv:stä ei käy ilmi montako rank asu nous tai laskee").
 const piirraMuutos = (m, x, y, koko, leveys) => { piirraNuoli(x + koko * 0.45, y, Math.sign(m), koko * 0.42); teksti(Math.abs(m) + (Math.abs(m) === 1 ? ' sija' : ' sijaa'), x + koko * 1.15, y, koko, m > 0 ? SAVYT[5] : SAVYT[1], leveys - koko * 1.15); };
+// Seuraavaksi-laatikon yllä lappu on laatikon levyinen ja rivit pareittain, jotta alinkin rivi mahtuu laatikon yläpuolelle.
+const lapunLeveys = () => (kuvaus.laji === 'seuraava' ? TAULUT.seuraava : LAPPU);
 const piirraPisteet = p => {
-  const w = LAPPU, x = taulunX(w), k = p.kierros, jaettu = p.jaettu ? 24 : 0, ala = (p.muutos ? 28 : 0) + jaettu;
+  const w = lapunLeveys(), x = taulunX(w), k = p.kierros, tiivis = w > LAPPU, jaettu = p.jaettu && !tiivis ? 24 : 0, muutos = p.muutos || (tiivis && p.jaettu) ? 28 : 0, ka = 76 + muutos + jaettu, ala = muutos + jaettu - (tiivis ? 29 : 0);
   if (!p.n) { tausta(x, 8, w, 34); return teksti('Ei ääniä', x + 10, 26, 22, '#fff', w - 20); }
   tausta(x, 8, w, (k ? 176 : 114) + ala);
   if (p.sija) teksti('#' + p.sija, x + 10, 36, 46, '#fff', w - 20);
-  if (jaettu) teksti('jaettu sija', x + 10, 68, 20, '#d5d5d5', w - 20);   // sama keskiarvo ja äänimäärä kuin muilla
-  if (p.muutos) piirraMuutos(p.muutos, x + 10, 72 + jaettu, 24, w - 20);
-  teksti(pilkku(p.ka), x + 10, 76 + ala, 34); teksti(aania(p.n), x + 10, 105 + ala, 20, '#d5d5d5', w - 20);
+  if (p.jaettu) teksti('jaettu sija', x + 10, tiivis ? 72 : 68, 20, '#d5d5d5', tiivis && p.muutos ? w / 2 - 14 : w - 20);   // sama keskiarvo ja äänimäärä kuin muilla
+  if (p.muutos) { if (tiivis && p.jaettu) piirraMuutos(p.muutos, x + w / 2, 72, 20, w / 2 - 10); else piirraMuutos(p.muutos, x + 10, 72 + jaettu, 24, w - 20); }
+  teksti(pilkku(p.ka), x + 10, ka, 34); if (tiivis) teksti(aania(p.n), x + w - 10, ka + 2, 20, '#d5d5d5', w / 2, 'right'); else teksti(aania(p.n), x + 10, 105 + ala, 20, '#d5d5d5', w - 20);
   if (k) { teksti('Kierros', x + 10, 135 + ala, 20, '#d5d5d5', w - 20); teksti('+' + k.summa, x + 10, 163 + ala, 30, SAVYT[3], w / 2 - 22); teksti(aania(k.n), x + w - 10, 165 + ala, 18, '#d5d5d5', w / 2 - 4, 'right'); }
 };
 // Tulos isona, kun palvelin pitää mallin lavalla ääniä saaneen vuoron lopuksi (viestin naytos.tulos = { asu, alku, loppu }).
@@ -391,9 +393,9 @@ const paivitaKuva = hetki => {
     if (q) cx.drawImage(q.c, 0, 0, q.w, q.h, (q.x - vasen) * s, (q.y - yla) * s, q.w * s, q.h * s);
   }
   // Tekstit yläreunassa: alhaalla ovat lähimpien penkkien kyltit.
-  const nakyy = pisteet && laji !== 'top' && laji !== 'tulos', vas = nakyy && kuvaus.vasen, oikea = nakyy && !vas ? taulunX(LAPPU) - 8 : W - 8;
+  const nakyy = pisteet && laji !== 'top' && laji !== 'tulos', vas = nakyy && kuvaus.vasen, oikea = nakyy && !vas ? taulunX(lapunLeveys()) - 8 : W - 8;
   const laatta = (t, x) => { cx.font = 'bold 18px Ubuntu,sans-serif'; const w = Math.min(oikea - x - 14, cx.measureText(t).width); tausta(x, 8, w + 14, 26); teksti(t, x + 7, 22, 18, '#fff', w); return x + w + 20; };
-  const x = laatta('CAM ' + (nro + 1), vas ? LAPPU + 16 : 8); if (nimi) laatta(nimi, x);
+  const x = laatta('CAM ' + (nro + 1), vas ? lapunLeveys() + 16 : 8); if (nimi) laatta(nimi, x);
   if (nakyy) piirraPisteet(pisteet);
   if (laji === 'tulos') piirraTulos(pisteet);
   if (laji === 'top') piirraKarki();
