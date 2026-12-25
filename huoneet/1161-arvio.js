@@ -14,7 +14,8 @@
 // yllä näyttää silloin, kumpaa arvioidaan.
 // Top-listalla on kaikki asut: rivin avaamalla voi antaa tai vaihtaa arvosanan ja kommentoida, ja järjestyksen voi valita (kp 25.12.2026 "jos vois
 // kommentoida/äänestää myös sen kautta" · "filtteröidä kans äänien mukaa"). Muuttunut asu on uusi arvioitava (palvelin: asun figuurin tiiviste).
-// Palvelin: re-lab vps/kupla-arvio.js. Sinne lähtee vain oma käyttäjä-id, arvosana, vapaaehtoinen kommentti ja oman asun pyyntö
+// "Ehdota asua": vapaa tekstikenttä Oma asu -osiossa (kp 25.12.2026 04:58). Näkyy vain, kun palvelin kertoo tuen (virran kenttä ehdotus).
+// Palvelin: re-lab vps/kupla-arvio.js. Sinne lähtee vain oma käyttäjä-id, arvosana, vapaaehtoinen kommentti, asuehdotus ja oman asun pyyntö
 // (lähetä, poista, listaa). Hotellin palvelimelle lähtee vain arvosanakyltti.
 // Toimii moottorissa (new Function('kupla', koodi)(api)): palauttaa siivousfunktion. Konsolissa: arvio1161.pois()
 
@@ -137,6 +138,7 @@ tyyli.textContent = `
 #arvio1161 .a-omat li{display:flex;align-items:center;gap:calc(8px*var(--a-koko));margin-top:calc(4px*var(--a-koko))}
 #arvio1161 .a-omat span{flex:1;min-width:0;overflow-wrap:anywhere}
 #arvio1161 .a-laheta-oma{display:block;width:100%;margin-top:calc(6px*var(--a-koko));padding:calc(5px*var(--a-koko)) calc(9px*var(--a-koko));background:rgba(99,189,140,.22);font-weight:700}
+#arvio1161 .a-ehdotus{margin-top:calc(8px*var(--a-koko))}
 #arvio1161 .a-oma-viesti{margin-top:calc(5px*var(--a-koko));font-size:calc(12px*var(--a-koko));color:#ffcb78}
 #arvio1161 button:disabled{opacity:.5;cursor:default}
 #arvio1161 .a-versiot{display:inline-flex}
@@ -167,7 +169,7 @@ tyyli.textContent = `
 #arvio1161 .a-lajittelu .a-nappi{min-height:32px}
 #arvio1161 .a-kyltti{min-height:32px}
 #arvio1161 .a-auki{padding:9px 16px;font-size:15px}
-#arvio1161 .a-omat .a-nappi,#arvio1161 .a-laheta-oma,#arvio1161 .a-puku .a-nappi,#arvio1161 .a-rivi-asu .a-nappi,#arvio1161 .a-versiot .a-nappi{min-height:32px}
+#arvio1161 .a-omat .a-nappi,#arvio1161 .a-ehdotus .a-nappi,#arvio1161 .a-laheta-oma,#arvio1161 .a-puku .a-nappi,#arvio1161 .a-rivi-asu .a-nappi,#arvio1161 .a-versiot .a-nappi{min-height:32px}
 #arvio1161 input{font-size:16px}   /* pienempi fontti zoomaa sivun iOS:ssä kenttään mentäessä */
 #arvio1161 input::placeholder{font-size:12px}
 #arvio1161 .a-haku .a-x{min-width:32px;min-height:32px;font-size:18px}
@@ -206,7 +208,9 @@ juuri.innerHTML = `
   <div class="a-rivi2 a-haku" data-kuplafix-keyboard-block="true"><input type="text" data-o="haku" placeholder="Hae asua" autocomplete="off" aria-label="Hae asua"><button type="button" class="a-x" data-o="hakuTyhjenna" title="Tyhjennä haku" aria-label="Tyhjennä haku" hidden>×</button></div>
   <ol data-o="rivit"></ol></div>
 <div data-o="oma" hidden><div class="a-otsikko" data-o="omaOtsikko"></div><ul class="a-omat" data-o="omaRivit"></ul>
-  <button type="button" class="a-nappi a-laheta-oma" data-o="omaLisaa">Lähetä nykyinen asuni lavalle</button><div class="a-oma-viesti" data-o="omaViestiRivi" role="status"></div></div>
+  <button type="button" class="a-nappi a-laheta-oma" data-o="omaLisaa">Lähetä nykyinen asuni lavalle</button><div class="a-oma-viesti" data-o="omaViestiRivi" role="status"></div>
+  <div class="a-ehdotus" data-o="ehdotusOsa" data-kuplafix-keyboard-block="true" hidden><div class="a-rivi2"><input type="text" data-o="ehdotus" maxlength="${TEKSTI_MAX}" placeholder="Ehdota uutta asua" aria-label="Ehdota uutta asua" autocomplete="off" enterkeyhint="send"><button type="button" class="a-nappi" data-o="ehdotusLaheta">Lähetä</button></div>
+    <div class="a-puku-viesti" data-o="ehdotusViesti" role="status"></div></div></div>
 <div data-o="ohje" hidden><div class="a-otsikko">Ohje</div><ul class="a-ohjeet">
   <li class="a-näppäinohje"><kbd>1</kbd>–<kbd>5</kbd> arvosana: 1 kamala, 5 upea. Toimii, kun chattikenttä on tyhjä ja asua ei ole vielä arvioitu.</li>
   <li>Kun <b>Näytä arvosana kyltillä</b> on päällä, hahmosi nostaa numeron, kun arvioit lavalla olevaa asua.</li>
@@ -392,6 +396,7 @@ const piirra = () => {
   osa.omaNappi.textContent = omaAuki ? 'Sulje oma asu' : 'Oma asu';
   osa.oma.hidden = !omaAuki;
   if (omaAuki) piirraOma();
+  osa.ehdotusOsa.hidden = !raaka.ehdotus;
   osa.ohje.hidden = !ohjeAuki;
   osa.ohjeNappi.setAttribute('aria-pressed', String(ohjeAuki));
   osa.ohjePuku.hidden = !window.puku1161;
@@ -456,7 +461,7 @@ const omaPyynto = async (teko, nro) => {
   if (!paalla || omaKysely !== oma) return;
   omaKysely = null; omaViesti = viesti; piirra();
 };
-const omaKiinni = () => { omaAuki = false; if (omaKysely) omaKysely.abort(); omaKysely = null; omaViesti = ''; };
+const omaKiinni = () => { osa.ehdotusViesti.textContent = ''; omaAuki = false; if (omaKysely) omaKysely.abort(); omaKysely = null; omaViesti = ''; };
 
 // Asun kopiointi (window.puku1161). Uudempi pyyntö voittaa: vanhan vastaus ei kirjoita sen päälle. Nappeja ei lukita odotuksen ajaksi.
 const OSAT = { hd: 'pää', hr: 'hiukset', ha: 'hattu', he: 'päähine', ea: 'silmälasit', fa: 'naamari tai parta', ch: 'paita', cc: 'takki', cp: 'paidan kuvio', ca: 'koru', wa: 'vyö', lg: 'housut', sh: 'kengät' };
@@ -710,6 +715,24 @@ const lahetaPalaute = async () => {
     osa.teksti.blur(); osa.kiitos.hidden = false; piirra();
   } catch (x) { if (paalla) huomio('Kommentti ei mennyt perille, yritä uudestaan.'); }
 };
+const lahetaEhdotus = async () => {
+  const teksti = osa.ehdotus.value.trim();
+  if (!teksti || osa.ehdotusLaheta.disabled) return;
+  osa.ehdotusLaheta.disabled = true; osa.ehdotusViesti.textContent = '';   // tuplapainallus ei lähetä kahta
+  let viesti = 'Ehdotus ei mennyt perille, yritä uudestaan.';
+  try {
+    const r = await fetch(OSOITTEET[osoite] + '/ehdotus', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: omaId, teksti }) });
+    if (await estetty(r)) viesti = ESTETTY;
+    else if (r.ok) { viesti = 'Kiitos!'; if (osa.ehdotus.value.trim() === teksti) osa.ehdotus.value = ''; }
+  } catch (x) {}
+  if (!paalla) return;
+  osa.ehdotusLaheta.disabled = false; osa.ehdotusViesti.textContent = viesti;
+};
+osa.ehdotus.addEventListener('input', () => { osa.ehdotusViesti.textContent = ''; });
+for (const laji of ['keydown', 'keypress', 'keyup']) osa.ehdotus.addEventListener(laji, ev => {
+  ev.stopPropagation();
+  if (laji === 'keydown' && ev.key === 'Enter' && !ev.isComposing) { ev.preventDefault(); if (!ev.repeat) lahetaEhdotus(); }
+});
 osa.teksti.addEventListener('focus', () => { if (kohde === null) kohde = osa.teksti.dataset.asu ?? (data && data.nyt ? data.nyt.nimi : null); osa.kiitos.hidden = true; });
 const suljeKentta = () => { kiinni = osa.teksti.dataset.asu ?? null; kohde = jonossa = null; osa.teksti.blur(); piirra(); };
 // Näppäily kentässä ei kuplaudu hotellin kuuntelijoille; window-capture-kuuntelijat (mm. pelitila) ohittavat kentän keyboard-block-merkinnästä.
@@ -750,6 +773,7 @@ juuri.addEventListener('click', ev => {
   else if (b === osa.auki) avaa();
   else if (b === osa.laheta) lahetaPalaute();
   else if (b === osa.kenttaKiinni) suljeKentta();
+  else if (b === osa.ehdotusLaheta) lahetaEhdotus();
   else if (b === osa.hakuTyhjenna) tyhjennaHaku(true);
   else if (b === osa.salli) window.open(OSOITTEET[0] + '/', '_blank', 'noopener');
   else if (b === osa.uudestaan) alustaYhteys();
@@ -776,7 +800,7 @@ juuri.addEventListener('click', ev => {
 });
 // Klikkaus paneeliin ei mene huoneeseen eikä vie fokusta chat-kentästä.
 for (const laji of ['pointerdown', 'mousedown', 'click', 'touchstart', 'wheel']) juuri.addEventListener(laji, ev => ev.stopPropagation(), { passive: true });
-juuri.addEventListener('mousedown', ev => { if (ev.target !== osa.teksti && ev.target !== osa.haku) ev.preventDefault(); });
+juuri.addEventListener('mousedown', ev => { if (ev.target !== osa.teksti && ev.target !== osa.haku && ev.target !== osa.ehdotus) ev.preventDefault(); });
 
 // Kuplan client vie näppäimet chat-kenttään (document, bubble), joten kuunnellaan window-tasolla capture-vaiheessa
 // ja pysäytetään vain näppäin joka käytettiin.
