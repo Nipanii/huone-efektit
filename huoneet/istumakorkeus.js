@@ -3,7 +3,7 @@
 // Kun palvelin antaa oikean korkeuden, hahmo on jo tuolin yläpuolella eikä skripti tee enää mitään.
 // Konsoli: istumakorkeus.tila(), istumakorkeus.pois().
 const KORKEUS = new Map();   // typeId -> istuimen korkeus tuolin alareunasta
-for (let id = 5666000; id <= 5666009; id++) KORKEUS.set(id, 1.0);   // mode_gold_armchair, kaikki värit; verrattu kuvista 0.8, 1.0 ja 1.2
+for (let id = 5666000; id <= 5666009; id++) KORKEUS.set(id, 0.8);   // mode_gold_armchair, kaikki värit; verrattu kuvista 0.8, 1.0 ja 1.2, ja 1.0 oli pelissä liian korkea
 
 const e = window.NitroDevTools && window.NitroDevTools.roomEngine;
 const HUONE = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && kupla.roomId()) || (e && e.activeRoomId));
