@@ -135,6 +135,12 @@
       "skriptit": [
         "huoneet/1180.js"
       ]
+    },
+    "1227": {
+      "nimi": "Nopan koehuone",
+      "skriptit": [
+        "huoneet/skriptipalat.js"
+      ]
     }
   },
   "kaikki": {
@@ -185,6 +191,7 @@
     "huoneet/811.js": "f28ade413e251d0e57ccb0b3d1028ed11d5fb6049d9a8fb40274655788a125c8",
     "huoneet/hween-wired.js": "f26f4caeea36c9d5a2f996661fc3a8478122cce2228a27d8e679ea920b68ebd0",
     "huoneet/kaukoputki-kierto.js": "746925035254a49ccdb5ffcf9efca52a1aa23e6fe871bb0a2b5242195d3b0619",
+    "huoneet/skriptipalat.js": "6c6560be9927eb5ea0bae43f192231d721e83a382745df7841deb7f942aca0dc",
     "huoneet/temp-tavara-esto.js": "50ef09fe7a843b5d3cb1606850418b7015aeee3c92c7ccbf1334d90bb5ee0867",
     "huoneet/zombit-jaettu.js": "68ed8c3d37233299942291dc9348267bf0fe1af2fd3ebb6d17518e7a5f299e15",
     "kayttajat.json": "08edab1d891366980407a71ff53601103c3f8b6f51230160a999d4470dcb8f05",
