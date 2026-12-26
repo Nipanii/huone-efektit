@@ -222,7 +222,7 @@ juuri.innerHTML = `
   <li>Jos asu muuttuu, voit arvioida sen uudelleen.</li>
   <li>Lavalla olevaa asua voi kommentoida arvosanan antamisen jälkeen.</li>
   <li><b>×</b> pienentää ikkunan, pienestä napista sen saa takaisin.</li>
-  <li><b>Oma asu</b>: lähetä nykyinen asusi lavalle (enintään 3). Poistaa voit vain omiasi.</li>
+  <li><b>Oma asu</b>: lähetä nykyinen asusi lavalle (enintään 5). Poistaa voit vain omiasi.</li>
   <li>Top-listan järjestys on <b>arvosanan</b> tai <b>äänten määrän</b> mukaan.</li>
   <li><b>Hae asua</b> suodattaa top-listaa asun tai tekijän nimellä.</li>
   <li><b>Ihminen / Robo</b> vaihtaa, kumman version näet (vain sinun ruudullasi). Näkyy, kun asusta on molemmat.</li>
