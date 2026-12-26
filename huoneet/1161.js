@@ -46,7 +46,7 @@ const tila = window.valot1161 = { versio: '1161 valot 2', huone, valot: VALONLAH
   heijastus: 0.22, heijastusSade: 2.4,
   lavaTyhja: 0.8, lavaHimmennys: 0.1, lamppuHohde: 0, lamppuVari: '255,246,222', lavaHaivytys: 5000, lavaPito: 28000, esineKeila: 0.3,
   spottiSade: 1.15, spottiVoima: 1, spottiHohde: 0.5, spottiHohto: 0.18, spottiKiila: 0.54, spottiEtu: 1, spottiEtuVari: '176,212,255', spottiPoly: 0.8, spottiKiilto: 0.36, spottiVerho: 0.24, spottiReuna: 0.15, lavaVarjo: 0.45,
-  spottiVari: '244,249,255', spottiVerhoVari: '255,120,104', spottiHaivytys: 900, kupoli: 2.2, lahteet: [], piirrot: 0, valoPiirrot: 0, loki: [] };
+  spottiVari: '244,249,255', spottiVerhoVari: '255,120,104', spottiHaivytys: 900, kupoli: 2.2, valmis: false, lahteet: [], piirrot: 0, valoPiirrot: 0, loki: [] };
 // lavaTyhja: verhon osuus täydestä pimeydestä, kun lava on tyhjä · lavaHimmennys: koko huoneen (myös lamppujen alan) lisäpimeys, kun joku on lavalla,
 //   jolloin seurantaspotti erottuu valmiiksi valaistulla lavalla · lavaHaivytys: siirtymän kesto ms. Säätönuppeja, kp säätää elävänä.
 // lamppuHohde: palavan lampun oma vaalea hehku pimeyden päällä (24.12. asti lamppu vain ei tummunut) (vain lampun kohdalla, ei tyhjän päällä).
@@ -248,12 +248,42 @@ const lampunHohde = (b, c = cx) => { const R = tila.resoluutio, rx = b.width / R
   gr.addColorStop(0, vari(tila.lamppuHohde)); gr.addColorStop(0.4, vari(tila.lamppuHohde * 0.45)); gr.addColorStop(1, vari(0));
   c.globalCompositeOperation = 'source-over'; c.fillStyle = gr; c.fillRect(-ry, -ry, ry * 2, ry * 2); } finally { c.restore(); } };
 
+// Lataus- ja piirtovalmius (client RoomManager.ts, RoomContentLoader.ts, RoomVisualization.ts):
+// keskeneräinen tai muistista vapautettu kaluste käyttää paikkamerkkiä (isReady = false, visualization.asset.name).
+// Valmius luetaan oliosta joka huonekäynnillä; kun lattia ja kaikki lamput ovat valmiita, odotustarkistus loppuu
+// ja käynnistyy uudestaan vasta uuden kalustemuutoksen tai uuden huonekäynnin yhteydessä.
+const PAIKKAMERKIT = new Set(['place_holder', 'place_holder_wall', 'place_holder_pet']);
+let huoneValmis = false, odotus = true, valmiitLamput = new WeakMap();
+const nollaaValmius = () => { huoneValmis = false; odotus = true; valmiitLamput = new WeakMap(); tila.valmis = false; huoneMaski = null; huoneAvain = null; viimeAvain = null; };
+const lattiaValmis = () => {
+  const o = e.getRoomObject && e.getRoomObject(huone, -1, 0), vis = o && o.visualization;
+  if (!vis || typeof vis.getSprite !== 'function') return false;
+  for (let i = 0; i < (vis.totalSprites || 0); i++) {
+    const sp = vis.getSprite(i);
+    if (!sp || !sp.visible || !sp.texture || !(sp.texture.width > 1)) continue;
+    if (/^plane\.floor@/.test(sp.tag || '')) return !rc || !rc._displaySprites || rc._displaySprites.has(sp);
+  }
+  return false;
+};
+const lamppuValmis = o => {
+  if (!o || o.isReady === false) return false;
+  const vis = o.visualization;
+  if (!vis || !vis.asset || !vis.asset.name || PAIKKAMERKIT.has(vis.asset.name) || typeof vis.getSprite !== 'function') return false;
+  if (valmiitLamput.get(o) === vis) return true;
+  for (let i = 0; i < (vis.totalSprites || 0); i++) {
+    const sp = vis.getSprite(i);
+    if (!sp || !sp.visible || !sp.texture || !(sp.texture.width > 1)) continue;
+    if (!rc || !rc._displaySprites || rc._displaySprites.has(sp)) { valmiitLamput.set(o, vis); return true; }
+  }
+  return false;
+};
 // Kädessä oleva esine, joka ei mahdu osoitettuun ruutuun: peli palauttaa sen vanhaan paikkaan ja piilottaa sen (kerroin 0). Valo jäi palamaan tyhjään paikkaan.
 const piilotettu = o => !!o.model && typeof o.model.getValue === 'function' && o.model.getValue('furniture_alpha_multiplier') === 0;
 // Päällä olevat valokalusteet juuri nyt (siirto, kääntö, tila, poisto ja lisäys näkyvät seuraavassa ruudussa).
-const valonlahteet = () => { const out = [];
+const valonlahteet = () => { const out = []; let odottaa = false;
   for (const o of e.getRoomObjects(huone, 10) || []) {
     if (!o || o.id < 0 || !Object.prototype.hasOwnProperty.call(tila.valot, o.type) || !(o.getState(0) > 0) || piilotettu(o)) continue;
+    if (!lamppuValmis(o)) { odottaa = true; continue; }
     const L = o.getLocation(); let b = null;
     const v = tila.valot[o.type];
     // sytty: hehku on valmiiksi valokartassa (laskeValot)
@@ -261,6 +291,7 @@ const valonlahteet = () => { const out = [];
     out.push({ id: o.id, tyyppi: o.type, x: L.x, y: L.y, z: L.z, suunta: o.getDirection().x, v,
       b: b && { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) } });
   }
+  odotus = !huoneValmis || odottaa;
   return out; };
 
 let raf = 0, huoneTarkistus = -1, paalla = true, viimeAvain = null, ala = '', virheessa = false, edellinenAvain = null;
@@ -817,16 +848,19 @@ let kalusteLeima = null, kalusteMuutos = -Infinity, lamppuKalusteet = [], maskin
 const nollaaGpu = () => { kalusteKuvat.clear(); palikkaAvain = kalusteLeima = maskinLeima = verhoAvain = valoAvain2 = kartanAvain = polyAvain = vietyKiila = lattiaAvain = null; vietyHuone = -1; maskiAvain = null; };
 // Lampun rajauslaatikko huoneen pikseleinä (sama kuin getRoomObjectBoundingRectangle ilman kameraa ja zoomia).
 const lampunLaatikko = o => { const vis = o.visualization, p = geo.getScreenPoint(o.getLocation()); if (!p || !vis || typeof vis.getBoundingRectangle !== 'function') return null; const b = vis.getBoundingRectangle(); return b && { x: Math.round(p.x) + b.x, y: Math.round(p.y) + b.y, width: b.width, height: b.height }; };
-const gpuLampuista = () => { const out = []; for (const o of lamppuKalusteet) { if (!(o.getState(0) > 0) || piilotettu(o)) continue; const L = o.getLocation(), v = tila.valot[o.type]; if (L && v) out.push({ id: o.id, tyyppi: o.type, x: L.x, y: L.y, z: L.z, suunta: o.getDirection().x, v, b: v.sytty ? null : lampunLaatikko(o) }); } return out; };
+const gpuLampuista = () => { const out = []; let odottaa = false; for (const o of lamppuKalusteet) { if (!(o.getState(0) > 0) || piilotettu(o)) continue; if (!lamppuValmis(o)) { odottaa = true; continue; } const L = o.getLocation(), v = tila.valot[o.type]; if (L && v) out.push({ id: o.id, tyyppi: o.type, x: L.x, y: L.y, z: L.z, suunta: o.getDirection().x, v, b: v.sytty ? null : lampunLaatikko(o) }); } odotus = !huoneValmis || odottaa; return out; };
 const yhdistetty = document.createElement('canvas'), yx = yhdistetty.getContext('2d');   // valokartta ja lamppujen omat hehkut samassa kuvassa
 
-const gpuKuva = () => { const t = performance.now(), dt = gpuAika ? Math.max(0, t - gpuAika) : 0; gpuAika = t; geo = e.getRoomInstanceGeometry(huone, kangasId()); if (!geo) { gpu.nayta(false); return; }
-  kerroin = { x: 1, y: 1 }; if (gpu.kiinnita()) { nollaaGpu(); } taustaMustaksi();
+const gpuKuva = () => { const t = performance.now(), dt = gpuAika ? Math.max(0, t - gpuAika) : 0; gpuAika = t; geo = e.getRoomInstanceGeometry(huone, kangasId()); if (!geo) { gpu.nayta(false); tila.lahteet = []; palautaTausta(); return; }
+  kerroin = { x: 1, y: 1 }; if (gpu.kiinnita()) { nollaaGpu(); nollaaValmius(); }
   const kalusteet = e.getRoomObjects(huone, 10) || []; let summa = 0, tunnus = 0; for (const o of kalusteet) if (o) { summa += o.updateCounter || 0; tunnus += o.id; }
-  const leima = [kalusteet.length, summa, tunnus], muuttui = !samat(leima, kalusteLeima), vuoro = t - kartanAika > 500; if (muuttui) { kalusteLeima = leima; kalusteMuutos = t; }
+  const leima = [kalusteet.length, summa, tunnus], muuttui = !samat(leima, kalusteLeima), vuoro = t - kartanAika > 500; if (muuttui) { kalusteLeima = leima; kalusteMuutos = t; odotus = true; }
+  if (!huoneValmis) { huoneValmis = lattiaValmis(); tila.valmis = huoneValmis; }
+  if (!huoneValmis) { gpu.nayta(false); tila.lahteet = []; palautaTausta(); return; }
+  taustaMustaksi();
   // Korkeuskartta tulee palvelimelta omana viestinään kalusteen siirron ympärillä, joten sitä luetaan joka ruudulla siirron jälkeen (sama 500 ms kuin tarkistusväli).
   if (!kartta || muuttui || vuoro || t - kalusteMuutos < 500) { const k = rakennaKartta(); if (!k || !kartta || k.W !== kartta.W || !samat(k.pinta, kartta.pinta) || !samat(k.lattiaa, kartta.lattiaa)) kartanVersio++; kartta = k; }
-  if (muuttui || vuoro) { kartanAika = t; himmennaKeilat(); haeSpotinKalusteet(); laatikot = seinat(); lamppuKalusteet = kalusteet.filter(o => o && o.id >= 0 && Object.prototype.hasOwnProperty.call(tila.valot, o.type)); paivitaHuone(); }
+  if (muuttui || vuoro || !huoneMaski) { kartanAika = t; himmennaKeilat(); haeSpotinKalusteet(); laatikot = seinat(); lamppuKalusteet = kalusteet.filter(o => o && o.id >= 0 && Object.prototype.hasOwnProperty.call(tila.valot, o.type)); paivitaHuone(); }
   if (!kartta) { gpu.nayta(false); return; }
   vieHuone(); gpu.nayta(true); if (kerros.isConnected) { kerros.remove(); vapauta2D(); } liikutaSpotit(t);
   const { r } = gpu, D = rc._display, S = D.scale.x, leveys = rc._width || nk.width / nk.scale, korkeus = rc._height || nk.height / nk.scale, puoli = [Math.trunc(leveys / 2), Math.trunc(korkeus / 2)], R = tila.resoluutio;
@@ -926,7 +960,7 @@ const gpuValo = (dt, kuvaus, puoli, S, D, palavat) => { const K = gpu.valoK, var
 // true = näytönohjain piirsi tämän ruudun. Virheen jälkeen valot jatkuvat 2D-polulla eikä näytönohjainta yritetä uudelleen.
 const gpuVuoro = () => { try { if (gpu.r.gl.isContextLost()) return true; gpuKuva(); return true; } catch (x) { valoVirhe(x); gpuKielto = true; gpuPois(); palaa2D(); tila.piirto = '2D'; return false; } };
 // Oma tahti: ottaa näytönohjaimen käyttöön, kun pelin renderöijä löytyy, ja huomaa huoneen tai kanvaksen vaihdon. Piirto itse tapahtuu pelin render-kutsun perässä.
-const gpuTahti = () => { if (gpuKielto || !paalla || Number(e.activeRoomId) !== huone) { if (gpu) gpu.nayta(false); return false; }
+const gpuTahti = () => { if (gpuKielto || !paalla || Number(e.activeRoomId) !== huone) { if (huoneValmis || !odotus) nollaaValmius(); palautaTausta(); if (gpu) gpu.nayta(false); return false; }
   const kanvas2 = e.getRoomInstanceRenderingCanvas(huone, kangasId()); if (!kanvas2) return false; let luotu = false;
   if (!gpu) { const nyt = performance.now(); if (nyt - gpuEtsitty < 500) return false; gpuEtsitty = nyt; let r = null; try { r = haeRenderoija(); } catch (x) { return false; } if (!r) return false;   // 2D-polku lukee samat oliot ja kirjaa virheen
       // 500 ms: sama tarkistusväli kuin kartalla
@@ -987,10 +1021,13 @@ const kuva = () => {
     const nyt = Number(e.activeRoomId);
     if (nyt !== huone) {   // moottori kutsuu siivousta itse; käsin ladattuna skripti siivoaa tästä
       if (nyt > 0 || !istunto()) return pois();
-      kerros.style.display = 'none'; viimeAvain = null; return;
+      nollaaValmius(); palautaTausta(); kerros.style.display = 'none'; valo.style.display = 'none'; return;
     }
     if (!paalla) return;
     const cv = kanvas(); if (!cv) return;
+    const c = kangasId(); geo = e.getRoomInstanceGeometry(huone, c); rc = e.getRoomInstanceRenderingCanvas(huone, c);
+    if (!huoneValmis) { huoneValmis = lattiaValmis(); tila.valmis = huoneValmis; }
+    if (!huoneValmis) { kerros.style.display = 'none'; valo.style.display = 'none'; tila.lahteet = []; palautaTausta(); return; }
     viimeRuutu = kanvaksenPaikka(cv); const r = cv.getBoundingClientRect(), a = r.left + ',' + r.top + ',' + r.width + ',' + r.height;
     if (!kerros.isConnected) { document.body.appendChild(kerros); viimeAvain = null; }
     if (a !== ala) { ala = a; Object.assign(kerros.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); }
@@ -999,9 +1036,8 @@ const kuva = () => {
     if (!kartta || t - kartanAika > 500) { himmennaKeilat(); haeSpotinKalusteet(); const k = rakennaKartta(); kartanAika = t;
       if (!k || !kartta || k.W !== kartta.W || !samat(k.pinta, kartta.pinta) || !samat(k.lattiaa, kartta.lattiaa)) kartanVersio++;
       kartta = k; }
-    const c = kangasId(); geo = e.getRoomInstanceGeometry(huone, c); rc = e.getRoomInstanceRenderingCanvas(huone, c);
     if (rc && !(tahti && tahti.kohde === rc && nk && nk.rc === rc)) nk = nakyma();
-    if (rc) { kerroin = { x: r.width / (nk.width / nk.scale), y: r.height / (nk.height / nk.scale) }; taustaMustaksi(); if (geo && huoneTarkistus !== kartanAika) { huoneTarkistus = kartanAika; paivitaHuone(); } }
+    if (rc) { kerroin = { x: r.width / (nk.width / nk.scale), y: r.height / (nk.height / nk.scale) }; taustaMustaksi(); if (geo && (huoneTarkistus !== kartanAika || !huoneMaski)) { huoneTarkistus = kartanAika; paivitaHuone(); } }
     const lahteet = kartta && geo && rc ? valonlahteet() : [];
     laatikot = kartta && geo && rc ? seinat() : [];
     const seinaArvot = []; for (const b of laatikot) seinaArvot.push(b.poikki, ...b.x, ...b.y, ...b.z);

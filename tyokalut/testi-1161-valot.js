@@ -16,15 +16,25 @@ function maailma(huoneId = 1161) {
   const laatikko = { left: 0, top: 0, width: 900, height: 600 };
   const pelikanvas = { onmousedown() {}, getBoundingClientRect: () => laatikko };
   const rafit = new Map(); let rafId = 0, aika = 0;
-  const kaluste = (id, type, x, y, dir = 90, state = 1) => ({ id, type, loc: { x, y, z: 0 }, dir, state,
-    getLocation() { return this.loc; }, getDirection() { return { x: this.dir }; }, getState() { return this.state; } });
+  const displaySprites = new WeakMap();
+  const merkkaaPiirretty = sp => { displaySprites.set(sp, { objectSprite: sp, texture: sp.texture, x: 0, y: 0 }); return sp; };
+  const lattiaSp = merkkaaPiirretty({ visible: true, tag: 'plane.floor@1', texture: { width: 64, height: 32 }, offsetX: 0, offsetY: 0, alpha: 255 });
+  const huoneOlio = { id: -1, type: 'room', isReady: true, getLocation: () => ({ x: 0, y: 0, z: 0 }), visualization: { totalSprites: 1, getSprite: () => lattiaSp } };
+  const kaluste = (id, type, x, y, dir = 90, state = 1, valmis = true) => {
+    const sp = merkkaaPiirretty({ visible: true, texture: { width: 40, height: 80 }, offsetX: 0, offsetY: 0, alpha: 255 });
+    const o = { id, type, loc: { x, y, z: 0 }, dir, state, isReady: valmis, sp,
+      visualization: { asset: { name: valmis ? type : 'place_holder' }, totalSprites: 1, getSprite: () => o.sp },
+      getLocation() { return this.loc; }, getDirection() { return { x: this.dir }; }, getState() { return this.state; } };
+    return o;
+  };
   const w = { hahmot: [], huone: huoneId, istuntoOn: true, varit: [], kalusteet: [kaluste(882493, 'spotlight', 5, 5), kaluste(882525, 'runway_umbrellalight', 10, 12),
-    kaluste(1, 'runway_chair_2', 6, 6), kaluste(2, 'studio_amp1', 3, 3)], kaluste, body, rafit };
-  const rc = { scale: 1, width: 900, height: 600, screenOffsetX: 0, screenOffsetY: 0 };
+    kaluste(1, 'runway_chair_2', 6, 6), kaluste(2, 'studio_amp1', 3, 3)], kaluste, body, rafit, lattiaSp, huoneOlio, displaySprites, merkkaaPiirretty };
+  const rc = { scale: 1, width: 900, height: 600, screenOffsetX: 0, screenOffsetY: 0, _displaySprites: displaySprites };
   class Engine {
     get activeRoomId() { return w.huone; }
     updateObjectRoomColor(r, color, light, bgOnly) { w.varit.push([r, color, light, bgOnly]); return true; }
     getRoomOwnObject() { return { logic: { _targetColor: 0x0053F7, _targetLight: 76 }, model: { getValue: () => false } }; }
+    getRoomObject(r, id, c) { return id === -1 && c === 0 ? w.huoneOlio : null; }
     getRoomObjects(r, c) { return c === 100 ? w.hahmot : w.kalusteet; }
     getRoomObjectBoundingRectangle(r, id) { const o = w.kalusteet.find(k => k.id === id); return { x: o.loc.x * 30, y: o.loc.y * 20, width: 40, height: 80 }; }
     getFurnitureStackingHeightMap() { return { width: 20, height: 20, getTileHeight: () => 0 }; }
@@ -260,7 +270,7 @@ testi('ajoittainen piirtovirhe, kamera liikkuu: ei värinvaihtoa joka ruudulla',
 // Vain mittaus: hidas raahaus (kamera askeltaa joka 2. ruutu) näyttää yhden ruudun ajan pysähtyneeltä.
 testi('mittaus: ajoittainen piirtovirhe, hidas kamera', () => { vikaAjo(2, 2); });
 // ---- seurantaspotti
-const hahmo = (w, id, x, y) => { const o = w.kaluste(id, 'user', x, y); o.loc.z = 0.8; w.hahmot.push(o); return o; };
+const hahmo = (w, id, x, y) => { const o = w.kaluste(id, 'user', x, y); o.loc.z = 0.8; delete o.visualization; w.hahmot.push(o); return o; };
 testi('spotti vain catwalkin hahmoille, ei takahuoneen lavalle', () => {
   const w = maailma(); hahmo(w, 1, 10, 8); hahmo(w, 2, 12, 15); hahmo(w, 3, 10, 4); hahmo(w, 4, 3, 17); w.aja(undefined); w.ruutu(40);
   assert.strictEqual(w.virhe, undefined); assert.strictEqual(w.window.valot1161.spotit, 2);
@@ -356,7 +366,8 @@ testi('zoomatessa spotin valo ja valokartta ovat näkyvässä ruudussa samassa z
 testi('huoneen ulkopuoli: pelin tausta on musta valojen ajan ja palautuu, väri ja spotin valo leikataan huoneen muotoon', () => {
   const w = maailma(); hahmo(w, 1, 10, 6); w.kalusteet.push(w.kaluste(5, 'usva4_lamp', 3, 14, 0)); class Kuva {} Kuva.WHITE = new Kuva(); const tausta = { texture: Kuva.WHITE, tint: 0x0A0A0A }; w.rc.master = { children: [tausta, {}] };
   const seina = w.kaluste(-1, 'room', 0, 0), tex = { width: 600, height: 400, source: { _events: { update: { context: { _renderer: { extract: { canvas: () => { const c = w.document.createElement('canvas'); c.width = 600; c.height = 400; c.huone = true; w.kanvakset.pop(); return c; } } } } } } } };
-  seina.visualization = { totalSprites: 1, getSprite: () => ({ visible: true, texture: tex, offsetX: -300, offsetY: 0, alpha: 255 }) }; w.e.getRoomObject = (r, id, c) => id === -1 && c === 0 ? seina : null;
+  const seinaSp = w.merkkaaPiirretty({ visible: true, tag: 'plane.floor@1', texture: tex, offsetX: -300, offsetY: 0, alpha: 255 });
+  seina.visualization = { totalSprites: 1, getSprite: () => seinaSp }; w.e.getRoomObject = (r, id, c) => id === -1 && c === 0 ? seina : null;
   w.aja(undefined); w.ruutu(400); const t = w.window.valot1161; assert.strictEqual(tausta.tint, 0, 'tausta musta');
   const rajaukset = w.kanvakset.filter(c => c.getContext().ops.some(q => q.k === 'drawImage' && q.tila === 'destination-in' && q.a[0].width >= 600 / 3)); /* värikartta käyttää valokartan tarkkuuteen (3) pienennettyä huonetta */ assert.strictEqual(rajaukset.length, 2, 'värikartta ja spotin valo rajattu, nyt ' + rajaukset.length);
   t.paalla(false); assert.strictEqual(tausta.tint, 0x0A0A0A, 'tausta palautuu'); t.paalla(true); w.ruutu(2); assert.strictEqual(tausta.tint, 0); t.pois(); assert.strictEqual(tausta.tint, 0x0A0A0A, 'tausta palautuu pois-kutsussa'); assert.strictEqual(w.virhe, undefined);
@@ -377,5 +388,74 @@ testi('kalusteen oma valokerros ei ota klikkauksia: vain valo vaihtuu, pelkkä v
   assert.deepStrictEqual(lamppu.sp.map(x => x.alphaTolerance), [128, 256, 256], 'runko klikattava, valo ei'); assert.deepStrictEqual([0, 1, 2].map(l => lamppu.getLayerIgnoreMouse(64, 90, l)), [false, true, true], 'myös pelin oma päivitys');
   assert.strictEqual(pelkka.sp[0].alphaTolerance, 128, 'pelkkä valo'); assert.ok(!Object.hasOwn(tuoli, 'getLayerIgnoreMouse') && !Object.hasOwn(pelkka, 'getLayerIgnoreMouse'));
   t.pois(); assert.deepStrictEqual(lamppu.sp.map(x => x.alphaTolerance), [128, 128, 128], 'siivous palauttaa'); assert.ok(!Object.hasOwn(lamppu, 'getLayerIgnoreMouse')); assert.strictEqual(w.virhe, undefined);
+});
+// ---- latausvalmius: lattia ja lamput (26.12.2026)
+testi('valo ja hämärrys eivät näy ennen kuin huoneen lattia on piirretty', () => {
+  const w = maailma(); w.lattiaSp.visible = false;
+  w.aja(undefined); w.ruutu(10);
+  const t = w.window.valot1161;
+  assert.strictEqual(w.body.size, 0, 'verhoa ei lisätä ennen lattiaa');
+  assert.strictEqual(t.valmis, false);
+  assert.deepStrictEqual(t.lahteet, []);
+  assert.strictEqual(t.piirrot, 0);
+  // Vain seinä ei riitä
+  w.lattiaSp.visible = true; w.lattiaSp.tag = 'plane.wall@1'; w.ruutu(5);
+  assert.strictEqual(t.valmis, false, 'pelkkä seinä ei riitä');
+  assert.strictEqual(w.body.size, 0);
+  // Lattia ei vielä piirrettynä (_displaySprites)
+  w.lattiaSp.tag = 'plane.floor@1'; w.displaySprites.delete(w.lattiaSp); w.ruutu(5);
+  assert.strictEqual(t.valmis, false, 'lattia ei vielä _displaySprites-kartassa');
+  // Lattia piirretty -> verho ja lamput näkyviin
+  w.merkkaaPiirretty(w.lattiaSp); w.ruutu();
+  assert.strictEqual(t.valmis, true);
+  assert.strictEqual(w.body.size, 1);
+  assert.strictEqual(t.lahteet.length, 2);
+  assert.strictEqual(w.virhe, undefined);
+});
+testi('valo ei näy ennen omaa lamppuaan; muut valot näkyvät vaikka yksi lamppu puuttuu tai on paikkamerkki', () => {
+  const w = maailma();
+  const [spotti, varjo] = w.kalusteet;
+  // spotti on yhä paikkamerkki (isReady = false, place_holder), varjovalaisin on ladattu
+  spotti.isReady = false; spotti.visualization = { asset: { name: 'place_holder' }, totalSprites: 1, getSprite: () => spotti.sp };
+  w.aja(undefined); w.ruutu(10);
+  const t = w.window.valot1161;
+  assert.strictEqual(t.valmis, true);
+  assert.deepStrictEqual(t.lahteet.map(l => l.id), [varjo.id], 'vain valmis lamppu valaisee');
+  // spotti saa oikean kuva-arkiston mutta ei ole vielä piirretty (_displaySprites)
+  const uusiSp = { visible: true, texture: { width: 40, height: 80 }, offsetX: 0, offsetY: 0, alpha: 255 };
+  spotti.isReady = true; spotti.sp = uusiSp;
+  spotti.visualization = { asset: { name: 'spotlight' }, totalSprites: 1, getSprite: () => uusiSp };
+  w.ruutu(5);
+  assert.deepStrictEqual(t.lahteet.map(l => l.id), [varjo.id], 'ei näy ennen ensimmäistä piirtoa');
+  // spotti piirretään -> tulee näkyviin omaan aikaansa
+  w.merkkaaPiirretty(uusiSp); w.ruutu();
+  assert.deepStrictEqual(t.lahteet.map(l => l.id).sort(), [spotti.id, varjo.id].sort(), 'molemmat valot näkyvissä');
+  assert.strictEqual(w.virhe, undefined);
+});
+testi('uusi huonekäynti lukee valmiuden uudestaan oliosta (ei muista edellisestä käynnistä)', () => {
+  const w = maailma(); w.aja(undefined); w.ruutu();
+  const t = w.window.valot1161;
+  assert.strictEqual(t.valmis, true);
+  assert.strictEqual(t.lahteet.length, 2);
+  // Poistu huoneesta (istunto säilyy) -> paluu, mutta lamput vapautettu muistista ja lattia ei vielä piirretty
+  w.huone = -1; w.ruutu();
+  assert.strictEqual([...w.body][0].style.display, 'none');
+  assert.strictEqual(t.valmis, false);
+  w.displaySprites.delete(w.lattiaSp);
+  const [spotti, varjo] = w.kalusteet;
+  spotti.isReady = false; spotti.visualization = { asset: { name: 'place_holder' }, totalSprites: 1, getSprite: () => spotti.sp };
+  w.huone = 1161; w.ruutu(5);
+  assert.strictEqual(t.valmis, false, 'paluun jälkeen odotetaan taas lattiaa');
+  assert.strictEqual([...w.body][0].style.display, 'none');
+  // Lattia piirtyy, mutta spotti on yhä paikkamerkki
+  w.merkkaaPiirretty(w.lattiaSp); w.ruutu();
+  assert.strictEqual(t.valmis, true);
+  assert.deepStrictEqual(t.lahteet.map(l => l.id), [varjo.id], 'spotti odottaa taas uutta latausta');
+  // Siivous
+  t.pois();
+  assert.strictEqual(w.body.size, 0);
+  assert.strictEqual(w.rafit.size, 0);
+  assert.strictEqual(w.window.valot1161, undefined);
+  assert.strictEqual(w.virhe, undefined);
 });
 console.log((n - kaatui) + '/' + n + ' ok'); process.exitCode = kaatui ? 1 : 0;

@@ -104,7 +104,7 @@ const peitto = (m, k, x, y, w, h, etaisyys, jalat) => {
 // Sama valaistus kuin huoneessa (kp 25.12.2026 09:10 "muista tv:seen kans ne valo-efektit"). Arvot, lamput, säteet ja kohdevalon tila luetaan huoneen
 // valoskriptistä (1161.js, window.valot1161) joka kuvassa, joten TV seuraa sen säätöjä. Taustakuva on otettu ilman valoja. Syvyyskuvasta tiedetään jokaisen
 // pisteen paikka huoneessa, joten lamppujen valo ja salin pimeys lasketaan siihen oikeasta kohdasta. Kun valoskripti ei ole päällä, kuva on kuten ennen.
-const huoneenValot = () => { const v = window.valot1161; return v && v.muodot && v.paalla() ? v : null; };
+const huoneenValot = () => { const v = window.valot1161; return v && v.muodot && v.paalla() && v.valmis !== false ? v : null; };
 const korkealla = z => z * 32 * PIKSELI;   // esineen kuvan korkeus taustassa: pelin yksikkö on 32 kuvapikseliä
 const kangas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
@@ -650,6 +650,31 @@ const paivitaKuva = hetki => {
 };
 
 // ---- paikka ----
+const PAIKKAMERKIT = new Set(['place_holder', 'place_holder_wall', 'place_holder_pet']);
+let huoneValmis = false, valmiitRuudut = new WeakMap();
+const nollaaValmius = () => { huoneValmis = false; valmiitRuudut = new WeakMap(); };
+const lattiaValmis = rc => {
+  const o = e.getRoomObject && e.getRoomObject(HUONE, -1, 0), vis = o && o.visualization;
+  if (!vis || typeof vis.getSprite !== 'function') return false;
+  for (let i = 0; i < (vis.totalSprites || 0); i++) {
+    const sp = vis.getSprite(i);
+    if (!sp || !sp.visible || !sp.texture || !(sp.texture.width > 1)) continue;
+    if (/^plane\.floor@/.test(sp.tag || '')) return !rc || !rc._displaySprites || rc._displaySprites.has(sp);
+  }
+  return false;
+};
+const ruutuValmis = (o, rc) => {
+  if (!o || o.isReady === false) return false;
+  const vis = o.visualization;
+  if (!vis || !vis.asset || !vis.asset.name || PAIKKAMERKIT.has(vis.asset.name) || typeof vis.getSprite !== 'function') return false;
+  if (valmiitRuudut.get(o) === vis) return true;
+  for (let i = 0; i < (vis.totalSprites || 0); i++) {
+    const sp = vis.getSprite(i);
+    if (!sp || !sp.visible || !sp.texture || !(sp.texture.width > 1)) continue;
+    if (!rc || !rc._displaySprites || rc._displaySprites.has(sp)) { valmiitRuudut.set(o, vis); return true; }
+  }
+  return false;
+};
 let kangasMuisti = null, esineId = null, ala = '', muunnos = '', nakyy = false;
 const kanvas = () => { if (kangasMuisti && kangasMuisti.isConnected) return kangasMuisti;
   for (const c of document.querySelectorAll('.roomView-background > canvas')) if (typeof c.onmousedown === 'function') return (kangasMuisti = c); return null; };
@@ -674,10 +699,12 @@ const paivitaVihje = (x, y, w, h) => { let rivi = null;
 const paivita = () => {
   if (!paalla) return;
   try {
-    if (Number(e.activeRoomId) !== HUONE) return nayta(false);
+    if (Number(e.activeRoomId) !== HUONE) { nollaaValmius(); return nayta(false); }
     const c = e._activeRoomActiveCanvas >= 0 ? e._activeRoomActiveCanvas : 1;   // DarkUI:n huonekangas on 1
     const cv = kanvas(), o = esine(), rc = e.getRoomInstanceRenderingCanvas(HUONE, c), geo = e.getRoomInstanceGeometry(HUONE, c);
     if (!cv || !o || !rc || !geo || o.getDirection().x % 360 !== 0) return nayta(false);
+    if (!huoneValmis) huoneValmis = lattiaValmis(rc);
+    if (!huoneValmis || !ruutuValmis(o, rc)) return nayta(false);
     const r = cv.getBoundingClientRect(), a = r.left + ',' + r.top + ',' + r.width + ',' + r.height;
     if (a !== ala) { ala = a; Object.assign(kerros.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' }); }
     // Sama laskenta kuin 1161.js:n ruudulle(), mutta kameran paikka luetaan siitä, mihin peli viimeksi piirsi huoneen (_display).
@@ -700,7 +727,7 @@ kerros.before(anturi);
 const tarkkailija = new ResizeObserver(paivita);
 tarkkailija.observe(anturi);
 let leveys = 1;
-const vuoro = () => { raf = requestAnimationFrame(vuoro); if (Number(e.activeRoomId) !== HUONE) return nayta(false); leveys = 3 - leveys; anturi.style.width = leveys + 'px'; };
+const vuoro = () => { raf = requestAnimationFrame(vuoro); if (Number(e.activeRoomId) !== HUONE) { nollaaValmius(); return nayta(false); } leveys = 3 - leveys; anturi.style.width = leveys + 'px'; };
 
 function pois() {
   if (!paalla) return;
