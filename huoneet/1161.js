@@ -761,6 +761,9 @@ const haeRenderoija = () => { for (const luokka of [100, 10, 0]) for (const o of
 const teeGpu = r => { const gl = r.gl, maski0 = rc._mask, Sprite = maski0 && maski0.constructor, Texture = maski0 && maski0.texture && maski0.texture.constructor, Lahde = Texture && Texture.EMPTY && Texture.EMPTY.source.constructor, Sailio = rc._display && rc._display.constructor;
   if (!Sprite || !Lahde || !Sailio || !r.texture || typeof r.texture.getGlSource !== 'function' || !r.renderTarget || typeof r.renderTarget.bind !== 'function' || typeof r.resetState !== 'function' || !(rc._master && rc._master.children)) throw new Error('pelin renderöijä on erilainen kuin odotettiin');
   const osa = (laji, koodi) => { const o = gl.createShader(laji); gl.shaderSource(o, koodi); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error('varjostin: ' + gl.getShaderInfoLog(o)); return o; };
+  // Pelin piirtokirjasto merkitsee resetStatessa jokaisen kuvapaikan tyhjäksi, mutta näytönohjaimeen jäävät silti viimeksi sidotut kuvat.
+  // Seuraava "tyhjä" kuva piirtyisi silloin mustana (hahmo varaston esikatselussa). Siksi tyhjä kuva sidotaan myös oikeasti joka paikkaan.
+  const paikkoja = gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS), nollaa = () => { const tyhja = r.texture.getGlSource(Texture.EMPTY.source).texture; r.resetState(); for (let i = paikkoja - 1; i >= 0; i--) { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, tyhja); } };
   const ohjelma = gl.createProgram(), a = osa(gl.VERTEX_SHADER, KARKI), b = osa(gl.FRAGMENT_SHADER, SIRU); gl.attachShader(ohjelma, a); gl.attachShader(ohjelma, b); gl.linkProgram(ohjelma); gl.deleteShader(a); gl.deleteShader(b);
   if (!gl.getProgramParameter(ohjelma, gl.LINK_STATUS)) throw new Error('ohjelma: ' + gl.getProgramInfoLog(ohjelma));
   const U = n => gl.getUniformLocation(ohjelma, n), u = Object.fromEntries(['uAla', 'uOsat', 'uLattia', 'uNolla', 'uVerho', 'uKiilanMitat'].map(n => [n, U(n)])), NIMET = ['uKuva', 'uLiuku', 'uKiila', 'uPoly', 'uValot', 'uVarit', 'uPalikat'];
@@ -775,7 +778,7 @@ const teeGpu = r => { const gl = r.gl, maski0 = rc._mask, Sprite = maski0 && mas
     if (kuva.getContext) { const muoto = tex === omat.huone ? gl.ALPHA : gl.RGBA; gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true); gl.texImage2D(gl.TEXTURE_2D, 0, muoto, muoto, gl.UNSIGNED_BYTE, kuva); }   // huoneesta tarvitaan vain peitto
     else { gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, W, H, 0, gl.RED, gl.UNSIGNED_BYTE, kuva); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); } };
   const liu = new Uint8Array(256 * RIVIT.length); RIVIT.forEach((rivi, j) => { for (let i = 0; i < 256; i++) liu[j * 256 + i] = Math.round(255 * valilla(rivi, i / 255)); }); vie(omat.liuku, liu, 256, RIVIT.length);
-  for (const t of [omat.poly, omat.valot, omat.varit, omat.huone]) vie(t, new Uint8Array(1), 1, 1); r.resetState();
+  for (const t of [omat.poly, omat.valot, omat.varit, omat.huone]) vie(t, new Uint8Array(1), 1, 1); nollaa();
   // Kaksi kuvaa näyttämölle ja kalusteiden maski. Peli saa kertoa niiden suodatuksen vain meille: muuten se vaihtaisi sen omaan asetukseensa.
   const kohde = () => { const lahde = new Lahde({ width: 1, height: 1, resolution: 1, scaleMode: 'linear', autoGarbageCollect: false }); lahde.nitroFixedScaleMode = true; return { lahde, tex: new Texture({ source: lahde }), kuva: null }; };
   const verhoK = kohde(), valoK = kohde(), maskiK = kohde(), etuK = kohde(), reunaK = kohde(), palikkaK = kohde(); let sailio = null, data = new Float32Array(LUKUJA * 4 * 128), n = 0, erat = [], tila2 = { ala: null, osat: null, lattia: null, nolla: null, verho: [0, 0], palikat: null };
@@ -796,14 +799,14 @@ const teeGpu = r => { const gl = r.gl, maski0 = rc._mask, Sprite = maski0 && mas
     gl.uniform4f(u.uAla, ala.x0, ala.y0, W, H); gl.uniform2f(u.uKiilanMitat, KIILAN_ALKU, KIILAN_LOPPU); gl.uniform4f(u.uVerho, tila2.verho[0], tila2.verho[1], 0, 0);
     if (tila2.osat) { gl.uniform4fv(u.uOsat, tila2.osat); gl.uniform4fv(u.uLattia, tila2.lattia); gl.uniform4fv(u.uNolla, tila2.nolla); }
     for (const q of erat) { gl.blendFuncSeparate(...SEKOITUS[q.sekoitus]); if (q.tex) gl.bindTexture(gl.TEXTURE_2D, q.tex); gl.drawElements(gl.TRIANGLES, q.maara * 6, gl.UNSIGNED_INT, q.alku * 24); }
-    for (let i = 0; i < 7; i++) gl.bindSampler(i, null); r.resetState(); n = 0; erat = []; if (k.kuva) k.kuva.onViewUpdate(); };   // onViewUpdate: peli piirtää näyttämön vain, kun jokin siinä muuttui
+    for (let i = 0; i < 7; i++) gl.bindSampler(i, null); nollaa(); n = 0; erat = []; if (k.kuva) k.kuva.onViewUpdate(); };   // onViewUpdate: peli piirtää näyttämön vain, kun jokin siinä muuttui
   const kiinnita = () => { const isanta = rc._master; if (sailio && !sailio.destroyed && sailio.parent === isanta && !verhoK.kuva.destroyed) return;
     if (sailio && !sailio.destroyed) sailio.destroy({ children: true }); sailio = new Sailio(); sailio.label = 'valot1161'; for (const k of [verhoK, valoK]) sailio.addChild(k.kuva = new Sprite(k.tex)); isanta.addChildAt(sailio, isanta.children.indexOf(rc._display) + 1); return true; };
   const palautui = () => { gpu = null; gpuKielto = false; palaa2D(); };   // näytönohjain palautui katkon jälkeen: kaikki luodaan uudelleen
   gl.canvas.addEventListener('webglcontextrestored', palautui);
-  return { r, verhoK, valoK, maskiK, etuK, reunaK, palikkaK, omat, nelio, sprite, oma, piirra, kiinnita, rajaa: q => { raja = q; if (!q) gl.disable(gl.SCISSOR_TEST); }, vie: (nimi, ...q) => { vie(omat[nimi], ...q); r.resetState(); }, tilat: tila2, nayta: p => { if (sailio && !sailio.destroyed) sailio.visible = p; },
+  return { r, verhoK, valoK, maskiK, etuK, reunaK, palikkaK, omat, nelio, sprite, oma, piirra, kiinnita, rajaa: q => { raja = q; if (!q) gl.disable(gl.SCISSOR_TEST); }, vie: (nimi, ...q) => { vie(omat[nimi], ...q); nollaa(); }, tilat: tila2, nayta: p => { if (sailio && !sailio.destroyed) sailio.visible = p; },
     pois: () => { gl.canvas.removeEventListener('webglcontextrestored', palautui); if (sailio && !sailio.destroyed) sailio.destroy({ children: true }); for (const k of [verhoK, valoK, maskiK, etuK, reunaK, palikkaK]) k.tex.destroy(true);
-      if (!gl.isContextLost()) { for (const t of Object.values(omat)) gl.deleteTexture(t); gl.deleteProgram(ohjelma); gl.deleteBuffer(puskuri); gl.deleteBuffer(jarjestysP); gl.deleteVertexArray(vao); gl.deleteSampler(tarkka); gl.deleteSampler(pehmeaN); r.resetState(); } } }; };
+      if (!gl.isContextLost()) { for (const t of Object.values(omat)) gl.deleteTexture(t); gl.deleteProgram(ohjelma); gl.deleteBuffer(puskuri); gl.deleteBuffer(jarjestysP); gl.deleteVertexArray(vao); gl.deleteSampler(tarkka); gl.deleteSampler(pehmeaN); nollaa(); } } }; };
 // 2D-polun kankaat ovat ikkunan ja lavan kokoisia. Ne vapautetaan, kun näytönohjain on piirtänyt ensimmäisen ruudun. palaa2D: 2D-polku mitoittaa ja piirtää kaiken uudestaan.
 const vapauta2D = () => { for (const c of [verho, valo, maski, etuMaski, palikatonKuva, kerta]) c.width = c.height = 0; };
 const palaa2D = () => { viimeAvain = valoAvain = valoKuva = piirretyt = maskiAvain = null; maskiVanha = true; huoneTarkistus = -1; if (huoneMaski && !huoneMaski.kuva) huoneAvain = null; };
