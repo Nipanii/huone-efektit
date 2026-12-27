@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Huoneskriptit (moottori)
-// @version      0.8.0
+// @version      0.8.1
 // @match        https://kupla.cc/*
 // @grant        none
 // ==/UserScript==
@@ -32,7 +32,7 @@
 //   NIMI:lle jonka moottori vastaanottajalla nielee ja toteuttaa, :showrooms = piilotetut huonealueet näkyviin (hs.naytaPiilot).
 // Konsolissa: huoneskriptit.ajossa (mitä ajetaan) · huoneskriptit.loki · huoneskriptit.paivita(true) (hae ja käynnistä uudelleen)
 (() => {
-  const hs = { versio: '0.8.0', huone: 0, ajossa: new Map(), loki: [], pysaytetty: false };   // versio: myös 0.4.x:n itsepäivitys lukee tämän
+  const hs = { versio: '0.8.1', huone: 0, ajossa: new Map(), loki: [], pysaytetty: false, kalusteetValmis: 0 };   // versio: myös 0.4.x:n itsepäivitys lukee tämän
   const POHJA = 'https://nipanii.github.io/huone-efektit/';
   const uudempi = (a, b) => { const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number);
     for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0); return false; };
@@ -109,24 +109,53 @@
     hs.ajossa.set(avain, { koodi, stop });
   };
 
-  // Muisti: huoneet.json ja KAIKKIEN huoneiden skriptit haetaan valmiiksi (käynnistyksessä ja 15 s välein), jotta huoneeseen
-  //   tullessa skripti käynnistyy heti muistista eikä odota kahta peräkkäistä hakua (kp 28.10. 11:08 "huoneen kerkee näkeä ennen
-  //   kuin se aktivoituu"). Muuttunut koodi tulee seuraavalla haulla ja käynnistyy uudelleen kuten ennenkin.
-  const haeKaikki = async (pakota) => {
-    const v = await hae('huoneet.json'), aika = leima(v), l = JSON.parse(await v.text()), polut = new Set();
+  // Latausjärjestys (0.8.1): ensin huoneet.json, nykyisen huoneen skriptit ja "kaikki"-skriptit (ajetaan heti). Muiden huoneiden
+  //   skriptit haetaan vasta, kun nykyisen huoneen kalusteet ovat latautuneet (RoomEngine.objectsInitialized), hotellinäkymässä
+  //   (huone <= 0) tai olemassa olevan 30 s tikin kohdalla (tyhjä huone, jossa objectsInitialized ei koskaan laukea).
+  //   "vainOmaHuone"-listan skriptejä (esim. huoneet/zombit-jaettu.js) ei esiladata muihin huoneisiin lainkaan.
+  const vainOma = (l = lista) => new Set((l && l.vainOmaHuone) || []);
+  const huoneenPolut = (r, l = lista) => (r > 0 && l && l.huoneet && l.huoneet[String(r)] && l.huoneet[String(r)].skriptit) || [];
+  const kaikkiPolut = (l = lista) => (l && l.kaikki && l.kaikki.skriptit) || [];
+  const muutPolut = (r, l = lista) => {
+    const vo = vainOma(l), pois = new Set([...huoneenPolut(r, l), ...kaikkiPolut(l)]), s = new Set();
+    for (const h of Object.values((l && l.huoneet) || {}))
+      for (const p of (h.skriptit || [])) if (!vo.has(p) && !pois.has(p)) s.add(p);
+    return [...s];
+  };
+  const haePolut = (polut, pakota) => Promise.all([...new Set(polut)].map(p => haePolku(p, pakota).catch(err => { merkitse({ virhe: 'haku ' + p, viesti: String(err) }); })));
+  let esilatausOdottaa = false, esilatausPakota = false;
+  const esilataa = async (pakota) => {
+    if (hs.pysaytetty || !lista) return;
+    esilatausOdottaa = false; esilatausPakota = false;
+    const mp = muutPolut(hs.huone, lista);
+    if (mp.length) await haePolut(mp, pakota);
+  };
+  const vapautaEsilataus = (syy) => {
+    if (!esilatausOdottaa || hs.pysaytetty) return;
+    if (syy) merkitse({ esilataus: syy, huone: hs.huone });
+    esilataa(esilatausPakota).catch(() => {});
+  };
+  const haeLista = async () => {
+    const v = await hae('huoneet.json'), aika = leima(v), l = JSON.parse(await v.text());
     const julkaistu = !aika || aika !== M.julkaisu;
     if (julkaistu) { M.tiivisteet.clear(); M.vanhatAjat = new Map(M.ajat); M.julkaisu = aika; }   // kaikki todennetaan uudestaan
-    for (const h of Object.values(l.huoneet || {})) for (const p of (h.skriptit || [])) polut.add(p);
-    for (const p of ((l.kaikki || {}).skriptit || [])) polut.add(p);
-    const ed = lista; lista = l;   // haePolku lukee uudet tiivisteet; muisti pysyy vanhana kunnes uusi sisältö on tullut
-    await Promise.all([...polut].map(p => haePolku(p, pakota).catch(err => { merkitse({ virhe: 'haku ' + p, viesti: String(err) }); })));
-    if (julkaistu || !ed) for (const f of listaKuuntelijat) try { f(); } catch (err) { merkitse({ virhe: 'lista-kuuntelija', viesti: String(err) }); }
+    const edLista = lista; lista = l;   // haePolku lukee uudet tiivisteet; muisti pysyy vanhana kunnes uusi sisältö on tullut
     hs.lista = lista;
+    return { l, julkaistu, eka: !edLista };
   };
-  const aja = (r, pakota) => {
-    const polut = (((lista && lista.huoneet) || {})[String(r)] || {}).skriptit || [];
+  const ilmoitaLista = (julkaistu, eka) => {
+    if (julkaistu || eka) for (const f of listaKuuntelijat) try { f(); } catch (err) { merkitse({ virhe: 'lista-kuuntelija', viesti: String(err) }); }
+  };
+  const aja = (r, pakota, valmis = false) => {
+    const polut = huoneenPolut(r, lista);
     const avaimet = new Set(polut.map(p => r + ':' + p));
     for (const k of [...hs.ajossa.keys()]) if (!k.startsWith(KAIKKI) && !avaimet.has(k)) pysaytaSkripti(k);
+    // Jos huoneella on vainOmaHuone-skripti jota ei vielä ole muistissa, odotetaan sen tuloa
+    // ennen muiden skriptien käynnistystä, jotta huoneet.json:n järjestys säilyy.
+    if (!valmis) {
+      const vo = vainOma(lista);
+      if (polut.some(p => vo.has(p) && !muisti.has(p))) return;
+    }
     for (const p of polut) {
       const koodi = muisti.get(p); if (koodi == null) continue;
       const k = r + ':' + p, nyt = hs.ajossa.get(k);
@@ -137,7 +166,7 @@
 
   // "kaikki"-skriptit: käynnistetään kerran, uudelleen vain kun koodi muuttuu; poistuneet pysäytetään. Huoneesta riippumaton.
   const ajaKaikki = () => {
-    const polut = (((lista && lista.kaikki) || {}).skriptit || []);
+    const polut = kaikkiPolut(lista);
     const avaimet = new Set(polut.map(p => KAIKKI + p));
     for (const k of [...hs.ajossa.keys()]) if (k.startsWith(KAIKKI) && !avaimet.has(k)) pysaytaSkripti(k);
     for (const p of polut) {
@@ -148,11 +177,32 @@
     }
   };
 
-  // Vain uusin haku saa käynnistää: huone voi vaihtua kesken haun, ja 15 s tiki voi osua huoneen vaihdon päälle.
+  // Vain uusin haku saa käynnistää: huone voi vaihtua kesken haun, ja 30 s tiki voi osua huoneen vaihdon päälle.
   let kierros = 0;
-  const paivita = hs.paivita = async (pakota) => {
+  const paivita = hs.paivita = async (pakota, salliEsilataus = false) => {
     const oma = ++kierros, r = hs.huone, voimassa = () => oma === kierros && r === hs.huone && !hs.pysaytetty;
-    try { await haeKaikki(pakota); if (!hs.pysaytetty) ajaKaikki(); if (voimassa() && r > 0) aja(r, pakota); return true; }
+    try {
+      // Jos lista on jo muistissa ja uuden huoneen skriptejä puuttuu (esilataus kesken tai vainOmaHuone), hae ne heti etusijalla.
+      let pikahaku = null;
+      if (r > 0 && lista) {
+        const hp = huoneenPolut(r, lista);
+        if (hp.some(p => !muisti.has(p))) {
+          pikahaku = haePolut(hp, pakota).then(() => { if (voimassa()) aja(r, pakota, true); });
+        }
+      }
+      const { l, julkaistu, eka } = await haeLista();
+      if (hs.pysaytetty) return true;
+      const ensiPolut = [...new Set([...kaikkiPolut(l), ...huoneenPolut(r, l)])];
+      await Promise.all([haePolut(ensiPolut, pakota), pikahaku].filter(Boolean));
+      if (!hs.pysaytetty) ajaKaikki();
+      if (voimassa() && r > 0) aja(r, pakota, true);
+      ilmoitaLista(julkaistu, eka);
+      if (voimassa()) {
+        if (r <= 0 || hs.kalusteetValmis === r || salliEsilataus) await esilataa(pakota);
+        else { esilatausOdottaa = true; esilatausPakota = esilatausPakota || !!pakota; }
+      }
+      return true;
+    }
     catch (err) { console.warn('[huoneskriptit] haku epäonnistui', err); merkitse({ virhe: 'haku', viesti: String(err) }); }
   };
 
@@ -179,40 +229,56 @@
       if (kulunut >= VERHO.max) return verhoPois('aikaraja');
       let n = 0; try { n = ((e && e.getRoomObjects(r, 10)) || []).length + ((e && e.getRoomObjects(r, 20)) || []).length; } catch (x) {}
       if (n !== ed) { ed = n; vakaaAlkaen = nyt; return; }
-      const kaynnissa = polut.every(p => hs.ajossa.has(r + ':' + p) || !muisti.has(p));
+      const vo = vainOma(lista);
+      const kaynnissa = polut.every(p => hs.ajossa.has(r + ':' + p) || (!muisti.has(p) && !vo.has(p)));
       if (kaynnissa && kulunut >= VERHO.min && nyt - vakaaAlkaen >= VERHO.vakaa) verhoPois('valmis, furneja ' + n);
     }, 50);
   };
   const esikatselu = r => r >= 0x7FFF0000;   // RoomPreviewer-instanssit, ei oikea huone
   const vaihda = (r) => {
     const t0 = performance.now(); pysaytaKaikki(); hs.huone = r;
-    if (r > 0) { try { verhoPaalle(r); } catch (err) {} } else verhoPois('huoneesta pois');
+    if (r !== hs.kalusteetValmis) hs.kalusteetValmis = 0;
+    if (r > 0) { try { verhoPaalle(r); } catch (err) {} } else { kierros++; verhoPois('huoneesta pois'); vapautaEsilataus('hotellinäkymä'); }
     if (r > 0) { if (lista) aja(r, true); hs.mitta = Math.round((performance.now() - t0) * 10) / 10; merkitse({ huone: r, muistista: !!lista, ms: hs.mitta }); paivita(false); }
   };
   const kytke = () => {
     const e = window.NitroDevTools && window.NitroDevTools.roomEngine; if (!e) return false; if (hs._palauta) return true;
-    const omaLuo = Object.prototype.hasOwnProperty.call(e, 'createRoomInstance'), omaPoista = Object.prototype.hasOwnProperty.call(e, 'removeRoomInstance');
-    const luo = e.createRoomInstance, poista = e.removeRoomInstance;
+    const omaLuo = Object.prototype.hasOwnProperty.call(e, 'createRoomInstance'), omaPoista = Object.prototype.hasOwnProperty.call(e, 'removeRoomInstance'), omaInit = Object.prototype.hasOwnProperty.call(e, 'objectsInitialized');
+    const luo = e.createRoomInstance, poista = e.removeRoomInstance, init = e.objectsInitialized;
     const uusiLuo = function (roomId) { const t = luo.apply(this, arguments); try { if (!hs.pysaytetty && !esikatselu(roomId)) vaihda(roomId); } catch (err) { console.warn('[huoneskriptit] huoneen vaihto', err); } return t; };
     const uusiPoista = function (roomId) { try { if (!hs.pysaytetty && roomId === hs.huone) vaihda(0); } catch (err) {} return poista.apply(this, arguments); };
+    const uusiInit = typeof init === 'function' ? function (roomIdString) {
+      const t = init.apply(this, arguments);
+      try {
+        const r = parseInt(String(roomIdString).split('_')[0], 10) || 0;
+        if (!hs.pysaytetty && r > 0 && !esikatselu(r) && r === hs.huone) { hs.kalusteetValmis = r; vapautaEsilataus('kalusteet valmiit'); }
+      } catch (err) { console.warn('[huoneskriptit] objectsInitialized', err); }
+      return t;
+    } : null;
     e.createRoomInstance = uusiLuo; e.removeRoomInstance = uusiPoista;
+    if (uusiInit) e.objectsInitialized = uusiInit;
     hs._palauta = () => {   // vain jos kukaan ei ole kääriytynyt päälle
       if (e.createRoomInstance === uusiLuo) { if (omaLuo) e.createRoomInstance = luo; else delete e.createRoomInstance; }
       if (e.removeRoomInstance === uusiPoista) { if (omaPoista) e.removeRoomInstance = poista; else delete e.removeRoomInstance; }
+      if (uusiInit && e.objectsInitialized === uusiInit) { if (omaInit) e.objectsInitialized = init; else delete e.objectsInitialized; }
     };
     const r = e.activeRoomId || 0; if (r > 0 && r !== hs.huone) vaihda(r);   // moottori ladattiin kesken huoneen
     return true;
   };
-  if (!kytke()) merkitse({ virhe: 'koukku', viesti: 'roomEngine puuttui, yritetään 15 s välein' });
+  const edHuone = ed && ed.huone > 0 ? ed.huone : 0;
+  hs.kalusteetValmis = edHuone ? (ed.kalusteetValmis != null ? ed.kalusteetValmis : edHuone) : 0;
+  if (!kytke()) merkitse({ virhe: 'koukku', viesti: 'roomEngine puuttui, yritetään 30 s välein' });
+  if (edHuone && edHuone === hs.huone) hs.kalusteetValmis = ed.kalusteetValmis != null ? ed.kalusteetValmis : edHuone;
   if (lista) { ajaKaikki(); if (hs.huone > 0) aja(hs.huone, false); }
-  haeKaikki().then(() => { if (hs.pysaytetty) return; ajaKaikki(); if (hs.huone > 0) aja(hs.huone, false); }, () => {});
+  if (hs.huone <= 0) paivita(false);
+  else if (hs.kalusteetValmis === hs.huone) vapautaEsilataus('itsepäivitys');
 
   hs._tiki = setInterval(async () => {
     if (hs.pysaytetty) return;
     if (!kytke()) return;
     try { const a = window.NitroDevTools.roomEngine.activeRoomId; if (a > 0 && !esikatselu(a) && a !== hs.huone) { merkitse({ korjattu: 'huone ' + hs.huone + ' -> ' + a }); vaihda(a); } } catch (err) {}
     if (hs.vastaanottoKytke) hs.vastaanottoKytke();   // 0.7.0: :pussi-kuiskauksen vastaanotto, jos yhteys ei ollut vielä valmis latauksessa
-    const ok = await paivita(false);   // myös tyhjässä huoneessa: uusi huoneet.json-rivi käynnistyy ilman huoneen vaihtoa, ja muisti pysyy tuoreena
+    const ok = await paivita(false, true);   // myös tyhjässä huoneessa: uusi huoneet.json-rivi käynnistyy ilman huoneen vaihtoa, ja esilataus vapautuu jos objectsInitialized ei laukea
     // Jos huoneet.json ei auennut, moottori haetaan ilman tiivistettä, jotta rikkinäinen lista ei estä korjausta.
     try { const t = ok ? await haePolku('moottori.js') : await haeTeksti('moottori.js'), v = ((t.match(/\/\/\s*@version\s+([^\r\n]+)/) || [])[1] || '').trim();
       if (v && !hs.pysaytetty && uudempi(v, hs.versio)) { const L = window.huoneEfektiLataaja; if (L) L.koodi = t; (0, eval)(t); console.info('[huoneskriptit] moottori päivitetty', v); } } catch (err) {}

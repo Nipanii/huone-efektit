@@ -158,6 +158,9 @@
       "messenger-fix.js"
     ]
   },
+  "vainOmaHuone": [
+    "huoneet/zombit-jaettu.js"
+  ],
   "tiivisteet": {
     "huoneet/1161-arvio.js": "060769f44940c2da8bec3264f92ba31661ebfc5924e292f3c565e6110dc38b5f",
     "huoneet/1161-musiikki.js": "1496a31359baf4454908e8ef6ec8e7f263a7601446abe000ec3a15c8fe529f6e",
@@ -225,6 +228,6 @@
     "kayttajat/messenger/ratavar.user.js": "182fe1468a8db81a1fae3b1891e5de724b8bf9d34346316ddd18d41bf64d95d1",
     "kayttajat/sona/teleport.user.js": "12fe2adf79f8e12d7476bb6136393dae3babe0812bc09939d8c3375e21039a3a",
     "messenger-fix.js": "ecd1ba4b681867e2f3fc76020e75adc8b046255a9416d81521b7a58b6509a42f",
-    "moottori.js": "981e989806cb60b920b783162300746dcba45194ee214e65684738a35f17210f"
+    "moottori.js": "89258c973dc3ce427406971ae1c9ea988b712a5023c3e1fcfccafd4a677196d8"
   }
 }
