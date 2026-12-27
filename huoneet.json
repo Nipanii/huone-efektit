@@ -148,6 +148,12 @@
       "skriptit": [
         "huoneet/skriptipalat.js"
       ]
+    },
+    "1240": {
+      "nimi": "Pankkipeli (nopan selitys ja pelaajalista)",
+      "skriptit": [
+        "huoneet/1240.js"
+      ]
     }
   },
   "kaikki": {
@@ -189,6 +195,7 @@
     "huoneet/1167-ydin.js": "68a92bfe0ad4ff635728168d84353187cd905e53edf6952301aa8eff2661f01f",
     "huoneet/1177.js": "326c62c79b6e5b9e69e112c31f8ab722fdcffab732456f1eaf6fc7ac8fe26ecf",
     "huoneet/1180.js": "0cdab1886abe1b9ff90d6ba6ec2a9a141ec13be8ad5b79da23f3c0f3c7b1cffd",
+    "huoneet/1240.js": "4c663466243eeb1db8c70b59d9813b01e2b0a42bb05b09e781404181047d3967",
     "huoneet/3d-nappi.js": "46eff4d62ad8130e770d4c28ca71cd0358a8a1adb551a635dc76eb0a652b43fe",
     "huoneet/424-myrsky.js": "524938ae88bf23ed52ed584b750c4625a1838446a1f858a1db12694c3f36dd65",
     "huoneet/424.js": "1ca1a0c46168888ad17911069efb87c1dffa2a9348809ce4af38030afb9e0c43",
