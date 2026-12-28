@@ -261,19 +261,34 @@ function kuskiKuva(figure, d) {
   }
   return kuskikuvat.get(k);
 }
+// matkustajan ikkuna umpiautoissa (suunta 2, suunta 4 peilinä): x = kuvan keskikohta, y = kuvan yläreuna auton keskipisteeseen nähden
+const KYYTI = {
+  val_c22_punkvan: [[-16, -61], [4, -51], [18, -21], [-16, -36]],
+  val_c22_beachvan: [[-16, -61], [4, -51], [18, -21], [-16, -36]],
+  hween_c25_retrocar1: [[-48, -65], [-29, -56], [-29, -33], [-48, -43]],
+  hween_c25_ambulance: [[-10, -58], [3, -51], [15, -30], [15, -22], [-10, -33]],
+};
+// -> kuskin paikan muotoinen { x, y, ikkuna }, siirtymä kuvalle, tai null = matkustajaa ei näy tästä suunnasta
+function kyytiPaikka(lib, autonD, kuski, nro) {
+  const ikk = KYYTI[lib];
+  // avoimet autot: kuskin vierelle takavasemmalle
+  if (!ikk) return { ...kuski, sx: -30 * nro, sy: -8 * nro };
+  if (autonD !== 2 && autonD !== 4) return null;   // takaa katsottuna umpikorin matkustaja on piilossa
+  const m = autonD === 4 ? -1 : 1, ikkuna = ikk.map(([x, y]) => [m * x, y]), xs = ikkuna.map(p => p[0]);
+  return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: Math.min(...ikkuna.map(p => p[1])) - 31, ikkuna, sx: 0, sy: 0 };
+}
 const kuskit = new Map();   // hahmo-olio -> { d, figure, alku: clientin omat spritet ennen vaihtoa }
 // kuskin kuva auton suunnassa: rajattu ikkunaan tai oven yläpuolelle; null = lataamatta, { c: null } = piilossa
 const rajatut = new Map();
 function kuskiAutossa(figure, lib, autonD, paikkaNro = 0) {
-  const p = Ajo.kuskiPaikka(lib, autonD);
+  const kuski = Ajo.kuskiPaikka(lib, autonD), p = paikkaNro ? kyytiPaikka(lib, autonD, kuski, paikkaNro) : kuski;
   if (!p) return { c: null };
   const k = figure + ':' + lib + ':' + autonD + ':' + paikkaNro;
   if (!rajatut.has(k)) {
     const im = kuskiKuva(figure, autonD % 2 ? 2 : autonD); if (!im) return null;
     const vasen = p.x - im.width / 2, c = uusi(im.width, im.height), g = c.getContext('2d');
     if (p.ikkuna) { g.beginPath(); p.ikkuna.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x - vasen, y - p.y)); g.closePath(); g.clip(); }
-    // matkustaja samaan ikkunaan kuskin viereen, takavasemmalle
-    g.drawImage(im, -18 * paikkaNro, -6 * paikkaNro);
+    g.drawImage(im, p.sx || 0, p.sy || 0);
     rajatut.set(k, { c, x: vasen, y: p.y });
   }
   return rajatut.get(k);
