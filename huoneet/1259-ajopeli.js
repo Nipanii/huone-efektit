@@ -240,6 +240,8 @@ function pueAuto(o, oma) {
     for (const q of v.sprites) if (q && !k.omat.has(q.texture)) k.alku.set(q, { flipH: q.flipH, flipV: q.flipV, texture: q.texture, offsetX: q.offsetX, offsetY: q.offsetY, visible: q.visible });
     vaihdaKuva(v, scale, k.oma.c, k.oma.x0, k.oma.y0);
   });
+  // heti samassa ruudussa kuin paikka ja suunta: clientin seuraavaan päivitykseen asti näkyisi vanha kuva uudessa paikassa
+  const koukku = koukut.get(vis); if (koukku && koukku.jalki) koukku.jalki(vis, koukku.scale || 64);
 }
 function riisuAuto(o) {
   const k = autokuvat.get(o); if (!k) return;
