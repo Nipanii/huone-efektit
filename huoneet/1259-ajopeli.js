@@ -636,6 +636,48 @@ const AVATTAVAT = ['val_c22_punkvan', 'val_c22_beachvan'];
 const ajoTila = (kalu, lib) => (AVATTAVAT.includes(lib) || !kalu.getState ? 0 : kalu.getState(0));
 // ajossa auto piirretään omana yhtenä kuvanaan: suunta, paikka ja kuva vaihtuvat samassa ruudussa (clientin spritet tulevat ruudun jäljessä)
 const ajoKuvat = (kalu, lib) => { for (const d of [2, 4]) hae(lib, d, ajoTila(kalu, lib)); };
+// ---- nimilaput: ajossa olevan auton yllä kuskin nimi, clientin oman nimikyltin luokilla (tyyli tulee pelin CSS:stä)
+const laput = new Map();   // auton id -> div
+function nimilappu(id, nimi) {
+  let d = laput.get(id);
+  if (!d) {
+    d = w.document.createElement('div'); d.className = 'nitro-context-menu name-only a1259-nimi';
+    d.style.cssText = 'position:absolute;pointer-events:none;white-space:nowrap';
+    const t = d.appendChild(w.document.createElement('div')); t.className = 'text-shadow';
+    (w.document.querySelector('.nitro-room-widgets') || w.document.body).appendChild(d);
+    laput.set(id, d);
+  }
+  if (d.firstChild.textContent !== nimi) d.firstChild.textContent = nimi;
+  return d;
+}
+function nimilaput() {
+  const geo = e.getRoomInstanceGeometry(HUONE, 1), ajot = [];
+  if (ajo) ajot.push([ajo.kalu, omaIndeksi()]);
+  for (const a of ajetut.values()) if (a.h) ajot.push([a.kalu.id, a.h.id]);
+  const nakyvat = [];
+  for (const [id, hahmo] of ajot) {
+    const o = e.getRoomObject(HUONE, id, 10), k = o && autokuvat.get(o), nimi = (kayttaja(hahmo) || {}).name;
+    if (!k || !nimi) continue;
+    const l = o.getLocation(), p = ruutuKohta(l.x, l.y, l.z); if (!p) continue;
+    const s = ((geo && geo.scale) || 64) / 64 * (p.kangas.scale || 1), d = nimilappu(id, nimi);
+    // keskelle auton kuvaa, sen yläreunan päälle
+    nakyvat.push({ id, d, x: Math.round(p.x + (k.oma.x0 + k.oma.c.width / 2) * s - d.offsetWidth / 2), y: Math.round(p.y + k.oma.y0 * s - d.offsetHeight - 2), w: d.offsetWidth, h: d.offsetHeight });
+  }
+  for (const [id, d] of [...laput]) if (!nakyvat.some(q => q.id === id)) { d.remove(); laput.delete(id); }
+  // päällekkäiset laput pinoon: alempi (lähempänä katsojaa) pitää paikkansa, muut nousevat sen päälle
+  nakyvat.sort((a, b) => b.y - a.y || a.id - b.id);
+  const paikoillaan = [];
+  for (const q of nakyvat) {
+    for (let osui = true; osui;) {
+      osui = false;
+      for (const r of paikoillaan) if (q.x < r.x + r.w && r.x < q.x + q.w && q.y < r.y + r.h && r.y < q.y + q.h) { q.y = r.y - q.h - 1; osui = true; }
+    }
+    paikoillaan.push(q);
+    q.d.style.left = q.x + 'px'; q.d.style.top = q.y + 'px';
+  }
+}
+function poistaLaput() { for (const d of laput.values()) d.remove(); laput.clear(); }
+
 function ruutu() {
   if (suljettu || Number(e.activeRoomId) !== HUONE) return;
   const nyt = performance.now(), dt = Math.min(0.25, Math.max(0, (nyt - ennen) / 1000)); ennen = nyt;
@@ -689,6 +731,7 @@ function ruutu() {
   const istuttu = istuttuAuto();
   if (istuttu) ajoKuvat(istuttu.o, istuttu.lib);   // valmiiksi ennen lähtöä
   if (ajo || mukana.size || istuttu) paivitaMaailma(); else siivoaMaailma();
+  nimilaput();
 }
 
 // ---- näppäimet
@@ -749,7 +792,7 @@ const rajapinta = w.a1259 = {
     clearTimeout(uusinta); clearInterval(vahti); cancelAnimationFrame(raf);
     if (kaare && rm.update === kaare.oma) rm.update = kaare.alku;
     for (const a of ajetut.values()) { if (a.h) { riisu(a.h); palauta(a.h); } palauta(a.kalu); }
-    ajetut.clear(); siivoaMaailma();
+    ajetut.clear(); siivoaMaailma(); poistaLaput();
     for (const k of tonaistyt.values()) palauta(k.o);
     tonaistyt.clear();
     w.removeEventListener('keydown', alas, true); w.removeEventListener('keyup', ylos, true); w.removeEventListener('blur', nollaa); w.removeEventListener('pointerdown', osoitin, true);
