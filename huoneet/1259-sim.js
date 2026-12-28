@@ -5,15 +5,23 @@
 (function (juuri) {
   // Koearvot: näitä ei ole vielä päätetty.
   const ASETUS = {
-    huippu: 7,          // ruutua sekunnissa tiellä
+    huippu: 18,         // ruutua sekunnissa tiellä
     nurmiKerroin: 0.45, // huippunopeus tien ulkopuolella
-    kiihtyvyys: 9,      // ruutua/s², näppäin pohjassa
-    kitka: 7,           // ruutua/s², näppäimet ylhäällä
+    kiihtyvyys: 14,     // ruutua/s² paikaltaan; hiipuu huippunopeutta kohti
+    hiipuminen: 0.75,   // kuinka suuri osa kiihtyvyydestä on kadonnut huippunopeudessa
+    jarru: 22,          // ruutua/s², vastanäppäin
+    pito: 18,           // ruutua/s², sivuttaisliikkeen vaimennus käännöksessä
+    kitka: 9,           // ruutua/s², näppäimet ylhäällä
+    kimmo: 0.5,         // törmäyksessä takaisin kimpoava osa
+    jousi: 40,          // tönäistyn parkkiauton palautusjousi (1/s²)
+    vaimennus: 9,       // ja sen vaimennus (1/s)
+    tonaisy: 0.35,      // osa törmäysnopeudesta, joka siirtyy parkissa olevaan autoon
     autonSade: 0.9,     // esteosuman säde ruutuina
     lahetysMs: 50,      // oman tilan lähetys palvelimelle
     valitysMs: 50,      // palvelin lähettää muiden tilat
     uudelleenMs: 5000,  // katkenneen palvelinyhteyden uusi yritys
-    kameraNopeus: 1.5,  // kuinka nopeasti kamera liukuu auton keskittämiseen
+    kameraNopeus: 1.5,  // kuinka nopeasti kamera liukuu auton keskittämiseen paikaltaan
+    kameraVauhti: 4,    // lisää huippunopeudessa, ettei auto karkaa ruudulta
     paikoitusSade: 1.5, // näin lähellä omaa paikkaa pysähtynyt auto on parkissa (ruutua)
     kuskiKorkeus: 24,   // kuljettajan yläosan alareuna pikseleinä auton keskikohdan yläpuolella
     lohko: 16,          // lohkon sivu ruutuina
@@ -45,6 +53,11 @@
   // huoneen kalusteet, joilla voi ajaa
   const ISTUTTAVAT = ['bw_van', 'bw_van_g', 'bw_van_p', 'val_c22_punkvan', 'val_c22_beachvan', 'army15_ltdhumvee', 'hween_c25_ambulance', 'hween_c25_retrocar1',
     'ads_ontrackgp_f1car', 'hween_c15_car', ...AUTOT];
+  // Törmäyssäde jalanjäljestä (2x2 -> 1, 3x2 -> 1.25). SADE_MAX = suurin auton jalanjälki 2x4.
+  const sade = (fx, fy) => (fx + fy) / 4;
+  const SADE_MAX = 1.5;
+  // parkissa olevina törmättävät autot, joilla ei ajeta
+  const MUUT_AUTOT = ['mafia_c26_car', 'summer_c17_burgertruck'];
   const SUUNNAT = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] };   // sama kuin huoneen 1167 kävely
   const AINE = { NURMI: 0, TIE: 1, LAHTO: 2 };
   const mod = (a, n) => ((a % n) + n) % n;
@@ -64,16 +77,67 @@
     for (const n of napit) if (SUUNNAT[n]) { kx += SUUNNAT[n][0]; ky += SUUNNAT[n][1]; }
     const pit = Math.hypot(kx, ky);
     const huippu = A.huippu * (maasto.aine(Math.round(auto.x), Math.round(auto.y)) === AINE.NURMI ? A.nurmiKerroin : 1);
-    const tx = pit ? kx / pit * huippu : 0, ty = pit ? ky / pit * huippu : 0;
-    const dx = tx - auto.vx, dy = ty - auto.vy, ero = Math.hypot(dx, dy);
-    const muutos = (pit ? A.kiihtyvyys : A.kitka) * dt;
-    if (ero <= muutos) { auto.vx = tx; auto.vy = ty; } else { auto.vx += dx / ero * muutos; auto.vy += dy / ero * muutos; }
+    if (pit) {
+      // näppäimen suuntaan kiihdytetään (hiipuen), sivuttaisliike vaimenee pidolla, vastasuuntaan jarrutetaan
+      const ux = kx / pit, uy = ky / pit;
+      let pitkin = auto.vx * ux + auto.vy * uy, sx = auto.vx - pitkin * ux, sy = auto.vy - pitkin * uy;
+      const sivu = Math.hypot(sx, sy), jaa = sivu > A.pito * dt ? 1 - A.pito * dt / sivu : 0;
+      if (pitkin < 0) pitkin += A.jarru * dt;
+      else if (pitkin < huippu) pitkin = Math.min(huippu, pitkin + A.kiihtyvyys * (1 - A.hiipuminen * pitkin / A.huippu) * dt);
+      else pitkin = Math.max(huippu, pitkin - 2 * A.kitka * dt);
+      auto.vx = ux * pitkin + sx * jaa; auto.vy = uy * pitkin + sy * jaa;
+    } else {
+      const v = Math.hypot(auto.vx, auto.vy), jaa = v > A.kitka * dt ? 1 - A.kitka * dt / v : 0;
+      auto.vx *= jaa; auto.vy *= jaa;
+    }
     const ux = auto.x + auto.vx * dt, uy = auto.y + auto.vy * dt;
     if (!maasto.este(ux, auto.y, A.autonSade)) auto.x = ux; else auto.vx = 0;
     if (!maasto.este(auto.x, uy, A.autonSade)) auto.y = uy; else auto.vy = 0;
     auto.d = kuvaSuunta(auto.vx, auto.vy, auto.d);
     return auto;
   }
+
+  // Lähin sallittu väli: säteiden summa, mutta omalle lähtöpaikalle pääsee aina, vaikka naapuri olisi vieressä.
+  const vali = (auto, r, kx, ky, kr) => Math.min(r + kr, auto.kotiX === undefined ? Infinity : Math.hypot(auto.kotiX - kx, auto.kotiY - ky));
+  // Parkissa oleva auto kohde = { koti: {x, y}, r, ox, oy, vx, vy } (ox, oy = tönäisyn siirtymä). Muuttaa ajavaa autoa ja kohdetta;
+  // palauttaa törmäysnopeuden (0 = ei osumaa). Poispäin ajavaa ei pidätellä, joten kiinni ei voi jäädä.
+  function tormaaParkkiin(auto, r, kohde, A = ASETUS) {
+    const x = kohde.koti.x + kohde.ox, y = kohde.koti.y + kohde.oy;
+    const dx = auto.x - x, dy = auto.y - y, d = Math.hypot(dx, dy), min = vali(auto, r, kohde.koti.x, kohde.koti.y, kohde.r);
+    if (d >= min - 1e-6 || d < 1e-6) return 0;
+    const nx = dx / d, ny = dy / d, vn = (auto.vx - kohde.vx) * nx + (auto.vy - kohde.vy) * ny;
+    auto.x += nx * (min - d) * 0.5; auto.y += ny * (min - d) * 0.5;
+    if (vn >= 0) return 0;
+    auto.vx -= (1 + A.kimmo) * vn * nx; auto.vy -= (1 + A.kimmo) * vn * ny;
+    kohde.vx += vn * A.tonaisy * nx; kohde.vy += vn * A.tonaisy * ny;
+    return -vn;
+  }
+  // Toisen ajajan auto muu = { x, y, vx, vy, r, kotiX, kotiY } ennakoituna tähän hetkeen. Palvelin ratkaisee törmäyksen, mutta sen
+  // vastaus on verkon viiveen verran myöhässä, joten oma auto kimpoaa heti; toisen selain tekee saman omalle autolleen.
+  // muu.sivu muistaa, miltä puolelta tultiin, ettei ennakoinnin hyppäys työnnä autoa toisen läpi. Palauttaa törmäysnopeuden.
+  function tormaaAjajaan(auto, r, muu, A = ASETUS) {
+    let dx = auto.x - muu.x, dy = auto.y - muu.y, d = Math.hypot(dx, dy);
+    const min = vali(auto, r, muu.kotiX, muu.kotiY, muu.r);
+    if (d >= min - 1e-6 || d < 1e-6) { if (d >= min) muu.sivu = d > 1e-6 ? { x: dx / d, y: dy / d } : null; return 0; }
+    let nx = dx / d, ny = dy / d;
+    if (muu.sivu && nx * muu.sivu.x + ny * muu.sivu.y < 0) { nx = muu.sivu.x; ny = muu.sivu.y; d = -d; }
+    else muu.sivu = { x: nx, y: ny };
+    const osa = muu.r * muu.r / (r * r + muu.r * muu.r);
+    auto.x += nx * (min - d) * osa; auto.y += ny * (min - d) * osa;
+    const vn = (auto.vx - muu.vx) * nx + (auto.vy - muu.vy) * ny;
+    if (vn >= 0) return 0;
+    auto.vx -= (1 + A.kimmo) * vn * osa * nx; auto.vy -= (1 + A.kimmo) * vn * osa * ny;
+    return -vn;
+  }
+  // tönäisty auto palaa jousella paikalleen; false, kun se on taas paikallaan
+  function heiluri(k, dt, A = ASETUS) {
+    k.vx += (-A.jousi * k.ox - A.vaimennus * k.vx) * dt; k.vy += (-A.jousi * k.oy - A.vaimennus * k.vy) * dt;
+    k.ox += k.vx * dt; k.oy += k.vy * dt;
+    if (Math.hypot(k.ox, k.oy) < 0.02 && Math.hypot(k.vx, k.vy) < 0.1) { k.ox = k.oy = k.vx = k.vy = 0; return false; }
+    return true;
+  }
+  // palvelimen ratkaisu kahden ajajan törmäykseen: uusi paikka ja nopeus; k = törmäyksen numero, jonka client kuittaa tilassaan
+  function kimpoa(auto, m) { auto.x = m.x; auto.y = m.y; auto.vx = m.vx; auto.vy = m.vy; auto.k = m.k; }
 
   // Lähtöruutu numero i (pareittain lähtöviivan takana) ja kisan tarkistuspisteet: yksi kortteli ympäri.
   // Huoneen lähtöruudukon F1-autot ovat pääsuoralla (x6-9 ja x16-19 y24-25, x11-14 ja x21-24 y22-23): paikat ovat niiden väleissä ja edessä.
@@ -142,7 +206,7 @@
     return { aine, lohko };
   }
 
-  const A1259 = { ASETUS, LISTA, AUTOT, ISTUTTAVAT, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
+  const A1259 = { ASETUS, LISTA, AUTOT, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, sade, vali, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
   juuri.A1259 = A1259;
   if (typeof module !== 'undefined' && module.exports) module.exports = A1259;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
