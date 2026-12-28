@@ -216,7 +216,9 @@ function vaihdaKuva(vis, scale, c, ox, oy, syvyys) {
   const s = vis.sprites && vis.sprites[0]; if (!s) return false;
   const t = tekstuuri(vis, c, scale); if (!t) return false;
   const x = Math.round(ox * scale / 64), y = Math.round(oy * scale / 64);
-  if (s.texture !== t || s.offsetX !== x || s.offsetY !== y || !s.visible || (syvyys !== undefined && s.relativeDepth !== syvyys)) {
+  // clientin peilaus pois (suunnan 4 sprite on flipH): muuten oma kuva piirtyisi peilattuna offsetX:stä vasemmalle, auton leveyden verran sivuun kuskista
+  if (s.texture !== t || s.offsetX !== x || s.offsetY !== y || !s.visible || s.flipH || s.flipV || (syvyys !== undefined && s.relativeDepth !== syvyys)) {
+    s.flipH = false; s.flipV = false;
     s.texture = t; s.offsetX = x; s.offsetY = y; s.visible = true; if (syvyys !== undefined) s.relativeDepth = syvyys;
     paivitetty(vis, s);
   }
@@ -235,7 +237,7 @@ function pueAuto(o, oma) {
   koukuta(vis, (v, scale) => {
     const t = tekstuuri(v, k.oma.c, scale); if (!t) return;
     k.omat.add(t);
-    for (const q of v.sprites) if (q && !k.omat.has(q.texture)) k.alku.set(q, { texture: q.texture, offsetX: q.offsetX, offsetY: q.offsetY, visible: q.visible });
+    for (const q of v.sprites) if (q && !k.omat.has(q.texture)) k.alku.set(q, { flipH: q.flipH, flipV: q.flipV, texture: q.texture, offsetX: q.offsetX, offsetY: q.offsetY, visible: q.visible });
     vaihdaKuva(v, scale, k.oma.c, k.oma.x0, k.oma.y0);
   });
 }
@@ -285,7 +287,7 @@ function puekuski(o, figure, lib, autonD) {
     const t = tekstuuri(v, c, scale);
     k.omat.add(t);
     // clientin omat arvot: ensimmäisellä kerralla ja aina kun client on itse piirtänyt näkyvän spriten uudelleen (ei meidän piilottamaa)
-    for (const s of v.sprites) if (s && (!k.alku.has(s) || (s.visible && !k.omat.has(s.texture)))) k.alku.set(s, { texture: s.texture, offsetX: s.offsetX, offsetY: s.offsetY, visible: s.visible });
+    for (const s of v.sprites) if (s && (!k.alku.has(s) || (s.visible && !k.omat.has(s.texture)))) k.alku.set(s, { flipH: s.flipH, flipV: s.flipV, texture: s.texture, offsetX: s.offsetX, offsetY: s.offsetY, visible: s.visible });
     // hahmo-olio on ruudun auton keskipisteen alapuolella (16 px)
     if (q.c) vaihdaKuva(v, scale, c, q.x, q.y - 16);
     else if (v.sprites.some(s => s.visible)) v.sprites.forEach(s => { if (s.visible) { s.visible = false; paivitetty(v, s); } });
@@ -424,7 +426,7 @@ function siistiReunat() {
     reunapalat.set(o, alku);
     koukuta(o.visualization, (v, scale) => {
       const t = s && tekstuuri(v, oma, scale);
-      for (const q of v.sprites) if (q && (!alku.has(q) || (t && q.texture !== t && q.visible))) alku.set(q, { texture: q.texture, offsetX: q.offsetX, offsetY: q.offsetY, visible: q.visible });
+      for (const q of v.sprites) if (q && (!alku.has(q) || (t && q.texture !== t && q.visible))) alku.set(q, { flipH: q.flipH, flipV: q.flipV, texture: q.texture, offsetX: q.offsetX, offsetY: q.offsetY, visible: q.visible });
       if (s) return vaihdaKuva(v, scale, oma, s.x0, s.y0);
       if (v.sprites.length < 2) return false;
       const uloin = v.sprites.reduce((a, b) => (b && b.relativeDepth > a.relativeDepth ? b : a));
