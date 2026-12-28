@@ -272,23 +272,31 @@ function maaKuva(px, py) {
   const k = px + ',' + py;
   if (maakuvat.has(k)) return maakuvat.get(k);
   const x0 = px * LOHKO, y0 = py * LOHKO;
-  const palat = [];
-  for (let cy = Math.floor((y0 - 3) / N); cy <= Math.floor((y0 + LOHKO) / N); cy++) for (let cx = Math.floor((x0 - 3) / N); cx <= Math.floor((x0 + LOHKO) / N); cx++) {
-    for (const q of lohko(cx, cy).palat) if (q.x >= x0 && q.x < x0 + LOHKO && q.y >= y0 && q.y < y0 + LOHKO) palat.push({ q, s: hae(q.lib, q.suunta, q.tila) });
+  // tiepalat myös naapurialueilta ja kaiken muun maan päälle: muuten viereisen kuvan hiekka peittää tien reunaviivaa
+  const palat = [], tiet = [], tie = Ajo.LISTA.tie.pala.lib;
+  let omia = 0;
+  for (let cy = Math.floor((y0 - 3) / N); cy <= Math.floor((y0 + LOHKO + 2) / N); cy++) for (let cx = Math.floor((x0 - 3) / N); cx <= Math.floor((x0 + LOHKO + 2) / N); cx++) {
+    for (const q of lohko(cx, cy).palat) {
+      const oma = q.x >= x0 && q.x < x0 + LOHKO && q.y >= y0 && q.y < y0 + LOHKO;
+      if (oma) omia++;
+      if (q.lib === tie) { if (q.x >= x0 - 3 && q.x < x0 + LOHKO + 3 && q.y >= y0 - 3 && q.y < y0 + LOHKO + 3) tiet.push({ q, s: hae(q.lib, q.suunta, q.tila) }); }
+      else if (oma) palat.push({ q, s: hae(q.lib, q.suunta, q.tila) });
+    }
   }
-  if (palat.some(p => !p.s)) return null;
+  if (palat.some(p => !p.s) || tiet.some(p => !p.s)) return null;
+  tiet.sort((a, b) => a.q.x + a.q.y - b.q.x - b.q.y);
   const c = uusi(LOHKO * 64 + 2 * REUNA, LOHKO * 32 + 2 * REUNA), g = c.getContext('2d');
   const origo = [LOHKO * 32 + REUNA, 16 + REUNA];   // palan ruudun (x0, y0) keskipiste kuvassa
   g.imageSmoothingEnabled = false;
-  const tyhja = !palat.length;
-  // ensin kaikkien pohjat, sitten spritet, ettei pohja peitä naapurin reunaa
-  for (const { q, s } of palat) {
-    const k = q.lib === Ajo.LISTA.tie.pala.lib ? Ajo.LISTA.tie.palakoko : Ajo.LISTA.maa.koko;
-    const [dx, dy] = iso(q.x - x0, q.y - y0), sx = origo[0] + dx, sy = origo[1] + dy;
-    g.fillStyle = keskivari(s); g.beginPath(); g.moveTo(sx, sy - 17); g.lineTo(sx + 32 * k + 2, sy + 16 * k - 16); g.lineTo(sx, sy + 32 * k - 15); g.lineTo(sx - 32 * k - 2, sy + 16 * k - 16); g.fill();
+  // kummassakin kerroksessa ensin kaikkien pohjat, sitten spritet, ettei pohja peitä naapurin reunaa
+  for (const [kerros, k] of [[palat, Ajo.LISTA.maa.koko], [tiet, Ajo.LISTA.tie.palakoko]]) {
+    for (const { q, s } of kerros) {
+      const [dx, dy] = iso(q.x - x0, q.y - y0), sx = origo[0] + dx, sy = origo[1] + dy;
+      g.fillStyle = keskivari(s); g.beginPath(); g.moveTo(sx, sy - 17); g.lineTo(sx + 32 * k + 2, sy + 16 * k - 16); g.lineTo(sx, sy + 32 * k - 15); g.lineTo(sx - 32 * k - 2, sy + 16 * k - 16); g.fill();
+    }
+    for (const { q, s } of kerros) { const [dx, dy] = iso(q.x - x0, q.y - y0); g.drawImage(s.pinta, origo[0] + dx + s.x0, origo[1] + dy + s.y0); }
   }
-  for (const { q, s } of palat) { const [dx, dy] = iso(q.x - x0, q.y - y0); g.drawImage(s.pinta, origo[0] + dx + s.x0, origo[1] + dy + s.y0); }
-  const tulos = tyhja ? false : { c, ox: -origo[0], oy: -origo[1] };
+  const tulos = omia ? { c, ox: -origo[0], oy: -origo[1] } : false;
   maakuvat.set(k, tulos);
   return tulos;
 }
@@ -306,6 +314,51 @@ function oviPala() {
     oviKuva = { c, ox: -34, oy: -18 };
   }
   return oviKuva;
+}
+// huoneen lähireunan tie- ja hiekkapaloilla on tumma ääriviiva, jonka huoneessa peittää naapuripala. Ulkomaailmaa vasten
+// se näkyisi viivana tien poikki: hiekan viivakerros piiloon, tiepalan kuva ilman tummaa alareunaa (vain tässä selaimessa).
+const reunapalat = new Map();   // olio -> Map(sprite -> clientin omat arvot)
+function siistiKuva(s) {
+  if (!s.siisti) {
+    const c = uusi(s.c.width, s.c.height), g = c.getContext('2d'); g.drawImage(s.c, 0, 0);
+    const kuva = g.getImageData(0, 0, c.width, c.height), d = kuva.data;
+    for (let x = 0; x < c.width; x++) {
+      let y = c.height - 1;
+      while (y >= 0 && !d[(y * c.width + x) * 4 + 3]) y--;
+      for (; y >= 0; y--) { const i = (y * c.width + x) * 4; if (!d[i + 3] || Math.max(d[i], d[i + 1], d[i + 2]) >= 40) break; d[i + 3] = 0; }
+    }
+    g.putImageData(kuva, 0, 0); s.siisti = c;
+  }
+  return s.siisti;
+}
+function siistiReunat() {
+  const tie = Ajo.LISTA.tie.pala, hiekka = Ajo.LISTA.maa.hiekka.lib;
+  for (const o of e.getRoomObjects(HUONE, 10) || []) {
+    const lib = String(o.type || '').split('*')[0];
+    if ((lib !== tie.lib && lib !== hiekka) || reunapalat.has(o) || !o.visualization) continue;
+    const p = paikkaNyt(o), [fx, fy] = koko([Number(arvo(o, 'furniture_size_x')) || 1, Number(arvo(o, 'furniture_size_y')) || 1], p.d);
+    if (p.x + fx < H.x1 && p.y + fy < H.y1) continue;
+    const s = lib === tie.lib ? hae(lib, p.d, tie.tila) : null;
+    if (lib === tie.lib && !s) continue;
+    const alku = new Map(), oma = s && siistiKuva(s);
+    reunapalat.set(o, alku);
+    koukuta(o.visualization, (v, scale) => {
+      const t = s && tekstuuri(v, oma, scale);
+      for (const q of v.sprites) if (q && (!alku.has(q) || (t && q.texture !== t && q.visible))) alku.set(q, { texture: q.texture, offsetX: q.offsetX, offsetY: q.offsetY, visible: q.visible });
+      if (s) return vaihdaKuva(v, scale, oma, s.x0, s.y0);
+      if (v.sprites.length < 2) return false;
+      const uloin = v.sprites.reduce((a, b) => (b && b.relativeDepth > a.relativeDepth ? b : a));
+      if (uloin.visible) { uloin.visible = false; paivitetty(v, uloin); }
+      return true;
+    });
+  }
+}
+function palautaReunat() {
+  for (const [o, alku] of reunapalat) {
+    const vis = o.visualization; irrota(vis);
+    for (const [q, v] of alku) { Object.assign(q, v); paivitetty(vis, q); }
+  }
+  reunapalat.clear();
 }
 // näkyvissä olevat maan palat ja puut valeolioiksi, muut pois
 function paivitaMaailma() {
@@ -343,8 +396,9 @@ function paivitaMaailma() {
   // -0.005: lattiamaalin edessä, mutta hahmojen (-0.01) takana
   if (ovi) { nakyy.add('ovi'); vale('ovi', Ajo.LISTA.tie.ovi.x, Ajo.LISTA.tie.ovi.y, ovi, -0.005); }
   for (const a of [...valeet.keys()]) if (!nakyy.has(a)) poistaVale(a);
+  siistiReunat();
 }
-const siivoaMaailma = () => { for (const a of [...valeet.keys()]) poistaVale(a); };
+const siivoaMaailma = () => { for (const a of [...valeet.keys()]) poistaVale(a); palautaReunat(); };
 
 // ---- kamera seuraa autoa: alussa ruutukohta säilyy (ei hyppyä), sitten liukuu kohti näkymän keskikohtaa
 let kamera = null, kameraKaare = null;
