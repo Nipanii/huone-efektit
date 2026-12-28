@@ -58,6 +58,9 @@
   const SADE_MAX = 1.5;
   // parkissa olevina törmättävät autot, joilla ei ajeta
   const MUUT_AUTOT = ['mafia_c26_car', 'summer_c17_burgertruck'];
+  // autot, joille on oma takakulman kuva (kuvat/1259/<lib>_6.png; suunta 0 on sen peilikuva); avoautoissa kuski näkyy myös takaa
+  const TAKAKUVAT = ['bw_van', 'bw_van_g', 'val_c22_punkvan', 'val_c22_beachvan', 'hween_c25_retrocar1', 'army15_ltdhumvee', 'hween_c25_ambulance'];
+  const AVOAUTOT = ['bw_van', 'bw_van_g', 'army15_ltdhumvee'];
   const SUUNNAT = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] };   // sama kuin huoneen 1167 kävely
   const AINE = { NURMI: 0, TIE: 1, LAHTO: 2 };
   const mod = (a, n) => ((a % n) + n) % n;
@@ -206,7 +209,7 @@
     return { aine, lohko };
   }
 
-  const A1259 = { ASETUS, LISTA, AUTOT, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, sade, vali, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
+  const A1259 = { ASETUS, LISTA, AUTOT, TAKAKUVAT, AVOAUTOT, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, sade, vali, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
   juuri.A1259 = A1259;
   if (typeof module !== 'undefined' && module.exports) module.exports = A1259;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

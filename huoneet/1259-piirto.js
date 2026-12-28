@@ -29,7 +29,8 @@
     if (!vis) return { kerrokset: [], rajat: null, puuttuvat: ['visualisointi'] };
     const t = tiedot(json, vis.size);
     const suunta = t.suunnat.includes(opt.suunta) ? opt.suunta : t.suunnat[0];
-    const tila = t.tilat.includes(opt.tila) ? opt.tila : t.tilat[0];
+    // tila 0 ilman omaa animaatiota = ruutu 0 kuten clientissä (muuten autoista puuttuisi katto: punkpakun ainoa animaatio on avoin tila 1)
+    const tila = opt.tila === 0 || t.tilat.includes(opt.tila) ? opt.tila : t.tilat[0];
     const vari = Number.isFinite(opt.vari) ? opt.vari : 0;
     const assets = json.assets || {}, frames = (json.spritesheet && json.spritesheet.frames) || {};
     const oletus = vis.layers || {}, suuntaL = ((vis.directions || {})[suunta] || {}).layers || {};

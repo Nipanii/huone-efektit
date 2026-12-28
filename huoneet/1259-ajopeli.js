@@ -13,6 +13,7 @@ if (w.a1259) w.a1259.pura();
 
 const PALVELIMET = w.A1259_PALVELIMET || ['wss://49-12-45-218.sslip.io/ajo/1259/ws', 'wss://static.218.45.12.49.clients.your-server.de/ajo/1259/ws'];
 const PAKETIT = '/nitro-assets/bundled/furniture2test1/';
+const KUVAT = w.A1259_KUVAT || 'https://nipanii.github.io/huone-efektit/kuvat/1259/';   // osoite tai { lib: kuvan osoite }
 const A = Ajo.ASETUS;
 const LOHKO = 8;       // maan piirtopalan sivu ruutuina
 const REUNA = 96;      // piirtopalan ylimääräinen reuna pikseleinä: 3x3 tiepala yltää näin pitkälle
@@ -66,8 +67,8 @@ function hae(lib, suunta, tila = 0) {
   }
   return kuvat.get(k);
 }
-// auton omat kuvasuunnat; puuttuva suunta näytetään saman akselin vastasuunnan kuvalla (auto näyttää peruuttavan)
-function autonSuunta(lib, d) {
+// auton omat kuvasuunnat (clientin kalusteella vain ne)
+function libSuunnat(lib) {
   if (!suunnat.has(lib)) {
     suunnat.set(lib, null);
     paketti(lib).then(({ json }) => {
@@ -75,8 +76,42 @@ function autonSuunta(lib, d) {
       suunnat.set(lib, Object.keys((v && v.directions) || {}).map(Number));
     }).catch(err => virhe('suunnat ' + lib, err));
   }
-  const s = suunnat.get(lib);
-  return !s || !s.length || s.includes(d) ? d : (d + 4) % 8;
+  return suunnat.get(lib);
+}
+// -> { d: kalusteelle annettava suunta, oma: oma takakulman kuva { c, x0, y0 } tai null }
+function autonSuunta(lib, d) {
+  const s = libSuunnat(lib);
+  if (!s || !s.length || s.includes(d)) return { d, oma: null };
+  return { d: (d + 4) % 8, oma: takaKuva(lib, d) };   // ilman omaa kuvaa auto näyttää peruuttavan
+}
+// kuvan peittävien pikseleiden rajat (varjo ei ole mukana)
+function peittoRajat(c) {
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+  let x0 = c.width, x1 = 0, y1 = 0;
+  for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (d[(y * c.width + x) * 4 + 3] === 255) { x0 = Math.min(x0, x); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); }
+  return { kx: (x0 + x1) / 2, ala: y1 };
+}
+const takat = new Map(), takakuvat = new Map();
+// takakuva asemoituna vastakkaisen suunnan oman kuvan pyörien (alareunan) ja keskilinjan mukaan; suunta 0 = suunnan 6 peilikuva
+function takaKuva(lib, d) {
+  if (!Ajo.TAKAKUVAT.includes(lib) || (d !== 0 && d !== 6)) return null;
+  const k = lib + ':' + d;
+  if (takakuvat.has(k)) return takakuvat.get(k);
+  if (!takat.has(lib)) {
+    takat.set(lib, null);
+    const im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => takat.set(lib, im); im.onerror = () => virhe('takakuva', new Error(lib));
+    im.src = (typeof KUVAT === 'string' ? KUVAT + lib + '_6.png' : KUVAT[lib]);
+  }
+  const im = takat.get(lib), ref = hae(lib, (d + 4) % 8, 0);
+  if (!im || !ref) return null;
+  const c = uusi(im.width, im.height), g = c.getContext('2d');
+  if (d === 0) { g.translate(im.width, 0); g.scale(-1, 1); }
+  g.drawImage(im, 0, 0);
+  const a = peittoRajat(ref.c), b = peittoRajat(c);
+  const oma = { c, x0: ref.x0 + Math.round(a.kx - b.kx), y0: ref.y0 + a.ala - b.ala };
+  takakuvat.set(k, oma);
+  return oma;
 }
 
 // ---- huone ja hahmot (luku)
@@ -136,6 +171,7 @@ function siirra(o, x, y, z, d) {
   return muutti;
 }
 function palauta(o) {
+  riisuAuto(o);
   const s = siirretyt.get(o); if (!s) return;
   siirretyt.delete(o);
   if (sama(paikkaNyt(o), s.asetettu)) { o.setLocation(V(s.koti.x, s.koti.y, s.koti.z)); o.setDirection(V(s.koti.d * 45, 0, 0)); }
@@ -187,6 +223,28 @@ function vaihdaKuva(vis, scale, c, ox, oy, syvyys) {
   return true;
 }
 
+// ---- auton kuvan vaihto omaan takakuvaan ja takaisin
+const autokuvat = new Map();   // kalu-olio -> { oma, vis, alku: clientin omat spritet ennen vaihtoa }
+function pueAuto(o, oma) {
+  const vis = o.visualization; if (!vis) return;
+  let k = autokuvat.get(o);
+  if (k && k.oma === oma) return;
+  if (!k) autokuvat.set(o, k = { alku: new Map(), omat: new Set() });
+  k.oma = oma; k.vis = vis;
+  koukuta(vis, (v, scale) => {
+    const t = tekstuuri(v, k.oma.c, scale); if (!t) return;
+    k.omat.add(t);
+    for (const q of v.sprites) if (q && !k.omat.has(q.texture)) k.alku.set(q, { texture: q.texture, offsetX: q.offsetX, offsetY: q.offsetY, visible: q.visible });
+    vaihdaKuva(v, scale, k.oma.c, k.oma.x0, k.oma.y0);
+  });
+}
+function riisuAuto(o) {
+  const k = autokuvat.get(o); if (!k) return;
+  autokuvat.delete(o);
+  if (k.vis) irrota(k.vis);
+  for (const [q, v] of k.alku) { Object.assign(q, v); paivitetty(k.vis, q); }
+}
+
 // ---- kuljettaja: oman tai toisen istuvan hahmon yläosa auton päällä
 const kuskikuvat = new Map();
 function kuskiKuva(figure, d) {
@@ -199,16 +257,17 @@ function kuskiKuva(figure, d) {
   return kuskikuvat.get(k);
 }
 const kuskit = new Map();   // hahmo-olio -> { d, figure, alku: clientin omat spritet ennen vaihtoa }
-function puekuski(o, figure, d) {
+function puekuski(o, figure, d, piiloon) {
   const vis = o.visualization; if (!vis) return;
   let k = kuskit.get(o);
   if (!k) kuskit.set(o, k = { alku: new Map() });
-  k.d = d; k.figure = figure; k.vis = vis;
+  k.d = d; k.figure = figure; k.vis = vis; k.piiloon = !!piiloon;
   koukuta(vis, (v, scale) => {
     const c = kuskiKuva(k.figure, k.d); if (!c) return;
     const t = tekstuuri(v, c, scale);
     v.sprites.forEach((s, i) => { if (s && s.texture !== t && (i > 0 ? s.visible : true)) k.alku.set(s, { texture: s.texture, offsetX: s.offsetX, offsetY: s.offsetY, visible: s.visible }); });
     vaihdaKuva(v, scale, c, -c.width / 2, -RAJAUS - A.kuskiKorkeus - 16);
+    if (k.piiloon && v.sprites[0].visible) { v.sprites[0].visible = false; paivitetty(v, v.sprites[0]); }
   });
 }
 function riisu(o) {
@@ -541,9 +600,12 @@ function ennakoi(m, nyt) {
 let ennen = performance.now(), lahetetty = 0;
 const ajetut = new Map();   // ajajan id -> { kalu-olio, hahmo-olio }
 function asetaAuto(kalu, lib, pohja, x, y, z, d) {
-  const nakyva = autonSuunta(lib, d), [fx, fy] = koko(pohja, nakyva);
-  siirra(kalu, x - (fx - 1) / 2, y - (fy - 1) / 2, z, nakyva);
+  const nakyva = autonSuunta(lib, d), [fx, fy] = koko(pohja, nakyva.d);
+  siirra(kalu, x - (fx - 1) / 2, y - (fy - 1) / 2, z, nakyva.d);
+  if (nakyva.oma) pueAuto(kalu, nakyva.oma); else riisuAuto(kalu);
 }
+// umpiauton kuski jää takaa katsottuna piiloon
+const kuskiPiiloon = (lib, d) => !!autonSuunta(lib, d).oma && !Ajo.AVOAUTOT.includes(lib);
 const puoli = d => (d % 2 ? 0 : d);
 function ruutu() {
   if (suljettu || Number(e.activeRoomId) !== HUONE) return;
@@ -570,7 +632,7 @@ function ruutu() {
       asetaAuto(kalu, ajo.lib, ajo.pohja, ajo.x, ajo.y, ajo.z, ajo.d);
       const d = puoli(ajo.d);
       siirra(h, ajo.x + 0.5, ajo.y + 0.5, ajo.z, d);
-      puekuski(h, (kayttaja(omaIndeksi()) || {}).figure, d);
+      puekuski(h, (kayttaja(omaIndeksi()) || {}).figure, d, kuskiPiiloon(ajo.lib, ajo.d));
       seuraa(ajo.x, ajo.y, ajo.z, dt, Math.hypot(ajo.vx, ajo.vy));
       if (nyt - lahetetty >= A.lahetysMs && omaId) { lahetetty = nyt; laheta({ t: 'tila', x: ajo.x, y: ajo.y, vx: ajo.vx, vy: ajo.vy, d: ajo.d, auto: ajo.lib, k: ajo.k }); }
       if (ajo.lahtenyt && !napit.size && ero < A.paikoitusSade && Math.hypot(ajo.vx, ajo.vy) < 0.5) lopeta('parkissa');
@@ -590,7 +652,7 @@ function ruutu() {
     const pohja = [Number(arvo(kalu, 'furniture_size_x')) || 1, Number(arvo(kalu, 'furniture_size_y')) || 1];
     const z = (siirretyt.get(kalu) || { koti: paikkaNyt(kalu) }).koti.z;
     asetaAuto(kalu, String(kalu.type).split('*')[0], pohja, m.nx, m.ny, z, m.d);
-    if (h) { const d = puoli(m.d); siirra(h, m.nx + 0.5, m.ny + 0.5, z, d); puekuski(h, (kayttaja(h.id) || {}).figure, d); }
+    if (h) { const d = puoli(m.d); siirra(h, m.nx + 0.5, m.ny + 0.5, z, d); puekuski(h, (kayttaja(h.id) || {}).figure, d, kuskiPiiloon(String(kalu.type).split('*')[0], m.d)); }
   }
   for (const [id, a] of [...ajetut]) if (!mukana.has(id)) { if (a.h) { riisu(a.h); palauta(a.h); } palauta(a.kalu); ajetut.delete(id); }
   liikutaTonaistyt(dt, ajossa);
@@ -647,6 +709,7 @@ const rajapinta = w.a1259 = {
   get valeita() { return valeet.size; },
   istuttu() { const a = istuttuAuto(); return a ? { kalu: a.id, lib: a.lib, x: a.cx, y: a.cy } : null; },
   get tonaistyja() { return tonaistyt.size; },
+  kuvat: { autonSuunta, hae, kuskiKuva },   // koontikuvaa ja testiä varten
   autotHuoneessa: () => huoneenAutot().map(a => ({ kalu: a.id, lib: a.lib, x: a.cx, y: a.cy, d: a.koti.d })),
   pura() {
     if (suljettu) return;
