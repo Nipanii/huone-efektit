@@ -311,6 +311,7 @@ function aloita() {
     if (teksti.textContent !== s) { teksti.style.whiteSpace = 'pre'; teksti.textContent = s; }
   }
   P.raf = requestAnimationFrame(ruutu);
+  nappi.hidden = true;
   yhdista(0);
 }
 
@@ -319,7 +320,7 @@ function lopeta() {
   peli = null;
   cancelAnimationFrame(P.raf); clearInterval(P.lahetys); clearInterval(P.luku); P.irrota();
   if (P.ws) { P.ws.onclose = null; P.ws.onmessage = null; P.ws.close(); }
-  P.kangas.remove(); P.paneeli.remove();
+  P.kangas.remove(); P.paneeli.remove(); nappi.hidden = false;
 }
 
 const nappi = document.createElement('button');

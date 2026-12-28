@@ -113,11 +113,10 @@
         const x = cx * N + i, y = cy * N + j;
         a[i + j * N] = aine(x, y);
         const rx = mod(x - x0, v), ry = mod(y - y0, v);
-        if (!huoneessa(x, y)) {
-          // tiepalat (k x k) suorille; risteys jää pelkäksi asfaltiksi. suunta 2 = x-akselin suuntaan, 0 = y-akselin
+        // tiepalat (k x k) suorille; risteys jää pelkäksi asfaltiksi. suunta 2 = x-akselin suuntaan, 0 = y-akselin
+        // Pääsuoran palat tulevat myös huoneen alueelle: huoneen omat kalusteet piirretään niiden päälle.
           if (ry < l && rx >= l && ry % k === 0 && rx % k === 0) palat.push({ lib: x === lahtoX && y >= y0 && y < y0 + l ? lahtopala : pala, x, y, suunta: 2 });
-          if (rx < l && ry >= l && rx % k === 0 && ry % k === 0) palat.push({ lib: pala, x, y, suunta: 0 });
-        }
+          if (rx < l && ry >= l && rx % k === 0 && ry % k === 0 && !huoneessa(x, y)) palat.push({ lib: pala, x, y, suunta: 0 });
         const e = esine(x, y);
         if (e) esineet.push({ lib: e.lib, x, y, suunta: e.suunta, este: !!e.este });
       }
