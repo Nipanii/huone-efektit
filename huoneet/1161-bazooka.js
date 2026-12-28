@@ -4,13 +4,13 @@
 // - Kädessä: vasen klikkaus tai napautus lattiaan ampuu (ei kävele), raahaus liikuttaa kameraa. Shift+klikkaus menee pelille ILMAN Shiftiä (kävely, ei kierrä kalustetta). Chattiin ei kosketa.
 // - VAIN ULKONÄKÖÄ: ei paketteja pelaajan nimissä. Ainoa lähtevä liikenne on skriptidatakanava window.kuplaScripts.
 // - Piirto omalle kanvakselle (z-index 2: valoskriptin pimeys z-index 1 jää alle, chat z-index 20 päälle).
-const HUONE = 1161;
+const HUONEET = [1161, 1252];
 const RE = () => window.NitroDevTools && window.NitroDevTools.roomEngine;
 const huone = (typeof kupla !== 'undefined' && kupla && kupla.roomId) ? kupla.roomId() : (RE() && RE().activeRoomId);
-if (huone !== HUONE) { console.log('[bazooka] vain huoneessa ' + HUONE); return; }
+if (!HUONEET.includes(huone)) { console.log('[bazooka] vain huoneissa ' + HUONEET.join(', ')); return; }
 if (window.__bazooka1161) window.__bazooka1161.siivoa();
 
-const AIHE = 'bz1161.' + HUONE;   // ScriptPolicy.java:25 sallitut merkit [A-Za-z0-9_.:-]
+const AIHE = 'bz1161.' + huone;   // ScriptPolicy.java:25 sallitut merkit [A-Za-z0-9_.:-]
 // Lähetysraja: messenger-plugin ScriptPolicy.java:38-39 SENDS_PER_WINDOW = 3, SEND_WINDOW_MILLIS = 1000 (käyttäjää kohden, KAIKKI aiheet yhteensä).
 const LAHETYKSIA = 3, IKKUNA_MS = 1000;
 // Uudelleentilauksen väli: zombit-jaettu.js:3235 (palvelin unohtaa tilaukset yhteyskatkossa, DaybreakMessengerPlugin.onUserDisconnect).
