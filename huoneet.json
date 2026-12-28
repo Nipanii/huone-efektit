@@ -154,12 +154,6 @@
       "skriptit": [
         "huoneet/1240.js"
       ]
-    },
-    "1252": {
-      "nimi": "Neo-Kupla 2077 (bazooka testissä)",
-      "skriptit": [
-        "huoneet/1161-bazooka.js"
-      ]
     }
   },
   "kaikki": {
@@ -176,7 +170,6 @@
   ],
   "tiivisteet": {
     "huoneet/1161-arvio.js": "060769f44940c2da8bec3264f92ba31661ebfc5924e292f3c565e6110dc38b5f",
-    "huoneet/1161-bazooka.js": "8158879d53172ecc9de3c880b40f98498013c00c1e170085e35d54f4ab670fa4",
     "huoneet/1161-musiikki.js": "1496a31359baf4454908e8ef6ec8e7f263a7601446abe000ec3a15c8fe529f6e",
     "huoneet/1161-naytos.js": "02739605be5357714ed99634996bdec648075bbc31e977ac22cac1fc03713c02",
     "huoneet/1161-puku.js": "1461b5af89e5a7d501ad7a0bb5d3ae43f458e16acc6ffbd3d669b245a7857fa3",
