@@ -12,6 +12,10 @@
     autonSade: 0.9,     // esteosuman säde ruutuina
     lahetysMs: 50,      // oman tilan lähetys palvelimelle
     valitysMs: 50,      // palvelin lähettää muiden tilat
+    uudelleenMs: 5000,  // katkenneen palvelinyhteyden uusi yritys
+    kameraNopeus: 1.5,  // kuinka nopeasti kamera liukuu auton keskittämiseen
+    paikoitusSade: 1.5, // näin lähellä omaa paikkaa pysähtynyt auto on parkissa (ruutua)
+    kuskiKorkeus: 24,   // kuljettajan yläosan alareuna pikseleinä auton keskikohdan yläpuolella
     lohko: 16,          // lohkon sivu ruutuina
     laskentaS: 3,       // lähtölaskenta
     kierroksia: 1,
@@ -29,6 +33,9 @@
     maasto: [{ lib: 'plant_pineapple', osuus: 0.012, suunta: 0, este: true }],
   };
   const AUTOT = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => 'hbx_r19_car_' + n);
+  // huoneen kalusteet, joilla voi ajaa
+  const ISTUTTAVAT = ['bw_van', 'bw_van_g', 'bw_van_p', 'val_c22_punkvan', 'val_c22_beachvan', 'army15_ltdhumvee', 'hween_c25_ambulance', 'hween_c25_retrocar1',
+    'ads_ontrackgp_f1car', 'hween_c15_car', ...AUTOT];
   const SUUNNAT = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] };   // sama kuin huoneen 1167 kävely
   const AINE = { NURMI: 0, TIE: 1, LAHTO: 2 };
   const mod = (a, n) => ((a % n) + n) % n;
@@ -127,7 +134,7 @@
     return { aine, lohko };
   }
 
-  const A1259 = { ASETUS, LISTA, AUTOT, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
+  const A1259 = { ASETUS, LISTA, AUTOT, ISTUTTAVAT, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
   juuri.A1259 = A1259;
   if (typeof module !== 'undefined' && module.exports) module.exports = A1259;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
