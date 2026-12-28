@@ -58,9 +58,29 @@
   const SADE_MAX = 1.5;
   // parkissa olevina törmättävät autot, joilla ei ajeta
   const MUUT_AUTOT = ['mafia_c26_car', 'summer_c17_burgertruck'];
-  // autot, joille on oma takakulman kuva (kuvat/1259/<lib>_6.png; suunta 0 on sen peilikuva); avoautoissa kuski näkyy myös takaa
+  // autot, joille on oma takakulman kuva (kuvat/1259/<lib>_6.png; suunta 0 on sen peilikuva)
   const TAKAKUVAT = ['bw_van', 'bw_van_g', 'val_c22_punkvan', 'val_c22_beachvan', 'hween_c25_retrocar1', 'army15_ltdhumvee', 'hween_c25_ambulance'];
-  const AVOAUTOT = ['bw_van', 'bw_van_g', 'army15_ltdhumvee'];
+  // Kuskin paikka suunnissa 2 (etu) ja 6 (taka); 4 ja 0 ovat peilikuvia. Luvut pikseleitä auton jalanjäljen keskipisteestä:
+  // x = hahmon keskikohta, y = kuvan yläreuna, ikkuna = alue, jonka sisällä hahmo näkyy (ovi ja kori peittävät muun). Puuttuva = piilossa.
+  const OVI = k => [[-60, -140], [60, -140], [60, k + 30], [-60, k - 30]];   // oven tai kyljen yläreunan yläpuoli, kylki laskee oikealle
+  const KUSKI = {
+    bw_van: { etu: { x: 0, y: -108 }, taka: { x: -30, y: -106, ikkuna: OVI(-20) } },
+    bw_van_g: { etu: { x: 0, y: -108 }, taka: { x: -30, y: -106, ikkuna: OVI(-20) } },
+    army15_ltdhumvee: { etu: { x: 0, y: -108, ikkuna: OVI(-33) }, taka: { x: 0, y: -108, ikkuna: OVI(-34) } },
+    val_c22_punkvan: { etu: { x: 34, y: -92, ikkuna: [[16, -60], [38, -56], [50, -30], [50, -21], [16, -37]] } },
+    val_c22_beachvan: { etu: { x: 33, y: -92, ikkuna: [[16, -61], [36, -51], [48, -24], [48, -20], [16, -35]] } },
+    hween_c25_retrocar1: { etu: { x: -12, y: -93, ikkuna: [[-25, -59], [-8, -50], [1, -35], [2, -24], [-25, -35]] } },
+    hween_c25_ambulance: { etu: { x: 32, y: -90, ikkuna: [[22, -57], [36, -45], [40, -30], [41, -21], [22, -27]] } },
+  };
+  // -> { x, y, ikkuna } valmiiksi peilattuna suunnalle d, tai null = kuski piilossa. Muilla autoilla hahmo auton päällä.
+  function kuskiPaikka(lib, d) {
+    const k = KUSKI[lib], p = k ? k[d === 2 || d === 4 ? 'etu' : 'taka'] : { x: 0, y: -108 };
+    if (!p) return null;
+    if (d === 2 || d === 6) return p;
+    return { x: -p.x, y: p.y, ikkuna: p.ikkuna && p.ikkuna.map(([x, y]) => [-x, y]) };
+  }
+  // omat kuvat myös suunnalle 0, kun peilikuva ei kelpaa (teksti väärin päin)
+  const OMA_0 = ['val_c22_punkvan'];
   const SUUNNAT = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] };   // sama kuin huoneen 1167 kävely
   const AINE = { NURMI: 0, TIE: 1, LAHTO: 2 };
   const mod = (a, n) => ((a % n) + n) % n;
@@ -209,7 +229,7 @@
     return { aine, lohko };
   }
 
-  const A1259 = { ASETUS, LISTA, AUTOT, TAKAKUVAT, AVOAUTOT, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, sade, vali, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
+  const A1259 = { ASETUS, LISTA, AUTOT, TAKAKUVAT, OMA_0, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, sade, vali, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
   juuri.A1259 = A1259;
   if (typeof module !== 'undefined' && module.exports) module.exports = A1259;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -97,16 +97,17 @@ function takaKuva(lib, d) {
   if (!Ajo.TAKAKUVAT.includes(lib) || (d !== 0 && d !== 6)) return null;
   const k = lib + ':' + d;
   if (takakuvat.has(k)) return takakuvat.get(k);
-  if (!takat.has(lib)) {
-    takat.set(lib, null);
+  const oma0 = d === 0 && Ajo.OMA_0.includes(lib), nimi = lib + (oma0 ? '_0' : '_6');
+  if (!takat.has(nimi)) {
+    takat.set(nimi, null);
     const im = new Image(); im.crossOrigin = 'anonymous';
-    im.onload = () => takat.set(lib, im); im.onerror = () => virhe('takakuva', new Error(lib));
-    im.src = (typeof KUVAT === 'string' ? KUVAT + lib + '_6.png' : KUVAT[lib]);
+    im.onload = () => takat.set(nimi, im); im.onerror = () => virhe('takakuva', new Error(nimi));
+    im.src = (typeof KUVAT === 'string' ? KUVAT + nimi + '.png' : KUVAT[nimi]);
   }
-  const im = takat.get(lib), ref = hae(lib, (d + 4) % 8, 0);
+  const im = takat.get(nimi), ref = hae(lib, (d + 4) % 8, 0);
   if (!im || !ref) return null;
   const c = uusi(im.width, im.height), g = c.getContext('2d');
-  if (d === 0) { g.translate(im.width, 0); g.scale(-1, 1); }
+  if (d === 0 && !oma0) { g.translate(im.width, 0); g.scale(-1, 1); }
   g.drawImage(im, 0, 0);
   const a = peittoRajat(ref.c), b = peittoRajat(c);
   const oma = { c, x0: ref.x0 + Math.round(a.kx - b.kx), y0: ref.y0 + a.ala - b.ala };
@@ -257,17 +258,35 @@ function kuskiKuva(figure, d) {
   return kuskikuvat.get(k);
 }
 const kuskit = new Map();   // hahmo-olio -> { d, figure, alku: clientin omat spritet ennen vaihtoa }
-function puekuski(o, figure, d, piiloon) {
+// kuskin kuva auton suunnassa: rajattu ikkunaan tai oven yläpuolelle; null = lataamatta, { c: null } = piilossa
+const rajatut = new Map();
+function kuskiAutossa(figure, lib, autonD) {
+  const p = Ajo.kuskiPaikka(lib, autonD);
+  if (!p) return { c: null };
+  const k = figure + ':' + lib + ':' + autonD;
+  if (!rajatut.has(k)) {
+    const im = kuskiKuva(figure, autonD % 2 ? 2 : autonD); if (!im) return null;
+    const vasen = p.x - im.width / 2, c = uusi(im.width, im.height), g = c.getContext('2d');
+    if (p.ikkuna) { g.beginPath(); p.ikkuna.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x - vasen, y - p.y)); g.closePath(); g.clip(); }
+    g.drawImage(im, 0, 0);
+    rajatut.set(k, { c, x: vasen, y: p.y });
+  }
+  return rajatut.get(k);
+}
+function puekuski(o, figure, lib, autonD) {
+  const d = puoli(autonD);
   const vis = o.visualization; if (!vis) return;
   let k = kuskit.get(o);
   if (!k) kuskit.set(o, k = { alku: new Map() });
-  k.d = d; k.figure = figure; k.vis = vis; k.piiloon = !!piiloon;
+  k.figure = figure; k.lib = lib; k.d = autonD; k.vis = vis;
   koukuta(vis, (v, scale) => {
-    const c = kuskiKuva(k.figure, k.d); if (!c) return;
+    const q = kuskiAutossa(k.figure, k.lib, k.d); if (!q) return;
+    const c = q.c || kuskiKuva(k.figure, puoli(k.d)); if (!c) return;
     const t = tekstuuri(v, c, scale);
     v.sprites.forEach((s, i) => { if (s && s.texture !== t && (i > 0 ? s.visible : true)) k.alku.set(s, { texture: s.texture, offsetX: s.offsetX, offsetY: s.offsetY, visible: s.visible }); });
-    vaihdaKuva(v, scale, c, -c.width / 2, -RAJAUS - A.kuskiKorkeus - 16);
-    if (k.piiloon && v.sprites[0].visible) { v.sprites[0].visible = false; paivitetty(v, v.sprites[0]); }
+    // hahmo-olio on ruudun auton keskipisteen alapuolella (16 px)
+    if (q.c) vaihdaKuva(v, scale, c, q.x, q.y - 16);
+    else if (v.sprites.some(s => s.visible)) v.sprites.forEach(s => { if (s.visible) { s.visible = false; paivitetty(v, s); } });
   });
 }
 function riisu(o) {
@@ -604,8 +623,6 @@ function asetaAuto(kalu, lib, pohja, x, y, z, d) {
   siirra(kalu, x - (fx - 1) / 2, y - (fy - 1) / 2, z, nakyva.d);
   if (nakyva.oma) pueAuto(kalu, nakyva.oma); else riisuAuto(kalu);
 }
-// umpiauton kuski jää takaa katsottuna piiloon
-const kuskiPiiloon = (lib, d) => !!autonSuunta(lib, d).oma && !Ajo.AVOAUTOT.includes(lib);
 const puoli = d => (d % 2 ? 0 : d);
 function ruutu() {
   if (suljettu || Number(e.activeRoomId) !== HUONE) return;
@@ -632,7 +649,7 @@ function ruutu() {
       asetaAuto(kalu, ajo.lib, ajo.pohja, ajo.x, ajo.y, ajo.z, ajo.d);
       const d = puoli(ajo.d);
       siirra(h, ajo.x + 0.5, ajo.y + 0.5, ajo.z, d);
-      puekuski(h, (kayttaja(omaIndeksi()) || {}).figure, d, kuskiPiiloon(ajo.lib, ajo.d));
+      puekuski(h, (kayttaja(omaIndeksi()) || {}).figure, ajo.lib, ajo.d);
       seuraa(ajo.x, ajo.y, ajo.z, dt, Math.hypot(ajo.vx, ajo.vy));
       if (nyt - lahetetty >= A.lahetysMs && omaId) { lahetetty = nyt; laheta({ t: 'tila', x: ajo.x, y: ajo.y, vx: ajo.vx, vy: ajo.vy, d: ajo.d, auto: ajo.lib, k: ajo.k }); }
       if (ajo.lahtenyt && !napit.size && ero < A.paikoitusSade && Math.hypot(ajo.vx, ajo.vy) < 0.5) lopeta('parkissa');
@@ -652,7 +669,7 @@ function ruutu() {
     const pohja = [Number(arvo(kalu, 'furniture_size_x')) || 1, Number(arvo(kalu, 'furniture_size_y')) || 1];
     const z = (siirretyt.get(kalu) || { koti: paikkaNyt(kalu) }).koti.z;
     asetaAuto(kalu, String(kalu.type).split('*')[0], pohja, m.nx, m.ny, z, m.d);
-    if (h) { const d = puoli(m.d); siirra(h, m.nx + 0.5, m.ny + 0.5, z, d); puekuski(h, (kayttaja(h.id) || {}).figure, d, kuskiPiiloon(String(kalu.type).split('*')[0], m.d)); }
+    if (h) { const d = puoli(m.d); siirra(h, m.nx + 0.5, m.ny + 0.5, z, d); puekuski(h, (kayttaja(h.id) || {}).figure, String(kalu.type).split('*')[0], m.d); }
   }
   for (const [id, a] of [...ajetut]) if (!mukana.has(id)) { if (a.h) { riisu(a.h); palauta(a.h); } palauta(a.kalu); ajetut.delete(id); }
   liikutaTonaistyt(dt, ajossa);
@@ -709,7 +726,7 @@ const rajapinta = w.a1259 = {
   get valeita() { return valeet.size; },
   istuttu() { const a = istuttuAuto(); return a ? { kalu: a.id, lib: a.lib, x: a.cx, y: a.cy } : null; },
   get tonaistyja() { return tonaistyt.size; },
-  kuvat: { autonSuunta, hae, kuskiKuva },   // koontikuvaa ja testiä varten
+  kuvat: { autonSuunta, hae, kuskiAutossa },   // koontikuvaa ja testiä varten
   autotHuoneessa: () => huoneenAutot().map(a => ({ kalu: a.id, lib: a.lib, x: a.cx, y: a.cy, d: a.koti.d })),
   pura() {
     if (suljettu) return;
