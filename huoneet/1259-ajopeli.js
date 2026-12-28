@@ -277,13 +277,15 @@ function puekuski(o, figure, lib, autonD) {
   const d = puoli(autonD);
   const vis = o.visualization; if (!vis) return;
   let k = kuskit.get(o);
-  if (!k) kuskit.set(o, k = { alku: new Map() });
+  if (!k) kuskit.set(o, k = { alku: new Map(), omat: new Set() });
   k.figure = figure; k.lib = lib; k.d = autonD; k.vis = vis;
   koukuta(vis, (v, scale) => {
     const q = kuskiAutossa(k.figure, k.lib, k.d); if (!q) return;
     const c = q.c || kuskiKuva(k.figure, puoli(k.d)); if (!c) return;
     const t = tekstuuri(v, c, scale);
-    v.sprites.forEach((s, i) => { if (s && s.texture !== t && (i > 0 ? s.visible : true)) k.alku.set(s, { texture: s.texture, offsetX: s.offsetX, offsetY: s.offsetY, visible: s.visible }); });
+    k.omat.add(t);
+    // clientin omat arvot: ensimmäisellä kerralla ja aina kun client on itse piirtänyt näkyvän spriten uudelleen (ei meidän piilottamaa)
+    for (const s of v.sprites) if (s && (!k.alku.has(s) || (s.visible && !k.omat.has(s.texture)))) k.alku.set(s, { texture: s.texture, offsetX: s.offsetX, offsetY: s.offsetY, visible: s.visible });
     // hahmo-olio on ruudun auton keskipisteen alapuolella (16 px)
     if (q.c) vaihdaKuva(v, scale, c, q.x, q.y - 16);
     else if (v.sprites.some(s => s.visible)) v.sprites.forEach(s => { if (s.visible) { s.visible = false; paivitetty(v, s); } });
