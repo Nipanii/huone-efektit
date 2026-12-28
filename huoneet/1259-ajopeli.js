@@ -17,7 +17,7 @@ const A = Ajo.ASETUS;
 const LOHKO = 8;       // maan piirtopalan sivu ruutuina
 const REUNA = 96;      // piirtopalan ylimääräinen reuna pikseleinä: 3x3 tiepala yltää näin pitkälle
 const RAJAUS = 84;     // kuljettajan kuvasta jää näkyviin yläosa (pää ja ylävartalo), pikseleitä 130:stä
-const TAUSTA = 1000;   // maan suhteellinen syvyys: kaiken muun takana
+const TAUSTA = 100;    // maan suhteellinen syvyys: palan omien esineiden takana, mutta huoneen lattiatason edessä (muuten lattian reuna näkyy mustana viivana)
 
 let suljettu = false;
 const virheet = [];
@@ -50,15 +50,18 @@ async function lataaPaketti(lib) {
 const paketit = new Map(), kuvat = new Map(), suunnat = new Map();
 const paketti = lib => { if (!paketit.has(lib)) paketit.set(lib, lataaPaketti(lib)); return paketit.get(lib); };
 // valmis kuva { c, x0, y0 } tai null, kunnes lataus on valmis
-function hae(lib, suunta) {
-  const k = lib + ':' + suunta;
+function hae(lib, suunta, tila = 0) {
+  const k = lib + ':' + suunta + ':' + tila;
   if (!kuvat.has(k)) {
     kuvat.set(k, null);
     paketti(lib).then(({ json, kuva }) => {
-      const s = Piirto.suunnitelma(json, { suunta, vari: 0, tila: 0 });
+      const s = Piirto.suunnitelma(json, { suunta, vari: 0, tila });
       if (!s.rajat) throw new Error('ei kuvaa');
       const c = uusi(1, 1); Piirto.piirra(c, kuva, s);
-      kuvat.set(k, { c, x0: s.rajat.x0, y0: s.rajat.y0 });
+      // maapalalle myös kuva ilman takimmaista kerrosta: kaksikerroksisen kaluston (hiekka) takimmainen kerros on pelkkä ääriviiva
+      let pinta = c;
+      if (s.kerrokset.length > 1) { pinta = uusi(1, 1); Piirto.piirra(pinta, kuva, { rajat: s.rajat, kerrokset: s.kerrokset.slice(1) }); }
+      kuvat.set(k, { c, pinta, x0: s.rajat.x0, y0: s.rajat.y0 });
     }).catch(err => virhe(k, err));
   }
   return kuvat.get(k);
@@ -142,10 +145,14 @@ function palauta(o) {
 const koukut = new Map();   // visualization -> { alku, oma, jalki }
 function koukuta(vis, jalkeen) {
   let k = koukut.get(vis);
-  if (k) { k.jalki = jalkeen; return; }
+  if (k) { k.jalki = jalkeen; k.seis = false; return; }
   if (!vis || typeof vis.update !== 'function') return;
   k = { alku: vis.update, jalki: jalkeen };
-  k.oma = function (geometry, ...muut) { k.alku.call(this, geometry, ...muut); if (k.jalki) { try { k.jalki(this, (geometry && geometry.scale) || 64); } catch (err) { virhe('koukku', err); k.jalki = null; } } };
+  k.oma = function (geometry, ...muut) {
+    const scale = (geometry && geometry.scale) || 64;
+    if (!k.seis || k.scale !== scale) k.alku.call(this, geometry, ...muut);
+    if (k.jalki && (!k.seis || k.scale !== scale)) { try { k.seis = k.jalki(this, scale) === true; k.scale = scale; } catch (err) { virhe('koukku', err); k.jalki = null; } }
+  };
   vis.update = k.oma; koukut.set(vis, k);
 }
 function irrota(vis) {
@@ -169,14 +176,15 @@ function tekstuuri(vis, c, scale) {
 }
 // vaihtaa olion ensimmäisen spriten kuvan ja piilottaa muut; ox, oy pikseleitä skaalassa 64
 function vaihdaKuva(vis, scale, c, ox, oy, syvyys) {
-  const s = vis.sprites && vis.sprites[0]; if (!s) return;
-  const t = tekstuuri(vis, c, scale); if (!t) return;
+  const s = vis.sprites && vis.sprites[0]; if (!s) return false;
+  const t = tekstuuri(vis, c, scale); if (!t) return false;
   const x = Math.round(ox * scale / 64), y = Math.round(oy * scale / 64);
   if (s.texture !== t || s.offsetX !== x || s.offsetY !== y || !s.visible || (syvyys !== undefined && s.relativeDepth !== syvyys)) {
     s.texture = t; s.offsetX = x; s.offsetY = y; s.visible = true; if (syvyys !== undefined) s.relativeDepth = syvyys;
     paivitetty(vis, s);
   }
   for (let i = 1; i < vis.sprites.length; i++) { const q = vis.sprites[i]; if (q && q.visible) { q.visible = false; paivitetty(vis, q); } }
+  return true;
 }
 
 // ---- kuljettaja: oman tai toisen istuvan hahmon yläosa auton päällä
@@ -226,7 +234,12 @@ function vale(avain, x, y, kuva, syvyys) {
   if (!o || !o.visualization || o.visualization === q.vis) return;
   if (q.vis) irrota(q.vis);
   q.vis = o.visualization;
-  koukuta(q.vis, (v, scale) => vaihdaKuva(v, scale, q.kuva.c, q.kuva.ox, q.kuva.oy, syvyys));
+  // true = kuva on paikallaan eikä hahmoa tarvitse enää päivittää (ensimmäisellä kerralla spriteja ei vielä ole)
+  koukuta(q.vis, (v, scale) => {
+    const valmis = vaihdaKuva(v, scale, q.kuva.c, q.kuva.ox, q.kuva.oy, syvyys);
+    for (const s of v.sprites) if (s) s.skipMouseHandling = true;   // maa ja puut eivät ota klikkauksia
+    return valmis;
+  });
 }
 function poistaVale(avain) {
   const q = valeet.get(avain); if (!q) return;
@@ -244,34 +257,55 @@ const lohko = (cx, cy) => {
 };
 const H = Ajo.LISTA.huone;
 const huoneessa = (x, y) => x >= H.x0 && x < H.x1 && y >= H.y0 && y < H.y1;
-const VARIT = ['#00c900', '#4e4e4e', '#4e4e4e'];
 const N = A.lohko;
+// spriten keskiväri: pohjaksi sen alle, ettei palojen väliin jää mustaa saumaa
+function keskivari(s) {
+  if (!s.vari) {
+    const d = s.c.getContext('2d').getImageData(0, 0, s.c.width, s.c.height).data, summa = [0, 0, 0]; let n = 0;
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3] === 255) { summa[0] += d[i]; summa[1] += d[i + 1]; summa[2] += d[i + 2]; n++; }
+    s.vari = 'rgb(' + summa.map(v => Math.round(v / (n || 1))).join(',') + ')';
+  }
+  return s.vari;
+}
 // LOHKO x LOHKO ruudun maa yhdeksi kuvaksi; null, kunnes tarvittavat kuvat on ladattu
 function maaKuva(px, py) {
   const k = px + ',' + py;
   if (maakuvat.has(k)) return maakuvat.get(k);
-  const nurmi = hae(Ajo.LISTA.tie.nurmipala, 2);
   const x0 = px * LOHKO, y0 = py * LOHKO;
   const palat = [];
   for (let cy = Math.floor((y0 - 3) / N); cy <= Math.floor((y0 + LOHKO) / N); cy++) for (let cx = Math.floor((x0 - 3) / N); cx <= Math.floor((x0 + LOHKO) / N); cx++) {
-    for (const q of lohko(cx, cy).palat) if (q.x > x0 - 3 && q.x < x0 + LOHKO && q.y > y0 - 3 && q.y < y0 + LOHKO && !huoneessa(q.x, q.y)) palat.push({ q, s: hae(q.lib, q.suunta) });
+    for (const q of lohko(cx, cy).palat) if (q.x >= x0 && q.x < x0 + LOHKO && q.y >= y0 && q.y < y0 + LOHKO) palat.push({ q, s: hae(q.lib, q.suunta, q.tila) });
   }
-  if (!nurmi || palat.some(p => !p.s)) return null;
+  if (palat.some(p => !p.s)) return null;
   const c = uusi(LOHKO * 64 + 2 * REUNA, LOHKO * 32 + 2 * REUNA), g = c.getContext('2d');
   const origo = [LOHKO * 32 + REUNA, 16 + REUNA];   // palan ruudun (x0, y0) keskipiste kuvassa
   g.imageSmoothingEnabled = false;
-  let tyhja = true;
-  for (let y = y0; y < y0 + LOHKO; y++) for (let x = x0; x < x0 + LOHKO; x++) {
-    if (huoneessa(x, y)) continue;
-    tyhja = false;
-    const [dx, dy] = iso(x - x0, y - y0), sx = origo[0] + dx, sy = origo[1] + dy, aine = maailma.aine(x, y);
-    g.fillStyle = VARIT[aine]; g.beginPath(); g.moveTo(sx, sy - 16.5); g.lineTo(sx + 33, sy); g.lineTo(sx, sy + 16.5); g.lineTo(sx - 33, sy); g.fill();
-    if (aine === Ajo.AINE.NURMI) g.drawImage(nurmi.c, sx + nurmi.x0, sy + nurmi.y0);
+  const tyhja = !palat.length;
+  // ensin kaikkien pohjat, sitten spritet, ettei pohja peitä naapurin reunaa
+  for (const { q, s } of palat) {
+    const k = q.lib === Ajo.LISTA.tie.pala.lib ? Ajo.LISTA.tie.palakoko : Ajo.LISTA.maa.koko;
+    const [dx, dy] = iso(q.x - x0, q.y - y0), sx = origo[0] + dx, sy = origo[1] + dy;
+    g.fillStyle = keskivari(s); g.beginPath(); g.moveTo(sx, sy - 17); g.lineTo(sx + 32 * k + 2, sy + 16 * k - 16); g.lineTo(sx, sy + 32 * k - 15); g.lineTo(sx - 32 * k - 2, sy + 16 * k - 16); g.fill();
   }
-  for (const { q, s } of palat) { const [dx, dy] = iso(q.x - x0, q.y - y0); g.drawImage(s.c, origo[0] + dx + s.x0, origo[1] + dy + s.y0); }
+  for (const { q, s } of palat) { const [dx, dy] = iso(q.x - x0, q.y - y0); g.drawImage(s.pinta, origo[0] + dx + s.x0, origo[1] + dy + s.y0); }
   const tulos = tyhja ? false : { c, ox: -origo[0], oy: -origo[1] };
   maakuvat.set(k, tulos);
   return tulos;
+}
+// oviruudun tienpala: oikeasta tiepalasta leikattu yksi ruutu, huoneen litteän lattiamaalin eteen
+let oviKuva = null;
+function oviPala() {
+  const t = Ajo.LISTA.tie, s = hae(t.pala.lib, 2, t.pala.tila);
+  if (!oviKuva && s) {
+    const c = uusi(68, 36), g = c.getContext('2d');
+    g.beginPath(); g.moveTo(34, 0); g.lineTo(68, 18); g.lineTo(34, 36); g.lineTo(0, 18); g.clip();
+    g.fillStyle = keskivari(s); g.fillRect(0, 0, 68, 36);
+    const px = t.x0 + Math.floor((t.ovi.x - t.x0) / t.palakoko) * t.palakoko, py = t.y0 + Math.floor((t.ovi.y - t.y0) / t.palakoko) * t.palakoko;
+    const [dx, dy] = iso(px - t.ovi.x, py - t.ovi.y);
+    g.drawImage(s.pinta, 34 + dx + s.x0, 18 + dy + s.y0);
+    oviKuva = { c, ox: -34, oy: -18 };
+  }
+  return oviKuva;
 }
 // näkyvissä olevat maan palat ja puut valeolioiksi, muut pois
 function paivitaMaailma() {
@@ -299,12 +333,15 @@ function paivitaMaailma() {
     for (let cy = Math.floor(ay / N); cy <= Math.floor((ay + L - 1) / N); cy++) for (let cx = Math.floor(ax / N); cx <= Math.floor((ax + L - 1) / N); cx++) {
       for (const q of lohko(cx, cy).esineet) {
         if (q.x < ax || q.x >= ax + L || q.y < ay || q.y >= ay + L || huoneessa(q.x, q.y)) continue;
-        const s = hae(q.lib, q.suunta); if (!s) continue;
+        const s = hae(q.lib, q.suunta, q.tila); if (!s) continue;
         const nimi = 'puu:' + q.x + ',' + q.y;
         nakyy.add(nimi); vale(nimi, q.x, q.y, s.puu || (s.puu = { c: s.c, ox: s.x0, oy: s.y0 }));
       }
     }
   }
+  const ovi = oviPala();
+  // -0.005: lattiamaalin edessä, mutta hahmojen (-0.01) takana
+  if (ovi) { nakyy.add('ovi'); vale('ovi', Ajo.LISTA.tie.ovi.x, Ajo.LISTA.tie.ovi.y, ovi, -0.005); }
   for (const a of [...valeet.keys()]) if (!nakyy.has(a)) poistaVale(a);
 }
 const siivoaMaailma = () => { for (const a of [...valeet.keys()]) poistaVale(a); };
