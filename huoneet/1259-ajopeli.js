@@ -49,21 +49,27 @@ async function lataaPaketti(lib) {
 }
 const paketit = new Map(), kuvat = new Map();
 const paketti = lib => { if (!paketit.has(lib)) paketit.set(lib, lataaPaketti(lib)); return paketit.get(lib); };
-async function teeSprite(lib, suunta, vari) {
+async function teeSprite(lib, suunta, vari, tila) {
   const { json, kuva } = await paketti(lib);
-  const s = Piirto.suunnitelma(json, { suunta, vari });
+  const s = Piirto.suunnitelma(json, { suunta, vari, tila });
   if (!s.rajat) throw new Error('ei kuvaa: ' + lib);
   const c = uusi(1, 1);
   Piirto.piirra(c, kuva, s);
   return { c, x0: s.rajat.x0, y0: s.rajat.y0 };
 }
 const virheet = [];
+let ladattu = 0;   // kasvaa, kun uusi kuva valmistuu: välimuistiruudut piirretään silloin uudestaan
+const reunat = { vasen: 64, oikea: 64, yla: 64, ala: 32 };   // suurin ladattu kuva alkupisteestään; alkuarvo = yksi ruutu
 // palauttaa valmiin kuvan tai null, kunnes lataus on valmis
-function hae(lib, suunta, vari = 0) {
-  const k = lib + ':' + suunta + ':' + vari;
+function hae(lib, suunta, vari = 0, tila = 0) {
+  const k = lib + ':' + suunta + ':' + vari + ':' + tila;
   if (!kuvat.has(k)) {
     kuvat.set(k, null);
-    teeSprite(lib, suunta, vari).then(v => kuvat.set(k, v), err => { virheet.push(k + ' ' + err.message); console.warn('[ajopeli] ' + k, err); });
+    teeSprite(lib, suunta, vari, tila).then(v => {
+      kuvat.set(k, v); ladattu++;
+      reunat.vasen = Math.max(reunat.vasen, -v.x0); reunat.oikea = Math.max(reunat.oikea, v.x0 + v.c.width);
+      reunat.yla = Math.max(reunat.yla, -v.y0); reunat.ala = Math.max(reunat.ala, v.y0 + v.c.height);
+    }, err => { virheet.push(k + ' ' + err.message); console.warn('[ajopeli] ' + k, err); });
   }
   return kuvat.get(k);
 }
@@ -72,7 +78,7 @@ function hae(lib, suunta, vari = 0) {
 const lasit = new Map(), hahmot = new Map(), koosteet = new Map();
 // Lasimaski: pikselit, jotka ovat samat kahdessa eri värisessä autossa (lasi ei vaihdu) ja sinertävät.
 async function lataaLasi(d) {
-  const [a, b] = await Promise.all([teeSprite(Ajo.AUTOT[0], d, 0), teeSprite(Ajo.AUTOT[1], d, 0)]);
+  const [a, b] = await Promise.all([teeSprite(Ajo.AUTOT[0], d, 0, 0), teeSprite(Ajo.AUTOT[1], d, 0, 0)]);
   const lev = a.c.width, kork = a.c.height;
   const da = a.c.getContext('2d').getImageData(0, 0, lev, kork).data, db = b.c.getContext('2d').getImageData(0, 0, lev, kork).data;
   const m = uusi(lev, kork), md = m.getContext('2d').createImageData(lev, kork);
@@ -129,9 +135,10 @@ function huoneenEsineet() {
   const ulos = [];
   for (const o of e.getRoomObjects(HUONE, 10) || []) {
     const l = o && o.getLocation && o.getLocation(); if (!l) continue;
-    const [lib, vari] = String(o.type || '').split('*'); if (!lib) continue;
+    const [lib, paate] = String(o.type || '').split('*'); if (!lib || lib.startsWith('roombg_')) continue;
     const d = o.getDirection ? o.getDirection() : null;
-    ulos.push({ lib, vari: Number(vari) || 0, x: l.x, y: l.y, z: l.z, suunta: d ? Ajo.mod(Math.round(d.x / 45), 8) : 0 });
+    const vari = Number((o.model && o.model.getValue('furniture_color')) || paate) || 0, tila = (o.getState && Number(o.getState(0))) || 0;
+    ulos.push({ lib, vari, tila, x: l.x, y: l.y, z: l.z, suunta: d ? Ajo.mod(Math.round(d.x / 45), 8) : 0 });
   }
   return ulos;
 }
@@ -158,7 +165,7 @@ function aloita() {
   const maailma = Ajo.luoMaailma(), lohkot = new Map(), muut = new Map(), napit = new Set(), pisteet = Ajo.reitti();
   const u = omaKayttaja();
   const oma = Object.assign({ vx: 0, vy: 0 }, Ajo.paikka(0));
-  const P = peli = { kangas, paneeli, oma, muut, lohkot, auto: Ajo.AUTOT[0], figure: (u && u.figure) || '', ws: null, id: 0, kisa: null, tulokset: [], lukkoAsti: 0, esineet: huoneenEsineet(), raf: 0 };
+  const P = peli = { kangas, paneeli, oma, muut, lohkot, auto: Ajo.AUTOT[0], figure: (u && u.figure) || '', ws: null, id: 0, kisa: null, tulokset: [], lukkoAsti: 0, esineet: [], esineAvain: '', raf: 0 };
   for (const d of [0, 2, 4, 6]) if (!lasit.has(d)) { lasit.set(d, null); lataaLasi(d).then(m => lasit.set(d, m), err => { virheet.push('lasi ' + err.message); console.warn('[ajopeli] lasi', err); }); }
 
   const teeLohko = (cx, cy) => {
@@ -209,7 +216,14 @@ function aloita() {
   };
   P.lahetys = setInterval(() => laheta({ t: 'tila', x: oma.x, y: oma.y, vx: oma.vx, vy: oma.vy, d: oma.d, auto: P.auto }), A.lahetysMs);
   // huonetta rakennetaan samaan aikaan: luetaan kalusteet uudestaan sekunnin välein
-  P.luku = setInterval(() => { P.esineet = huoneenEsineet(); }, 1000);
+  const lueHuone = () => { P.esineet = huoneenEsineet(); P.esineAvain = P.esineet.map(q => q.lib + q.x + ',' + q.y + ',' + q.z + ',' + q.suunta + ',' + q.vari + ',' + q.tila).join(';'); };
+  P.luku = setInterval(() => {
+    lueHuone();
+    // näkymästä kauas jääneet lohkot vapautetaan, muuten muisti kasvaa matkan mukana
+    const kauas = (w.innerWidth + w.innerHeight) / 16;
+    for (const [k, l] of lohkot) if (Math.abs((l.cx + 0.5) * A.lohko - oma.x) + Math.abs((l.cy + 0.5) * A.lohko - oma.y) > kauas + A.lohko) lohkot.delete(k);
+  }, 1000);
+  lueHuone();
 
   // ---- näppäimet: vain pelin ollessa päällä, ja vain pelin näppäimet otetaan
   const kirjoittaa = kohde => {
@@ -239,6 +253,84 @@ function aloita() {
   const iso = (x, y) => [(x - y) * 32, (x + y) * 16];
   const VARIT = ['#00c900', '#4e4e4e', '#4e4e4e'];
   const jalki = d => (d === 2 || d === 6) ? [3, 2] : [2, 3];   // auton 2x3 jalanjälki suunnan mukaan
+  // ---- paikallaan pysyvä maailma (maa, tie, huone, puut) piirretään kerran ruudun kokoisiin paloihin; joka kuvassa vain palat ja autojen kohdat
+  const PALA = 512;   // välimuistipalan sivu pikseleinä
+  const lokero = v => Math.floor(v / PALA);
+  let huoneLokerot = new Map(), huoneAvain = '', huoneLadattu = -1, versio = 0;
+  const palat = new Map();   // "px,py" -> { c, versio }
+  // esine -> piirrettävä (maailman pikseleissä) tai null, jos kuva ei ole vielä valmis
+  const olio = q => {
+    const s = hae(q.lib, q.suunta, q.vari || 0, q.tila || 0); if (!s) return null;
+    const [px, py] = iso(q.x, q.y), z = q.z || 0;
+    // litteä = kuva ei nouse ruudun yläkärkeä korkeammalle ja on maan tasossa (tiepalat, matot): autot ajavat sen päällä
+    return { c: s.c, x: px + s.x0, y: py + s.y0 - Math.round(z * 32), u: q.x - q.y, avain: q.x + q.y + 1, z, litea: s.y0 >= -24 && z < 1 };
+  };
+  const osuu = (o, r) => o.x < r.x + r.w && o.x + o.c.width > r.x && o.y < r.y + r.h && o.y + o.c.height > r.y;
+  const indeksoiHuone = () => {
+    huoneLokerot = new Map();
+    for (const q of P.esineet) {
+      const o = olio(q); if (!o) continue;
+      for (let j = lokero(o.y); j <= lokero(o.y + o.c.height - 1); j++) for (let i = lokero(o.x); i <= lokero(o.x + o.c.width - 1); i++) {
+        const k = i + ',' + j; if (!huoneLokerot.has(k)) huoneLokerot.set(k, []);
+        huoneLokerot.get(k).push(o);
+      }
+    }
+  };
+  const maailmaan = (sx, sy) => { const a = sx / 32, b = sy / 16; return [(a + b) / 2, (b - a) / 2]; };
+  const ruudut = (x, y, x2, y2) => {
+    const k = [maailmaan(x, y), maailmaan(x2, y), maailmaan(x, y2), maailmaan(x2, y2)];
+    return [Math.floor(Math.min(...k.map(p => p[0]))), Math.floor(Math.min(...k.map(p => p[1]))), Math.ceil(Math.max(...k.map(p => p[0]))), Math.ceil(Math.max(...k.map(p => p[1])))];
+  };
+  // piirtää alueen r (maailman pikseleissä) kontekstiin, jonka origo on maailman origossa; autot lomitetaan esineiden väliin
+  function piirraAlue(c, r, autot) {
+    const nurmi = hae(Ajo.LISTA.tie.nurmipala, 2);
+    const [x0, y0, x1, y1] = ruudut(r.x - 33, r.y - 17, r.x + r.w + 33, r.y + r.h + 17);
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      const [sx, sy] = iso(x, y);
+      if (sx < r.x - 33 || sx > r.x + r.w + 33 || sy < r.y - 17 || sy > r.y + r.h + 17) continue;
+      const a = maailma.aine(x, y);
+      c.fillStyle = VARIT[a]; c.beginPath(); c.moveTo(sx, sy - 16.5); c.lineTo(sx + 33, sy); c.lineTo(sx, sy + 16.5); c.lineTo(sx - 33, sy); c.fill();
+      if (a === Ajo.AINE.NURMI && nurmi) c.drawImage(nurmi.c, sx + nurmi.x0, sy + nurmi.y0);
+    }
+    const maa = [], pysty = [], nahty = new Set();
+    const lisaa = o => { if (o && osuu(o, r)) (o.litea ? maa : pysty).push(o); };
+    // luotu maailma: ruudut, joiden esine voi ulottua alueelle (suurin ladattu kuva kertoo kuinka kaukaa)
+    const [a0, b0, a1, b1] = ruudut(r.x - reunat.oikea, r.y - reunat.ala, r.x + r.w + reunat.vasen, r.y + r.h + reunat.yla);
+    const N = A.lohko;
+    for (let cy = Math.floor(b0 / N); cy <= Math.floor(b1 / N); cy++) for (let cx = Math.floor(a0 / N); cx <= Math.floor(a1 / N); cx++) {
+      const l = lohko(cx * N, cy * N);
+      for (const q of l.palat) lisaa(olio(q));
+      for (const q of l.esineet) lisaa(olio(q));
+    }
+    for (let j = lokero(r.y); j <= lokero(r.y + r.h - 1); j++) for (let i = lokero(r.x); i <= lokero(r.x + r.w - 1); i++) {
+      for (const o of huoneLokerot.get(i + ',' + j) || []) if (!nahty.has(o)) { nahty.add(o); lisaa(o); }
+    }
+    maa.sort((p, q) => p.z - q.z);
+    for (const o of maa) c.drawImage(o.c, o.x, o.y);
+    pysty.sort((p, q) => p.avain - q.avain || p.z - q.z);
+    let jaljella = pysty;
+    for (const a of autot) {
+      const edessa = [];
+      // esine on auton edessä, jos sen etureuna samassa ruutusarakkeessa on alempana kuin auton etureuna
+      for (const o of jaljella) {
+        const u = Math.max(a.bx0 - a.by1, Math.min(a.bx1 - a.by0, o.u));
+        if (o.avain > Math.min(2 * a.bx1 - u, 2 * a.by1 + u)) edessa.push(o); else c.drawImage(o.c, o.x, o.y);
+      }
+      c.drawImage(a.c, a.x, a.y);
+      jaljella = edessa;
+    }
+    for (const o of jaljella) c.drawImage(o.c, o.x, o.y);
+  }
+  function teePala(i, j) {
+    let p = palat.get(i + ',' + j);
+    if (!p) { p = { i, j, c: uusi(PALA, PALA), versio: -1 }; palat.set(i + ',' + j, p); }
+    const c = p.c.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.setTransform(1, 0, 0, 1, -i * PALA, -j * PALA);
+    piirraAlue(c, { x: i * PALA, y: j * PALA, w: PALA, h: PALA }, []);
+    p.versio = versio;
+  }
+
   let ennen = performance.now();
   function ruutu(nyt) {
     if (peli !== P) return;
@@ -254,54 +346,55 @@ function aloita() {
     g.imageSmoothingEnabled = false;
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
     const [kx, ky] = iso(oma.x, oma.y), ox = Math.round(W / 2 - kx), oy = Math.round(H / 2 - ky);
-    const maailmaan = (sx, sy) => { const a = (sx - ox) / 32, b = (sy - oy) / 16; return [(a + b) / 2, (b - a) / 2]; };
-    const kulmat = [maailmaan(-64, -64), maailmaan(W + 64, -64), maailmaan(-64, H + 96), maailmaan(W + 64, H + 96)];
-    const x0 = Math.floor(Math.min(...kulmat.map(k => k[0]))), x1 = Math.ceil(Math.max(...kulmat.map(k => k[0])));
-    const y0 = Math.floor(Math.min(...kulmat.map(k => k[1]))), y1 = Math.ceil(Math.max(...kulmat.map(k => k[1])));
-    const N = A.lohko, cx0 = Math.floor(x0 / N) - 1, cx1 = Math.floor(x1 / N) + 1, cy0 = Math.floor(y0 / N) - 1, cy1 = Math.floor(y1 / N) + 1;
-    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) if (!lohkot.has(cx + ',' + cy)) teeLohko(cx, cy);
-    // näkymän ja naapurilohkojen ulkopuoliset vapautetaan, muuten muisti ja piirto kasvavat matkan mukana
-    for (const [k, l] of lohkot) if (l.cx < cx0 || l.cx > cx1 || l.cy < cy0 || l.cy > cy1) lohkot.delete(k);
-
-    const nurmi = hae(Ajo.LISTA.tie.nurmipala, 2);
-    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-      const [px, py] = iso(x, y), sx = px + ox, sy = py + oy;
-      if (sx < -40 || sx > W + 40 || sy < -20 || sy > H + 20) continue;
-      const a = maailma.aine(x, y);
-      g.fillStyle = VARIT[a]; g.beginPath(); g.moveTo(sx, sy - 16.5); g.lineTo(sx + 33, sy); g.lineTo(sx, sy + 16.5); g.lineTo(sx - 33, sy); g.fill();
-      if (a === Ajo.AINE.NURMI && nurmi) g.drawImage(nurmi.c, sx + nurmi.x0, sy + nurmi.y0);
+    if (huoneLadattu !== ladattu || P.esineAvain !== huoneAvain) { huoneLadattu = ladattu; huoneAvain = P.esineAvain; indeksoiHuone(); versio++; }
+    const i0 = lokero(-ox), i1 = lokero(-ox + W - 1), j0 = lokero(-oy), j1 = lokero(-oy + H - 1);
+    let vanhaTehty = false, ennakko = null;
+    for (let j = j0 - 1; j <= j1 + 1; j++) for (let i = i0 - 1; i <= i1 + 1; i++) {
+      const p = palat.get(i + ',' + j), nakyvissa = i >= i0 && i <= i1 && j >= j0 && j <= j1;
+      if (!p) { if (nakyvissa) teePala(i, j); else if (!ennakko) ennakko = [i, j]; }
+      // vanhentuneet ja näkymän ulkopuoliset palat yksi kuvaa kohti, ettei mikään kuva veny
+      else if (p.versio !== versio && !vanhaTehty && nakyvissa) { vanhaTehty = true; teePala(i, j); }
     }
-    const nakyy = (px, py) => px + ox > -250 && px + ox < W + 250 && py + oy > -120 && py + oy < H + 250;
-    const maata = [], piirrettavat = [];
-    const lisaa = q => {
-      const [px, py] = iso(q.x, q.y); if (!nakyy(px, py)) return;
-      const s = hae(q.lib, q.suunta, q.vari || 0); if (!s) return;
-      const piirra = () => g.drawImage(s.c, px + ox + s.x0, py + oy + s.y0 - Math.round((q.z || 0) * 32));
-      // litteä = kuva ei nouse ruudun yläkärkeä korkeammalle (tiepalat, matot): se on maata, ja autot ajavat sen päällä
-      if (s.y0 >= -24) maata.push({ z: q.z || 0, piirra }); else piirrettavat.push({ summa: 2 * (q.x + q.y) + 2, piirra });
-    };
-    for (const l of lohkot.values()) { l.palat.forEach(lisaa); l.esineet.forEach(lisaa); }
-    P.esineet.forEach(lisaa);
+    if (ennakko && !vanhaTehty) teePala(ennakko[0], ennakko[1]);
+    for (const [k, p] of palat) {
+      if (p.i < i0 - 1 || p.i > i1 + 1 || p.j < j0 - 1 || p.j > j1 + 1) palat.delete(k);
+      else if (p.i >= i0 && p.i <= i1 && p.j >= j0 && p.j <= j1) g.drawImage(p.c, p.i * PALA + ox, p.j * PALA + oy);
+    }
     const autot = [{ x: oma.x, y: oma.y, d: oma.d, auto: P.auto, hahmo: P.figure, nimi: '' }];
     for (const m of muut.values()) {
       const ika = (nyt - m.saatu) / 1000, k = Math.min(1, dt * 12);
       m.nx += (m.x + m.vx * ika - m.nx) * k; m.ny += (m.y + m.vy * ika - m.ny) * k;
       autot.push({ x: m.nx, y: m.ny, d: m.d, auto: m.auto, hahmo: m.hahmo, nimi: m.nimi });
     }
-    for (const a of autot) {
+    // auton kohta piirretään päälle uudestaan: tausta, taaemmat esineet, auto, edessä olevat. Päällekkäiset autot samassa alueessa.
+    const alueet = [];
+    for (const a of autot.sort((p, q) => p.x + p.y - q.x - q.y)) {
       const s = autoKuva(a.auto, a.hahmo, a.d); if (!s) continue;
       const [fx, fy] = jalki(a.d), [px, py] = iso(a.x - (fx - 1) / 2, a.y - (fy - 1) / 2);
-      piirrettavat.push({
-        summa: 2 * (a.x + a.y) + 2,
-        piirra: () => {
-          const sx = Math.round(px + ox + s.x0), sy = Math.round(py + oy + s.y0);
-          g.drawImage(s.c, sx, sy);
-          if (a.nimi) { g.font = 'bold 12px Arial'; g.textAlign = 'center'; g.fillStyle = '#000'; g.fillText(a.nimi, sx + s.c.width / 2 + 1, sy - 3); g.fillStyle = '#fff'; g.fillText(a.nimi, sx + s.c.width / 2, sy - 4); }
-        },
-      });
+      const k = { c: s.c, x: Math.round(px + s.x0), y: Math.round(py + s.y0), nimi: a.nimi, bx0: a.x - fx / 2 + 0.5, bx1: a.x + fx / 2 + 0.5, by0: a.y - fy / 2 + 0.5, by1: a.y + fy / 2 + 0.5 };
+      const alue = { x: k.x, y: k.y, w: s.c.width, h: s.c.height, autot: [k] };
+      for (let n = alueet.length - 1; n >= 0; n--) {
+        const b = alueet[n];
+        if (alue.x >= b.x + b.w || b.x >= alue.x + alue.w || alue.y >= b.y + b.h || b.y >= alue.y + alue.h) continue;
+        const x2 = Math.max(alue.x + alue.w, b.x + b.w), y2 = Math.max(alue.y + alue.h, b.y + b.h);
+        alue.x = Math.min(alue.x, b.x); alue.y = Math.min(alue.y, b.y); alue.w = x2 - alue.x; alue.h = y2 - alue.y;
+        alue.autot = b.autot.concat(alue.autot); alueet.splice(n, 1);
+      }
+      alueet.push(alue);
     }
-    maata.sort((p, q) => p.z - q.z).forEach(p => p.piirra());
-    piirrettavat.sort((p, q) => p.summa - q.summa).forEach(p => p.piirra());
+    for (const r of alueet) {
+      g.save();
+      g.setTransform(1, 0, 0, 1, ox, oy);
+      g.beginPath(); g.rect(r.x, r.y, r.w, r.h); g.clip();
+      piirraAlue(g, r, r.autot);
+      g.restore();
+    }
+    g.font = 'bold 12px Arial'; g.textAlign = 'center';
+    for (const r of alueet) for (const k of r.autot) {
+      if (!k.nimi) continue;
+      const sx = k.x + ox + k.c.width / 2, sy = k.y + oy;
+      g.fillStyle = '#000'; g.fillText(k.nimi, sx + 1, sy - 3); g.fillStyle = '#fff'; g.fillText(k.nimi, sx, sy - 4);
+    }
 
     const rivit = ['Ajopeli' + (P.id ? ', pelaajia ' + (muut.size + 1) : ', yksin'), 'nopeus ' + Math.hypot(oma.vx, oma.vy).toFixed(1), 'WASD aja, R kisa, C auto'];
     if (P.kisa && nyt < P.kisa.alku) rivit.push('lähtöön ' + Math.ceil((P.kisa.alku - nyt) / 1000));

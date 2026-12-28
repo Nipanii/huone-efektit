@@ -21,7 +21,7 @@
   const LISTA = {
     tie: { vali: 72, leveys: 6, x0: 66, y0: 21, lahtoX: 30, palakoko: 3, pala: 'Yvess5_MKart_Rue_Droit_1', lahtopala: 'Yvess5_MKart_Rue_End', nurmipala: 'Yvess5_MKart_Pelouse' },
     // tämän alueen sisällä huoneen omat kalusteet ovat maisema; sinne ei synny mitään
-    huone: { x0: 0, y0: 0, x1: 31, y1: 47 },
+    huone: { x0: 0, y0: 0, x1: 48, y1: 48 },
     reunat: [
       { lib: 'xmas_c25_tree1a', etaisyys: 2, vali: 7, siirto: 0, suunta: 0, este: true },
       { lib: 'tree3', etaisyys: 2, vali: 7, siirto: 3, suunta: 0, este: true },
@@ -60,7 +60,9 @@
   }
 
   // Lähtöruutu numero i (pareittain lähtöviivan takana) ja kisan tarkistuspisteet: yksi kortteli ympäri.
-  const paikka = (i, tie = LISTA.tie) => ({ x: tie.lahtoX - 2 - Math.floor(i / 2) * 4, y: tie.y0 + (i % 2 ? tie.leveys - 2 : 1), d: 2 });
+  // Huoneen lähtöruudukon F1-autot ovat pääsuoralla (x6-9 ja x16-19 y24-25, x11-14 ja x21-24 y22-23): paikat ovat niiden väleissä ja edessä.
+  const PAIKAT = [[28, 22], [28, 25], [18, 22], [23, 25], [8, 22], [13, 25]];
+  const paikka = i => { const [x, y] = PAIKAT[i % PAIKAT.length]; return { x: x - 30 * Math.floor(i / PAIKAT.length), y, d: 2 }; };
   function reitti(tie = LISTA.tie) {
     const { vali: v, leveys: l, x0, y0, lahtoX } = tie;
     const r = (a, b, c, d) => ({ x0: a - 0.5, y0: b - 0.5, x1: c - 0.5, y1: d - 0.5 });
