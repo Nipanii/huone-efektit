@@ -625,23 +625,15 @@ const ajetut = new Map();   // ajajan id -> { kalu-olio, hahmo-olio }
 function asetaAuto(kalu, lib, pohja, x, y, z, d) {
   const nakyva = autonSuunta(lib, d), [fx, fy] = koko(pohja, nakyva.d);
   siirra(kalu, x - (fx - 1) / 2, y - (fy - 1) / 2, z, nakyva.d);
-  if (nakyva.oma) pueAuto(kalu, nakyva.oma); else riisuAuto(kalu);
+  const oma = nakyva.oma || hae(lib, nakyva.d, ajoTila(kalu, lib));
+  if (oma) pueAuto(kalu, oma); else riisuAuto(kalu);
 }
 const puoli = d => (d % 2 ? 0 : d);
-// pakun tila 1 = seinä auki ja sisätila näkyvissä (kaksoisklikkaus vaihtaa sitä): hahmo näkyy kokonaan omalla paikallaan kuten parkissa
+// pakun tila 1 on poikkileikkaus sisätiloihin: ajossa piirretään aina umpikori (tila 0), parkissa client näyttää huoneen oman tilan
 const AVATTAVAT = ['val_c22_punkvan', 'val_c22_beachvan'];
-// kuskin hahmo auton mukaan: avoimessa edestä näkyvässä autossa sama paikka autoon nähden kuin parkissa, muuten rajattuna ikkunoihin
-function sijoitaKuski(h, kalu, lib, x, y, z, autonD, figure) {
-  const d = puoli(autonD), auto = siirretyt.get(kalu), nakyva = paikkaNyt(kalu);
-  if (!AVATTAVAT.includes(lib) || !kalu.getState || kalu.getState(0) !== 1 || !auto || autonSuunta(lib, autonD).oma) {
-    siirra(h, x + 0.5, y + 0.5, z, d); puekuski(h, figure, lib, autonD); return;
-  }
-  riisu(h);
-  const koti = (siirretyt.get(h) || { koti: paikkaNyt(h) }).koti;
-  let ox = koti.x - auto.koti.x, oy = koti.y - auto.koti.y;
-  if (nakyva.d !== auto.koti.d) [ox, oy] = [oy, ox];   // peilattu suunta: istumapaikka peilautuu auton mukana
-  siirra(h, nakyva.x + ox, nakyva.y + oy, z + koti.z - auto.koti.z, nakyva.d);
-}
+const ajoTila = (kalu, lib) => (AVATTAVAT.includes(lib) || !kalu.getState ? 0 : kalu.getState(0));
+// ajossa auto piirretään omana yhtenä kuvanaan: suunta, paikka ja kuva vaihtuvat samassa ruudussa (clientin spritet tulevat ruudun jäljessä)
+const ajoKuvat = (kalu, lib) => { for (const d of [2, 4]) hae(lib, d, ajoTila(kalu, lib)); };
 function ruutu() {
   if (suljettu || Number(e.activeRoomId) !== HUONE) return;
   const nyt = performance.now(), dt = Math.min(0.25, Math.max(0, (nyt - ennen) / 1000)); ennen = nyt;
@@ -665,7 +657,9 @@ function ruutu() {
       const ero = Math.hypot(ajo.x - ajo.kotiX, ajo.y - ajo.kotiY);
       if (ero > A.paikoitusSade * 2) ajo.lahtenyt = true;
       asetaAuto(kalu, ajo.lib, ajo.pohja, ajo.x, ajo.y, ajo.z, ajo.d);
-      sijoitaKuski(h, kalu, ajo.lib, ajo.x, ajo.y, ajo.z, ajo.d, (kayttaja(omaIndeksi()) || {}).figure);
+      const d = puoli(ajo.d);
+      siirra(h, ajo.x + 0.5, ajo.y + 0.5, ajo.z, d);
+      puekuski(h, (kayttaja(omaIndeksi()) || {}).figure, ajo.lib, ajo.d);
       seuraa(ajo.x, ajo.y, ajo.z, dt, Math.hypot(ajo.vx, ajo.vy));
       if (nyt - lahetetty >= A.lahetysMs && omaId) { lahetetty = nyt; laheta({ t: 'tila', x: ajo.x, y: ajo.y, vx: ajo.vx, vy: ajo.vy, d: ajo.d, auto: ajo.lib, k: ajo.k }); }
       if (ajo.lahtenyt && !napit.size && ero < A.paikoitusSade && Math.hypot(ajo.vx, ajo.vy) < 0.5) lopeta('parkissa');
@@ -685,12 +679,14 @@ function ruutu() {
     const pohja = [Number(arvo(kalu, 'furniture_size_x')) || 1, Number(arvo(kalu, 'furniture_size_y')) || 1];
     const z = (siirretyt.get(kalu) || { koti: paikkaNyt(kalu) }).koti.z;
     asetaAuto(kalu, String(kalu.type).split('*')[0], pohja, m.nx, m.ny, z, m.d);
-    if (h) sijoitaKuski(h, kalu, String(kalu.type).split('*')[0], m.nx, m.ny, z, m.d, (kayttaja(h.id) || {}).figure);
+    if (h) { const d = puoli(m.d); siirra(h, m.nx + 0.5, m.ny + 0.5, z, d); puekuski(h, (kayttaja(h.id) || {}).figure, String(kalu.type).split('*')[0], m.d); }
   }
   for (const [id, a] of [...ajetut]) if (!mukana.has(id)) { if (a.h) { riisu(a.h); palauta(a.h); } palauta(a.kalu); ajetut.delete(id); }
   liikutaTonaistyt(dt, ajossa);
   // ulkomaailma: kun joku ajaa, tai oma hahmo istuu autossa (valmiina ennen lähtöä)
-  if (ajo || mukana.size || istuttuAuto()) paivitaMaailma(); else siivoaMaailma();
+  const istuttu = istuttuAuto();
+  if (istuttu) ajoKuvat(istuttu.o, istuttu.lib);   // valmiiksi ennen lähtöä
+  if (ajo || mukana.size || istuttu) paivitaMaailma(); else siivoaMaailma();
 }
 
 // ---- näppäimet
