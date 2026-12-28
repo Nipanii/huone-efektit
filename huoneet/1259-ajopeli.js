@@ -1,4 +1,4 @@
-// Huone 1259: ajopeli huoneen omilla autoilla. Istu auton viereen (tai autoon) ja paina WASD: juuri se auto lähtee, samassa huonenäkymässä.
+// Huone 1259: ajopeli huoneen omilla autoilla. Istu autoon ja paina WASD: juuri se auto lähtee, samassa huonenäkymässä.
 //   Vain tämän selaimen piirtoa: huoneen autokalustetta ja istuvaa hahmoa siirretään clientin muistissa, ei paketteja hotellille.
 //   Muiden selaimet siirtävät samat oliot oman palvelimen (WebSocket) sijainnin mukaan. Esc tai takaisin paikalle ajaminen palauttaa kaiken.
 //   Huoneen ulkopuolinen maa ja puut ovat valeolioita (sama tapa kuin 1167-piirto.js). Vaatii 1259-sim.js:n ja 1259-piirto.js:n.
@@ -106,14 +106,14 @@ function huoneenAutot() {
   }
   return ulos;
 }
-// auto, jossa tai jonka vieressä oma hahmo istuu
+// auto, jonka omalla ruudulla oma hahmo istuu (viereisellä penkillä istuja ei lähde vahingossa ajamaan)
 function istuttuAuto() {
   const o = hahmoOlio(omaIndeksi()); if (!o || arvo(o, 'figure_posture') !== 'sit') return null;
   const l = o.getLocation();
   let paras = null, pienin = Infinity;
   for (const a of huoneenAutot()) {
     const dx = Math.max(a.koti.x - l.x, 0, l.x - (a.koti.x + a.fx - 1)), dy = Math.max(a.koti.y - l.y, 0, l.y - (a.koti.y + a.fy - 1));
-    if (dx > 1 || dy > 1) continue;
+    if (dx >= 0.5 || dy >= 0.5) continue;
     const ero = Math.hypot(a.cx - l.x, a.cy - l.y);
     if (ero < pienin) { pienin = ero; paras = a; }
   }
@@ -455,7 +455,7 @@ function ruutu() {
     if (h) { const d = puoli(m.d); siirra(h, m.nx + 0.5, m.ny + 0.5, z, d); puekuski(h, (kayttaja(h.id) || {}).figure, d); }
   }
   for (const [id, a] of [...ajetut]) if (!mukana.has(id)) { if (a.h) { riisu(a.h); palauta(a.h); } palauta(a.kalu); ajetut.delete(id); }
-  // ulkomaailma: kun joku ajaa, tai oma hahmo istuu auton vieressä (valmiina ennen lähtöä)
+  // ulkomaailma: kun joku ajaa, tai oma hahmo istuu autossa (valmiina ennen lähtöä)
   if (ajo || mukana.size || istuttuAuto()) paivitaMaailma(); else siivoaMaailma();
 }
 
