@@ -1,12 +1,12 @@
-// @version 1.1.0
-// Kaikki huoneet (huoneet.json "kaikki"): hotellin omien bottien (id 245 ja 426) "on nyt paikalla" ja "kirjautui ulos" -ilmoitukset piiloon.
+// @version 1.2.0
+// Kaikki huoneet (huoneet.json "kaikki"): hotellin omien bottien (id 245 ja 426) ja toistaiseksi testaajan (id 282) "on nyt paikalla" ja "kirjautui ulos" -ilmoitukset piiloon.
 // MIKSI: botin sivu ladataan testeissä monta kertaa peräkkäin, ja kaverit saavat joka kerralla ilmoituksen.
 // MITEN: yhteyden subscribePacketInterceptor estää saapuvan paketin 3082 (FriendNotification: int tyyppi, int avatarId, string viesti)
 //   vain, kun avatarId on botti ja tyyppi 6 (paikalla) tai 7 (ulos). Muut tyypit (8 maksupyyntö, 9 ulkoasu) ja muut kaverit kulkevat ennallaan.
 //   Kaverilistan paikallaolo tulee toisesta paketista, joten se näkyy edelleen oikein.
 if (window.__roboIlmoitukset) { try { window.__roboIlmoitukset.pois(); } catch (e) {} }
-const BOTIT = [245, 426], ILMOITUS = 3082, PIILOON = [6, 7];
-const tila = window.__roboIlmoitukset = { versio: '1.1.0', estetty: 0, yhteydet: 0, pois() {} };
+const BOTIT = [245, 426, 282], ILMOITUS = 3082, PIILOON = [6, 7];
+const tila = window.__roboIlmoitukset = { versio: '1.2.0', estetty: 0, yhteydet: 0, pois() {} };
 
 const estetaan = tila.estetaan = p => {
   if (!p || p.direction !== 'IN' || p.header !== ILMOITUS || !p.buffer || p.buffer.byteLength < 8) return false;
