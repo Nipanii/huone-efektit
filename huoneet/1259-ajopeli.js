@@ -402,7 +402,7 @@ function vale(avain, x, y, kuva, syvyys) {
     if (vapaa && (!vanha || vanha.visualization !== vapaa.vis)) irrota(vapaa.vis);
     if (vanha) vanha.setLocation(V(x, y, 0));
   }
-  q.kuva = kuva;
+  if (q.kuva !== kuva) { q.kuva = kuva; const k = q.vis && koukut.get(q.vis); if (k) k.seis = false; }   // kuva vaihtui samalla paikalla: pysähtynyt koukku piirtää sen
   let o = e.getRoomObject(HUONE, q.g, 100);
   if (!o) {
     const u = kayttaja(omaIndeksi());
@@ -789,7 +789,7 @@ function oviPala() {
 }
 // Huoneen oma hiekka ja nurmi ovat 2x2-paloja, joiden raja on suora viiva: hiekan reunaan ruohonrakeita, tiheimmin rajalla.
 const RUOHORAJA = 1.6, RAJAVALI = 5000;   // EHDOTUS: rakeiden leveys ruutuina rajasta; ms: esineet luetaan uudelleen
-let rajapalat = [], rajaAvain = '', rajaLuettu = -Infinity;
+let rajapalat = [], rajaAvain = '', rajaLuettu = -Infinity, rajatPiirretty = null;   // piirretty: lista, joka on nyt näkyvissä
 function hiekkarajat() {
   const nyt = performance.now(); if (nyt - rajaLuettu < RAJAVALI) return rajapalat;
   const { hiekka, nurmi } = Ajo.LISTA.maa, ruoho = new Set(), hiekat = [], peitto = new Set(); rajaLuettu = nyt;
@@ -812,7 +812,7 @@ function hiekkarajat() {
     const c = uusi(132, 68), g = c.getContext('2d'); let rakeita = 0;
     for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
       if (peitto.has((X + i) + ',' + (Y + j))) continue;
-      const m = solu({ lib: nurmi.lib, tila: nurmi.tila, x: X + i, y: Y + j }); if (!m) { rajaLuettu = -Infinity; return vanha; }
+      const m = solu({ lib: nurmi.lib, tila: nurmi.tila, x: X + i, y: Y + j }); if (!m) { rajaLuettu = nyt - RAJAVALI + 500; return vanha; }   // kuva lataamatta: uusi yritys puolen sekunnin päästä
       const [dx, dy] = iso(i, j); g.drawImage(m, 66 + dx - 34, 18 + dy - 18);
     }
     for (let y = 0; y < 68; y += 2) for (let x = 0; x < 132; x += 4) {
@@ -959,7 +959,8 @@ function paivitaMaailma() {
   const sk = kangas.scale || 1, k = (geo.scale || 64) / 64;
   const nyt = [nolla.x, nolla.y, k, sk, kangas.width, kangas.height, kangas.screenOffsetX, kangas.screenOffsetY, viimeNakyma && viimeNakyma.kauko ? kulkijat().map(q => Math.round(q.x / LOHKO) + ':' + Math.round(q.y / LOHKO)) : ''].join();
   liikkuu = nyt !== viimeNyt; viimeNyt = nyt;
-  if (nyt === nakyma && !(ajo && ajo.boostaa) && !valeet.has('liekki:taka') && !valeet.has('liekki:etu')) { liikkuvatPalat(); return; }   // kamera on paikallaan ja kaikki on jo piirretty
+  // huoneen kalusteet latautuvat pikkuhiljaa: hiekan rakeet päivittyvät, vaikka kamera ei liiku (kp 31.12.2026 01:29, osassa hiekoista näkyi suora reuna)
+  if (nyt === nakyma && hiekkarajat() === rajatPiirretty && !(ajo && ajo.boostaa) && !valeet.has('liekki:taka') && !valeet.has('liekki:etu')) { liikkuvatPalat(); return; }   // kamera on paikallaan ja kaikki on jo piirretty
   let kesken = false;
   const ruudulla = (x, y) => { const [ix, iy] = iso(x, y); return [(nolla.x + ix * k) * sk + kangas.width / 2 + kangas.screenOffsetX, (nolla.y + iy * k) * sk + kangas.height / 2 + kangas.screenOffsetY]; };
   const tile = (sx, sy) => { const ix = ((sx - kangas.width / 2 - kangas.screenOffsetX) / sk - nolla.x) / k, iy = ((sy - kangas.height / 2 - kangas.screenOffsetY) / sk - nolla.y) / k; return [(ix / 32 + iy / 16) / 2, (iy / 16 - ix / 32) / 2]; };
@@ -1029,7 +1030,8 @@ function paivitaMaailma() {
   // -0.005: lattiamaalin edessä, mutta hahmojen (-0.01) takana
   if (ovi) { nakyy.add('ovi'); vale('ovi', Ajo.LISTA.tie.ovi.x, Ajo.LISTA.tie.ovi.y, ovi, TIE_ALLA); }
   else kesken = true;
-  for (const q of hiekkarajat()) { nakyy.add(q.nimi); if (mahtuu(q.nimi)) vale(q.nimi, q.x, q.y, q.kuva, HIEKALLA); else kesken = true; }
+  rajatPiirretty = hiekkarajat();
+  for (const q of rajatPiirretty) { nakyy.add(q.nimi); if (mahtuu(q.nimi)) vale(q.nimi, q.x, q.y, q.kuva, HIEKALLA); else kesken = true; }
   liekki(nakyy, performance.now()); for (const a of liikkuvatPalat()) nakyy.add(a);
   if (!poistaPalat(a => !nakyy.has(a))) kesken = true;
   // valeolion kuva asettuu vasta clientin seuraavassa päivityksessä: silloin tarkistetaan vielä kerran
@@ -1903,17 +1905,19 @@ const kirjoittaa = () => {
   return ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) || !!a.isContentEditable;
 };
 const VETO = 5;   // px: pidempi liike on näkymän raahaamista
-let painettu = null, pelinKlikkaus = false;
+let painettu = null, pelinKlikkaus = false, chatistaPois = false;
 const irti = ev => {
   const p = painettu; painettu = null;
-  if (p && p.id === ev.pointerId && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) <= VETO) pelinKlikkaus = kavelePaikkaan(ev.clientX, ev.clientY);
+  if (p && p.id === ev.pointerId && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) <= VETO) pelinKlikkaus = chatistaPois || kavelePaikkaan(ev.clientX, ev.clientY);
 };
 // sama klikkaus ei saa kävelyttää hahmoa myös hotellissa
 const klikkaus = ev => { if (!pelinKlikkaus) return; pelinKlikkaus = false; if (ev.target && ev.target.tagName === 'CANVAS') ev.stopImmediatePropagation(); };
 const osoitin = ev => {
   pelinKlikkaus = false;
+  // autossa klikkaus pois chatista vain lopettaa kirjoittamisen: hotellin kävely nostaisi autosta (kp 31.12.2026 01:30). Seuraava klikkaus toimii tavallisesti.
+  chatistaPois = !!chatKentta() && !!(ajo ? !ajo.jalka || ajo.kyyti : omaKyyti || istuttuAuto());
   painettu = ev.button === 0 && ev.isPrimary && ev.target && ev.target.tagName === 'CANVAS' && !ev.ctrlKey && !ev.shiftKey && !ev.altKey ? { id: ev.pointerId, x: ev.clientX, y: ev.clientY } : null;
-  chatValittu = chatKlikattu = !!(ev.target && ev.target.closest && ev.target.closest('.nitro-chat-input-control')); if (ajo && !chatKlikattu && chatKentta()) chatKentta().blur();
+  chatValittu = chatKlikattu = !!(ev.target && ev.target.closest && ev.target.closest('.nitro-chat-input-control')); if ((ajo || chatistaPois) && !chatKlikattu && chatKentta()) chatKentta().blur();
 };
 // E, R, F ja H voivat olla myös viestin ensimmäinen kirjain: toiminto odottaa hetken, ja jos heti perään tulee toinen merkki, molemmat menevät chattiin
 const KIRJOITUS_MS = 250;   // EHDOTUS: näin nopeasti perään painettu merkki on kirjoittamista
