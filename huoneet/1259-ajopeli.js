@@ -109,12 +109,15 @@ function libSuunnat(lib) {
   }
   return suunnat.get(lib);
 }
+// takakuvallisen auton takasuunta; F1-kalusteen oma suunta 0 on kuva keulasta (sama kuin suunta 4), joten kuvan olemassaolo ei riitä
+const takana = (lib, d) => (d === 0 || d === 6) && Ajo.TAKAKUVAT.includes(lib);
+const etuSuunta = (lib, d) => { const q = (d + 4) % 8, s = libSuunnat(lib); return s && s.includes(q) ? q : d; };
 // -> { d: kalusteelle annettava suunta, oma: oma kuva { c, x0, y0 } tai null }. Vinosuunta ilman omaa kuvaa = lähin suora suunta
 function autonSuunta(lib, d) {
   if (d % 2) { const v = vinoKuva(lib, d); if (v) return { d: 2, oma: v, vino: true }; d = (d + 7) % 8; }
   const s = libSuunnat(lib);
-  if (!s || !s.length || s.includes(d)) return { d, oma: null };
-  return { d: (d + 4) % 8, oma: takaKuva(lib, d) };   // ilman omaa kuvaa auto näyttää peruuttavan
+  if (!s || !s.length || (s.includes(d) && !takana(lib, d))) return { d, oma: null };
+  return { d: etuSuunta(lib, d), oma: takaKuva(lib, d) };   // ilman omaa kuvaa auto näyttää peruuttavan
 }
 // vinokuvat: Ajo.VINOT[lib] = { suunta: [x, y] }, kuvan vasen yläkulma auton jalanjäljen keskipisteestä; suunta 5 on tarvittaessa suunnan 1 peilikuva
 const vinot = new Map();
@@ -145,7 +148,7 @@ function peittoRajat(c) {
 const takat = new Map(), takakuvat = new Map();
 // takakuva asemoituna vastakkaisen suunnan oman kuvan pyörien (alareunan) ja keskilinjan mukaan; suunta 0 = suunnan 6 peilikuva
 function takaKuva(lib, d) {
-  if (!Ajo.TAKAKUVAT.includes(lib) || (d !== 0 && d !== 6)) return null;
+  if (!takana(lib, d)) return null;
   const k = lib + ':' + d;
   if (takakuvat.has(k)) return takakuvat.get(k);
   const oma0 = d === 0 && Ajo.OMA_0.includes(lib), nimi = lib + (oma0 ? '_0' : '_6');
@@ -155,7 +158,7 @@ function takaKuva(lib, d) {
     im.onload = () => takat.set(nimi, im); im.onerror = () => virhe('takakuva', new Error(nimi));
     im.src = (typeof KUVAT === 'string' ? KUVAT + nimi + '.png' : KUVAT[nimi]);
   }
-  const im = takat.get(nimi), ref = hae(lib, (d + 4) % 8, 0);
+  const im = takat.get(nimi), ref = hae(lib, etuSuunta(lib, d), 0);
   if (!im || !ref) return null;
   const c = uusi(im.width, im.height), g = c.getContext('2d');
   if (d === 0 && !oma0) { g.translate(im.width, 0); g.scale(-1, 1); }
@@ -956,7 +959,7 @@ function kavelemaan() {
   laheta(heiViesti());
 }
 // toisen kuskin auto, johon tästä yltää: paikallaan tai kävelyvauhtia, eikä siinä ole vielä matkustajaa
-const kyytiAuto = () => { const j = ajo.jalka, q = !ajo.kyyti && [...autot].find(([id, m]) => m.kalu !== null && m.nx !== undefined && Math.hypot(j.x - m.nx, j.y - m.ny) < m.pit + 1.5 && Math.hypot(m.vx, m.vy) <= KAVELY && ![...autot.values()].some(o => o.kyyti === id)); return q ? q[0] : null; };
+const kyytiAuto = () => { const j = ajo.jalka, q = !ajo.kyyti && [...autot].find(([id, m]) => m.kalu !== null && !Ajo.YKSI_ISTUIN.includes(m.auto) && m.nx !== undefined && Math.hypot(j.x - m.nx, j.y - m.ny) < m.pit + 1.5 && Math.hypot(m.vx, m.vy) <= KAVELY && ![...autot.values()].some(o => o.kyyti === id)); return q ? q[0] : null; };
 function poisKyydista() {
   if (!ajo || !ajo.kyyti) return;
   const m = autot.get(ajo.kyyti), kohta = m && m.nx !== undefined && autonViereen({ ...m, x: m.nx, y: m.ny });

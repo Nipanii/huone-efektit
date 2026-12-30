@@ -111,7 +111,7 @@
   // parkissa olevina törmättävät autot, joilla ei ajeta
   const MUUT_AUTOT = ['mafia_c26_car', 'summer_c17_burgertruck'];
   // autot, joille on oma takakulman kuva (kuvat/1259/<lib>_6.png; suunta 0 on sen peilikuva)
-  const TAKAKUVAT = ['bw_van', 'bw_van_g', 'bw_van_p', 'val_c22_punkvan', 'val_c22_beachvan', 'hween_c25_retrocar1', 'army15_ltdhumvee', 'hween_c25_ambulance'];
+  const TAKAKUVAT = ['bw_van', 'bw_van_g', 'bw_van_p', 'val_c22_punkvan', 'val_c22_beachvan', 'hween_c25_retrocar1', 'army15_ltdhumvee', 'hween_c25_ambulance', 'ads_ontrackgp_f1car'];
   // Kuskin paikka suunnissa 2 (etu) ja 6 (taka); 4 ja 0 ovat peilikuvia. Luvut pikseleitä auton jalanjäljen keskipisteestä:
   // x = hahmon keskikohta, y = kuvan yläreuna, ikkuna = alue, jonka sisällä hahmo näkyy (ovi ja kori peittävät muun). Puuttuva = piilossa.
   const OVI = k => [[-60, -140], [60, -140], [60, k + 30], [-60, k - 30]];   // oven tai kyljen yläreunan yläpuoli, kylki laskee oikealle
@@ -119,6 +119,7 @@
     bw_van: { etu: { x: 0, y: -108 }, taka: { x: -30, y: -106, ikkuna: OVI(-20) } },
     bw_van_g: { etu: { x: 0, y: -108 }, taka: { x: -30, y: -106, ikkuna: OVI(-20) } },
     bw_van_p: { etu: { x: 0, y: -108 }, taka: { x: -30, y: -106, ikkuna: OVI(-20) } },
+    ads_ontrackgp_f1car: { etu: { x: 0, y: -87, ikkuna: [[-20, -110], [20, -110], [20, -12], [8, -10], [0, -17], [-14, -25], [-20, -28]] }, taka: { x: -29, y: -102, ikkuna: [[-60, -130], [-11, -130], [-11, -72], [-19, -60], [-20, -44], [-24, -41], [-34, -45], [-44, -52], [-60, -60]] } },
     army15_ltdhumvee: { etu: { x: 0, y: -108, ikkuna: OVI(-33) }, taka: { x: 0, y: -108, ikkuna: OVI(-34) } },
     val_c22_punkvan: { etu: { x: 34, y: -92, ikkuna: [[16, -60], [38, -56], [50, -30], [50, -21], [16, -37]] } },
     val_c22_beachvan: { etu: { x: 33, y: -92, ikkuna: [[16, -61], [36, -51], [48, -24], [48, -20], [16, -35]] } },
@@ -134,7 +135,8 @@
     return { x: -p.x, y: p.y, ikkuna: p.ikkuna && p.ikkuna.map(([x, y]) => [-x, y]) };
   }
   // omat kuvat myös suunnalle 0, kun peilikuva ei kelpaa (teksti väärin päin)
-  const OMA_0 = ['val_c22_punkvan'];
+  const OMA_0 = ['val_c22_punkvan', 'ads_ontrackgp_f1car'];
+  const YKSI_ISTUIN = ['ads_ontrackgp_f1car'];   // ei matkustajaa
   const SUUNNAT = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] };   // sama kuin huoneen 1167 kävely
   const SUORAT = { w: [-1, -1], a: [-1, 1], s: [1, 1], d: [1, -1] };   // vaihtoehtoinen ohjaus: w = ruudulla suoraan ylös, d = suoraan oikealle
   const AINE = { NURMI: 0, TIE: 1, LAHTO: 2, SORA: 3, VESI: 4, METSA: 5 };
@@ -489,7 +491,7 @@
     return { aine, lohko, este, merkki: (x, y) => merkit.get(x + ',' + y), viiva, matka };
   }
 
-  const A1259 = { ASETUS, OSAT, HINNAT, PALKKIO, viritetty, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, SUORAT, AINE, mod, kuvaSuunta, aja, paikka, lahtoPiste, kierrosTila, eteneKierros, kierrosKohta, luoMaailma };
+  const A1259 = { ASETUS, OSAT, HINNAT, PALKKIO, viritetty, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, YKSI_ISTUIN, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, SUORAT, AINE, mod, kuvaSuunta, aja, paikka, lahtoPiste, kierrosTila, eteneKierros, kierrosKohta, luoMaailma };
   juuri.A1259 = A1259;
   if (typeof module !== 'undefined' && module.exports) module.exports = A1259;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
