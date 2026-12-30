@@ -27,7 +27,7 @@ const OLETUS_PALVELIMET = [
 const LAHTO = { xMin: 5, xMax: 23, yMin: 38, yMax: 40 };
 const KENTTA = { xMin: 5, xMax: 23, yMin: 10, yMax: 37 };
 const MAALI = { xMin: 5, xMax: 23, yMin: 8, yMax: 9 };
-const OVI = [[5, 9]]; // alustava seinän teleporter-ovi (pidettävä samana kuin palvelimen OVI)
+const OVI = [[5, 8]]; // seinän teleporter-ovi maalialueella (ovi seinässä 4,8; pidettävä samana kuin palvelimen OVI)
 const PUDOTUS_RIVI = 43;
 const AMPUJA_ALUEET = [
   [0, 0, 25, 1],
@@ -69,11 +69,12 @@ const LAUKAUS_AANI_URL = 'https://nipanii.github.io/huone-efektit/kuvat/1369/lau
 const LAUKAUS_S = 0.24;             // laukausäänen kesto s
 const KAANNOS_S = 0.14;             // oman kääntymisäänen kesto s
 
-// Elekoodit: AvatarAction.ts:16,54 (1 wave, 2 blow, 3 laugh, 7 respect, 67 six-seven)
+// Elekoodit: AvatarAction.ts:16,54 (1 wave, 2 blow, 3 laugh, 4 cry, 7 respect, 67 six-seven)
 const ELE_NIMET = {
   1: 'heilutus',
   2: 'suukko',
   3: 'nauru',
+  4: 'itku',
   7: 'kunnioitus',
   67: '67',
 };
@@ -126,6 +127,13 @@ const laskeSuunta4 = (ax, ay, bx, by) => {
   const kulma = laskeKulma(ax, ay, bx, by);
   if (kulma === null) return null;
   return (((Math.round(kulma / 90) * 90) % 360) + 360) % 360;
+};
+
+// NPC-sniperin esinekuva on peilattu: 0 = -x, 90 = +y, 180 = +x, 270 = -y.
+const laskeSniperiSuunta4 = (ax, ay, bx, by) => {
+  const suunta = laskeSuunta4(ax, ay, bx, by);
+  if (suunta === null) return null;
+  return (((270 - suunta) % 360) + 360) % 360;
 };
 
 const laskeSuunta8 = (ax, ay, bx, by) => {
@@ -338,6 +346,7 @@ if (typeof module !== 'undefined' && module.exports) {
     onkoPukukoppi,
     onkoPaluu,
     laskeSuunta4,
+    laskeSniperiSuunta4,
     laskeSuunta8,
     luoViestiTila,
     paivitaViesti,
@@ -581,7 +590,7 @@ const asetaSniperit = (tahtaavatLista, kohde = sniperKohde) => {
       if (kohde && Number.isFinite(kohde.x) && Number.isFinite(kohde.y) && typeof o.getLocation === 'function') {
         const l = o.getLocation();
         if (l && Number.isFinite(l.x) && Number.isFinite(l.y)) {
-          const suunta = laskeSuunta4(l.x, l.y, kohde.x, kohde.y);
+          const suunta = laskeSniperiSuunta4(l.x, l.y, kohde.x, kohde.y);
           if (suunta !== null) asetaEsineSuunta(o, suunta);
         }
       }
@@ -637,6 +646,7 @@ let heiLahetetty = false;
 let omaPalvelinId = 0;
 let uusinta = 0;
 let viimSijainti = null;
+let viimSuuntaPunaisella = false;
 let palvelinTila = null;
 let aktiivisetSniperit = new Set();
 let edellinenSiirry = { kohde: null, at: 0 };
@@ -675,6 +685,7 @@ const lahetaHeiJosValmis = () => {
   if (lahetaPalvelimelle({ t: 'hei', nimi: omaNimi(), x: s.x, y: s.y, d: s.d, vierailu: haeVierailuId() })) {
     heiLahetetty = true;
     viimSijainti = s;
+    viimSuuntaPunaisella = Boolean(palvelinTila && palvelinTila.vaihe === 3);
     return true;
   }
   return false;
@@ -1206,24 +1217,33 @@ const poistaSniperKuuntelija = () => {
   sniperKuuntelijaAsennettu = false;
 };
 
+const kasitteleOmaSijainti = (s) => {
+  if (!s) return;
+  const punainenNyt = Boolean(palvelinTila && palvelinTila.vaihe === 3);
+  if (!viimSijainti || s.x !== viimSijainti.x || s.y !== viimSijainti.y || s.d !== viimSijainti.d) {
+    const paikkaVaihtui = !viimSijainti || s.x !== viimSijainti.x || s.y !== viimSijainti.y;
+    const kaantyiPaikallaan = !paikkaVaihtui && Boolean(viimSijainti) && s.d !== viimSijainti.d;
+    const punaisella = Boolean(kaantyiPaikallaan && viimSuuntaPunaisella && punainenNyt);
+    viimSijainti = s;
+    const viesti = { t: 'sijainti', x: s.x, y: s.y, d: s.d };
+    if (punaisella) viesti.punaisella = true;
+    lahetaPalvelimelle(viesti);
+    if (paikkaVaihtui && vapautaPerilla) {
+      vapautaPerilla = false;
+      if (!omaMakaa) lahetaPiiloKomento(PIILO_NOUSE);
+    }
+  }
+  viimSuuntaPunaisella = punainenNyt;
+  tarkistaVoittajaRuudut(s);
+};
+
 const tarkistaOmaSijainti = () => {
   if (!yhteysAuki) return;
   if (!heiLahetetty) {
     lahetaHeiJosValmis();
     return;
   }
-  const s = lueSijainti();
-  if (!s) return;
-  if (!viimSijainti || s.x !== viimSijainti.x || s.y !== viimSijainti.y || s.d !== viimSijainti.d) {
-    const paikkaVaihtui = !viimSijainti || s.x !== viimSijainti.x || s.y !== viimSijainti.y;
-    viimSijainti = s;
-    lahetaPalvelimelle({ t: 'sijainti', x: s.x, y: s.y, d: s.d });
-    if (paikkaVaihtui && vapautaPerilla) {
-      vapautaPerilla = false;
-      if (!omaMakaa) lahetaPiiloKomento(PIILO_NOUSE);
-    }
-  }
-  tarkistaVoittajaRuudut(s);
+  kasitteleOmaSijainti(lueSijainti());
 };
 
 const suoritaSiirry = (kohde) => {
@@ -1263,6 +1283,7 @@ const kasittelePalvelinViesti = (m) => {
   if (m.t === 'tila') {
     const edVaihe = palvelinTila ? palvelinTila.vaihe : null;
     palvelinTila = m;
+    if (m.vaihe !== 3) viimSuuntaPunaisella = false;
     if (edVaihe === 0 && m.vaihe === 2) {
       if (window.squid1369 && typeof window.squid1369.tyhjenna === 'function') {
         window.squid1369.tyhjenna();
@@ -1364,6 +1385,7 @@ const kasittelePalvelinViesti = (m) => {
 const yhteysKatkesi = () => {
   yhteysAuki = false;
   heiLahetetty = false;
+  viimSuuntaPunaisella = false;
   omaPalvelinId = 0;
   palvelinTila = null;
   aktiivisetSniperit.clear();
@@ -1429,12 +1451,29 @@ const eleMuisti = luoEleMuisti();
 
 const kasitteleEleet = (parser) => {
   const eleet = tulkkaaEle(parser, eleMuisti);
-  if (!eleet.length || !yhteysAuki || !heiLahetetty) return;
+  if (!yhteysAuki || !heiLahetetty) return;
   const oma = omaIndeksi();
   if (oma == null) return;
+  const punaisella = Boolean(palvelinTila && palvelinTila.vaihe === 3);
+
+  // Tapahtumapohjainen vartalon suunnan luku (pään suuntaa ei lueta rikkeeksi).
+  if (parser && Array.isArray(parser.statuses)) {
+    for (const st of parser.statuses) {
+      if (!st || st.id !== oma || !Number.isFinite(st.direction)) continue;
+      if (!Number.isFinite(st.x) || !Number.isFinite(st.y)) continue;
+      const d = (((Math.round(st.direction / 45)) % 8) + 8) % 8;
+      if (!st.didMove) {
+        kasitteleOmaSijainti({ x: Math.round(st.x), y: Math.round(st.y), d });
+      }
+    }
+  }
+
+  if (!eleet.length) return;
   for (const { unitId, ele } of eleet) {
     if (unitId === oma) {
-      lahetaPalvelimelle({ t: 'ele', ele });
+      const viesti = { t: 'ele', ele };
+      if (punaisella) viesti.punaisella = true;
+      lahetaPalvelimelle(viesti);
       loki.push({ ele, unitId });
     }
   }

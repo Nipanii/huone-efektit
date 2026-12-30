@@ -36,9 +36,10 @@ function normDeg(d) {
   return (((Math.round(Number(d)) % 360) + 360) % 360);
 }
 
-function odotettu4(ax, ay, bx, by) {
-  const deg = (((Math.atan2(bx - ax, -(by - ay)) * 180 / Math.PI) % 360) + 360) % 360;
-  return (((Math.round(deg / 90) * 90) % 360) + 360) % 360;
+function odotettuSniperi4(ax, ay, bx, by) {
+  const kulma = (((Math.atan2(bx - ax, -(by - ay)) * 180 / Math.PI) % 360) + 360) % 360;
+  const oikea4 = (((Math.round(kulma / 90) * 90) % 360) + 360) % 360;
+  return (((270 - oikea4) % 360) + 360) % 360;
 }
 
 function odotettu8(ax, ay, bx, by) {
@@ -252,6 +253,14 @@ test('puhtaat suuntafunktiot: 4 suuntaa ja 8 suuntaa huoneen koordinaateissa', (
   assert.strictEqual(puhdas.laskeSuunta4(10, 10, 5, 10), 270);
   assert.strictEqual(puhdas.laskeSuunta4(10, 10, 10, 10), null);
 
+  assert.strictEqual(typeof puhdas.laskeSniperiSuunta4, 'function', 'laskeSniperiSuunta4 puuttuu');
+  // NPC-sniperin peilattu esinesuunta: (270 - oikea kulma) mod 360
+  assert.strictEqual(puhdas.laskeSniperiSuunta4(10, 1, 10, 15), 90);  // takaseina (y=1) kohti kenttaa (+y)
+  assert.strictEqual(puhdas.laskeSniperiSuunta4(1, 20, 15, 20), 180); // vasen seina (x=1) kohti kenttaa (+x)
+  assert.strictEqual(puhdas.laskeSniperiSuunta4(10, 10, 5, 10), 0);    // kohti pienempaa x:aa
+  assert.strictEqual(puhdas.laskeSniperiSuunta4(10, 10, 10, 5), 270);  // kohti pienempaa y:ta
+  assert.strictEqual(puhdas.laskeSniperiSuunta4(10, 10, 10, 10), null);
+
   assert.strictEqual(puhdas.laskeSuunta8(10, 10, 10, 5), 0);
   assert.strictEqual(puhdas.laskeSuunta8(10, 10, 15, 5), 45);
   assert.strictEqual(puhdas.laskeSuunta8(10, 10, 15, 10), 90);
@@ -271,7 +280,7 @@ test('jokainen NPC-sniperi kaantyy kohti jokaista kulmaa ja keskustaa seka palaa
     for (const p of KENTTA_PISTEET) {
       ymp.ws.viesti({ t: 'sniperit', tila: 'tahtaa', sniperit: [s.id], kohdeX: p.x, kohdeY: p.y });
       const o = ymp.kalusteet.get(s.id);
-      const odotettu = odotettu4(s.x, s.y, p.x, p.y);
+      const odotettu = odotettuSniperi4(s.x, s.y, p.x, p.y);
       assert.strictEqual(o.getState(), 8, `sniperi ${s.id} tila tahtaa`);
       assert.strictEqual(o.getDirection().x, odotettu, `sniperi ${s.id} (${s.x},${s.y}) -> ${p.nimi} (${p.x},${p.y})`);
 
@@ -290,13 +299,13 @@ test('kaksi sniperia samaan kohteeseen kaantyvat kumpikin omasta paikastaan', ()
   const b = SNIPERI_PAIKAT.find((s) => s.id === 1031900); // (0, 34)
 
   ymp.ws.viesti({ t: 'sniperit', tila: 'tahtaa', sniperit: [a.id, b.id], kohdeX: 20, kohdeY: 30 });
-  assert.strictEqual(ymp.kalusteet.get(a.id).getDirection().x, odotettu4(a.x, a.y, 20, 30));
-  assert.strictEqual(ymp.kalusteet.get(b.id).getDirection().x, odotettu4(b.x, b.y, 20, 30));
+  assert.strictEqual(ymp.kalusteet.get(a.id).getDirection().x, odotettuSniperi4(a.x, a.y, 20, 30));
+  assert.strictEqual(ymp.kalusteet.get(b.id).getDirection().x, odotettuSniperi4(b.x, b.y, 20, 30));
   assert.notStrictEqual(ymp.kalusteet.get(a.id).getDirection().x, ymp.kalusteet.get(b.id).getDirection().x);
 
   ymp.ws.viesti({ t: 'sniperit', tila: 'lepo', sniperit: [a.id] });
   assert.strictEqual(ymp.kalusteet.get(a.id).getDirection().x, a.alkup);
-  assert.strictEqual(ymp.kalusteet.get(b.id).getDirection().x, odotettu4(b.x, b.y, 20, 30));
+  assert.strictEqual(ymp.kalusteet.get(b.id).getDirection().x, odotettuSniperi4(b.x, b.y, 20, 30));
 
   ymp.ws.viesti({ t: 'sniperit', tila: 'lepo', sniperit: [b.id] });
   assert.strictEqual(ymp.kalusteet.get(b.id).getDirection().x, b.alkup);
@@ -311,7 +320,7 @@ test('yhteyden katkeaminen ja skriptin purku palauttavat suunnat', () => {
   // Katkos palauttaa NPC-sniperit ja pelaajavartijan
   ymp.ws.viesti({ t: 'sniperit', tila: 'tahtaa', sniperit: [1031897], kohdeX: 16, kohdeY: 30 });
   ymp.ws.viesti({ t: 'laukaus', kohdeId: 3, kohdeNimi: 'Kohde', ampuja: 'pelaaja', ampujaId: 2, ampujaNimi: 'Vartija', x: 14, y: 20 });
-  assert.strictEqual(ymp.kalusteet.get(1031897).getDirection().x, 180);
+  assert.strictEqual(ymp.kalusteet.get(1031897).getDirection().x, 90);
   assert.strictEqual(guard.getDirection().x, 90);
   assert.strictEqual(guard.model.getValue('head_direction'), 90);
 
@@ -325,7 +334,7 @@ test('yhteyden katkeaminen ja skriptin purku palauttavat suunnat', () => {
   const guard2 = ymp2.userMap.get(2);
   ymp2.ws.viesti({ t: 'sniperit', tila: 'tahtaa', sniperit: [1031904], kohdeX: 20, kohdeY: 20 });
   ymp2.ws.viesti({ t: 'laukaus', kohdeId: 3, kohdeNimi: 'Kohde', ampuja: 'pelaaja', ampujaId: 2, ampujaNimi: 'Vartija', x: 20, y: 20 });
-  assert.strictEqual(ymp2.kalusteet.get(1031904).getDirection().x, 90);
+  assert.strictEqual(ymp2.kalusteet.get(1031904).getDirection().x, 180);
   assert.strictEqual(guard2.getDirection().x, 90);
 
   ymp2.pois();

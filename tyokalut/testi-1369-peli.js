@@ -496,14 +496,14 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   assert.equal(c3.haeViestirivi().textContent, 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.');
   assert.equal(c3.chatLahetetyt.length, 0);
 
-  // Aino ja Sara menevät seinän ovesta [5,9] -> saavat squid-lounge ja kierros päättyy -> Mikko nousee ja siirtyy riville 43
-  c1.omaHahmo.move(5, 9);
+  // Aino ja Sara menevät seinän ovesta [5,8] -> saavat squid-lounge ja kierros päättyy -> Mikko nousee ja siirtyy riville 43
+  c1.omaHahmo.move(5, 8);
   c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.length, 1);
   assert.equal(c1.chatLahetetyt[0].teksti, 'squid-lounge');
   assert.equal(c1.window.squid1369Peli.vaihe(), 2, 'Kierros jatkuu vielä kun Sara odottaa maalissa');
 
-  c3.omaHahmo.move(5, 9);
+  c3.omaHahmo.move(5, 8);
   c3.ajaIntervalit();
   assert.equal(c3.chatLahetetyt.length, 1);
   assert.equal(c3.chatLahetetyt[0].teksti, 'squid-lounge');

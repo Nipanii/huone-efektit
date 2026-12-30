@@ -322,7 +322,7 @@ test('OVI-vakio täsmää clientissä ja palvelimessa ja kierrosaika on 60 s', (
   assert.ok(Array.isArray(peli.OVI) && peli.OVI.length > 0, 'clientin OVI puuttuu');
   assert.ok(Array.isArray(ydinMod.OVI) && ydinMod.OVI.length > 0, 'palvelimen OVI puuttuu');
   assert.deepEqual(peli.OVI, ydinMod.OVI);
-  assert.deepEqual(peli.OVI, [[5, 9]]);
+  assert.deepEqual(peli.OVI, [[5, 8]]);
   assert.equal(VAKIOT.KESTO_MS, 60 * 1000);
 });
 
@@ -381,8 +381,8 @@ test('kaksi voittajaa: ovi laukeaa kerran per käynti ja kierros päättyy vasta
   assert.equal(c1.chatLahetetyt.length, 0);
   assert.equal(c2.chatLahetetyt.length, 0);
 
-  // c1 astuu ovelle [5,9] -> lähtee kerran, kääntyminen ei laukaise uudelleen
-  c1.omaHahmo.move(5, 9); c1.ajaIntervalit();
+  // c1 astuu ovelle [5,8] -> lähtee kerran, kääntyminen ei laukaise uudelleen
+  c1.omaHahmo.move(5, 8); c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 1);
   c1.omaHahmo.turn(2); c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 1, 'ei uudelleen samalla käynnillä');
@@ -392,12 +392,12 @@ test('kaksi voittajaa: ovi laukeaa kerran per käynti ja kierros päättyy vasta
 
   // Poistuminen ja paluu ovelle ennen siirtoa -> laukeaa uudelleen (yli 1500 ms myöhemmin)
   kello.advance(2000);
-  c1.omaHahmo.move(6, 9); c1.ajaIntervalit();
-  c1.omaHahmo.move(5, 9); c1.ajaIntervalit();
+  c1.omaHahmo.move(6, 8); c1.ajaIntervalit();
+  c1.omaHahmo.move(5, 8); c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 2, 'uusi käynti laukaisee uudelleen');
 
   // c2 astuu ovelle -> ei ketään maalissa eikä kentällä -> kierros päättyy
-  c2.omaHahmo.move(5, 9); c2.ajaIntervalit();
+  c2.omaHahmo.move(5, 8); c2.ajaIntervalit();
   assert.equal(c2.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 1);
   assert.equal(ydin.tila().vaihe, 0);
 
@@ -444,7 +444,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
     assert.ok(a && a.playCount === 1 && a.paused === false, 'laulu alkoi');
 
     c1.omaHahmo.move(10, 9); c1.ajaIntervalit();
-    c1.omaHahmo.move(5, 9); c1.ajaIntervalit();
+    c1.omaHahmo.move(5, 8); c1.ajaIntervalit();
     assert.equal(ydin.tila().vaihe, 0);
     assert.equal(a.paused, false, 'laulu EI katkea viimeisen lähtiessä ovesta');
 
@@ -509,19 +509,19 @@ test('ei-voittaja ovella ei siirry; maaliviivan ylitys suoraan oviruudulle jätt
   c1.socketit[0].open();
 
   // Ennen kierrosta ei-voittaja käy ovella -> ei mitään
-  c1.omaHahmo.move(5, 9); c1.ajaIntervalit();
+  c1.omaHahmo.move(5, 8); c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.length, 0);
 
-  // Kierros käyntiin, pelaaja ylittää maaliviivan suoraan ruudulle [5,9]
+  // Kierros käyntiin, pelaaja ylittää maaliviivan suoraan ruudulle [5,8]
   c1.omaHahmo.move(10, 39); c1.ajaIntervalit();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
-  c1.omaHahmo.move(5, 9); c1.ajaIntervalit();
+  c1.omaHahmo.move(5, 8); c1.ajaIntervalit();
   assert.equal(ydin.tila().pelaajat[0].voittaja, true);
   assert.equal(c1.chatLahetetyt.length, 0, 'ensimmäinen astuminen maaliviivan yli ovelle ei teleporttaa heti');
 
   // Astuu sivuun ja takaisin ovelle -> nyt siirtyy
-  c1.omaHahmo.move(6, 9); c1.ajaIntervalit();
-  c1.omaHahmo.move(5, 9); c1.ajaIntervalit();
+  c1.omaHahmo.move(6, 8); c1.ajaIntervalit();
+  c1.omaHahmo.move(5, 8); c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 1);
 
   c1.cleanup();
@@ -537,7 +537,7 @@ test('asun löytäminen loungessa: näkyy voittajalle kunnes menee koppiin tai l
 
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   c1.omaHahmo.move(10, 9); c1.ajaIntervalit();
-  c1.omaHahmo.move(5, 9); c1.ajaIntervalit();
+  c1.omaHahmo.move(5, 8); c1.ajaIntervalit();
 
   // Voittaja saapuu loungeen -> vihje näkyy ja pysyy
   c1.omaHahmo.move(34, 7); c1.ajaIntervalit();
