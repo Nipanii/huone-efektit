@@ -236,13 +236,33 @@ function luoSelainYmp({
       if (cat === 100) return [...hahmoMap.values()];
       return [];
     },
-    getRoomInstanceRenderingCanvas: () => ({ scale: 1, width: 800, height: 600, screenOffsetX: 0, screenOffsetY: 0 }),
-    getRoomInstanceGeometry: () => ({
-      getScreenPosition: (p) => ({
-        x: (p.x - p.y) * 16,
-        y: (p.x + p.y) * 8 - (p.z || 0) * 16,
-      }),
-    }),
+    getRoomInstanceRenderingCanvas: () => {
+      if (!engine._mockCanvas) {
+        const geo = {
+          direction: new FakeVec(135, 30, 0),
+          location: new FakeVec(0, 0, 10),
+          directionAxis: new FakeVec(1, 1, -1),
+          setDepthVector() {},
+          getScreenPoint: (p) => ({ x: (p.x - p.y) * 16, y: (p.x + p.y) * 8 - (p.z || 0) * 16 }),
+          getScreenPosition: (p) => ({ x: (p.x - p.y) * 16, y: (p.x + p.y) * 8 - (p.z || 0) * 16 }),
+        };
+        engine._mockCanvas = {
+          scale: 1,
+          _scale: 1,
+          width: 800,
+          height: 600,
+          _width: 800,
+          _height: 600,
+          screenOffsetX: 0,
+          screenOffsetY: 0,
+          _screenOffsetX: 0,
+          _screenOffsetY: 0,
+          geometry: geo,
+        };
+      }
+      return engine._mockCanvas;
+    },
+    getRoomInstanceGeometry: () => engine.getRoomInstanceRenderingCanvas().geometry,
   };
 
   let viimeWs = null;
@@ -923,4 +943,218 @@ test('10. äänenvoimakkuus pyydetään alussa GET_SOUND_SETTINGS-viestillä, ku
   assert.ok(sent[0] instanceof FakeGetSoundSettingsComposer);
   pois2();
   ymp2.pois();
+});
+
+test('11. kill cam -uusinta: tähtäys huonekoordinaatteina, validointi, kohdePolku ja virheellinen tallenne ei estä laukausta', () => {
+  const { tarkistaTahtaysTallenne, suurinViesti, TAHTAYS_MAX_NAYTE } = require(YDIN_POLKU);
+  const kello = luoKello(1000);
+  const ydin = luoYdin({ kello: kello.nyt, arpa: () => 0.1 });
+
+  // suurinViesti kattaa enimmäiskokoisen tähtäysnauhoitteen.
+  const maxPayload = JSON.stringify({
+    t: 'ammu',
+    kohde: 'Kohde',
+    tahtays: Array.from({ length: TAHTAYS_MAX_NAYTE }, (_, i) => ({ t: i * 30, x: 15.25, y: 20.75 })),
+  });
+  assert.ok(Buffer.byteLength(maxPayload) <= suurinViesti(), 'suurinViesti ei riitä täydelle tähtäysnauhoitteelle');
+
+  // tarkistaTahtaysTallenne hylkää virheelliset.
+  assert.strictEqual(tarkistaTahtaysTallenne(null), null);
+  assert.strictEqual(tarkistaTahtaysTallenne([]), null);
+  assert.strictEqual(tarkistaTahtaysTallenne([{ t: 100, x: 10, y: 10 }, { t: 50, x: 11, y: 11 }]), null, 'laskeva aikaleima');
+  assert.strictEqual(tarkistaTahtaysTallenne([{ t: 0, x: 999, y: 10 }]), null, 'alueen ulkopuolella');
+  assert.strictEqual(tarkistaTahtaysTallenne([{ t: 0, x: NaN, y: 10 }]), null, 'NaN');
+  assert.strictEqual(tarkistaTahtaysTallenne(Array.from({ length: TAHTAYS_MAX_NAYTE + 1 }, (_, i) => ({ t: i, x: 10, y: 10 }))), null, 'liikaa näytteitä');
+
+  const v = luoYhteys(ydin);
+  const k = luoYhteys(ydin);
+  v.laheta({ t: 'hei', nimi: 'V', x: 10, y: 54, d: 0 });
+  k.laheta({ t: 'hei', nimi: 'K', x: 10, y: 54, d: 0 });
+  kello.etene(16000, ydin);
+  assert.strictEqual(ydin.tila().vaihe, 2);
+  v.laheta({ t: 'sijainti', x: 10, y: 9, d: 0 });
+  v.laheta({ t: 'sijainti', x: 48, y: 4, d: 0 });
+  v.laheta({ t: 'vartija', paalla: true });
+  v.laheta({ t: 'sijainti', x: 0, y: 20, d: 0 });
+  k.laheta({ t: 'sijainti', x: 10, y: 30, d: 0 });
+  while (ydin.tila().vaihe === 2) kello.etene(100, ydin);
+  assert.strictEqual(ydin.tila().vaihe, 3);
+  kello.etene(1000, ydin);
+  k.laheta({ t: 'sijainti', x: 10, y: 29, d: 0 });
+  while (ydin.tila().vaihe === 3) kello.etene(100, ydin);
+  assert.strictEqual(ydin.tila().vaihe, 1);
+
+  // Kohde liikkuu ikkunan aikana.
+  kello.etene(200, ydin);
+  k.laheta({ t: 'sijainti', x: 11, y: 29, d: 0 });
+
+  // Lähetetään kelvollinen tähtäysnauhoite.
+  const nauhoite = [
+    { t: 0, x: 10, y: 30 },
+    { t: 250, x: 11, y: 29 },
+  ];
+  v.tyhjenna();
+  k.tyhjenna();
+  v.laheta({ t: 'ammu', kohde: 'K', tahtays: nauhoite });
+  const laukaus = k.viim('laukaus');
+  assert.ok(laukaus, 'laukaus puuttuu');
+  assert.ok(laukaus.uusinta, 'uusinta puuttuu');
+  assert.deepStrictEqual(laukaus.uusinta.tahtays, nauhoite);
+  assert.ok(Array.isArray(laukaus.uusinta.kohdePolku) && laukaus.uusinta.kohdePolku.length >= 2, 'kohdePolku puuttuu');
+
+  // Clientin kill cam -piirto toimii ampujan silmin ilman poikkeuksia.
+  const ctx = luoMockCtx();
+  puhdas.piirraKillCamKuva(ctx, 320, 230, { ampujaNimi: 'V', kohdeNimi: 'K', ax: 0, ay: 20, kx: 11, ky: 29, uusinta: laukaus.uusinta }, 1000);
+  assert.ok(ctx.ops.some((o) => o[0] === 'fillText' && o[1] === 'AMPUJAN SILMIN'));
+});
+
+test('11b. virheellinen tähtäysnauhoite hylätään, mutta laukaus menee silti perille', () => {
+  const kello = luoKello(1000);
+  const ydin = luoYdin({ kello: kello.nyt, arpa: () => 0.1 });
+  const v = luoYhteys(ydin);
+  const k = luoYhteys(ydin);
+  v.laheta({ t: 'hei', nimi: 'V', x: 10, y: 54, d: 0 });
+  k.laheta({ t: 'hei', nimi: 'K', x: 10, y: 54, d: 0 });
+  kello.etene(16000, ydin);
+  v.laheta({ t: 'sijainti', x: 10, y: 9, d: 0 });
+  v.laheta({ t: 'sijainti', x: 48, y: 4, d: 0 });
+  v.laheta({ t: 'vartija', paalla: true });
+  v.laheta({ t: 'sijainti', x: 0, y: 20, d: 0 });
+  k.laheta({ t: 'sijainti', x: 10, y: 30, d: 0 });
+  while (ydin.tila().vaihe === 2) kello.etene(100, ydin);
+  kello.etene(1000, ydin);
+  k.laheta({ t: 'sijainti', x: 10, y: 29, d: 0 });
+  while (ydin.tila().vaihe === 3) kello.etene(100, ydin);
+  assert.strictEqual(ydin.tila().vaihe, 1);
+
+  v.laheta({ t: 'ammu', kohde: 'K', tahtays: 'rikki' });
+  const laukaus = k.viim('laukaus');
+  assert.ok(laukaus, 'laukaus ei mennyt perille virheellisellä tallenteella');
+  assert.strictEqual(laukaus.uusinta, undefined, 'virheellinen tallenne olisi pitänyt hylätä');
+  assert.strictEqual(ydin.kuolemat.get('K'), 1);
+});
+
+test('12. ennätykset ja kuolemalaskuri: vihreä aika ilman punaista, yksi kuolema per laukaus, levytallennus', () => {
+  const { lueTulokset, tallennaTulokset } = require(YDIN_POLKU);
+  const os = require('node:os');
+  const tmpFile = path.join(os.tmpdir(), `squid-tulokset-testi-${Date.now()}.json`);
+  try {
+    const kello = luoKello(1000);
+    const ennatykset = new Map();
+    const kuolemat = new Map();
+    const ydin = luoYdin({
+      kello: kello.nyt,
+      arpa: () => 0.1,
+      ennatykset,
+      kuolemat,
+      tallenna: (t) => tallennaTulokset(tmpFile, t),
+    });
+    const a = luoYhteys(ydin);
+    const b = luoYhteys(ydin);
+    a.laheta({ t: 'hei', nimi: 'A', x: 10, y: 54, d: 0 });
+    b.laheta({ t: 'hei', nimi: 'B', x: 12, y: 54, d: 0 });
+    kello.etene(16000, ydin);
+    assert.strictEqual(ydin.tila().vaihe, 2);
+    a.laheta({ t: 'sijainti', x: 10, y: 40, d: 0 });
+    b.laheta({ t: 'sijainti', x: 12, y: 40, d: 0 });
+
+    // Odotetaan vihreää 2 s (punaisen aika ei saa laskea ylitysaikaan).
+    const alkuAikaMs = ydin.tila().aikaMs;
+    kello.etene(2000, ydin);
+    const vihreaAika = Math.max(0, Math.round(VAKIOT.KESTO_MS - ydin.tila().aikaMs));
+    assert.ok(ydin.tila().aikaMs < alkuAikaMs, 'pelikellon pitää kulua vihreällä');
+
+    // A liikkuu maaliin vihreän aikana.
+    a.laheta({ t: 'sijainti', x: 10, y: 9, d: 0 });
+    const maali = a.viim('maali');
+    assert.ok(maali, 'maali puuttuu');
+    assert.strictEqual(maali.uusiEnnatys, true);
+    assert.strictEqual(maali.ylitysMs, vihreaAika);
+    assert.strictEqual(ennatykset.get('A').ms, vihreaAika);
+
+    // B liikkuu punaisella -> kuolee kerran (ei kahdesti).
+    while (ydin.tila().vaihe === 2) kello.etene(100, ydin);
+    assert.strictEqual(ydin.tila().vaihe, 3);
+    kello.etene(700, ydin);
+    b.laheta({ t: 'sijainti', x: 12, y: 39, d: 0 });
+    kello.etene(10000, ydin);
+    assert.strictEqual(kuolemat.get('B'), 1, 'B:llä pitää olla täsmälleen 1 kuolema');
+
+    // Luetaan levyltä uudelleen (vastaa uudelleenkäynnistystä).
+    const ladattu = lueTulokset(tmpFile);
+    assert.strictEqual(ladattu.ennatykset.get('A').ms, vihreaAika);
+    assert.strictEqual(ladattu.kuolemat.get('B'), 1);
+
+    // Uudelleen yhdistäessä oma aika ja omat kuolemat tulevat tilastot-viestissä.
+    const ydin2 = luoYdin({ kello: kello.nyt, ennatykset: ladattu.ennatykset, kuolemat: ladattu.kuolemat });
+    const a2 = luoYhteys(ydin2);
+    a2.laheta({ t: 'hei', nimi: 'A', x: 10, y: 50, d: 0 });
+    const til = a2.viim('tilastot');
+    assert.ok(til, 'tilastot-viesti puuttuu hei:n jälkeen');
+    assert.strictEqual(til.oma.ms, vihreaAika);
+    assert.strictEqual(til.oma.kuolemat, 0);
+    assert.strictEqual(til.ennatykset[0].nimi, 'A');
+    assert.strictEqual(til.kuolemat[0].nimi, 'B');
+  } finally {
+    if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+  }
+});
+
+test('13. Ennätykset-taulu: kuvake mykistyksen vieressä, oletuksena kiinni, avaus/sulku, sisällöt ja pois()', () => {
+  const g = luoHahmo(1, 'A', 10, 50, 0);
+  g._nimi = 'A';
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+  const nappi = ymp.body.children.find((el) => el.className === 's1369-ennatykset-nappi');
+  const paneeli = ymp.body.children.find((el) => el.className === 's1369-ennatykset');
+  assert.ok(nappi, 'Ennätykset-kuvake puuttuu');
+  assert.ok(paneeli, 'Ennätykset-paneeli puuttuu');
+  assert.strictEqual(paneeli.style.display, 'none', 'Taulun pitää olla kiinni oletuksena');
+  assert.strictEqual(nappi.getAttribute('aria-expanded'), 'false');
+
+  ymp.ws.viesti({
+    t: 'tilastot',
+    ennatykset: [{ nimi: 'A', ms: 12340 }],
+    kuolemat: [{ nimi: 'B', maara: 4 }],
+    oma: { ms: 12340, kuolemat: 1 },
+  });
+
+  for (const fn of nappi._listeners.get('click') || []) fn({ stopPropagation() {} });
+  assert.strictEqual(paneeli.style.display, 'block', 'Taulu ei auennut');
+  assert.strictEqual(nappi.getAttribute('aria-expanded'), 'true');
+  const tekstit = [];
+  const keraa = (el) => {
+    if (!el) return;
+    if (el.textContent) tekstit.push(el.textContent);
+    for (const c of el.children || []) keraa(c);
+  };
+  keraa(paneeli);
+  assert.ok(tekstit.some((t) => t.includes('12,34 s')), 'oma/listan aika puuttuu');
+  assert.ok(tekstit.some((t) => t.includes('Omat kuolemat: 1')), 'omat kuolemat puuttuu');
+  assert.ok(tekstit.some((t) => t.includes('B')), 'kuolemien nimi puuttuu');
+
+  // Suljetaan napista.
+  for (const fn of nappi._listeners.get('click') || []) fn({ stopPropagation() {} });
+  assert.strictEqual(paneeli.style.display, 'none', 'Taulu ei sulkeutunut');
+
+  ymp.pois();
+  assert.strictEqual(ymp.body.children.find((el) => el.className === 's1369-ennatykset-nappi'), undefined);
+  assert.strictEqual(ymp.body.children.find((el) => el.className === 's1369-ennatykset'), undefined);
+});
+
+test('14. katselmointikorjaukset: puuttuva geometry ei avaa rikkinäistä putkea ja kanvaspuskuri nollataan', () => {
+  const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+  g._nimi = 'Vartija';
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1, kosketus: false });
+  ymp.engine.getRoomInstanceRenderingCanvas = () => ({ scale: 1, width: 800, height: 600, screenOffsetX: 0, screenOffsetY: 0 });
+  ymp.ws.viesti({
+    t: 'tila',
+    vaihe: 1,
+    nukke: 1,
+    sniperIkkuna: true,
+    ikkunaMs: 4000,
+    sniperit: [],
+    pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }],
+  });
+  assert.strictEqual(ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki'), undefined, 'putki ei saa aueta ilman geometrya');
+  ymp.pois();
 });
