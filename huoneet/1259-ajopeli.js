@@ -536,6 +536,34 @@ function piirraMatto(g, sx, sy, suunta) {
   for (const a of [-1.45, -.95, -.45, .05]) ala(a < -.9 ? '#2fb4e8' : '#7df3ff', k(a, -.5), k(a + .3, 0), k(a, .5), k(a + .2, .5), k(a + .5, 0), k(a + .2, -.5));
 }
 // LOHKO x LOHKO ruudun maa yhdeksi kuvaksi pätkissä, ettei yksikään kuva veny. yield: ei arvoa = jatkuu, taulukko = odottaa näitä esinekuvia
+// asfalttikaari: suoran tien kuva taivutettuna kaarelle pikseli kerrallaan, joten viivat ja asfaltti jatkuvat samanlaisina
+const kaarikuvat = new Map();
+const KAARIPALA = [Ajo.LISTA.tie.pala.lib, 2, Ajo.LISTA.tie.pala.tila];
+function kaarikuva(k) {
+  if (kaarikuvat.has(k)) return kaarikuvat.get(k);
+  const s = maisema(...KAARIPALA), T = Ajo.LISTA.tie.palakoko, L = Ajo.LISTA.tie.leveys, S = 1024;
+  // suora tie: pala alkaa ruudusta (0, 0), tien reunat ovat y = -0,5 ja y = leveys - 0,5
+  const m = uusi(S, S), mg = m.getContext('2d', { willReadFrequently: true }); mg.imageSmoothingEnabled = false;
+  mg.fillStyle = keskivari(s); mg.fillRect(0, 0, S, S);
+  for (let x = -2 * T; x <= 2 * T; x += T) for (let y = 0; y < L; y += T) { const [dx, dy] = iso(x, y); mg.drawImage(s.pinta, S / 2 + dx + s.x0, S / 2 + dy + s.y0); }
+  const lahde = new Uint32Array(mg.getImageData(0, 0, S, S).data.buffer);
+  const { x: X, y: Y, r, u, w } = k, R = r + L / 2, a = [-w.x, -w.y], b = [-u.x, -u.y];   // a = kaaren alun suunta keskipisteestä, b = lopun
+  const kulmat = [[0, 0], [a[0] * R, a[1] * R], [b[0] * R, b[1] * R], [(a[0] + b[0]) * R, (a[1] + b[1]) * R]].map(q => iso(...q)), x0 = Math.floor(Math.min(...kulmat.map(q => q[0]))) - 1, y0 = Math.floor(Math.min(...kulmat.map(q => q[1]))) - 1;
+  const W = Math.ceil(Math.max(...kulmat.map(q => q[0]))) + 2 - x0, Hh = Math.ceil(Math.max(...kulmat.map(q => q[1]))) + 2 - y0, c = uusi(W, Hh), g = c.getContext('2d', { willReadFrequently: true }), kuva = g.createImageData(W, Hh), ulos = new Uint32Array(kuva.data.buffer);
+  const matka = Math.round(r * Math.PI / 2 / T) * T;   // katkoviivat jatkuvat suoralle: kokonaisia paloja
+  const [e1, f1] = iso(1, 0), [e2, f2] = iso(0, 1), det = e1 * f2 - e2 * f1;
+  for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
+    const px = i + x0 + .5, py = j + y0 + .5, wx = (px * f2 - py * e2) / det, wy = (py * e1 - px * f1) / det;
+    const p = wx * a[0] + wy * a[1], q = wx * b[0] + wy * b[1]; if (p < 0 || q < 0) continue;   // vain oma neljännes
+    const sivu = Math.hypot(p, q) - r; if (Math.abs(sivu) > L / 2) continue;
+    const pitkin = Ajo.mod(Math.atan2(q, p) / (Math.PI / 2) * matka, T) - .5, [sx, sy] = iso(pitkin, Math.max(-.48, Math.min(L - .52, sivu + L / 2 - .5)));
+    ulos[i + j * W] = lahde[Math.floor(S / 2 + sx) + Math.floor(S / 2 + sy) * S];
+  }
+  g.putImageData(kuva, 0, 0);
+  const t = { c, x0, y0, x: X, y: Y };
+  kaarikuvat.set(k, t); return t;
+}
+const kaarenAlue = k => { const R = k.r + Ajo.LISTA.tie.leveys / 2, x = k.x - (k.u.x + k.w.x) * R, y = k.y - (k.u.y + k.w.y) * R; return [Math.min(k.x, x), Math.min(k.y, y), Math.max(k.x, x), Math.max(k.y, y)]; };
 const PATKA = 24;   // piirtoa yhdessä pätkässä
 function* rakennaMaa(px, py) {
   const x0 = px * LOHKO, y0 = py * LOHKO, T = Ajo.LISTA.tie.palakoko;
@@ -551,6 +579,8 @@ function* rakennaMaa(px, py) {
     for (const q of l.siirtymat) if (oma(q, 3)) vaadi(q, 0);
     for (const q of [...l.palat, ...l.litteat]) if (oma(q, 3) && !q.merkki) vaadi(q, q.suunta);
   }
+  const kaaret = maailma.kaaret.filter(k => { const [a, b, c, d] = kaarenAlue(k); return c > x0 - 3 && a < x0 + LOHKO + 3 && d > y0 - 3 && b < y0 + LOHKO + 3; });
+  if (kaaret.length) tarve.set('kaari', KAARIPALA);
   for (;;) { const puuttuu = [...tarve.values()].filter(t => !maisema(...t)); if (!puuttuu.length) break; yield puuttuu; }
   yield;
   const maat = [], tiet = [], litteat = [], puut = [], sorat = [], rajat = [];
@@ -579,6 +609,11 @@ function* rakennaMaa(px, py) {
   for (const { q, s } of tiet) {
     const [sx, sy] = kohta(q);
     g.fillStyle = keskivari(s); g.beginPath(); g.moveTo(sx, sy - 16); g.lineTo(sx + 32 * T, sy + 16 * T - 16); g.lineTo(sx, sy + 32 * T - 16); g.lineTo(sx - 32 * T, sy + 16 * T - 16); g.fill();
+  }
+  if (kaaret.length) {   // rajattu samaan varaan kuin tiepalat
+    g.save(); g.beginPath(); for (const [i, q] of [[x0 - 3.5, y0 - 3.5], [x0 + LOHKO + 2.5, y0 - 3.5], [x0 + LOHKO + 2.5, y0 + LOHKO + 2.5], [x0 - 3.5, y0 + LOHKO + 2.5]].entries()) { const [sx, sy] = kohta({ x: q[0], y: q[1] }); if (i) g.lineTo(sx, sy); else g.moveTo(sx, sy); } g.clip();
+    for (const k of kaaret) { const t = kaarikuva(k), [sx, sy] = kohta(k); g.drawImage(t.c, Math.round(sx) + t.x0, Math.round(sy) + t.y0); }
+    g.restore(); yield;
   }
   yield* piirra(tiet);
   for (const { q, c: m } of sorat) { const [sx, sy] = kohta(q); g.drawImage(m, sx - 34, sy - 18); }
