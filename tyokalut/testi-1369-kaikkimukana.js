@@ -333,8 +333,8 @@ test('pelkka katsoja ei kaynnista pelia, hanta ei ammuta eika siirreta, ja peli 
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
     assert.equal(ydin.tila().vaihe, 2);
 
-    // Katsoja kentällä ei saa etulähtösiirtoa eikä häntä ammuta ajan loppuessa
-    assert.equal(cKat.chatLahetetyt.some((m) => m.teksti === 'squid-43'), false, 'katsojaa ei siirreta');
+    // Kenttä tyhjenee pelien välissä: myös katsoja siirretään lähtöön (omistaja 30.12. 23:13), mutta häntä ei ammuta
+    assert.equal(cKat.chatLahetetyt.some((m) => m.teksti === 'squid-43'), true, 'katsojakin siirretaan tauolla');
     assert.equal(ydin.pelaajat.get('Botti').mukana, false, 'katsoja ei ole mukana');
 
     eteneAjanLoppuun(ydin, kello);
@@ -394,12 +394,16 @@ test('kierros toistuu automaattisesti 15 s valilla ja ammuttu heraa vasta seuraa
   const nousut = () => a.kaikkien('nouse').length;
   const ennen = nousut();
 
-  eteneKello(ydin, kello, VAKIOT.VALI_MS - 200);
-  assert.equal(nousut(), ennen, 'ei nouse ennen pelin alkua');
+  eteneKello(ydin, kello, VAKIOT.VALI_MS - VAKIOT.HERAA_ENNEN_MS - 200);
+  assert.equal(nousut(), ennen, 'makaa viela 5,2 s ennen pelia');
   assert.equal(ydin.pelaajat.get('A').makaa, true);
   eteneKello(ydin, kello, 200);
+  assert.equal(ydin.tila().vaihe, 0);
+  assert.equal(nousut(), ennen + 1, 'heraa 5 s ennen seuraavaa pelia');
+  assert.equal(ydin.pelaajat.get('A').makaa, false);
+  eteneKello(ydin, kello, VAKIOT.HERAA_ENNEN_MS);
   assert.equal(ydin.tila().vaihe, 2, 'toinen kierros alkaa 15 s kuluttua');
-  assert.equal(nousut(), ennen + 1, 'heraa pelin alkaessa');
+  assert.equal(nousut(), ennen + 1, 'ei toista nousua pelin alkaessa');
   assert.equal(ydin.pelaajat.get('A').makaa, false);
   assert.equal(ydin.pelaajat.get('A').mukana, true, 'viivan takana herannyt on heti mukana');
 });
