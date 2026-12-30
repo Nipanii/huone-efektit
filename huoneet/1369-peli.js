@@ -144,6 +144,7 @@ const laskeSuunta8 = (ax, ay, bx, by) => {
 };
 
 const MAALI_VIESTI = 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.';
+const PALUU_RADALLE_VIESTI = 'Palasit radalle. Olet taas pelissä ja sinuun voidaan osua.';
 const LOUNGE_VIHJE = 'Pukukopista saat vartijan asun ja sniperin paikan.';
 const LAHTO_VIESTI = 'Olet turvassa viivan takana. Pääset mukaan ylittämällä viivan vihreällä.';
 const ETULAHTO_VIESTI = 'Olit viivan edessä, sinut siirrettiin lähtöön.';
@@ -1364,6 +1365,14 @@ const kasittelePalvelinViesti = (m) => {
       paivitaUi(nyt);
     }
     loki.push({ maali: m.id, nimi: m.nimi });
+    return;
+  }
+
+  if (m.t === 'paluu_radalle') {
+    viestiTila.maaliVihje = false;
+    asetaViesti(viestiTila, PALUU_RADALLE_VIESTI, nyt);
+    paivitaUi(nyt);
+    loki.push({ paluuRadalle: true });
     return;
   }
 

@@ -345,16 +345,14 @@ test('yksi pelaaja maaliin: jää maaliin, on turvassa, näkee viestin ja kierro
   assert.match(teksti, /odota/i);
   assert.match(teksti, /ove/i);
 
-  // Liikkuminen maalissa ja kentän puolelle punaisella EI aiheuta laukausta
+  // Liikkuminen maalissa punaisella EI aiheuta laukausta
   eteneKello(ydin, kello, VAKIOT.VIHREA_MIN_MS);
   assert.equal(ydin.tila().vaihe, 3, 'nukke kääntyy punaiselle vaikka vain voittaja odottaa');
   eteneKello(ydin, kello, VAKIOT.ARMO_MS);
   c1.omaHahmo.move(11, 8);
   c1.ajaIntervalit();
-  c1.omaHahmo.move(11, 15);
-  c1.ajaIntervalit();
   eteneKello(ydin, kello, VAKIOT.PUNAINEN_MIN_MS - VAKIOT.ARMO_MS);
-  assert.equal(ydin.tila().pelaajat[0].makaa, false, 'voittajaa ei ammuta kentälläkään');
+  assert.equal(ydin.tila().pelaajat[0].makaa, false, 'voittajaa ei ammuta maalissa');
   assert.equal(ydin.tila().pelaajat[0].voittaja, true, 'säilyy voittajana');
   assert.equal(ydin.tila().vaihe, 2, 'kierros jatkuu seuraavaan vihreään');
 
