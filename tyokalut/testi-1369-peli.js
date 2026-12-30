@@ -19,7 +19,7 @@ function luoDeterministinenRnd(arvot) {
   };
 }
 
-function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila = 0 }) {
+function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila = 0, koodi = PELI_KOODI }) {
   const lahetetyt = [];
   const alkuperainenHandle = function () {};
   const yhteys = {
@@ -30,11 +30,13 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila =
     },
   };
 
+  const lista = pelaajat.slice();
   const userDataMap = new Map();
-  for (const p of pelaajat) userDataMap.set(p.id, { name: p.name, webID: p.webID || p.id });
+  for (const p of lista) userDataMap.set(p.id, { name: p.name, webID: p.webID || p.id });
 
+  const omaP = lista.find((p) => Number(p.webID || p.id) === Number(userId));
   const session = {
-    ownRoomIndex: pelaajat.length ? pelaajat[0].id : 0,
+    ownRoomIndex: omaP ? omaP.id : (lista.length ? lista[0].id : 0),
     userDataManager: {
       getUserDataByIndex: (idx) => userDataMap.get(idx) || null,
     },
@@ -67,13 +69,13 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila =
     getRoomObject: (roomId, id, cat) => {
       if (roomId !== peli.HUONE) return null;
       if (cat === 10) return furnit.get(id) || null;
-      if (cat === 100) return pelaajat.find((p) => p.id === id) || null;
+      if (cat === 100) return lista.find((p) => p.id === id) || null;
       return null;
     },
     getRoomObjects: (roomId, cat) => {
       if (roomId !== peli.HUONE) return [];
       if (cat === 10) return [...furnit.values()];
-      if (cat === 100) return pelaajat;
+      if (cat === 100) return lista;
       return [];
     },
   };
@@ -117,7 +119,7 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila =
     'clearInterval',
     'setTimeout',
     'clearTimeout',
-    PELI_KOODI
+    koodi
   );
   const pois = kaynnista();
 
@@ -132,6 +134,15 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila =
     tikki: () => { for (const f of [...ajastimet.values()]) f(); },
     asetaNukke: (t) => { nukkeTila = t; },
     asetaKello: (t) => { kelloTila = t; },
+    lisaaPelaaja: (p) => {
+      if (!lista.some((x) => x.id === p.id)) lista.push(p);
+      userDataMap.set(p.id, { name: p.name, webID: p.webID || p.id });
+    },
+    poistaPelaaja: (id) => {
+      const i = lista.findIndex((x) => x.id === id);
+      if (i >= 0) lista.splice(i, 1);
+      userDataMap.delete(id);
+    },
     ajastimet,
   };
 }
@@ -542,4 +553,313 @@ test('huoneet/1369.js: lätäköt eivät tyhjene kellon 0 -> 10, mutta tyhjenev�
   assert.equal(poistetut.length, 1);
 
   pois();
+});
+
+// ---- Kahden ohjaajan vaihto (OHJAAJAT = [245, 282])
+
+const OHJAAJA_245 = () => ({ id: 10, type: 'user', name: 'D1', webID: 245, getLocation: () => ({ x: 8, y: 20, z: 0 }) });
+const OHJAAJA_282 = () => ({ id: 1, type: 'user', name: 'D2', webID: 282, getLocation: () => ({ x: 10, y: 20, z: 0 }) });
+const PELAAJA_900 = () => ({ id: 2, type: 'user', name: 'P', webID: 900, getLocation: () => ({ x: 12, y: 20, z: 0 }) });
+
+const kellonKanssa = async (fn) => {
+  const oikea = Date.now;
+  let nyt = 1e6;
+  Date.now = () => nyt;
+  try {
+    return await fn({
+      nyt: () => nyt,
+      etene: (ms) => { nyt += ms; },
+    });
+  } finally {
+    Date.now = oikea;
+  }
+};
+
+test('valitseOhjaaja: tärkeysjärjestys [245, 282]', () => {
+  assert.deepEqual(peli.OHJAAJAT, [245, 282]);
+  assert.equal(peli.OHJAIN_ODOTUS_MS, 6000);
+  assert.equal(peli.valitseOhjaaja([245, 282, 900]), 245);
+  assert.equal(peli.valitseOhjaaja([282, 900]), 282);
+  assert.equal(peli.valitseOhjaaja([245, 900]), 245);
+  assert.equal(peli.valitseOhjaaja([900]), null);
+  assert.equal(peli.valitseOhjaaja([]), null);
+});
+
+test('ohjausvaihto a) molemmat huoneessa: vain 245 lähettää, 282 lähettää 0 pakettia', () => {
+  kellonKanssa(({ etene }) => {
+    const a = luoSelainYmparisto({ userId: 245, pelaajat: [OHJAAJA_245(), OHJAAJA_282(), PELAAJA_900()] });
+    const b = luoSelainYmparisto({ userId: 282, pelaajat: [OHJAAJA_245(), OHJAAJA_282(), PELAAJA_900()] });
+    assert.equal(a.win.squid1369Peli.onOhjaaja, true);
+    assert.equal(b.win.squid1369Peli.onOhjaaja, false);
+    assert.ok(a.lahetetyt.length > 0, '245 lähettää heti');
+    assert.equal(a.lahetetyt[0].header, 7099);
+
+    for (let i = 0; i < 10; i++) {
+      etene(1000);
+      a.tikki();
+      b.tikki();
+    }
+    assert.equal(b.lahetetyt.length, 0, '282 lähettää 0 pakettia kun 245 on huoneessa');
+    assert.equal(b.yhteys.handleMessages, b.alkuperainenHandle, '282 ei asenna koukkua');
+    a.pois();
+    b.pois();
+  });
+});
+
+test('ohjausvaihto b) vain 282 huoneessa: 6 s jälkeen 282 ohjaa ja koko ammuntaketju + !lopeta toimivat', async () => {
+  await kellonKanssa(async ({ etene }) => {
+    const y = luoSelainYmparisto({ userId: 282, pelaajat: [OHJAAJA_282(), PELAAJA_900()] });
+    assert.equal(y.win.squid1369Peli.onOhjaaja, false);
+    assert.equal(y.lahetetyt.length, 0, 'sivun latauksessa 282 odottaa 6 s');
+
+    etene(peli.OHJAIN_ODOTUS_MS - 1);
+    y.tikki();
+    assert.equal(y.win.squid1369Peli.onOhjaaja, false, '5999 ms ei riitä');
+    assert.equal(y.lahetetyt.length, 0);
+
+    etene(1);
+    y.tikki();
+    assert.equal(y.win.squid1369Peli.onOhjaaja, true, '6000 ms kohdalla 282 ottaa ohjauksen');
+    assert.equal(y.lahetetyt[0].header, 7099);
+
+    // Uusi peli alkaa vaiheesta 0 -> 2 -> 3 -> 1
+    y.yhteys.handleMessages(vastaus(-10, 0, { [peli.VAR_VAIHE]: 0 }));
+    y.yhteys.handleMessages(vastaus(-10, 0, { [peli.VAR_VAIHE]: 2 }));
+    y.asetaNukke(1);
+    y.yhteys.handleMessages(vastaus(-10, 0, { [peli.VAR_VAIHE]: 3 }));
+    y.yhteys.handleMessages(vastaus(1, 2, { [peli.VAR_TEKO]: 3 }));
+    y.tikki();
+    etene(peli.ARMO_MS + 100);
+    y.yhteys.handleMessages({ parser: { unitId: 2, expression: 1 } });
+    y.yhteys.handleMessages(vastaus(1, 2, { [peli.VAR_TEKO]: 3 }));
+    for (let i = 0; i < 3; i++) y.tikki();
+    assert.deepEqual(kirjoitukset(y.lahetetyt, peli.VAR_TEKO).map((p) => p.body), [[1, 2, peli.VAR_TEKO, 4, 0]]);
+
+    // Vaihe 1: ammutaan merkitty pelaaja ja sniperi palaa lepoon
+    y.yhteys.handleMessages(vastaus(-10, 0, { [peli.VAR_VAIHE]: 1 }));
+    y.tikki();
+    y.yhteys.handleMessages(vastaus(1, 1, { [peli.VAR_TEKO]: 0, [peli.VAR_MERKITTY]: 0 }));
+    y.yhteys.handleMessages(vastaus(1, 2, { [peli.VAR_TEKO]: 4, [peli.VAR_MERKITTY]: 1 }));
+    for (let i = 0; i < 20; i++) {
+      y.tikki();
+      await Promise.resolve();
+    }
+
+    const amp = kirjoitukset(y.lahetetyt, 'internal:0:@state').filter((p) => p.body[3] === peli.SNIPERI_AMP);
+    const lepo = kirjoitukset(y.lahetetyt, 'internal:0:@state').filter((p) => p.body[3] === peli.SNIPERI_LEPO);
+    const pudotus = kirjoitukset(y.lahetetyt, 'internal:1:@position.y').filter((p) => p.body[3] === peli.PUDOTUS_RIVI);
+    assert.equal(amp.length, 1, '282 tähtää sniperillä');
+    assert.equal(lepo.length, 1, '282 palauttaa sniperin lepoon');
+    assert.equal(pudotus.length, 1, '282 pudottaa merkityn pelaajan');
+
+    // !lopeta toimii molemmilta (245 ja 282) myös kun 282 ohjaa
+    const ennenLopeta = y.lahetetyt.length;
+    y.yhteys.handleMessages({ parser: { roomIndex: 1, message: '!lopeta' } });
+    for (let i = 0; i < 30; i++) y.tikki();
+    assert.deepEqual(kirjoitukset(y.lahetetyt.slice(ennenLopeta), peli.VAR_AIKA).map((p) => p.body[3]), [peli.LOPETA_AIKA]);
+
+    y.lisaaPelaaja(OHJAAJA_245());
+    // HUOM: tässä ei ole vielä tikattu, joten 282 ohjaa vielä hetken; testaa !lopeta myös 245:n omalla clientillä erikseen alla
+    y.pois();
+
+    const y2 = luoSelainYmparisto({ userId: 245, pelaajat: [OHJAAJA_245(), OHJAAJA_282(), PELAAJA_900()] });
+    y2.yhteys.handleMessages(vastaus(-10, 0, { [peli.VAR_VAIHE]: 2 }));
+    const ennenLopeta2 = y2.lahetetyt.length;
+    y2.yhteys.handleMessages({ parser: { roomIndex: 1, message: '!lopeta' } });
+    for (let i = 0; i < 5; i++) y2.tikki();
+    assert.deepEqual(kirjoitukset(y2.lahetetyt.slice(ennenLopeta2), peli.VAR_AIKA).map((p) => p.body[3]), [peli.LOPETA_AIKA]);
+    const ennenLopeta3 = y2.lahetetyt.length;
+    y2.yhteys.handleMessages({ parser: { roomIndex: 10, message: '!lopeta' } });
+    for (let i = 0; i < 5; i++) y2.tikki();
+    assert.deepEqual(kirjoitukset(y2.lahetetyt.slice(ennenLopeta3), peli.VAR_AIKA).map((p) => p.body[3]), [peli.LOPETA_AIKA]);
+    y2.pois();
+  });
+});
+
+test('ohjausvaihto c) 245 lähtee kesken punaisen: 282 ei ammu tällä punaisella, seuraavalla kyllä', async () => {
+  await kellonKanssa(async ({ etene }) => {
+    const y = luoSelainYmparisto({ userId: 282, pelaajat: [OHJAAJA_245(), OHJAAJA_282(), PELAAJA_900()], nukkeTila: 1 });
+    assert.equal(y.win.squid1369Peli.onOhjaaja, false);
+
+    // 245 poistuu kesken punaisen
+    y.poistaPelaaja(10);
+    y.tikki();
+    assert.equal(y.win.squid1369Peli.onOhjaaja, false, 'ei heti kun 245 lähti');
+
+    etene(peli.OHJAIN_ODOTUS_MS);
+    y.tikki();
+    assert.equal(y.win.squid1369Peli.onOhjaaja, true);
+
+    // Ensimmäinen vaihevastaus on sama kesken ollut punainen (3)
+    y.yhteys.handleMessages(vastaus(-10, 0, { [peli.VAR_VAIHE]: 3 }));
+    y.tikki();
+    etene(peli.ARMO_MS + 200);
+    y.yhteys.handleMessages({ parser: { unitId: 2, expression: 1 } });
+    y.yhteys.handleMessages(vastaus(1, 2, { [peli.VAR_TEKO]: 5 }));
+    for (let i = 0; i < 3; i++) y.tikki();
+    assert.equal(kirjoitukset(y.lahetetyt, peli.VAR_TEKO).length, 0, 'ei kirjoita $teko vanhalla punaisella');
+
+    // Heti perään tuleva vaihe 1 (saman punaisen ammunta) ohitetaan myös
+    y.yhteys.handleMessages(vastaus(-10, 0, { [peli.VAR_VAIHE]: 1 }));
+    y.tikki();
+    y.yhteys.handleMessages(vastaus(1, 1, { [peli.VAR_TEKO]: 0, [peli.VAR_MERKITTY]: 0 }));
+    y.yhteys.handleMessages(vastaus(1, 2, { [peli.VAR_TEKO]: 5, [peli.VAR_MERKITTY]: 1 }));
+    for (let i = 0; i < 20; i++) {
+      y.tikki();
+      await Promise.resolve();
+    }
+    assert.equal(
+      kirjoitukset(y.lahetetyt, 'internal:0:@state').filter((p) => p.body[3] === peli.SNIPERI_AMP).length,
+      0,
+      'ei ammu vanhan punaisen perusteella'
+    );
+
+    // Seuraava kierros: vihreä (2) -> uusi punainen (3) -> vaihe 1 (ammunta)
+    y.asetaNukke(0);
+    y.yhteys.handleMessages(vastaus(-10, 0, { [peli.VAR_VAIHE]: 2 }));
+    y.tikki();
+    y.asetaNukke(1);
+    y.yhteys.handleMessages(vastaus(-10, 0, { [peli.VAR_VAIHE]: 3 }));
+    y.yhteys.handleMessages(vastaus(1, 2, { [peli.VAR_TEKO]: 6 }));
+    y.tikki();
+    etene(peli.ARMO_MS + 200);
+    y.yhteys.handleMessages({ parser: { unitId: 2, expression: 1 } });
+    y.yhteys.handleMessages(vastaus(1, 2, { [peli.VAR_TEKO]: 6 }));
+    for (let i = 0; i < 3; i++) y.tikki();
+    assert.deepEqual(kirjoitukset(y.lahetetyt, peli.VAR_TEKO).map((p) => p.body), [[1, 2, peli.VAR_TEKO, 7, 0]]);
+
+    y.yhteys.handleMessages(vastaus(-10, 0, { [peli.VAR_VAIHE]: 1 }));
+    y.tikki();
+    y.yhteys.handleMessages(vastaus(1, 1, { [peli.VAR_TEKO]: 0, [peli.VAR_MERKITTY]: 0 }));
+    y.yhteys.handleMessages(vastaus(1, 2, { [peli.VAR_TEKO]: 7, [peli.VAR_MERKITTY]: 1 }));
+    for (let i = 0; i < 20; i++) {
+      y.tikki();
+      await Promise.resolve();
+    }
+    assert.equal(
+      kirjoitukset(y.lahetetyt, 'internal:0:@state').filter((p) => p.body[3] === peli.SNIPERI_AMP).length,
+      1,
+      'seuraavalla punaisella 282 ampuu normaalisti'
+    );
+    y.pois();
+  });
+});
+
+test('ohjausvaihto d) 245 tulee kesken 282:n ammunnan: 282 palauttaa sniperit, lopettaa ja 0 kirjoitusta sen jälkeen', async () => {
+  const oikea = Date.now;
+  let nyt = 1e6;
+  Date.now = () => nyt;
+  try {
+    const y = luoSelainYmparisto({ userId: 282, pelaajat: [OHJAAJA_282(), PELAAJA_900()] });
+    y.tikki();
+    nyt += peli.OHJAIN_ODOTUS_MS;
+    y.tikki();
+    assert.equal(y.win.squid1369Peli.onOhjaaja, true);
+
+    // Uusi peli vaiheeseen 1 niin että 282 aloittaa tähtäyksen
+    y.yhteys.handleMessages(vastaus(-10, 0, { [peli.VAR_VAIHE]: 0 }));
+    y.yhteys.handleMessages(vastaus(-10, 0, { [peli.VAR_VAIHE]: 1 }));
+    y.tikki();
+    y.yhteys.handleMessages(vastaus(1, 1, { [peli.VAR_TEKO]: 0, [peli.VAR_MERKITTY]: 0 }));
+    y.yhteys.handleMessages(vastaus(1, 2, { [peli.VAR_TEKO]: 1, [peli.VAR_MERKITTY]: 1 }));
+    for (let i = 0; i < 5; i++) {
+      y.tikki();
+      await Promise.resolve();
+      if (kirjoitukset(y.lahetetyt, 'internal:0:@state').some((p) => p.body[3] === peli.SNIPERI_AMP)) break;
+    }
+    assert.equal(y.win.squid1369Peli.ammuntaKaynnissa(), true, '282 aloitti tähtäyksen');
+
+    const amp = kirjoitukset(y.lahetetyt, 'internal:0:@state').filter((p) => p.body[3] === peli.SNIPERI_AMP);
+    assert.equal(amp.length, 1);
+    const sniperId = amp[0].body[1];
+    // Simuloi että palvelin ei ole vielä välttämättä päivittänyt sniperin tilaa (tai on): testi kattaa molemmat
+    const ennenPalautusta = y.lahetetyt.length;
+
+    // 245 saapuu huoneeseen kesken ammunnan
+    y.lisaaPelaaja(OHJAAJA_245());
+    y.tikki();
+    assert.equal(y.win.squid1369Peli.onOhjaaja, false, '282 luovutti ohjauksen heti');
+    assert.equal(y.yhteys.handleMessages, y.alkuperainenHandle, 'koukku poistettiin');
+
+    const luovutuksessa = y.lahetetyt.slice(ennenPalautusta);
+    const lepo = kirjoitukset(luovutuksessa, 'internal:0:@state').filter((p) => p.body[3] === peli.SNIPERI_LEPO);
+    assert.deepEqual(lepo.map((p) => p.body[1]), [sniperId], 'tähtäävä sniperi palautetaan lepoon luovutuksessa');
+
+    // Luovutuksen jälkeen 0 uutta pakettia / kirjoitusta, kukaan ei tule ammutuksi
+    const luovutusJalkeen = y.lahetetyt.length;
+    for (let i = 0; i < 15; i++) {
+      nyt += 1000;
+      y.tikki();
+      await Promise.resolve();
+    }
+    assert.equal(y.lahetetyt.length, luovutusJalkeen, 'luovutuksen jälkeen 0 uutta pakettia');
+    assert.equal(
+      kirjoitukset(y.lahetetyt, 'internal:1:@position.y').filter((p) => p.body[3] === peli.PUDOTUS_RIVI).length,
+      0,
+      '282 ei pudottanut pelaajaa luovutuksen jälkeen'
+    );
+    y.pois();
+  } finally {
+    Date.now = oikea;
+  }
+});
+
+test('ohjausvaihto e) kolmas käyttäjä yksin: 0 pakettia', () => {
+  kellonKanssa(({ etene }) => {
+    const y = luoSelainYmparisto({ userId: 900, pelaajat: [PELAAJA_900()] });
+    assert.equal(y.win.squid1369Peli.onOhjaaja, false);
+    for (let i = 0; i < 15; i++) {
+      etene(1000);
+      y.tikki();
+    }
+    assert.equal(y.lahetetyt.length, 0);
+    assert.equal(y.yhteys.handleMessages, y.alkuperainenHandle);
+    y.pois();
+    assert.equal(y.lahetetyt.length, 0);
+  });
+});
+
+test('ohjausvaihto f) pois() siivoaa sekä 245:llä että ohjaavalla 282:lla', () => {
+  kellonKanssa(({ etene }) => {
+    const y = luoSelainYmparisto({ userId: 282, pelaajat: [OHJAAJA_282(), PELAAJA_900()] });
+    y.tikki();
+    etene(peli.OHJAIN_ODOTUS_MS);
+    y.tikki();
+    assert.equal(y.win.squid1369Peli.onOhjaaja, true);
+    y.sniperit.set(peli.SNIPERIT[1], peli.SNIPERI_AMP);
+    y.lahetetyt.length = 0;
+    y.pois();
+    for (let i = 0; i < 5; i++) y.tikki();
+    assert.deepEqual(
+      kirjoitukset(y.lahetetyt, 'internal:0:@state').filter((p) => p.body[3] === peli.SNIPERI_LEPO).map((p) => p.body[1]),
+      [peli.SNIPERIT[1]]
+    );
+    assert.deepEqual(kirjoitukset(y.lahetetyt, peli.VAR_OHJAIN).map((p) => p.body[3]), [0]);
+    assert.equal(y.yhteys.handleMessages, y.alkuperainenHandle);
+    assert.equal(y.ajastimet.size, 0);
+    assert.equal(y.win.squid1369Peli, undefined);
+  });
+});
+
+test('ohjausvaihto mutaatiot: 6 s odotus nollaan ja tärkeysjärjestys pois kaatavat testit', () => {
+  kellonKanssa(() => {
+    // Mutaatio 1: 6 s odotus nollaan -> 282 ottaa ohjauksen liian aikaisin
+    const mut1 = PELI_KOODI.replace('const OHJAIN_ODOTUS_MS = 6000;', 'const OHJAIN_ODOTUS_MS = 0;');
+    assert.notEqual(mut1, PELI_KOODI);
+    const y1 = luoSelainYmparisto({ userId: 282, pelaajat: [OHJAAJA_282(), PELAAJA_900()], koodi: mut1 });
+    y1.tikki();
+    assert.equal(y1.win.squid1369Peli.onOhjaaja, true, 'mutaatio 1: 282 ohjaa heti ilman 6 s odotusta');
+    y1.pois();
+
+    // Mutaatio 2: tärkeysjärjestys pois (molemmat ohjaavat) -> 282 lähettää vaikka 245 on huoneessa
+    const mut2 = PELI_KOODI.replace(
+      'const paremmatOhjaajat = voiOhjata ? OHJAAJAT.slice(0, omaSija) : [];',
+      'const paremmatOhjaajat = [];'
+    );
+    assert.notEqual(mut2, PELI_KOODI);
+    const y2 = luoSelainYmparisto({ userId: 282, pelaajat: [OHJAAJA_245(), OHJAAJA_282(), PELAAJA_900()], koodi: mut2 });
+    assert.equal(y2.win.squid1369Peli.onOhjaaja, true, 'mutaatio 2: 282 ohjaa vaikka 245 on huoneessa');
+    assert.ok(y2.lahetetyt.length > 0, 'mutaatio 2: molemmat lähettävät');
+    y2.pois();
+  });
 });
