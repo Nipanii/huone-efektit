@@ -91,6 +91,12 @@ function luoMockEl(tag) {
     parentNode: null,
     children,
     textContent: '',
+    _innerHTML: '',
+    get innerHTML() { return this._innerHTML; },
+    set innerHTML(v) {
+      this._innerHTML = String(v || '');
+      if (this._innerHTML === '') children.length = 0;
+    },
     setAttribute: (k, v) => attrs.set(k, String(v)),
     getAttribute: (k) => attrs.get(k) || null,
     appendChild: (c) => {
@@ -1331,4 +1337,262 @@ test('15. kaukoputken hiekkatäyttö: molemmat seinät, päällä putken ajan, t
 
   ajaSeina('vasen', 0, 20, 0);
   ajaSeina('taka', 20, 0, 90);
+});
+
+test('16. ohjetekstit: chattikentän yläpuolella, isompi teksti, resize, puuttuva kenttä ja siivous', () => {
+  // Puhdas laskenta: mitattu 1751x1153 sivu
+  const s1 = puhdas.laskeViestiriviSijainti({
+    leveys: 1751,
+    korkeus: 1153,
+    chattiRect: { left: 666, top: 1097, width: 372, height: 40 },
+    palkkiRect: { left: 0, top: 1081, width: 1751, height: 72 },
+  });
+  assert.strictEqual(s1.left, 852, 'keskitetty chattikenttään (666 + 372/2)');
+  assert.ok(s1.bottom >= 80, 'ylittää sekä chattikentän että 72 px alapalkin');
+  assert.ok(s1.fontSize >= 17, 'teksti on selvästi isompi kuin vanha 14px');
+
+  // Kapea puhelin ja puuttuva chattikenttä
+  const sMobiili = puhdas.laskeViestiriviSijainti({
+    leveys: 360,
+    korkeus: 640,
+    chattiRect: null,
+    palkkiRect: null,
+  });
+  assert.strictEqual(sMobiili.left, 180);
+  assert.strictEqual(sMobiili.bottom, 84, 'varakohta alapalkin yläpuolella');
+  assert.ok(sMobiili.maxWidth <= 336, 'mahtuu 360 px näytölle');
+
+  // Kaukoputki auki: ei peitä tähtäintä eikä putken alatekstiä (bottom >= 40)
+  const sPutki = puhdas.laskeViestiriviSijainti({
+    leveys: 1024,
+    korkeus: 600,
+    chattiRect: { left: 320, top: 540, width: 360, height: 40 },
+    palkkiRect: { left: 0, top: 528, width: 1024, height: 72 },
+    putkiAuki: true,
+    putkiSade: 144,
+  });
+  assert.ok(sPutki.bottom >= 40, 'putken alateksti ei peity');
+  const putkiAla = 300 + 144 + 38;
+  assert.ok(600 - sPutki.bottom >= putkiAla, 'ei peitä kaukoputken kelloa/tähtäintä');
+
+  // Selainajossa: chattikentän sijainti ja resize-kuuntelija
+  const p = luoHahmo(1, 'A', 10, 53, 0);
+  p._nimi = 'A';
+  const ymp = luoSelainYmp({ hahmot: [p], omaIdx: 1 });
+  let chattiRect = { left: 500, top: 550, width: 300, height: 40 };
+  let palkkiRect = { left: 0, top: 528, width: 1000, height: 72 };
+  ymp.win.innerWidth = 1000;
+  ymp.win.innerHeight = 600;
+  ymp.document.querySelector = (sel) => {
+    if (sel === 'input#darkui-chat-input') return { getBoundingClientRect: () => chattiRect };
+    if (sel === '.nitro-toolbar') return { getBoundingClientRect: () => palkkiRect };
+    return null;
+  };
+  ymp.ws.viesti({ t: 'tila', vaihe: 0, jaljellaMs: 10000, laskentaKaynnissa: true, pelaajat: [{ id: 1, nimi: 'A', alue: 'lahto' }] });
+  const rivi = ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'viestirivi');
+  assert.ok(rivi, 'viestirivi luodaan');
+  assert.strictEqual(rivi.style.left, '650px', 'keskitetty chattikenttään');
+  assert.strictEqual(rivi.style.bottom, '80px', 'palkin ja chattikentän yläpuolella');
+
+  // Ikkunan koon muutos päivittää paikan
+  chattiRect = { left: 200, top: 440, width: 200, height: 40 };
+  palkkiRect = { left: 0, top: 428, width: 600, height: 72 };
+  ymp.win.innerWidth = 600;
+  ymp.win.innerHeight = 500;
+  for (const fn of ymp.winListeners.get('resize') || []) fn();
+  assert.strictEqual(rivi.style.left, '300px', 'päivittyi resizen jälkeen');
+  assert.strictEqual(rivi.style.bottom, '80px');
+
+  ymp.pois();
+  assert.strictEqual(ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'viestirivi'), undefined, 'viestirivi siivottu');
+  assert.strictEqual((ymp.winListeners.get('resize') || new Set()).size, 0, 'resize-kuuntelija poistettu');
+});
+
+test('17. kuolemailmoitukset: pelaaja/NPC/oma, monta yhtä aikaa, HTML-nimi, häviäminen ja siivous', () => {
+  assert.deepStrictEqual(
+    puhdas.muotoileKuolemaTeksti({ kohdeId: 2, kohdeNimi: 'Matti', ampuja: 'npc' }, 1),
+    { teksti: 'Matti kuoli', onOma: false }
+  );
+  assert.deepStrictEqual(
+    puhdas.muotoileKuolemaTeksti({ kohdeId: 2, kohdeNimi: 'Matti', ampuja: 'pelaaja', ampujaNimi: 'Vartija1' }, 1),
+    { teksti: 'Vartija1 ampui: Matti kuoli', onOma: false }
+  );
+  assert.deepStrictEqual(
+    puhdas.muotoileKuolemaTeksti({ kohdeId: 1, kohdeNimi: 'Mina', ampuja: 'npc' }, 1),
+    { teksti: 'Mina kuoli', onOma: true }
+  );
+
+  // Katto ja häviäminen
+  const lista = [
+    { teksti: 'A kuoli', alku: 1000, seq: 1 },
+    { teksti: 'B kuoli', alku: 1100, seq: 2 },
+    { teksti: 'C kuoli', alku: 1200, seq: 3 },
+    { teksti: 'D kuoli', alku: 1300, seq: 4 },
+    { teksti: 'E kuoli', alku: 1400, seq: 5 },
+  ];
+  const s1 = puhdas.suodataKuolemaIlmoitukset(lista, 1500);
+  assert.strictEqual(s1.nakyvat.length, 3);
+  assert.strictEqual(s1.nakyvat[0].teksti, 'E kuoli', 'uusin ylimpänä');
+  assert.strictEqual(s1.piilossa, 2, '+ 2 muuta');
+  const s2 = puhdas.suodataKuolemaIlmoitukset(lista, 1500 + puhdas.KUOLEMA_ILMOITUS_MS + 10);
+  assert.strictEqual(s2.nakyvat.length, 0, 'vanhat häviävät ajan kuluttua');
+
+  // Selainajo: elementti, HTML-nimi tekstinä, monta yhtä aikaa, pointer-events:none, siivous
+  const p = luoHahmo(1, 'Oma', 10, 40, 0);
+  p._nimi = 'Oma';
+  const ymp = luoSelainYmp({ hahmot: [p], omaIdx: 1 });
+  const xssNimi = '<img src=x onerror=alert(1)>';
+  ymp.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: xssNimi, ampuja: 'npc', sniperit: [1031897], x: 10, y: 30, d: 0 });
+  ymp.ws.viesti({ t: 'laukaus', kohdeId: 3, kohdeNimi: 'Toka', ampuja: 'pelaaja', ampujaId: 9, ampujaNimi: 'Vartija1', x: 11, y: 30, d: 0 });
+  ymp.ws.viesti({ t: 'laukaus', kohdeId: 1, kohdeNimi: 'Oma', ampuja: 'npc', sniperit: [1031897], x: 10, y: 40, d: 0 });
+  ymp.ws.viesti({ t: 'laukaus', kohdeId: 4, kohdeNimi: 'Neljas', ampuja: 'npc', sniperit: [1031897], x: 12, y: 30, d: 0 });
+  ymp.ws.viesti({ t: 'laukaus', kohdeId: 5, kohdeNimi: 'Viides', ampuja: 'npc', sniperit: [1031897], x: 13, y: 30, d: 0 });
+
+  const kEl = ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kuolemat');
+  assert.ok(kEl, 'kuolemailmoituskontti puuttuu');
+  assert.ok(kEl.style.cssText.includes('pointer-events:none'), 'pointer-events:none vaaditaan');
+  assert.ok(kEl.style.cssText.includes('z-index:99999'), 'näkyy myös kaukoputken päällä');
+  const tekstit = kEl.children.map((c) => c.textContent);
+  assert.strictEqual(tekstit[0], 'Viides kuoli', 'uusin ylimpänä');
+  assert.strictEqual(tekstit[1], 'Neljas kuoli');
+  assert.strictEqual(tekstit[2], 'Oma kuoli');
+  assert.strictEqual(tekstit[3], '+ 2 muuta');
+  assert.ok(kEl.children[2].style.cssText.includes('#ff4d4d'), 'oma kuolema erottuu värillä');
+
+  // Tarkistetaan HTML-nimi erikseen (vain textContent, ei innerHTML)
+  ymp.ws.viesti({ t: 'laukaus', kohdeId: 6, kohdeNimi: xssNimi, ampuja: 'npc', sniperit: [1031897], x: 10, y: 30, d: 0 });
+  assert.strictEqual(kEl.children[0].textContent, `${xssNimi} kuoli`);
+  assert.strictEqual(kEl.children[0].children.length, 0, 'HTML-nimi ei luo lapsielementtejä');
+
+  // Yhteyden katkeaminen siivoaa ilmoitukset
+  ymp.ws.close();
+  assert.strictEqual(kEl.children.length, 0, 'yhteysKatkesi siivoaa ilmoitukset');
+
+  // pois() poistaa kontin ja ajastimet
+  ymp.pois();
+  assert.strictEqual(ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kuolemat'), undefined, 'pois() poistaa kuolemailmoituskontin');
+});
+
+test('18. mykistys- ja ennätysnapit: vasen reuna allekkain, eivät peity ilmoitusten tai taulun alle, klikkaus ja siivous', () => {
+  const napit = puhdas.laskeSivuNapitSijainti(360, 640);
+  assert.strictEqual(napit.left, 12);
+  assert.ok(napit.koko >= 44, 'helppo osua sormella');
+  assert.ok(napit.mykkaTop > napit.tauluTop + napit.koko - 1, 'napit ovat allekkain ilman päällekkäisyyttä');
+  const taulu = puhdas.laskeTauluSijainti(360, 640);
+  assert.ok(taulu.left >= napit.oikeaReuna, 'avattu taulu ei peitä nappeja');
+  assert.ok(taulu.left + taulu.width <= 360 - 12, 'avattu taulu ei mene oikeasta reunasta yli');
+  assert.ok(taulu.top >= 12 && taulu.top + taulu.maxHeight <= 640 - 12, 'avattu taulu pysyy pystysuunnassa ruudulla');
+
+  const p = luoHahmo(1, 'A', 10, 40, 0);
+  p._nimi = 'A';
+  const ymp = luoSelainYmp({ hahmot: [p], omaIdx: 1 });
+  ymp.win.innerWidth = 360;
+  ymp.win.innerHeight = 420;
+  ymp.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'B', ampuja: 'npc', sniperit: [1031897], x: 10, y: 30, d: 0 });
+  const mykkaN = ymp.body.children.find((el) => el.className === 's1369-mykka');
+  const tauluN = ymp.body.children.find((el) => el.className === 's1369-ennatykset-nappi');
+  const tauluP = ymp.body.children.find((el) => el.className === 's1369-ennatykset');
+  const kEl = ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kuolemat');
+  assert.ok(mykkaN && tauluN && tauluP && kEl);
+  for (const fn of ymp.winListeners.get('resize') || []) fn();
+  const maxH = parseInt(kEl.style.maxHeight, 10);
+  const tauluTop = parseInt(tauluN.style.top, 10);
+  assert.ok(12 + maxH <= tauluTop, 'kuolemailmoitukset eivät ulotu nappien päälle matalallakaan näytöllä');
+
+  // Klikkaukset toimivat
+  for (const fn of mykkaN._listeners.get('click') || []) fn({ stopPropagation() {} });
+  assert.strictEqual(ymp.win.squid1369Peli.mykka, true);
+  for (const fn of tauluN._listeners.get('click') || []) fn({ stopPropagation() {} });
+  assert.strictEqual(tauluP.style.display, 'block');
+  ymp.pois();
+  assert.strictEqual(ymp.body.children.find((el) => el.className === 's1369-mykka'), undefined);
+  assert.strictEqual(ymp.body.children.find((el) => el.className === 's1369-ennatykset-nappi'), undefined);
+});
+
+test('19. luodin viiva: huonekoordinaatit, kameran siirto, hahmon todellinen paikka ja siirretty kuollut', () => {
+  const ampuja = luoHahmo(10, 'Vartija', 0, 20, 90);
+  ampuja._nimi = 'Vartija';
+  const kohde = luoHahmo(20, 'Kohde', 14, 30, 0);
+  kohde._nimi = 'Kohde';
+  const ymp = luoSelainYmp({ hahmot: [ampuja, kohde], omaIdx: 10 });
+  const c = ymp.engine.getRoomInstanceRenderingCanvas();
+  // Laukaushetkellä palvelimen ruutu (5,5) eroaa hahmon todellisesta paikasta (14,30).
+  ymp.ws.viesti({
+    t: 'laukaus',
+    kohdeId: 20,
+    kohdeNimi: 'Kohde',
+    ampuja: 'pelaaja',
+    ampujaId: 10,
+    ampujaNimi: 'Vartija',
+    x: 5,
+    y: 5,
+    d: 0,
+  });
+  const efekti = ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'tahtain');
+  assert.ok(efekti, 'efektikangas puuttuu');
+  const lueViiva = () => {
+    const ops = efekti._ctx.ops;
+    for (let i = 1; i < ops.length; i++) {
+      if (ops[i][0] === 'lineTo' && ops[i - 1][0] === 'moveTo') {
+        return { x1: ops[i - 1][1], y1: ops[i - 1][2], x2: ops[i][1], y2: ops[i][2] };
+      }
+    }
+    return null;
+  };
+  const v1 = lueViiva();
+  const odotettuKohde = ymp.ruutuKohta({ x: 14, y: 30, z: 0 });
+  const odotettuServeri = ymp.ruutuKohta({ x: 5, y: 5, z: 0 });
+  assert.strictEqual(v1.x2, odotettuKohde.x, 'viiva päättyy hahmon todelliseen x-koordinaattiin');
+  assert.strictEqual(v1.y2, odotettuKohde.y - puhdas.KOHDE_NOSTO_PX, 'viiva päättyy hahmon vartaloon');
+  assert.notStrictEqual(v1.x2, odotettuServeri.x, 'ei käytä palvelimen ruutua kun hahmo löytyy');
+
+  // Siirretään kuollut hahmo pois -> viiva EI saa seurata.
+  kohde._loc = new FakeVec(30, 50, 0);
+  // Siirretään kameraa -> molempien päiden pitää siirtyä täsmälleen (+40, -25).
+  c.screenOffsetX = 40;
+  c.screenOffsetY = -25;
+  efekti._ctx.ops.length = 0;
+  ymp.ajaRaf();
+  const v2 = lueViiva();
+  assert.strictEqual(v2.x1 - v1.x1, 40, 'alkupään x siirtyy kameran mukana');
+  assert.strictEqual(v2.y1 - v1.y1, -25, 'alkupään y siirtyy kameran mukana');
+  assert.strictEqual(v2.x2 - v1.x2, 40, 'loppupään x siirtyy kameran mukana eikä seuraa kuollutta');
+  assert.strictEqual(v2.y2 - v1.y2, -25, 'loppupään y siirtyy kameran mukana eikä seuraa kuollutta');
+  ymp.pois();
+});
+
+test('20. Eniten ampuneet: lista näkyy selaimessa ja vanha palvelin ilman listaa ei kaada', () => {
+  const g = luoHahmo(1, 'A', 10, 50, 0);
+  g._nimi = 'A';
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+  const paneeli = ymp.body.children.find((el) => el.className === 's1369-ennatykset');
+  const keraa = (el, out = []) => {
+    if (!el) return out;
+    if (el.textContent) out.push(el.textContent);
+    for (const c of el.children || []) keraa(c, out);
+    return out;
+  };
+  ymp.ws.viesti({
+    t: 'tilastot',
+    ennatykset: [{ nimi: 'A', ms: 12000 }],
+    kuolemat: [{ nimi: 'B', maara: 2 }],
+    ampumiset: [{ nimi: 'Vartija', maara: 5 }],
+    oma: { ms: 12000, kuolemat: 1, ampumiset: 5 },
+  });
+  let tekstit = keraa(paneeli);
+  assert.ok(tekstit.some((t) => t.includes('Eniten ampuneet')));
+  assert.ok(tekstit.some((t) => t.includes('Omat osumat: 5')));
+  assert.ok(tekstit.some((t) => t.includes('Vartija')));
+
+  // Vanha palvelin ilman ampumiset-kenttää
+  ymp.ws.viesti({
+    t: 'tilastot',
+    ennatykset: [],
+    kuolemat: [],
+    oma: { ms: null, kuolemat: 0 },
+  });
+  tekstit = keraa(paneeli);
+  assert.ok(tekstit.some((t) => t.includes('Omat osumat: 0')));
+  assert.ok(tekstit.some((t) => t.includes('Ei vielä osumia.')));
+  ymp.pois();
 });
