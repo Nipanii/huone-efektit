@@ -1158,3 +1158,191 @@ test('14. katselmointikorjaukset: puuttuva geometry ei avaa rikkinäistä putkea
   assert.strictEqual(ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki'), undefined, 'putki ei saa aueta ilman geometrya');
   ymp.pois();
 });
+
+test('15. kaukoputken hiekkatäyttö: molemmat seinät, päällä putken ajan, täsmällinen palautus ja ei oliovuotoa', () => {
+  const luodutTekstuurit = [];
+  const tuhotutTekstuurit = [];
+  const luodutKankaat = [];
+  let jaettuSandTuhottu = false;
+
+  class FakeTex {
+    constructor(canvas, onDestroy) {
+      this.canvas = canvas;
+      this.width = (canvas && canvas.width) || 0;
+      this.height = (canvas && canvas.height) || 0;
+      this.destroyed = false;
+      this._onDestroy = onDestroy || null;
+    }
+    destroy() {
+      if (this.destroyed) return;
+      this.destroyed = true;
+      if (this._onDestroy) this._onDestroy();
+      else tuhotutTekstuurit.push(this);
+    }
+    static from(canvas) {
+      const t = new FakeTex(canvas);
+      luodutTekstuurit.push(t);
+      return t;
+    }
+  }
+
+  const ajaSeina = (nimi, ox, oy, odotettuDx) => {
+    luodutTekstuurit.length = 0;
+    tuhotutTekstuurit.length = 0;
+    luodutKankaat.length = 0;
+    jaettuSandTuhottu = false;
+
+    const g = luoHahmo(1, 'Vartija', ox, oy, 0);
+    g._nimi = 'Vartija';
+    const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+
+    // Seurataan luotuja kankaita ja tuetaan drawImage + createPattern jäljitelmässä.
+    const alkupCreate = ymp.document.createElement;
+    ymp.document.createElement = (tag) => {
+      const el = alkupCreate(tag);
+      if (String(tag).toLowerCase() === 'canvas') {
+        luodutKankaat.push(el);
+        const alkupGetCtx = el.getContext.bind(el);
+        el.getContext = (type) => {
+          const ctx = alkupGetCtx(type);
+          if (ctx) {
+            ctx.drawImage = (...args) => ctx.ops.push(['drawImage', ...args]);
+            ctx.scale = (...args) => ctx.ops.push(['scale', ...args]);
+            ctx.createPattern = (img, mode) => ({ _pat: true, img, mode });
+          }
+          return ctx;
+        };
+      }
+      return el;
+    };
+
+    const alkupLattiaTex = { id: 'alkup-lattia-' + nimi, width: 640, height: 480 };
+    const alkupSeinaTex = { id: 'alkup-seina-' + nimi, width: 200, height: 300 };
+    class FakePlane {
+      constructor(type, tex, w, h) {
+        this.type = type;
+        this._planeTexture = tex;
+        this._width = w;
+        this._height = h;
+        this._geometryUpdateId = 7;
+      }
+      get planeTexture() {
+        return this._planeTexture;
+      }
+    }
+    const lattiaTaso = new FakePlane(2, alkupLattiaTex, 640, 480);
+    const seinaTaso = new FakePlane(1, alkupSeinaTex, 200, 300);
+    const huoneObj = {
+      visualization: {
+        _planes: [lattiaTaso, seinaTaso],
+        _typeVisibility: [false, true, true, true],
+        _visiblePlanes: [lattiaTaso, seinaTaso],
+        _visiblePlaneSpriteNumbers: [0, 1],
+      },
+    };
+    const jaettuSandTex = new FakeTex({ width: 129, height: 70 }, () => { jaettuSandTuhottu = true; });
+    // Kuten oikeassa pelissä: kuva on vapautettu muistista (resource null), pikselit saa vain renderöijältä,
+    // ja alin kerros on pelkkä valkoinen pohja.
+    const pohjaTex = new FakeTex({ width: 129, height: 70 });
+    const luetut = [];
+    const renderoija = { extract: { canvas: (t) => { const c = { tagName: 'CANVAS', width: 129, height: 70, lahde: t }; luetut.push(c); return c; } } };
+    const lahde = { resource: null, _events: { update: [{ context: {} }, { context: { _renderer: renderoija } }] } };
+    jaettuSandTex.source = lahde;
+    pohjaTex.source = lahde;
+    pohjaTex.frame = { x: 0, y: 0, width: 129, height: 70 };
+    jaettuSandTex.frame = { x: 0, y: 0, width: 129, height: 70 };
+    const sandObj = {
+      id: 9001,
+      type: 'xmas14_sand',
+      getLocation: () => ({ x: 10, y: 10, z: 0 }),
+      model: { arvot: { furniture_alpha_multiplier: 1 }, getValue(k) { return this.arvot[k]; }, setValue(k, v) { this.arvot[k] = v; } },
+      visualization: {
+        totalSprites: 3,
+        getSprite: (i) => [{ visible: true, texture: pohjaTex }, { visible: true, texture: jaettuSandTex }, { visible: true, texture: null }][i],
+      },
+    };
+    ymp.engine.getRoomInstance = () => ({
+      getRoomObjectsForCategory: (cat) => {
+        if (cat === 0) return [huoneObj];
+        if (cat === 10) return [sandObj];
+        return [];
+      },
+    });
+
+    let skaala = 1;
+    let offset = new FakeVec(0, 0, 0);
+    const cam = { targetId: 1 };
+    const geo = {
+      direction: new FakeVec(-135, 30, 0),
+      location: new FakeVec(10, 10, 10),
+      directionAxis: new FakeVec(1, 1, -1),
+      setDepthVector(v) { this._depth = v; },
+      getScreenPoint: (p) => ({ x: (p.x - p.y) * 16, y: (p.x + p.y) * 8 - (p.z || 0) * 16 }),
+      getScreenPosition: (p) => ({ x: (p.x - p.y) * 16, y: (p.x + p.y) * 8 - (p.z || 0) * 16 }),
+    };
+    const cv = {
+      geometry: geo, _scale: 1, scale: 1, _width: 800, _height: 600, width: 800, height: 600,
+      _screenOffsetX: 0, _screenOffsetY: 0, screenOffsetX: 0, screenOffsetY: 0,
+      _effectDirection: new FakeVec(-135, 30, 0),
+    };
+    ymp.engine.getRoomCamera = () => cam;
+    ymp.engine.getRoomInstanceRenderingCanvas = () => cv;
+    ymp.engine.getRoomInstanceGeometry = () => geo;
+    ymp.engine.getRoomInstanceRenderingCanvasScale = () => skaala;
+    ymp.engine.setRoomInstanceRenderingCanvasScale = (_h, _c, s) => { skaala = s; cv._scale = s; cv.scale = s; };
+    ymp.engine.getRoomInstanceRenderingCanvasOffset = () => offset;
+    ymp.engine.setRoomInstanceRenderingCanvasOffset = (_h, _c, o) => { offset = o; cv._screenOffsetX = o.x; cv._screenOffsetY = o.y; };
+
+    const kierros = (k) => {
+      ymp.ws.viesti({
+        t: 'tila', vaihe: 1, nukke: 1, sniperIkkuna: true, ikkunaMs: 4000, sniperit: [],
+        pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }],
+      });
+      assert.strictEqual(geo.direction.x, odotettuDx, `${nimi} kierros ${k}: kulma`);
+      assert.strictEqual(lattiaTaso._geometryUpdateId, -1, `${nimi} kierros ${k}: lattia merkitty päivitettäväksi`);
+      const texA = lattiaTaso.planeTexture;
+      const texB = lattiaTaso.planeTexture;
+      assert.notStrictEqual(texA, alkupLattiaTex, `${nimi} kierros ${k}: hiekkatäyttö päällä`);
+      assert.strictEqual(texA, texB, `${nimi} kierros ${k}: sama välimuistitekstuuri palautetaan`);
+      assert.strictEqual(luetut.length, k, `${nimi} kierros ${k}: pikselit luettiin renderöijältä`);
+      assert.strictEqual(luetut[k - 1].lahde, jaettuSandTex, `${nimi} kierros ${k}: kuva on hiekkakerros eikä valkoinen pohja`);
+      assert.strictEqual(luetut[k - 1].width, 0, `${nimi} kierros ${k}: luettu kangas vapautettu`);
+      assert.strictEqual(sandObj.model.arvot.furniture_alpha_multiplier, 0, `${nimi} kierros ${k}: hiekkaesineen reunaviivat piilossa`);
+      assert.strictEqual(texA.width, 640);
+      assert.strictEqual(texA.height, 480);
+      assert.strictEqual(seinaTaso.planeTexture, alkupSeinaTex, `${nimi} kierros ${k}: seinätaso koskematon`);
+
+      // Suljetaan Escillä ja varmistetaan täsmällinen palautus.
+      ymp.document.dispatchEvent('keydown', { key: 'Escape', preventDefault: () => {} });
+      assert.strictEqual(lattiaTaso.planeTexture, alkupLattiaTex, `${nimi} kierros ${k}: lattia palautui alkuperäiseksi`);
+      assert.strictEqual(Object.prototype.hasOwnProperty.call(lattiaTaso, 'planeTexture'), false, `${nimi} kierros ${k}: oma getter poistettu`);
+      assert.strictEqual(sandObj.model.arvot.furniture_alpha_multiplier, 1, `${nimi} kierros ${k}: hiekkaesine palautui näkyviin`);
+      assert.strictEqual(texA.destroyed, true, `${nimi} kierros ${k}: luotu tekstuuri tuhottu`);
+      assert.strictEqual(jaettuSandTuhottu, false, `${nimi} kierros ${k}: jaettua hiekkatekstuuria ei tuhottu`);
+      assert.strictEqual(luodutTekstuurit.length - tuhotutTekstuurit.length, 0, `${nimi} kierros ${k}: ei elossa olevaa tekstuurivuotoa`);
+      for (const c of luodutKankaat) {
+        if (c.getAttribute('data-squid1369') === 'kaukoputki') continue;
+        assert.strictEqual(c.width, 0, `${nimi} kierros ${k}: kankaan leveys nollattu`);
+        assert.strictEqual(c.height, 0, `${nimi} kierros ${k}: kankaan korkeus nollattu`);
+      }
+
+      // Suljetaan ikkuna tilaviestillä ennen seuraavaa avausta.
+      ymp.ws.viesti({
+        t: 'tila', vaihe: 2, nukke: 0, sniperIkkuna: false, ikkunaMs: 0, sniperit: [],
+        pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }],
+      });
+    };
+
+    kierros(1);
+    const lkm1 = luodutTekstuurit.length - tuhotutTekstuurit.length;
+    kierros(2);
+    const lkm2 = luodutTekstuurit.length - tuhotutTekstuurit.length;
+    assert.strictEqual(lkm1, 0, `${nimi}: 1. avauksen jälkeen elossa olevia tekstuureja 0`);
+    assert.strictEqual(lkm2, 0, `${nimi}: 2. avauksen jälkeen elossa olevia tekstuureja 0`);
+
+    ymp.pois();
+  };
+
+  ajaSeina('vasen', 0, 20, 0);
+  ajaSeina('taka', 20, 0, 90);
+});
