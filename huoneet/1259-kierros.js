@@ -11,8 +11,9 @@
 
   const aika = ms => { const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0'); };
 
-  // laheta(o) = viesti palvelimelle, alkuun() = nousee rattiin, jos pelaaja istuu autossa (true, kun ajetaan), toottaa()
-  function luo({ juuri, Ajo, laheta, alkuun, toottaa }) {
+  // laheta(o) = viesti palvelimelle, alkuun(teko) = ajaa teon, kun pelaaja on ratissa (tarvittaessa autovalikon kautta), toottaa(),
+  // valikko() = autovalikko auki tai kiinni, nouse() = ulos autosta tai takaisin, huoneeseen() = ajo loppuu
+  function luo({ juuri, Ajo, laheta, alkuun, toottaa, valikko, nouse, huoneeseen }) {
     const doc = w.document, viiva = Ajo.keskiviiva(), n = viiva.length, i0 = Ajo.lahtoPiste(viiva);
     let ajo = null;          // { alku, loppu, laji, kisa, ajajat, tila, huippu }: oma käynnissä oleva kierros
     let maali = null, tulokset = null, kutsu = null, ennatykset = [], omaId = 0, syy = '', syyLoppuu = 0, listaAuki = false, purettu = false;
@@ -31,15 +32,16 @@
       return b;
     }
     const rivi = () => el('rivi', 'rivi', 'display:flex;flex-wrap:wrap;gap:4px;');
-    const kuskina = teko => () => { if (alkuun()) teko(); };
+    const kuskina = teko => () => alkuun(teko);
     const bKierros = nappi('Aloita kierros', 'Siirry lähtöviivalle ja aja kierros aikaa vastaan', kuskina(() => laheta({ t: ajo ? 'keskeyta' : 'kierros' })));
     const bReset = nappi('Takaisin tielle', 'Palauta auto radalle (R)', () => laheta({ t: 'reset' }));
     const bTootti = nappi('Töötti', 'Tööttää (H)', toottaa);
     const bDuo = nappi('1v1', 'Kutsu yksi kuski kisaan', kuskina(() => laheta({ t: 'kutsu', laji: 'duo' })));
     const bRalli = nappi('Ralli', 'Kutsu kaikki kuskit ralliin', kuskina(() => laheta({ t: 'kutsu', laji: 'ralli' })));
     const bLista = nappi('Ennätykset', 'Nopeimmat kierrokset', () => { listaAuki = !listaAuki; });
+    const bAuto = nappi('Valitse auto', 'Aja millä tahansa pelin autolla', valikko), bNouse = nappi('Ulos autosta', 'Kävele autosta pois tai nouse takaisin (E tai välilyönti)', nouse), bHuone = nappi('Lopeta ajo', 'Takaisin huoneeseen (Esc)', huoneeseen);
     const ajajalle = rivi(), kisat = rivi(), kaikille = rivi();
-    ajajalle.append(bKierros, bReset, bTootti); kisat.append(bDuo, bRalli); kaikille.append(bLista);
+    ajajalle.append(bKierros, bReset, bTootti, bNouse, bHuone); kisat.append(bDuo, bRalli); kaikille.append(bAuto, bLista);
 
     const kello = el('kello', 'kello', LAATIKKO), kelloAika = el('aika', 'aika', 'font-size:22px;font-weight:bold;font-variant-numeric:tabular-nums;'), kelloAla = el('alla', 'alla', 'opacity:.85;');
     kello.append(kelloAika, kelloAla);
@@ -69,12 +71,12 @@
       },
       // yhteys katkesi tai pelaaja nousi autosta: palvelin on jo unohtanut kierroksen
       nollaa(kokonaan) { ajo = null; if (kokonaan) { kutsu = null; omaId = 0; } },
-      // auto = oma ajo tai null, istuu = istuu ajettavassa autossa, muut = muiden kuskien tilat palvelimelta
-      paivita(nyt, { auto, istuu, muut, yhteys }) {
+      // auto = oma ajo tai null (auto.jalka = kuski kävelee), muut = muiden kuskien tilat palvelimelta
+      paivita(nyt, { auto, muut, yhteys }) {
         if (purettu) return;
-        const kuski = !!auto || istuu;
-        nayta(ajajalle, kuski && yhteys, 'flex'); nayta(kisat, kuski && yhteys && !kutsu && !ajo, 'flex'); nayta(kaikille, true, 'flex');
-        nayta(bReset, !!auto); nayta(bTootti, !!auto);
+        nayta(ajajalle, yhteys, 'flex'); nayta(kisat, yhteys && !kutsu && !ajo, 'flex'); nayta(kaikille, true, 'flex');
+        nayta(bReset, !!auto); nayta(bTootti, !!auto && !auto.jalka); nayta(bHuone, !!auto);
+        nayta(bNouse, !!auto && (!auto.jalka || auto.jalka.lahella)); kirjoita(bNouse, auto && auto.jalka ? 'Autoon' : 'Ulos autosta');
         kirjoita(bKierros, ajo ? 'Keskeytä' : 'Aloita kierros');
         // kello
         let laskuri = '';
@@ -99,8 +101,8 @@
         nayta(kutsuL, !!kutsu);
         if (kutsu) {
           const mukana = !!omaId && kutsu.ajajat.some(q => q.id === omaId), kutsuja = kutsu.ajajat[0].id === omaId;
-          kirjoita(kutsuT, LAJIT[kutsu.laji] + ': ' + kutsu.ajajat.map(q => q.nimi).join(', ') + (mukana ? (kutsuja && kutsu.ajajat.length > 1 ? '' : kutsuja || kutsu.laji === 'duo' ? '. Odotetaan kuskia' : '. Kutsuja lähettää matkaan') : kuski ? '' : '. Istu autoon, niin pääset mukaan'));
-          nayta(bLiity, !mukana && kuski); nayta(bAja, kutsu.laji === 'ralli' && kutsuja && kutsu.ajajat.length > 1); nayta(bPeru, mukana);
+          kirjoita(kutsuT, LAJIT[kutsu.laji] + ': ' + kutsu.ajajat.map(q => q.nimi).join(', ') + (mukana ? (kutsuja && kutsu.ajajat.length > 1 ? '' : kutsuja || kutsu.laji === 'duo' ? '. Odotetaan kuskia' : '. Kutsuja lähettää matkaan') : ''));
+          nayta(bLiity, !mukana); nayta(bAja, kutsu.laji === 'ralli' && kutsuja && kutsu.ajajat.length > 1); nayta(bPeru, mukana);
         }
         nayta(tulosL, !!tulokset && nyt < tulokset.loppu);
         if (tulokset) kirjoita(tulosL, LAJIT[tulokset.laji] + ', maalissa ' + tulokset.tulokset.length + '/' + tulokset.ajajat.length + '\n' + sijat(tulokset.tulokset));

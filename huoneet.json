@@ -172,6 +172,7 @@
         "huoneet/1259-tehosteet.js",
         "huoneet/1259-osumat.js",
         "huoneet/1259-kierros.js",
+        "huoneet/1259-autot.js",
         "huoneet/1259-ajopeli.js"
       ]
     }
@@ -216,7 +217,8 @@
     "huoneet/1177.js": "326c62c79b6e5b9e69e112c31f8ab722fdcffab732456f1eaf6fc7ac8fe26ecf",
     "huoneet/1180.js": "0cdab1886abe1b9ff90d6ba6ec2a9a141ec13be8ad5b79da23f3c0f3c7b1cffd",
     "huoneet/1240.js": "4c663466243eeb1db8c70b59d9813b01e2b0a42bb05b09e781404181047d3967",
-    "huoneet/1259-ajopeli.js": "82e6dce9050c8b0799515eb472f531a52698f6936288e54effa041e05b5d41dc",
+    "huoneet/1259-ajopeli.js": "6907fa099ccb236768966be3f48ae9898ce3877aeaa8fdeed711324fdb81dc48",
+    "huoneet/1259-autot.js": "c28a40228c97ea80d1a4c940a14d90640c5221e74d8c73785fff7bcb76e01479",
     "huoneet/1259-kartta/jarvi.js": "7a04ec0301ad0672b2e621e840fd3f21bb1fc644516c8044243bfece372005f3",
     "huoneet/1259-kartta/jarvimetsa.js": "ab52ff310d57f931c8c16f149a1cb37cf8082eec8dbfa0a5a7be491b68a7bc4c",
     "huoneet/1259-kartta/kalliot.js": "1e31304a7989d3a51c1cd6510abf9695f11b42d0dcf58f09f4b70cbcaeb64e13",
@@ -224,11 +226,11 @@
     "huoneet/1259-kartta/kuusimetsa.js": "b74bc520711f5c730d16acc6a15f97000be7b6c3803438735779b0cdd978b0ea",
     "huoneet/1259-kartta/kyla.js": "7402070ec71e0a716046d49d81c84c141c09c00fc3d1ba1b7bcd70e19775dfb9",
     "huoneet/1259-kartta/pellot.js": "fa74a0dc050a8acc916a5ff38b6ac93ca831f06949f1f3620cd35e992178dea3",
-    "huoneet/1259-kierros.js": "3dc44c263a00ed80be321a477e08861dd151368ba5886d00ffff134a732aa721",
+    "huoneet/1259-kierros.js": "46aa5b4783b4abd294b2136ccd48249f963b397dd30a36192788abd535220d74",
     "huoneet/1259-naytto.js": "efdc2e56535642a4d39317f2af15211578d2540806d02a6147afb9c0df1ca1c9",
-    "huoneet/1259-osumat.js": "35d35a7b9e2191f2c821c94182c723d7dcfc7e0e60289555259e3c0c11e481c2",
+    "huoneet/1259-osumat.js": "ba33baef39a04d29e3323840531150d7f0caba096249ed06e985e8b8f69058fa",
     "huoneet/1259-piirto.js": "6aeb28081c9c3a9e9563c128a32047ba75e8a23a9111733329de19a8d7afa0d8",
-    "huoneet/1259-sim.js": "6b9a044f287cfb4e27e2b94c1a476ecddcb58fe6404d43318ae9ae065389d249",
+    "huoneet/1259-sim.js": "ce4073d802bcc726dc0068b2538eefbd74883c63c19bc9d7c4f2335f49712c9e",
     "huoneet/1259-tehosteet.js": "e9a71e6c1f07abfa46214f8b0be0b9b69ac5a4460654ea15915fccb7aceaee7a",
     "huoneet/1259-vinot.js": "7d56cb72306cbb7ac87d71f6e76fa8a6ec80e23b9351ac73c328646c57ae2bf8",
     "huoneet/3d-nappi.js": "46eff4d62ad8130e770d4c28ca71cd0358a8a1adb551a635dc76eb0a652b43fe",

@@ -238,6 +238,8 @@
         kaatuneet.clear();
       },
 
+      kaatunut: oid => kaatuneet.has(oid),
+
       get kaatuneita() {
         return kaatuneet.size;
       },
