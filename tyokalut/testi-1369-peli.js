@@ -448,7 +448,7 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 2);
   assert.equal(c1.furnit.get(peli.NUKKE_ID).getState(), 0);
-  assert.equal(c1.furnit.get(peli.KELLO_ID).getState(), 45);
+  assert.equal(c1.furnit.get(peli.KELLO_ID).getState(), 40);
 
   // Vihreällä Aino ja Sara liikkuvat kentälle, Mikko jää kentälle
   c1.omaHahmo.move(10, 20);

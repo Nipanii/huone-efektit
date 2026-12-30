@@ -318,12 +318,12 @@ function teeFakeAudioLuokka() {
   return { FakeAudio, soitetut };
 }
 
-test('OVI-vakio täsmää clientissä ja palvelimessa ja kierrosaika on 45 s', () => {
+test('OVI-vakio täsmää clientissä ja palvelimessa ja kierrosaika on 40 s', () => {
   assert.ok(Array.isArray(peli.OVI) && peli.OVI.length > 0, 'clientin OVI puuttuu');
   assert.ok(Array.isArray(ydinMod.OVI) && ydinMod.OVI.length > 0, 'palvelimen OVI puuttuu');
   assert.deepEqual(peli.OVI, ydinMod.OVI);
   assert.deepEqual(peli.OVI, [[28, 5], [28, 6]]);
-  assert.equal(VAKIOT.KESTO_MS, 45 * 1000);
+  assert.equal(VAKIOT.KESTO_MS, 40 * 1000);
   // Portin mitat ja piilokomennot täsmäävät
   assert.deepEqual([peli.PORTTI.xMin, peli.PORTTI.y, peli.PORTTI.xMax - peli.PORTTI.xMin + 1, 1], ydinMod.ALUEET.portti);
   assert.equal(peli.onkoOmaPiiloKaiku({ message: 'squid-auki', roomIndex: 1 }, 1), true);
