@@ -3,6 +3,7 @@
 'use strict';
 (function () {
   const w = typeof window !== 'undefined' ? window : globalThis;
+  const t = (teksti, arvot) => (w.A1259Kieli ? w.A1259Kieli.t(teksti, arvot) : teksti);
   const KARTTA_L = 200;
   const KARTTA_K = 130;
   const REUNUS = 8;
@@ -303,7 +304,7 @@
       if (vaurio !== viimeVaurio) {
         viimeVaurio = vaurio;
         kuntoTeksti.style.display = vaurio ? 'block' : 'none';
-        kuntoTeksti.textContent = 'Kunto ' + (100 - vaurio) + ' %, korjaa tallissa';
+        kuntoTeksti.textContent = t('Kunto {pct} %, korjaa tallissa', { pct: 100 - vaurio });
       }
 
       // Lasketaan autojen karttapisteet ja piirretään vain, kun jokin muuttui.

@@ -8,6 +8,7 @@ const w = window;
 const e = w.NitroDevTools && w.NitroDevTools.roomEngine;
 const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && kupla.roomId()) || (e && e.activeRoomId));
 const Ajo = w.A1259, Piirto = w.A1259Piirto;
+const t = (teksti, arvot) => (w.A1259Kieli ? w.A1259Kieli.t(teksti, arvot) : teksti);
 if (!e || huone !== HUONE || !Ajo || !Piirto) return () => {};
 if (w.a1259) w.a1259.pura();
 
@@ -1131,7 +1132,7 @@ function yhdista(i) {
       const k = parkkiautot(new Set(ajo ? [ajo.kalu] : [])).find(q => q.id === m.kalu);
       if (k) { k.vx = m.vx; k.vy = m.vy; tonaistyt.set(k.id, k); }
     }
-    else if (m.t === 'varattu') { if (ajo && ajo.kalu === m.kalu) lopeta('auto on varattu'); }
+    else if (m.t === 'varattu') { if (ajo && ajo.kalu === m.kalu) lopeta(t('auto on varattu')); }
     else if (m.t === 'tilat') {
       const nyt = performance.now(), mukana = new Set();
       if (!pingissa) { pingissa = true; laheta({ t: 'ping', t0: nyt }); }
@@ -1156,13 +1157,13 @@ function ohjausNakyviin(nakyy) {
   if (!ohjausnappi) {
     const b = ohjausnappi = w.document.createElement('button'); b.type = 'button'; b.className = 'a1259-ohjaus';
     b.style.cssText = 'position:fixed;left:50%;bottom:78px;transform:translateX(-50%);z-index:71;padding:5px 12px;border:1px solid #555;border-radius:6px;background:rgba(24,26,28,.88);color:#fff;font:14px Ubuntu,sans-serif;white-space:nowrap;cursor:pointer';
-    b.title = 'Vaihda ohjaustapa';
+    b.title = t('Vaihda ohjaustapa');
     // painallus ei saa siirtää kohdistusta: muuten näppäimet menisivät napille
     for (const t of ['pointerdown', 'mousedown', 'mouseup']) b.addEventListener(t, ev => { ev.preventDefault(); ev.stopPropagation(); });
     b.addEventListener('click', ev => { ev.stopPropagation(); napit.suora = !napit.suora; try { w.localStorage.setItem(OHJAUS, napit.suora ? 'suora' : 'vino'); } catch (x) {} });
     w.document.body.appendChild(b);
   }
-  const teksti = napit.suora ? 'Ohjaus: W suoraan ylös ↑' : 'Ohjaus: W tien suuntaan ↗';
+  const teksti = napit.suora ? t('Ohjaus: W suoraan ylös ↑') : t('Ohjaus: W tien suuntaan ↗');
   if (ohjausnappi.textContent !== teksti) ohjausnappi.textContent = teksti;
   // chattikentän paikka ja koko vaihtelevat (ikkunan leveys, puhelin, näppäimistö): nappi mitataan sen yläpuolelle
   if (performance.now() - nappiMitattu < 250) return;
@@ -1177,7 +1178,7 @@ function siirraAuto(m) { Object.assign(ajo, { x: m.x, y: m.y, d: m.d, k: m.k, vx
 let ilmoitus = '';
 function aloita(a) {
   if (ajo || suljettu) return false;
-  if ([...autot.values()].some(m => m.kalu === a.id)) { ilmoitus = 'auto on varattu'; return false; }
+  if ([...autot.values()].some(m => m.kalu === a.id)) { ilmoitus = t('auto on varattu'); return false; }
   const istuin = paikkaNyt(hahmoOlio(omaIndeksi()));
   ajo = { kalu: a.id, lib: a.lib, pohja: a.pohja, z: a.koti.z, x: a.cx, y: a.cy, kotiX: a.cx, kotiY: a.cy, vx: 0, vy: 0, d: a.koti.d, kotiD: a.koti.d, istuin, lahtenyt: false, r: Ajo.sade(a.fx, a.fy), ...Ajo.muoto(a.pohja), k: 0 };
   ilmoitus = '';
@@ -1279,15 +1280,15 @@ const kilpailussa = () => !!kierros && (kierros.lukossa || !!(kierros.tila && ki
 const HOTELLIN_ASKEL = 1000;   // ms: hotellin askel kestää 500, joten tätä lyhyempi väli on samaa kävelyä
 // hotelli siirsi omaa hahmoa, nosti sen autosta tai auto katosi: hahmo jää auton viereen kävelemään, ei palaa huoneeseen
 function tarkistaPaikka(nyt) {
-  const h = hahmoOlio(omaIndeksi()), autoa = ajo.kalu !== null; if (!h) return lopeta('nousit autosta');
-  if (autoa && !kaluOlio(ajo.kalu, true)) { if (kilpailussa()) lopeta(); else kavelemaan(); ilmoitus = 'auto poistui huoneesta'; return; }
+  const h = hahmoOlio(omaIndeksi()), autoa = ajo.kalu !== null; if (!h) return lopeta(t('nousit autosta'));
+  if (autoa && !kaluOlio(ajo.kalu, true)) { if (kilpailussa()) lopeta(); else kavelemaan(); ilmoitus = t('auto poistui huoneesta'); return; }
   const s = siirretyt.get(h), p = paikkaNyt(h), siirtyi = !!s && muualla(p, s.asetettu) && muualla(p, s.koti), nousi = autoa && ajo.kalu >= 0 && !ajo.noussut && hotellinAsento(h) !== 'sit';
   if (!siirtyi && !nousi) return;
   const samaKavely = nyt - ajo.hotelliSiirsi < HOTELLIN_ASKEL, j = ajo.jalka;
   if (siirtyi) ajo.hotelliSiirsi = nyt;
   if (nousi) ajo.noussut = true;   // istuin huoneessa on tyhjä, autoon pääsee silti takaisin
   // huoneen lattialla ilman autoa kävelevä, jonka hotelli siirtää, jatkaa hotellin omaa kävelyä; oma auto pysyy, missä se on
-  if (kilpailussa() || (j && !autoa && siirtyi && !samaKavely && huoneessa(j.x, j.y))) { if (siirtyi) siirretyt.delete(h); lopeta(nousi ? 'nousit autosta' : 'siirryit pois autolta'); }
+  if (kilpailussa() || (j && !autoa && siirtyi && !samaKavely && huoneessa(j.x, j.y))) { if (siirtyi) siirretyt.delete(h); lopeta(nousi ? t('nousit autosta') : t('siirryit pois autolta')); }
   else if (!j && (nousi || !samaKavely)) nouse();   // auton valinta kesken kävelyn: hotellin loput askeleet eivät nosta autosta
   // auto huoneessa ja hahmo sen ulkopuolella: hahmo kävelee sinne, minne hotelli sitä vie
   const k = ajo.jalka, x = Math.round(p.x), y = Math.round(p.y);
@@ -1793,7 +1794,7 @@ function boostipalkki(juuri) {
   const p = ajo && !ajo.jalka && ajo.kalu !== null ? ruutuKohta(ajo.x, ajo.y, ajo.z) : null;
   if (!p) { if (palkki) palkki.style.display = 'none'; return; }
   if (!palkki) {
-    palkki = w.document.createElement('div'); palkki.className = 'a1259-boostipalkki'; palkki.title = 'Boosti (Shift)';
+    palkki = w.document.createElement('div'); palkki.className = 'a1259-boostipalkki'; palkki.title = t('Boosti (Shift)');
     palkki.style.cssText = 'position:absolute;left:0;top:0;width:64px;height:8px;box-sizing:border-box;border:1px solid #000;border-radius:4px;background:rgba(0,0,0,.6);overflow:hidden;pointer-events:none;';
     palkki.appendChild(w.document.createElement('div')).style.cssText = 'height:100%;width:100%;transform-origin:0 50%;'; juuri.appendChild(palkki);
   }
@@ -1908,7 +1909,7 @@ const alas = ev => {
   else if (k === ' ' || k === 'e' || k === 'h') { if (!ajo || kirjoittaa()) return; if (!ev.repeat) { if (k === 'h') { napit.add('h'); omaTootti(); kohtaTeko(ev, () => {}); } else if (k === 'e') kohtaTeko(ev, nouse); else nouse(); } }
   else {
     if (!Ajo.SUUNNAT[k] || kirjoittaa()) return;
-    if (!ajo) { if (omaKyyti) { ilmoitus = 'auto on varattu'; return; } const a = istuttuAuto(); if (!a || !aloita(a)) return; }
+    if (!ajo) { if (omaKyyti) { ilmoitus = t('auto on varattu'); return; } const a = istuttuAuto(); if (!a || !aloita(a)) return; }
     napit.add(k); chatValittu = false;
   }
   ev.preventDefault(); ev.stopImmediatePropagation();

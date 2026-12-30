@@ -6,6 +6,11 @@
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
 
+  const t = (teksti, arvot) => {
+    const glob = typeof window !== 'undefined' ? window : globalThis;
+    return glob.A1259Kieli ? glob.A1259Kieli.t(teksti, arvot) : teksti;
+  };
+
   const AVAIN = 'a1259.mykka';
   const TOOTTI_MS = 800;     // visuaalisen efektin kesto ms
   // töötin ääni: alku - toistuva keskiosa - loppu samasta äänestä. Silmukan kohdat ovat sekunteja, saman jakson kohdassa.
@@ -189,8 +194,8 @@
     function paivitaNappi() {
       if (nappiMykka === mykka) return;
       nappiMykka = mykka;
-      nappi.textContent = mykka ? 'Töötti: pois' : 'Töötti: päällä';
-      const teksti = mykka ? 'Töötti mykistetty, ota ääni käyttöön' : 'Mykistä töötti';
+      nappi.textContent = mykka ? t('Töötti: pois') : t('Töötti: päällä');
+      const teksti = mykka ? t('Töötti mykistetty, ota ääni käyttöön') : t('Mykistä töötti');
       nappi.title = teksti;
       if (typeof nappi.setAttribute === 'function') {
         nappi.setAttribute('aria-label', teksti);
@@ -286,7 +291,7 @@
       vasen.textContent = '((';
       vasen.style.cssText = 'color:#ff7a18;text-shadow:1px 1px 0 #1b1b1b;';
       const teksti = doc.createElement('span');
-      teksti.textContent = 'TÖÖT!';
+      teksti.textContent = t('TÖÖT!');
       teksti.style.cssText = 'padding:2px 5px;background:#fff4cc;color:#1b1b1b;border:2px solid #1b1b1b;box-shadow:2px 2px 0 #1b1b1b;';
       const oikea = doc.createElement('span');
       oikea.textContent = '))';

@@ -8,6 +8,8 @@
   const HEITTO = 2.5;                 // ruutua: tavallinen heiton pituus
   const KASI = 44, VAPA = 40;         // pikseleinä: käden korkeus maasta ja vavan pituus
 
+  const t = (teksti, arvot) => (w.A1259Kieli ? w.A1259Kieli.t(teksti, arvot) : teksti);
+
   // laheta(o) = viesti palvelimelle, vesi(x, y) = onko ruutu vettä
   function luo({ juuri, Ajo, laheta, vesi }) {
     const doc = w.document;
@@ -65,17 +67,17 @@
       teko, kuva,
       get oma() { return oma; },
       viesti(m) {
-        if (m.t === 'saalis') { oma = null; nayta(m.raha ? m.kala + '! +' + m.raha + ' rallirahaa' : m.kala + ', ei rahaa'); return; }
+        if (m.t === 'saalis') { oma = null; const kala = t(m.kala); nayta(m.raha ? t('{kala}! +{raha} rallirahaa', { kala, raha: m.raha }) : t('{kala}, ei rahaa', { kala })); return; }
         if (m.vaihe === 'vedessa') oma = jalka && { x: m.x, y: m.y, jx: jalka.x, jy: jalka.y, nappaa: false };
         else if (m.vaihe === 'nappaa') { if (oma) oma.nappaa = true; }
-        else { if (oma && m.vaihe === 'karkasi') nayta('Kala karkasi'); oma = null; }
+        else { if (oma && m.vaihe === 'karkasi') nayta(t('Kala karkasi')); oma = null; }
       },
       // j = kävelevän kuskin paikka tai null
       paivita(nyt, j) {
         jalka = j; if (oma && (!j || j.x !== oma.jx || j.y !== oma.jy)) oma = null;   // kävely keskeyttää, palvelin tekee saman
-        const ilmoitus = !oma && viesti && nyt < viestiLoppuu, t = oma ? (oma.nappaa ? 'Nykäisee! Vedä (F)' : 'Odota nykäisyä') : ilmoitus ? viesti : j && rannalla(j) ? 'Kalasta (F)' : '';
-        const muoto = t ? 'block' : 'none'; if (b.style.display !== muoto) b.style.display = muoto;
-        if (t && b.textContent !== t) { b.textContent = t; b.style.background = oma && oma.nappaa ? '#c0392b' : 'rgba(24,26,28,.88)'; }
+        const ilmoitus = !oma && viesti && nyt < viestiLoppuu, teksti = oma ? (oma.nappaa ? t('Nykäisee! Vedä (F)') : t('Odota nykäisyä')) : ilmoitus ? viesti : j && rannalla(j) ? t('Kalasta (F)') : '';
+        const muoto = teksti ? 'block' : 'none'; if (b.style.display !== muoto) b.style.display = muoto;
+        if (teksti && b.textContent !== teksti) { b.textContent = teksti; b.style.background = oma && oma.nappaa ? '#c0392b' : 'rgba(24,26,28,.88)'; }
       },
       pura() { b.remove(); },
     };

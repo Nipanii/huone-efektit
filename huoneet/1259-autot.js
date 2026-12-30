@@ -3,6 +3,8 @@
 (function () {
   const w = typeof window !== 'undefined' ? window : globalThis;
 
+  const t = (teksti, arvot) => (w.A1259Kieli ? w.A1259Kieli.t(teksti, arvot) : teksti);
+
   // kuva(lib) = auton valmis kuva { c } tai null latauksen ajan, valitse(lib) -> lupaus: true, kun pelaaja on ratissa
   function luo({ juuri, Ajo, kuva, valitse }) {
     const doc = w.document;
@@ -10,10 +12,10 @@
     const el = (tagi, luokka, tyyli) => { const q = doc.createElement(tagi); q.className = 'a1259-' + luokka; q.style.cssText = tyyli; return q; };
     const laatikko = el('div', 'autot', 'position:absolute;z-index:71;left:218px;top:220px;width:min(560px,calc(100% - 236px));max-height:calc(100% - 330px);overflow-y:auto;display:none;box-sizing:border-box;padding:8px;background:rgba(24,26,28,.94);border:1px solid #555;border-radius:6px;color:#fff;font:13px Ubuntu,sans-serif;pointer-events:auto;');
     const otsikko = el('div', 'autot-otsikko', 'display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-weight:bold;');
-    otsikko.append('Valitse auto');
+    otsikko.append(t('Valitse auto'));
     const tapit = b => { for (const t of ['pointerdown', 'mousedown', 'mouseup']) b.addEventListener(t, ev => { ev.preventDefault(); ev.stopPropagation(); }); };   // kohdistus ei siirry napille
     const nappi = (luokka, tyyli, klikki) => { const b = el('button', luokka, 'cursor:pointer;color:#fff;border:1px solid #555;border-radius:6px;background:rgba(60,64,68,.7);' + tyyli); b.type = 'button'; tapit(b); b.addEventListener('click', ev => { ev.stopPropagation(); klikki(); }); return b; };
-    const kiinni = nappi('autot-kiinni', 'padding:2px 8px;font:13px Ubuntu,sans-serif;', () => sulje()); kiinni.textContent = 'Sulje'; otsikko.append(kiinni);
+    const kiinni = nappi('autot-kiinni', 'padding:2px 8px;font:13px Ubuntu,sans-serif;', () => sulje()); kiinni.textContent = t('Sulje'); otsikko.append(kiinni);
     const ruudukko = el('div', 'autot-lista', 'display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px;');
     const ruudut = Ajo.ISTUTTAVAT.map(lib => {
       const b = nappi('auto', 'height:84px;padding:4px;display:flex;align-items:center;justify-content:center;overflow:hidden;', () => ota(lib)); b.dataset.lib = lib;
