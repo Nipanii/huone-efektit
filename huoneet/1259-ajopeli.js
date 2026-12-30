@@ -16,6 +16,8 @@ const PAKETIT = '/nitro-assets/bundled/furniture2test1/';
 const KUVAT = w.A1259_KUVAT || 'https://nipanii.github.io/huone-efektit/kuvat/1259/';   // osoite tai { lib: kuvan osoite }
 const A = Ajo.ASETUS;
 const LOHKO = 8;       // maan piirtopalan sivu ruutuina
+const MUISTI = 110;    // näin monta maan kuvaa pidetään muistissa (2560 px leveä näkymä tarvitsee noin 60): yksi vie näytönohjaimelta noin 6 Mt
+const BUDJETTI = 5;    // ms: näin kauan yhdessä kuvassa saa luoda tai poistaa maailman paloja
 const REUNA = 96;      // piirtopalan ylimääräinen reuna pikseleinä: 3x3 tiepala yltää näin pitkälle
 const RAJAUS = 84;     // kuljettajan kuvasta jää näkyviin yläosa (pää ja ylävartalo), pikseleitä 130:stä
 const TAUSTA = 100;    // maan suhteellinen syvyys: palan omien esineiden takana, mutta huoneen lattiatason edessä (muuten lattian reuna näkyy mustana viivana)
@@ -369,7 +371,7 @@ function maaKuva(px, py) {
   }
   if (palat.some(p => !p.s) || tiet.some(p => !p.s)) return null;
   tiet.sort((a, b) => a.q.x + a.q.y - b.q.x - b.q.y);
-  const c = uusi(LOHKO * 64 + 2 * REUNA, LOHKO * 32 + 2 * REUNA), g = c.getContext('2d');
+  const c = uusi(LOHKO * 64 + 2 * REUNA, LOHKO * 32 + 2 * REUNA), g = c.getContext('2d', { willReadFrequently: true });   // piirto keskusmuistissa: ei toista kopiota näytönohjaimelle
   const origo = [LOHKO * 32 + REUNA, 16 + REUNA];   // palan ruudun (x0, y0) keskipiste kuvassa
   g.imageSmoothingEnabled = false;
   // kummassakin kerroksessa ensin kaikkien pohjat, sitten spritet, ettei pohja peitä naapurin reunaa
@@ -383,6 +385,18 @@ function maaKuva(px, py) {
   const tulos = omia ? { c, ox: -origo[0], oy: -origo[1] } : false;
   maakuvat.set(k, tulos);
   return tulos;
+}
+// vanhimmat näkymättömät maan kuvat pois, myös näytönohjaimen muistista. Vain edellisissä kuvissa poistetut: client ei enää piirrä niitä
+function karsiMaakuvat() {
+  for (const [k, m] of maakuvat) {
+    if (maakuvat.size <= MUISTI) break;
+    if (valeet.has('maa:' + k)) continue;
+    maakuvat.delete(k);
+    if (!m) continue;
+    const omat = tekstuurit.get(m.c);
+    if (omat) { tekstuurit.delete(m.c); for (const t of Object.values(omat)) t.destroy(true); }
+    m.c.width = m.c.height = 0;
+  }
 }
 // oviruudun tienpala: oikeasta tiepalasta leikattu yksi ruutu, huoneen litteän lattiamaalin eteen
 let oviKuva = null;
@@ -473,7 +487,10 @@ function paivitaMaailma() {
   const kulmat = [tile(-marg, -marg), tile(kangas.width + marg, -marg), tile(-marg, kangas.height + marg), tile(kangas.width + marg, kangas.height + marg)];
   const x0 = Math.floor(Math.min(...kulmat.map(p => p[0])) / LOHKO), x1 = Math.floor(Math.max(...kulmat.map(p => p[0])) / LOHKO);
   const y0 = Math.floor(Math.min(...kulmat.map(p => p[1])) / LOHKO), y1 = Math.floor(Math.max(...kulmat.map(p => p[1])) / LOHKO);
-  const nakyy = new Set();
+  karsiMaakuvat();
+  const nakyy = new Set(), alku = performance.now();
+  // auton jättäminen siirtää kameran kerralla kauas: uudet palat luodaan ja vanhat poistetaan monen kuvan aikana
+  const mahtuu = avain => valeet.has(avain) || performance.now() - alku < BUDJETTI;
   let rakennettu = false;
   for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) {
     const ax = px * LOHKO, ay = py * LOHKO, L = LOHKO;
@@ -484,23 +501,32 @@ function paivitaMaailma() {
     if (uusiKuva && rakennettu) continue;   // yksi uusi kuva ruutua kohden, ettei piirto nyi
     const kuva = maaKuva(px, py); if (!kuva) continue;
     if (uusiKuva) rakennettu = true;
-    nakyy.add(avain); vale(avain, ax, ay, kuva, TAUSTA);
+    nakyy.add(avain); if (mahtuu(avain)) vale(avain, ax, ay, kuva, TAUSTA);
     for (let cy = Math.floor(ay / N); cy <= Math.floor((ay + L - 1) / N); cy++) for (let cx = Math.floor(ax / N); cx <= Math.floor((ax + L - 1) / N); cx++) {
       for (const q of lohko(cx, cy).esineet) {
         if (q.x < ax || q.x >= ax + L || q.y < ay || q.y >= ay + L || huoneessa(q.x, q.y)) continue;
         const s = hae(q.lib, q.suunta, q.tila); if (!s) continue;
         const nimi = 'puu:' + q.x + ',' + q.y;
-        nakyy.add(nimi); vale(nimi, q.x, q.y, s.puu || (s.puu = { c: s.c, ox: s.x0, oy: s.y0 }));
+        nakyy.add(nimi); if (mahtuu(nimi)) vale(nimi, q.x, q.y, s.puu || (s.puu = { c: s.c, ox: s.x0, oy: s.y0 }));
       }
     }
   }
   const ovi = oviPala();
   // -0.005: lattiamaalin edessä, mutta hahmojen (-0.01) takana
   if (ovi) { nakyy.add('ovi'); vale('ovi', Ajo.LISTA.tie.ovi.x, Ajo.LISTA.tie.ovi.y, ovi, -0.005); }
-  for (const a of [...valeet.keys()]) if (!nakyy.has(a)) poistaVale(a);
+  poistaPalat(a => !nakyy.has(a));
   siistiReunat();
 }
-const siivoaMaailma = () => { rajamaskiTakaisin(); for (const a of [...valeet.keys()]) poistaVale(a); palautaReunat(); };
+function poistaPalat(turha) {
+  const alku = performance.now();
+  for (const a of [...valeet.keys()]) if (turha(a)) { poistaVale(a); if (performance.now() - alku > BUDJETTI) return; }
+}
+// heti = kaikki kerralla (skriptin purku); muuten monen kuvan aikana
+function siivoaMaailma(heti) {
+  if (heti) for (const a of [...valeet.keys()]) poistaVale(a); else poistaPalat(() => true);
+  if (valeet.size) return;
+  rajamaskiTakaisin(); palautaReunat();
+}
 
 // ---- kamera seuraa autoa: alussa ruutukohta säilyy (ei hyppyä), sitten liukuu kohti näkymän keskikohtaa
 let kamera = null, kameraKaare = null;
@@ -810,7 +836,7 @@ const rajapinta = w.a1259 = {
     clearTimeout(uusinta); clearInterval(vahti); cancelAnimationFrame(raf);
     if (kaare && rm.update === kaare.oma) rm.update = kaare.alku;
     for (const a of ajetut.values()) { if (a.h) { riisu(a.h); palauta(a.h); } palauta(a.kalu); }
-    ajetut.clear(); siivoaMaailma(); poistaLaput();
+    ajetut.clear(); siivoaMaailma(true); poistaLaput();
     for (const k of tonaistyt.values()) palauta(k.o);
     tonaistyt.clear();
     w.removeEventListener('keydown', alas, true); w.removeEventListener('keyup', ylos, true); w.removeEventListener('blur', nollaa); w.removeEventListener('pointerdown', osoitin, true);
