@@ -1,7 +1,7 @@
 'use strict';
 
 // Pieni malli huoneen 1369 wired-skriptilaatikon säännöille.
-// Käyttö: node tyokalut/testi-1369-saannot.js <skripti.json>
+// Käyttö: node tyokalut/testi-1369-saannot.js <skripti.json> [vertailuskripti.json]
 // Ei sisällä paikallisia polkuja eikä pelaajanimiä.
 
 const test = require('node:test');
@@ -9,12 +9,14 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 
 const polku = process.argv[2];
+const vertailuPolku = process.argv[3];
 if (!polku) {
-  console.error('Käyttö: node tyokalut/testi-1369-saannot.js <skripti.json>');
+  console.error('Käyttö: node tyokalut/testi-1369-saannot.js <skripti.json> [vertailuskripti.json]');
   process.exit(1);
 }
 
 const SKRIPTI = JSON.parse(fs.readFileSync(polku, 'utf8'));
+const VERTAILU = vertailuPolku ? JSON.parse(fs.readFileSync(vertailuPolku, 'utf8')) : null;
 
 function vertaa(a, cmp, b) {
   switch (cmp) {
@@ -321,4 +323,92 @@ test('e) pudonnut ei putoa toista kertaa samalla kierroksella ja $ohi nollataan 
   s.roomVars.vaihe = 0;
   s.tikki();
   assert.equal(s.onVar(1, 'ohi'), false, '$ohi nollataan vaiheessa 0');
+});
+
+function ajaKolmenPelaajanPeli(skripti) {
+  const s = luoSimulaattori(skripti);
+  const p1 = s.lisaa(1, 10, 39); // lähtöalueelta maaliin
+  const p2 = s.lisaa(2, 12, 39); // lähtöalueelta putoaa punaisella
+  const p3 = s.lisaa(3, 4, 42);  // ovella koko pelin
+
+  const tila = () => ({
+    vaihe: s.roomVars.vaihe,
+    jaljella: s.roomVars.jaljella,
+    aika: s.roomVars.aika,
+    punaika: s.roomVars.punaika,
+    ohjain: s.roomVars.ohjain,
+    kello: s.kello(),
+    vahti: s.furnis.get(1).state,
+    pelaajat: [1, 2, 3].map((id) => {
+      const u = s.users.get(id);
+      return {
+        id,
+        x: u.x,
+        y: u.y,
+        mukana: s.onVar(id, 'mukana'),
+        merkitty: s.onVar(id, 'merkitty'),
+        ohi: s.onVar(id, 'ohi'),
+      };
+    }),
+    viestit: s.viestit.map((v) => ({ id: v.id, text: v.text })),
+  });
+
+  // 1. 30 s laskenta (60 tikkiä) -> peli alkaa (vaihe 2)
+  for (let i = 0; i < 60; i++) s.tikki();
+  const aloitus = tila();
+  s.tikki(); // mukaan-tikki ottaa myös ovella seisovan p3:n
+  const mukaanAlku = tila();
+
+  // 2. Pelaaja 1 etenee vihreällä maaliin (y = 8)
+  s.liiku(p1.id, 10, 25);
+  s.liiku(p1.id, 10, 8);
+  s.tikki();
+  const maalinJalkeen = tila();
+
+  // 3. Odota punaiseen (vaihe 3) ja armon yli (punaika >= 3)
+  let guard = 0;
+  while (s.roomVars.vaihe !== 3 && guard++ < 40) s.tikki();
+  while (s.roomVars.punaika < 3 && guard++ < 80) s.tikki();
+
+  // 4. Pelaaja 2 liikkuu punaisella -> putoaa, merkitään ja siirretään riville 43
+  s.liiku(p2.id, 12, 38);
+  s.tikki(); // siirra siirtää p2:n riville 43 (ohjain === 0)
+  const pudotuksenJalkeen = tila();
+
+  // 5. Pelaa loppuun asti kunnes peli palaa vaiheeseen 0 (p3 ovella saa aika_loppu -> siirto riville 43)
+  guard = 0;
+  while (s.roomVars.vaihe !== 0 && guard++ < 400) s.tikki();
+  s.tikki(); // nollaa $ohi vaiheessa 0
+  const loppu = tila();
+
+  return { aloitus, mukaanAlku, maalinJalkeen, pudotuksenJalkeen, loppu };
+}
+
+test('f) täysi kulku kolmella pelaajalla: yksi maaliin, yksi putoaa, yksi ovella koko pelin', () => {
+  const t = ajaKolmenPelaajanPeli(SKRIPTI);
+
+  assert.equal(t.aloitus.vaihe, 2, 'peli alkoi 60 tikin jälkeen');
+  assert.equal(t.mukaanAlku.pelaajat.every((p) => p.mukana), true, 'kaikki 3 pelaajaa (myös ovella) mukana');
+
+  // Pelaaja 1 pääsi maaliin eikä enää mukana
+  assert.equal(t.maalinJalkeen.pelaajat[0].mukana, false, 'maaliin päässyt ei enää mukana');
+  assert.equal(t.maalinJalkeen.pelaajat[0].ohi, true, 'maaliin päässyt sai $ohi');
+  assert.equal(t.maalinJalkeen.pelaajat[0].merkitty, false, 'maaliin päässyt ei merkitty');
+
+  // Pelaaja 2 putosi punaisella ja siirrettiin riville 43
+  assert.equal(t.pudotuksenJalkeen.pelaajat[1].mukana, false, 'pudonnut ei enää mukana');
+  assert.equal(t.pudotuksenJalkeen.pelaajat[1].y, 43, 'pudonnut siirrettiin riville 43');
+  assert.equal(t.pudotuksenJalkeen.pelaajat[1].ohi, true, 'pudonnut sai $ohi');
+  assert.equal(t.pudotuksenJalkeen.viestit.filter((v) => v.id === 2).length, 1, 'pudonnut sai tasan yhden pudotusviestin');
+
+  // Lopputila: peli päättyi vaiheeseen 0, p3 ovella siirrettiin riville 43, kaikki $ohi nollattu
+  assert.equal(t.loppu.vaihe, 0, 'peli palasi vaiheeseen 0');
+  assert.equal(t.loppu.jaljella, 60, 'laskenta palautui 30 s:iin (60 tikkiä)');
+  assert.equal(t.loppu.pelaajat[2].y, 43, 'ovella ollut pelaaja siirrettiin riville 43');
+  assert.equal(t.loppu.pelaajat.every((p) => !p.mukana && !p.merkitty && !p.ohi), true, 'lopussa kaikilla puhdas tila');
+
+  if (VERTAILU) {
+    const v = ajaKolmenPelaajanPeli(VERTAILU);
+    assert.deepEqual(t, v, `lopputulos eroaa vertailuskriptistä (${vertailuPolku})`);
+  }
 });
