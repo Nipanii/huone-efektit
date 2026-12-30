@@ -540,6 +540,9 @@ function poistaPalat(turha) {
 function siivoaMaailma() {
   for (const a of [...valeet.keys()]) poistaVale(a);
   tyhjennaVarasto(); rajamaskiTakaisin(); palautaReunat();
+  // maan kuvat pois näytönohjaimesta, kun client on ehtinyt lopettaa niiden piirtämisen
+  const kuvat = [...maakuvat.values()].filter(Boolean); maakuvat.clear();
+  setTimeout(() => { for (const m of kuvat) { const omat = tekstuurit.get(m.c); if (omat) { tekstuurit.delete(m.c); for (const t of Object.values(omat)) t.destroy(true); } m.c.width = m.c.height = 0; } }, 1000);
 }
 
 // ---- kamera seuraa autoa: alussa ruutukohta säilyy (ei hyppyä), sitten liukuu kohti näkymän keskikohtaa
