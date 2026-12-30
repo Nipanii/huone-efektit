@@ -26,7 +26,6 @@
     kuskiKorkeus: 24,   // kuljettajan yläosan alareuna pikseleinä auton keskikohdan yläpuolella
     lohko: 16,          // lohkon sivu ruutuina
     laskentaS: 3,       // lähtölaskenta
-    kierroksia: 1,
     siemen: 443,
     sivuMaasto: 12,     // näin monta ruutua tien sivulle pääsee ajamaan; kauempana on tiheä metsä, kallio tai järvi
     soraPito: 0.35,     // soralla sivuttaisliike vaimenee näin paljon heikommin (luisto)
@@ -41,7 +40,29 @@
   // Vaihdettava lista tien ja maiseman esineistä (lib = classname, tila = kalusteen state). Samat esineet kuin huoneessa 1259.
   const LISTA = {
     // huoneen tie x-akselin suuntaan: kaistat y0 .. y0+leveys-1, asfalttipalat samassa tahdissa kuin huoneen omat (x = 1, 4, 7 ...)
-    tie: { y0: 21, leveys: 6, x0: 1, palakoko: 3, pala: { lib: 'Yvess5_MKart_Rue_Droit_1', tila: 1 }, lahtoX: 28, kisaVali: 72, ovi: { x: 0, y: 25 },   // oviruutu: huoneen lattiamaali näkyy siinä, joten tie piirretään sen päälle
+    // kerrostalojen kuvat kuvat/1259/<avain>.png: kuvan vasen ylänurkka ankkuriruudun keskeltä ja koko pikseleinä
+    talot: {
+      'talo-tiili': { x0: -205, y0: -327, lev: 411, kork: 504 },
+      'talo-kerma': { x0: -141, y0: -281, lev: 347, kork: 426 },
+      'talo-lasi': { x0: -205, y0: -600, lev: 411, kork: 777 },
+      'talo-sininen': { x0: -205, y0: -281, lev: 347, kork: 426 },
+      'talo-korkea': { x0: -205, y0: -519, lev: 411, kork: 696 },
+      'talo-hotelli': { x0: -205, y0: -409, lev: 475, kork: 618 },
+      'talo-mata1': { x0: -141, y0: -185, lev: 347, kork: 330 },
+      'talo-mata2': { x0: -205, y0: -217, lev: 347, kork: 362 },
+      'talo-teatteri': { x0: -221, y0: -249, lev: 491, kork: 458 },
+      'talo-halli': { x0: -205, y0: -185, lev: 411, kork: 362 },
+      'talo-diner': { x0: -141, y0: -122, lev: 347, kork: 267 },
+      'talo-kahvila': { x0: -141, y0: -122, lev: 347, kork: 267 },
+      'talo-pizza': { x0: -141, y0: -122, lev: 347, kork: 267 },
+      'talo-levyt': { x0: -141, y0: -122, lev: 347, kork: 267 },
+      'talo-kello': { x0: -132, y0: -510, lev: 265, kork: 623 },
+      'talo-parkki': { x0: -195, y0: -315, lev: 455, kork: 524 },
+      'talo-kulma': { x0: -269, y0: -409, lev: 539, kork: 650 },
+      'talo-maamerkki': { x0: -269, y0: -799, lev: 539, kork: 1040 },
+      'talo-hotelli2': { x0: -230, y0: -473, lev: 436, kork: 650 },
+    },
+    tie: { y0: 21, leveys: 6, x0: 1, palakoko: 3, pala: { lib: 'Yvess5_MKart_Rue_Droit_1', tila: 1 }, lahtoX: 28, ovi: { x: 0, y: 25 },   // oviruutu: huoneen lattiamaali näkyy siinä, joten tie piirretään sen päälle
       kaarre: { lib: 'Yvess5_MKart_Rue_Turne_2', tila: 0 }, sisakaarre: { lib: 'Yvess5_MKart_Rue_Turne_1', tila: 0 } },
     // maa 2x2 paloista, joista leikataan ruudut
     // savy: väri, jolla 2x2-kalusteen kuva kerrotaan (valkoinen = ennallaan)
@@ -230,22 +251,29 @@
   // palvelimen ratkaisu kahden ajajan törmäykseen: uusi paikka ja nopeus; k = törmäyksen numero, jonka client kuittaa tilassaan
   function kimpoa(auto, m) { auto.x = m.x; auto.y = m.y; auto.vx = m.vx; auto.vy = m.vy; auto.k = m.k; }
 
-  // Lähtöruutu numero i (pareittain lähtöviivan takana) ja palvelimen kisan tarkistuspisteet (client ei käytä niitä).
-  const PAIKAT = [[28, 22], [28, 25], [18, 22], [23, 25], [8, 22], [13, 25]];
-  const paikka = i => { const [x, y] = PAIKAT[i % PAIKAT.length]; return { x: x - 30 * Math.floor(i / PAIKAT.length), y, d: 2 }; };
-  function reitti(tie = LISTA.tie) {
-    const { kisaVali: v, leveys: l, y0, lahtoX } = tie, x0 = 66;
-    const r = (a, b, c, d) => ({ x0: a - 0.5, y0: b - 0.5, x1: c - 0.5, y1: d - 0.5 });
-    return [r(x0, y0, x0 + l, y0 + l), r(x0, y0 + v, x0 + l, y0 + v + l), r(x0 - v, y0 + v, x0 - v + l, y0 + v + l), r(x0 - v, y0, x0 - v + l, y0 + l), r(lahtoX, y0, lahtoX + 1, y0 + l)];
+  // Lähtöruutu numero i: pareittain rinnakkain lähtöviivan takana, rivien väli = pisin auto + 2 ruutua.
+  const paikka = (i, tie = LISTA.tie) => ({ x: tie.lahtoX - 3 - (2 * PUOLI_MAX + 2) * Math.floor(i / 2), y: tie.y0 + (i % 2 ? 4 : 1), d: 2 });
+
+  // Kierros mitataan keskiviivaa pitkin: tila.matka = pisteitä lähtöviivasta (lähtöruudussa negatiivinen, täysi kierros = viiva.length).
+  // Eteneminen etsitään vain läheltä edellistä kohtaa, joten oikaisu metsän läpi tai kierroksen ajaminen takaperin ei kerrytä matkaa.
+  const TAAKSE = 30, ETEEN = 40;   // pisteitä; 90 asteen kaarteen sisäkulma 15 ruudun päästä viivasta hyppää 30 pistettä
+  const lahtoPiste = (viiva, tie = LISTA.tie) => viiva.findIndex((q, i) => q.x >= tie.lahtoX && viiva[mod(i - 1, viiva.length)].x < tie.lahtoX && q.y >= tie.y0 && q.y <= tie.y0 + tie.leveys);
+  function kierrosTila(x, y, viiva, i0 = lahtoPiste(viiva)) {   // kohta radalla mistä tahansa: matka -n/2..n/2
+    const n = viiva.length; let paras = 0, p = Infinity;
+    viiva.forEach((q, i) => { const d = Math.hypot(q.x - x, q.y - y); if (d < p) { p = d; paras = i; } });
+    const m = mod(paras - i0, n); return { i0, matka: m > n / 2 ? m - n : m };
   }
-  // tila = {seuraava, kierros}; true, kun kisa on ajettu
-  function eteneKisassa(tila, x, y, pisteet, A = ASETUS) {
-    const p = pisteet[tila.seuraava];
-    if (x >= p.x0 && x <= p.x1 && y >= p.y0 && y <= p.y1) {
-      tila.seuraava++;
-      if (tila.seuraava === pisteet.length) { tila.seuraava = 0; tila.kierros++; }
-    }
-    return tila.kierros >= A.kierroksia;
+  // true, kun koko kierros on ajettu
+  function eteneKierros(tila, x, y, viiva, A = ASETUS) {
+    const n = viiva.length; let paras = 0, p = Infinity;
+    for (let j = -TAAKSE; j <= ETEEN; j++) { const q = viiva[mod(tila.i0 + tila.matka + j, n)], d = Math.hypot(q.x - x, q.y - y); if (d < p || (d === p && Math.abs(j) < Math.abs(paras))) { p = d; paras = j; } }
+    if (p <= viiva[mod(tila.i0 + tila.matka + paras, n)].l / 2 + A.sivuMaasto) tila.matka += paras;
+    return tila.matka >= n;
+  }
+  // radan piste ja ajosuunta kohdassa matka: tänne auto palautetaan
+  function kierrosKohta(tila, viiva) {
+    const n = viiva.length, a = viiva[mod(tila.i0 + tila.matka, n)], b = viiva[mod(tila.i0 + tila.matka + 3, n)];
+    return { x: a.x, y: a.y, d: kuvaSuunta(b.x - a.x, b.y - a.y, 2) };
   }
 
   // deterministinen 0..1 ruudulle
@@ -452,7 +480,7 @@
     return { aine, lohko, este, merkki: (x, y) => merkit.get(x + ',' + y), viiva, matka };
   }
 
-  const A1259 = { ASETUS, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
+  const A1259 = { ASETUS, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, SUORAT, AINE, mod, kuvaSuunta, aja, paikka, lahtoPiste, kierrosTila, eteneKierros, kierrosKohta, luoMaailma };
   juuri.A1259 = A1259;
   if (typeof module !== 'undefined' && module.exports) module.exports = A1259;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
