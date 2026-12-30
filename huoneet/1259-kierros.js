@@ -39,7 +39,7 @@
     const bDuo = nappi('1v1', 'Kutsu yksi kuski kisaan', kuskina(() => laheta({ t: 'kutsu', laji: 'duo' })));
     const bRalli = nappi('Ralli', 'Kutsu kaikki kuskit ralliin', kuskina(() => laheta({ t: 'kutsu', laji: 'ralli' })));
     const bLista = nappi('Ennätykset', 'Nopeimmat kierrokset', () => { listaAuki = !listaAuki; });
-    const bAuto = nappi('Valitse auto', 'Aja millä tahansa pelin autolla', valikko), bNouse = nappi('Ulos autosta', 'Kävele autosta pois tai nouse takaisin (E tai välilyönti)', nouse), bHuone = nappi('Lopeta ajo', 'Takaisin huoneeseen (Esc)', huoneeseen), bKavele = nappi('Kävele', 'Kävele minne vain ilman autoa (WASD)', kavelemaan);
+    const bAuto = nappi('Valitse auto', 'Aja millä tahansa pelin autolla', valikko), bNouse = nappi('Ulos autosta', 'Kävele autosta pois tai nouse takaisin (E tai välilyönti)', nouse), bHuone = nappi('Lopeta ajo', 'Takaisin huoneeseen (Esc)', huoneeseen), bKavele = nappi('Kävele', 'Kävele minne vain ilman autoa (WASD tai klikkaa karttaa)', kavelemaan);
     const bTalli = nappi('Talli', 'Osta autoon parempia osia kierroksista saaduilla rahoilla', talli);
     const ajajalle = rivi(), kisat = rivi(), kaikille = rivi();
     ajajalle.append(bKierros, bReset, bTootti, bNouse, bHuone); kisat.append(bDuo, bRalli); kaikille.append(bAuto, bKavele, bTalli, bLista);

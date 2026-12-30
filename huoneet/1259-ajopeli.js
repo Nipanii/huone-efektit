@@ -1202,11 +1202,65 @@ function tarkistaPaikka(nyt) {
 function kavele(dt) {
   const j = ajo.jalka, S = napit.suora ? Ajo.SUORAT : Ajo.SUUNNAT; let kx = 0, ky = 0;
   if (!(osumat && osumat.kaatunut(omaIndeksi()))) for (const n of napit) if (S[n]) { kx += S[n][0]; ky += S[n][1]; }
+  if (kx || ky) j.reitti = null;   // näppäimet menevät klikatun reitin edelle
+  const kohde = j.reitti && j.reitti[0]; if (kohde) { kx = kohde.x - j.x; ky = kohde.y - j.y; }
   const pit = Math.hypot(kx, ky); j.liikkuu = pit > 0; j.lahella = autonLuona(); j.kyytiin = !j.lahella && !!kyytiAuto(); if (!pit) return;
-  const m = KAVELY * (napit.has('shift') ? A.boosti : 1) * dt / pit;
+  const vauhti = KAVELY * (napit.has('shift') ? A.boosti : 1) * dt, m = (kohde ? Math.min(vauhti, pit) : vauhti) / pit, ennen = { x: j.x, y: j.y };
   if (!maasto.este(j.x + kx * m, j.y, JALKA)) j.x += kx * m;
   if (!maasto.este(j.x, j.y + ky * m, JALKA)) j.y += ky * m;
   j.d = Ajo.mod(Math.round(Math.atan2(kx, -ky) / (Math.PI / 4)), 8);
+  if (!kohde) return;
+  if (vauhti >= pit) j.reitti.shift(); else if (j.x === ennen.x && j.y === ennen.y) j.reitti = [];
+  if (!j.reitti.length) {
+    j.reitti = null;
+    // huoneeseen klikannut hahmo on hotellissakin kävellyt samaan ruutuun: jatketaan hotellin omaa kävelyä
+    const s = siirretyt.get(hahmoOlio(omaIndeksi())); if (ajo.kalu === null && huoneessa(j.x, j.y) && s && Math.hypot(s.koti.x - j.x, s.koti.y - j.y) < 1.5) lopeta();
+  }
+}
+// ---- klikattu paikka kartalla
+// lyhin reitti ruutuja pitkin (8 suuntaa, ei kulmien läpi); saavuttamattomaan paikkaan mennään niin lähelle kuin pääsee
+function reitti(j, kohde) {
+  const N = 4096, avain = (x, y) => (x + N / 2) * N + y + N / 2, kesken = [], hinnat = new Map(), mista = new Map(), valmiit = new Set(), auki = (x, y) => !maasto.este(x, y, JALKA);
+  const arvio = (x, y) => { const a = Math.abs(x - kohde.x), b = Math.abs(y - kohde.y); return Math.max(a, b) + (Math.SQRT2 - 1) * Math.min(a, b); };
+  const lisaa = (x, y, g) => { const q = { x, y, g, f: g + arvio(x, y) }; let i = kesken.push(q) - 1; while (i) { const v = (i - 1) >> 1; if (kesken[v].f <= q.f) break; kesken[i] = kesken[v]; i = v; } kesken[i] = q; };
+  const ota = () => { const eka = kesken[0], q = kesken.pop(); if (kesken.length) { let i = 0; for (;;) { let l = 2 * i + 1; if (l >= kesken.length) break; if (l + 1 < kesken.length && kesken[l + 1].f < kesken[l].f) l++; if (kesken[l].f >= q.f) break; kesken[i] = kesken[l]; i = l; } kesken[i] = q; } return eka; };
+  const suoraan = q => { const n = Math.ceil(Math.hypot(q.x - j.x, q.y - j.y) / JALKA) || 1; for (let i = 1; i <= n; i++) if (!auki(j.x + (q.x - j.x) * i / n, j.y + (q.y - j.y) * i / n)) return false; return true; };
+  for (const x of new Set([Math.floor(j.x), Math.ceil(j.x)])) for (const y of new Set([Math.floor(j.y), Math.ceil(j.y)])) if (auki(x, y) && suoraan({ x, y })) { const g = Math.hypot(x - j.x, y - j.y); hinnat.set(avain(x, y), g); lisaa(x, y, g); }
+  let paras = null, parasArvio = Infinity;
+  while (kesken.length) {
+    const q = ota(), a = avain(q.x, q.y); if (valmiit.has(a)) continue; valmiit.add(a);
+    const matka = arvio(q.x, q.y); if (matka < parasArvio) { paras = q; parasArvio = matka; } if (!matka) break;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      if (!dx && !dy) continue;
+      const x = q.x + dx, y = q.y + dy, b = avain(x, y); if (valmiit.has(b) || !auki(x, y) || (dx && dy && (!auki(q.x + dx, q.y) || !auki(q.x, q.y + dy)))) continue;
+      const g = q.g + Math.hypot(dx, dy); if (g >= (hinnat.has(b) ? hinnat.get(b) : Infinity)) continue;
+      hinnat.set(b, g); mista.set(b, q); lisaa(x, y, g);
+    }
+  }
+  const tie = []; for (let q = paras; q; q = mista.get(avain(q.x, q.y))) tie.unshift({ x: q.x, y: q.y });
+  return tie.length ? tie : null;
+}
+// ruutu, johon selaimen kohta osuu: näkymä on affiini, joten kolme pistettä riittää
+function klikattuRuutu(cx, cy) {
+  const o = ruutuKohta(0, 0, 0), a = ruutuKohta(1, 0, 0), b = ruutuKohta(0, 1, 0); if (!o || !a || !b) return null;
+  const k = o.kangas, sk = k.scale || 1, g = (e.getRoomInstanceRenderingCanvasScale(HUONE, 1) || sk) / sk, px = cx / g, py = cy / g;
+  // hahmon tai kalusteen klikkaus on hotellin: vain lattia, seinät ja pelin omat kuvat ovat karttaa
+  const omat = new Set([...valeet.values()].map(q => q.g)), X = (px - k.screenOffsetX) / sk, Y = (py - k.screenOffsetY) / sk;
+  for (let i = k._activeSpriteCount - 1; i >= 0; i--) {
+    const s = k.getExtendedSprite(i); if (!s || s.skipMouseHandling || !s.containsPoint({ x: X - s.x, y: Y - s.y })) continue;
+    const olio = k._container.getRoomObject(parseInt(s.label)); if (!olio || omat.has(olio.id)) continue;
+    if (olio.type !== 'room') return null;
+    break;
+  }
+  const ax = a.x - o.x, ay = a.y - o.y, bx = b.x - o.x, by = b.y - o.y, D = ax * by - ay * bx, dx = px - o.x, dy = py - o.y;
+  return { x: Math.round((dx * by - dy * bx) / D), y: Math.round((ax * dy - ay * dx) / D) };
+}
+// klikkaus kartalla vie kävellen sinne; huoneen lattialla kävely on hotellin omaa, ja autossa klikkaus ei tee mitään
+function kavelePaikkaan(cx, cy) {
+  if (suljettu || (ajo && (!ajo.jalka || ajo.kyyti)) || omaKyyti) return;
+  const q = klikattuRuutu(cx, cy); if (!q || (huoneessa(q.x, q.y) && (!ajo || huoneessa(ajo.jalka.x, ajo.jalka.y)))) return;
+  if (!ajo) kavelemaan();
+  if (ajo && ajo.jalka) ajo.jalka.reitti = reitti(ajo.jalka, q);
 }
 const maasto = {
   aine: (x, y) => (huoneessa(x, y) ? Ajo.AINE.TIE : maailma.aine(x, y)),
@@ -1587,7 +1641,16 @@ const kirjoittaa = () => {
   if (chatKentta()) return chatKlikattu || !/^[wasdhref ]*$/i.test(a.value || '');   // pelkät ajonäppäimet klikkaamattomassa kentässä ovat ajamista
   return ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) || !!a.isContentEditable;
 };
-const osoitin = ev => { chatKlikattu = !!(ev.target && ev.target.closest && ev.target.closest('.nitro-chat-input-control')); if (ajo && !chatKlikattu && chatKentta()) chatKentta().blur(); };
+const VETO = 5;   // px: pidempi liike on näkymän raahaamista
+let painettu = null;
+const irti = ev => {
+  const p = painettu; painettu = null;
+  if (p && p.id === ev.pointerId && Math.hypot(ev.clientX - p.x, ev.clientY - p.y) <= VETO) kavelePaikkaan(ev.clientX, ev.clientY);
+};
+const osoitin = ev => {
+  painettu = ev.button === 0 && ev.isPrimary && ev.target && ev.target.tagName === 'CANVAS' && !ev.ctrlKey && !ev.shiftKey && !ev.altKey ? { id: ev.pointerId, x: ev.clientX, y: ev.clientY } : null;
+  chatKlikattu = !!(ev.target && ev.target.closest && ev.target.closest('.nitro-chat-input-control')); if (ajo && !chatKlikattu && chatKentta()) chatKentta().blur();
+};
 const alas = ev => {
   if (ev.ctrlKey || ev.altKey || ev.metaKey || ev.isComposing) return;
   const k = String(ev.key).toLowerCase();
@@ -1613,7 +1676,7 @@ const alas = ev => {
 const ylos = ev => { napit.delete(String(ev.key).toLowerCase()); };
 const nollaa = () => napit.clear();
 w.addEventListener('keydown', alas, true); w.addEventListener('keyup', ylos, true); w.addEventListener('blur', nollaa);
-w.addEventListener('pointerdown', osoitin, true);
+w.addEventListener('pointerdown', osoitin, true); w.addEventListener('pointerup', irti, true);
 
 // ---- tahti: clientin päivityksen edellä, jotta siirrot näkyvät samassa kuvassa
 let raf = 0, kaare = null;
@@ -1659,7 +1722,7 @@ const rajapinta = w.a1259 = {
     kyydissa.clear(); if (omaKyyti) kameraPois();
     for (const k of tonaistyt.values()) palauta(k.o);
     tonaistyt.clear();
-    w.removeEventListener('keydown', alas, true); w.removeEventListener('keyup', ylos, true); w.removeEventListener('blur', nollaa); w.removeEventListener('pointerdown', osoitin, true);
+    w.removeEventListener('keydown', alas, true); w.removeEventListener('keyup', ylos, true); w.removeEventListener('blur', nollaa); w.removeEventListener('pointerdown', osoitin, true); w.removeEventListener('pointerup', irti, true);
     if (ws) { ws.onclose = null; ws.onmessage = null; ws.close(); ws = null; }
     if (w.a1259 === rajapinta) delete w.a1259;
   },
