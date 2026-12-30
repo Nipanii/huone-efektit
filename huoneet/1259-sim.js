@@ -6,6 +6,10 @@
   // EHDOTUS (Klankku 30.12.2026), kp saa muuttaa: tallin luvut rallirahana. Rallirahaa on vain tässä pelissä, sitä ei voi vaihtaa hotellin kolikoihin eikä toisinpäin.
   const HINNAT = [100, 200, 400];   // osan hinta tasolle 1, 2 ja 3
   const PALKKIO = { kierros: 100, ennatys: 50, voitettu: 50 };   // maaliin ajettu kierros, oma ennätys lisää, jokainen kisassa voitettu kuski
+  // EHDOTUS (Klankku 30.12.2026), kp saa muuttaa. siima = ruutuja kävelijästä kohoon, odotus = nykäisyyn kuluva aika (ms, vähin ja suurin), aika = ms, jonka aikana pitää vetää, osuus = kalan yleisyys
+  const ONGINTA = { siima: 3, odotus: [3000, 9000], aika: 1500, kalat: [
+    { nimi: 'Särki', osuus: 40, raha: 2 }, { nimi: 'Ahven', osuus: 30, raha: 4 }, { nimi: 'Hauki', osuus: 14, raha: 10 }, { nimi: 'Kuha', osuus: 6, raha: 20 }, { nimi: 'Vanha saapas', osuus: 10, raha: 0 },
+  ] };
   // Koearvot: näitä ei ole vielä päätetty.
   const ASETUS = {
     huippu: 22,         // ruutua sekunnissa tiellä
@@ -497,7 +501,7 @@
     return { aine, lohko, este, raja, merkki: (x, y) => merkit.get(x + ',' + y), viiva, matka };
   }
 
-  const A1259 = { ASETUS, OSAT, HINNAT, PALKKIO, viritetty, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, YKSI_ISTUIN, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, LENTAVAT, lentaa, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, SUORAT, AINE, mod, kuvaSuunta, aja, paikka, lahtoPiste, kierrosTila, eteneKierros, kierrosKohta, luoMaailma };
+  const A1259 = { ASETUS, OSAT, HINNAT, PALKKIO, ONGINTA, viritetty, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, YKSI_ISTUIN, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, LENTAVAT, lentaa, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, SUORAT, AINE, mod, kuvaSuunta, aja, paikka, lahtoPiste, kierrosTila, eteneKierros, kierrosKohta, luoMaailma };
   juuri.A1259 = A1259;
   if (typeof module !== 'undefined' && module.exports) module.exports = A1259;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

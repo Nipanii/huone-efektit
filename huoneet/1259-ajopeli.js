@@ -715,7 +715,7 @@ function paivitaMaailma() {
   rajamaskiPois(kangas); kuultavat();
   const sk = kangas.scale || 1, k = (geo.scale || 64) / 64;
   const nyt = [nolla.x, nolla.y, k, sk, kangas.width, kangas.height, kangas.screenOffsetX, kangas.screenOffsetY].join();
-  if (nyt === nakyma && !(ajo && ajo.boostaa) && !valeet.has('liekki')) return;   // kamera on paikallaan ja kaikki on jo piirretty
+  if (nyt === nakyma && !(ajo && ajo.boostaa) && !valeet.has('liekki')) { liikkuvatPalat(); return; }   // kamera on paikallaan ja kaikki on jo piirretty
   let kesken = false;
   const ruudulla = (x, y) => { const [ix, iy] = iso(x, y); return [(nolla.x + ix * k) * sk + kangas.width / 2 + kangas.screenOffsetX, (nolla.y + iy * k) * sk + kangas.height / 2 + kangas.screenOffsetY]; };
   const tile = (sx, sy) => { const ix = ((sx - kangas.width / 2 - kangas.screenOffsetX) / sk - nolla.x) / k, iy = ((sy - kangas.height / 2 - kangas.screenOffsetY) / sk - nolla.y) / k; return [(ix / 32 + iy / 16) / 2, (iy / 16 - ix / 32) / 2]; };
@@ -764,11 +764,17 @@ function paivitaMaailma() {
   // -0.005: lattiamaalin edessä, mutta hahmojen (-0.01) takana
   if (ovi) { nakyy.add('ovi'); vale('ovi', Ajo.LISTA.tie.ovi.x, Ajo.LISTA.tie.ovi.y, ovi, TIE_ALLA); }
   else kesken = true;
-  liekki(nakyy, performance.now()); if (heli) kopterienVarjot(nakyy);
+  liekki(nakyy, performance.now()); for (const a of liikkuvatPalat()) nakyy.add(a);
   if (!poistaPalat(a => !nakyy.has(a))) kesken = true;
   // valeolion kuva asettuu vasta clientin seuraavassa päivityksessä: silloin tarkistetaan vielä kerran
   if ([...valeet.values()].some(q => !q.vis)) kesken = true;
   nakyma = kesken ? '' : nyt;
+}
+// kopterien varjot ja onget liikkuvat, vaikka kamera on paikallaan
+function liikkuvatPalat() {
+  const n = new Set(); if (heli) kopterienVarjot(n); onget(n, performance.now());
+  for (const a of [...valeet.keys()]) if (/^(kopteri|onki):/.test(a) && !n.has(a)) poistaVale(a);
+  return n;
 }
 // false = aika loppui, loput seuraavassa kuvassa
 function poistaPalat(turha) {
@@ -851,6 +857,7 @@ function yhdista(i) {
     else if (m.t === 'lahto' || m.t === 'siirto') { if (!ajo) return; siirraAuto(m); if (kierros) kierros.viesti(m); }
     else if (m.t === 'toot') { const q = autot.get(m.id); if (q) toottaa(q); }
     else if (['maali', 'tulokset', 'ennatykset', 'kutsu', 'kierrosPois'].includes(m.t)) { if (kierros) kierros.viesti(m); }
+    else if (m.t === 'onki' || m.t === 'saalis') { if (kalastus) kalastus.viesti(m); }
     else if (m.t === 'talli') { viritys = Ajo.viritetty(m.osat); if (talli) talli.viesti(m); }
     else if (m.t === 'kyyti') { if (ajo && ajo.kalu === null) { if (m.id) ajo.kyyti = m.id; else poisKyydista(); } }
     else if (m.t === 'pong') { viive = performance.now() - m.t0; pingissa = false; }
@@ -1310,11 +1317,14 @@ function ruutu() {
 let naytto = null, tehosteet = null;
 let valikko = null;
 var talli = null;
+var kalastus = null;
 var kierros = null;   // var: yhteyden viestit voivat tulla ennen tätä riviä
 function paivitaNaytot(nyt) {
   const juuri = w.document.querySelector('.nitro-room-widgets') || w.document.body;
   if (!naytto && w.A1259Naytto) naytto = w.A1259Naytto.luo({ juuri, Ajo });
   if (!talli && w.A1259Talli) talli = w.A1259Talli.luo({ juuri, Ajo, laheta });
+  if (!kalastus && w.A1259Kalastus) kalastus = w.A1259Kalastus.luo({ juuri, Ajo, laheta, vesi: (x, y) => maasto.aine(x, y) === Ajo.AINE.VESI });
+  if (kalastus) kalastus.paivita(nyt, omaId && ajo && ajo.jalka && !ajo.kyyti ? ajo.jalka : null);
   if (!kierros && w.A1259Kierros) kierros = w.A1259Kierros.luo({ juuri, Ajo, laheta, toottaa: () => toottaa(), nouse, kavelemaan, huoneeseen: () => lopeta(), valikko: () => { if (talli) talli.vaihda(false); if (valikko) valikko.vaihda(); }, talli: () => { if (valikko) valikko.sulje(); if (talli) talli.vaihda(); },
     alkuun: teko => { const q = ajo || omaKyyti ? null : istuttuAuto(); if ((ajo && ajo.kalu !== null && !Ajo.lentaa(ajo)) || (q && aloita(q))) teko(); else if (valikko) valikko.avaa(teko); } });
   if (!valikko && w.A1259Autot) valikko = w.A1259Autot.luo({ juuri, Ajo, kuva: lib => (heli && Ajo.lentaa({ lib }) ? heli.nayte(lib) : hae(lib, 2, 0)), valitse: valitseAuto });
@@ -1347,6 +1357,17 @@ function liekki(nakyy, nyt) {
   const q = valeet.get('liekki'), o = q && e.getRoomObject(HUONE, q.g, 100), k = q && q.vis && koukut.get(q.vis);
   if (o) o.setLocation(V(x, y, ajo.z + (ajo.h || 0))); if (k) k.seis = false;
 }
+// onki, siima ja koho kävelijän kohdalla, oma ja muiden
+function onget(nakyy, nyt) {
+  if (!kalastus) return;
+  const l = ajo && ajo.jalka && kalastus.oma ? [['oma', ajo.jalka.x, ajo.jalka.y, kalastus.oma]] : [];
+  for (const [id, m] of autot) if (m.onki && m.jalka && m.jx !== undefined) l.push([id, m.jx, m.jy, m.onki]);
+  for (const [id, x, y, o] of l) {
+    const nimi = 'onki:' + id, kuva = kalastus.kuva(o.x - x, o.y - y, !!o.nappaa, nyt), s = kuva.siirto; nakyy.add(nimi); vale(nimi, x + s, y + s, kuva);
+    const q = valeet.get(nimi), olio = q && e.getRoomObject(HUONE, q.g, 100), k = q && q.vis && koukut.get(q.vis);
+    if (olio) olio.setLocation(V(x + s, y + s, 0)); if (k) k.seis = false;
+  }
+}
 const S2 = Math.SQRT1_2, KULKU = [[0, -1], [S2, -S2], [1, 0], [S2, S2], [0, 1], [-S2, S2], [-1, 0], [-S2, -S2]];
 
 // ---- näppäimet
@@ -1355,7 +1376,7 @@ const chatKentta = () => { const a = document.activeElement; return a && a.close
 // tyhjä chat-kenttä, johon client siirsi kohdistuksen itse, on pelin (kuten 1167-kavely.js); klikattu tai kirjoitettu kenttä on kirjoittamista
 const kirjoittaa = () => {
   const a = document.activeElement; if (!a) return false;
-  if (chatKentta()) return chatKlikattu || !/^[wasdhre ]*$/i.test(a.value || '');   // pelkät ajonäppäimet klikkaamattomassa kentässä ovat ajamista
+  if (chatKentta()) return chatKlikattu || !/^[wasdhref ]*$/i.test(a.value || '');   // pelkät ajonäppäimet klikkaamattomassa kentässä ovat ajamista
   return ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) || !!a.isContentEditable;
 };
 const osoitin = ev => { chatKlikattu = !!(ev.target && ev.target.closest && ev.target.closest('.nitro-chat-input-control')); };
@@ -1366,6 +1387,7 @@ const alas = ev => {
   if (k === 'shift') { if (ajo && !kirjoittaa()) napit.add('shift'); return; }
   if (k === 'escape') { if (valikko && valikko.auki) valikko.sulje(); else if (ajo) lopeta(); else return; }
   else if (k === 'r') { if (!ajo || ajo.kalu === null || kirjoittaa()) return; if (!ev.repeat) laheta({ t: 'reset' }); }
+  else if (k === 'f') { if (!ajo || !ajo.jalka || !kalastus || kirjoittaa()) return; if (!ev.repeat) kalastus.teko(); }
   else if (k === ' ' || k === 'e' || k === 'h') { if (!ajo || kirjoittaa()) return; if (!ev.repeat) { if (k === 'h') toottaa(); else nouse(); } }
   else {
     if (!Ajo.SUUNNAT[k] || kirjoittaa()) return;
@@ -1416,7 +1438,7 @@ const rajapinta = w.a1259 = {
     if (kaare && rm.update === kaare.oma) rm.update = kaare.alku;
     for (const a of ajetut.values()) { if (a.h) { riisu(a.h); palauta(a.h); } palautaKalu(a.id, a.kalu); }
     for (const id of [...valikkoautot.keys()]) palautaKalu(id);
-    if (valikko) valikko.pura(); if (talli) talli.pura();
+    if (valikko) valikko.pura(); if (talli) talli.pura(); if (kalastus) kalastus.pura();
     ajetut.clear(); siivoaMaailma(); poistaLaput(); ohjausNakyviin(false);
     if (naytto) naytto.pura(); if (tehosteet) tehosteet.pura(); if (osumat) osumat.pura(); if (kierros) kierros.pura();
     for (const h of kyydissa.keys()) { riisu(h); palauta(h); }
