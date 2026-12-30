@@ -113,6 +113,27 @@ const onkoPaluu = (x, y) => {
   return rx >= PALUU.xMin && rx <= PALUU.xMax && ry >= PALUU.yMin && ry <= PALUU.yMax;
 };
 
+// Huoneen koordinaatit (kamera -135°, RoomEngine.ts / RoomGeometry.ts):
+// 0° = (0,-1), 90° = (+1,0), 180° = (0,+1), 270° = (-1,0).
+const laskeKulma = (ax, ay, bx, by) => {
+  const dx = bx - ax;
+  const dy = by - ay;
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || (dx === 0 && dy === 0)) return null;
+  return (((Math.atan2(dx, -dy) * 180 / Math.PI) % 360) + 360) % 360;
+};
+
+const laskeSuunta4 = (ax, ay, bx, by) => {
+  const kulma = laskeKulma(ax, ay, bx, by);
+  if (kulma === null) return null;
+  return (((Math.round(kulma / 90) * 90) % 360) + 360) % 360;
+};
+
+const laskeSuunta8 = (ax, ay, bx, by) => {
+  const kulma = laskeKulma(ax, ay, bx, by);
+  if (kulma === null) return null;
+  return (((Math.round(kulma / 45) * 45) % 360) + 360) % 360;
+};
+
 const MAALI_VIESTI = 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.';
 const LOUNGE_VIHJE = 'Pukukopista saat vartijan asun ja sniperin paikan.';
 
@@ -316,6 +337,8 @@ if (typeof module !== 'undefined' && module.exports) {
     onkoOvi,
     onkoPukukoppi,
     onkoPaluu,
+    laskeSuunta4,
+    laskeSuunta8,
     luoViestiTila,
     paivitaViesti,
     onkoLopetaKomento,
@@ -415,7 +438,9 @@ const lueSijainti = () => {
   const oma = omaHahmo();
   const l = oma && typeof oma.getLocation === 'function' ? oma.getLocation() : null;
   if (!l || !Number.isFinite(l.x) || !Number.isFinite(l.y)) return null;
-  return { x: Math.round(l.x), y: Math.round(l.y), d: lueSuunta(oma) };
+  const k = typeof vartijaKaannot !== 'undefined' && oma ? vartijaKaannot.get(oma.id) : null;
+  const d = k ? (((Math.round(k.origDir.x / 45)) % 8) + 8) % 8 : lueSuunta(oma);
+  return { x: Math.round(l.x), y: Math.round(l.y), d };
 };
 const lueEsineTila = (o) => {
   if (!o) return null;
@@ -450,6 +475,67 @@ const loki = [];
 // ---- Kalusteiden paikallinen tila ja palautus
 
 const alkuperaisetTilat = new Map(); // olio -> alkuperäinen numeroarvo
+const alkuperaisetSuunnat = new Map(); // olio -> { x, y, z, ctor }
+let sniperKohde = null; // { x, y } tai null
+
+const normAsteet = (deg) => (((Math.round(Number(deg)) % 360) + 360) % 360);
+
+const teeSuuntaVektori = (deg, orig) => {
+  const d = normAsteet(deg);
+  const y = orig && Number.isFinite(orig.y) ? orig.y : 0;
+  const z = orig && Number.isFinite(orig.z) ? orig.z : 0;
+  const Ctor = orig && orig.ctor;
+  if (typeof Ctor === 'function' && Ctor !== Object) {
+    try { return new Ctor(d, y, z); } catch (err) {}
+  }
+  return { x: d, y, z };
+};
+
+const asetaEsineSuunta = (o, deg) => {
+  if (!o || typeof o.setDirection !== 'function') return false;
+  if (!alkuperaisetSuunnat.has(o)) {
+    const alkup = typeof o.getDirection === 'function' ? o.getDirection() : null;
+    if (alkup && Number.isFinite(alkup.x)) {
+      alkuperaisetSuunnat.set(o, {
+        x: normAsteet(alkup.x),
+        y: Number.isFinite(alkup.y) ? alkup.y : 0,
+        z: Number.isFinite(alkup.z) ? alkup.z : 0,
+        ctor: alkup.constructor,
+      });
+    }
+  }
+  const orig = alkuperaisetSuunnat.get(o);
+  try {
+    o.setDirection(teeSuuntaVektori(deg, orig));
+    if (o.visualization && typeof o.visualization.updateSpriteCounter === 'number') {
+      o.visualization.updateSpriteCounter++;
+    }
+    return true;
+  } catch (err) {
+    return false;
+  }
+};
+
+const palautaEsineSuunta = (o) => {
+  if (!o || !alkuperaisetSuunnat.has(o)) return false;
+  const orig = alkuperaisetSuunnat.get(o);
+  alkuperaisetSuunnat.delete(o);
+  if (typeof o.setDirection === 'function') {
+    try { o.setDirection(teeSuuntaVektori(orig.x, orig)); } catch (err) {}
+  }
+  if (o.visualization && typeof o.visualization.updateSpriteCounter === 'number') {
+    o.visualization.updateSpriteCounter++;
+  }
+  return true;
+};
+
+const palautaKaikkiEsineSuunnat = () => {
+  for (const o of [...alkuperaisetSuunnat.keys()]) {
+    palautaEsineSuunta(o);
+  }
+  alkuperaisetSuunnat.clear();
+  sniperKohde = null;
+};
 
 const asetaEsineTila = (o, uusiTila) => {
   if (!o) return false;
@@ -485,11 +571,24 @@ const palautaEsineTilat = () => {
   alkuperaisetTilat.clear();
 };
 
-const asetaSniperit = (tahtaavatLista) => {
+const asetaSniperit = (tahtaavatLista, kohde = sniperKohde) => {
   const joukko = new Set(Array.isArray(tahtaavatLista) ? tahtaavatLista : []);
   for (const sid of SNIPERIT) {
     const o = e.getRoomObject(huone, sid, KAT_LATTIA);
-    if (o) asetaEsineTila(o, joukko.has(sid) ? SNIPERI_AMP : SNIPERI_LEPO);
+    if (!o) continue;
+    if (joukko.has(sid)) {
+      asetaEsineTila(o, SNIPERI_AMP);
+      if (kohde && Number.isFinite(kohde.x) && Number.isFinite(kohde.y) && typeof o.getLocation === 'function') {
+        const l = o.getLocation();
+        if (l && Number.isFinite(l.x) && Number.isFinite(l.y)) {
+          const suunta = laskeSuunta4(l.x, l.y, kohde.x, kohde.y);
+          if (suunta !== null) asetaEsineSuunta(o, suunta);
+        }
+      }
+    } else {
+      asetaEsineTila(o, SNIPERI_LEPO);
+      palautaEsineSuunta(o);
+    }
   }
 };
 
@@ -656,6 +755,125 @@ const palautaKaikkiAsut = () => {
   }
   vartijaAlkuperaiset.clear();
   vartijaNimet.clear();
+};
+
+// ---- Pelaajavartijan kääntö laukausta kohti (paikallinen, ei paketteja hotellille)
+
+const vartijaKaannot = new Map(); // roomIndex -> { origDir, origHeadDir, x, y, appliedDeg }
+let sijaintiAlkup = null;
+let sijaintiKaare = null;
+let sijaintiOmaOminaisuus = false;
+
+const asetaHahmoSuunta = (o, deg, headDeg, origDir) => {
+  if (!o) return;
+  if (typeof o.setDirection === 'function') {
+    try { o.setDirection(teeSuuntaVektori(deg, origDir)); } catch (err) {}
+  }
+  if (o.model && typeof o.model.setValue === 'function' && Number.isFinite(headDeg)) {
+    try { o.model.setValue('head_direction', normAsteet(headDeg)); } catch (err) {}
+  }
+  if (o.visualization && typeof o.visualization.updateSpriteCounter === 'number') {
+    o.visualization.updateSpriteCounter++;
+  }
+};
+
+const asennaSijaintiKoukku = () => {
+  if (sijaintiKaare || typeof e.updateRoomObjectUserLocation !== 'function') return;
+  sijaintiAlkup = e.updateRoomObjectUserLocation;
+  sijaintiOmaOminaisuus = Object.prototype.hasOwnProperty.call(e, 'updateRoomObjectUserLocation');
+  sijaintiKaare = function (roomId, objectId, location, targetLocation, canStandUp, baseY, direction, headDirection, skipLocationFix, isSlide, duration) {
+    if (paalla && roomId === huone && vartijaKaannot.has(objectId)) {
+      const k = vartijaKaannot.get(objectId);
+      const liikkui = Boolean(
+        (location && (Math.round(location.x) !== k.x || Math.round(location.y) !== k.y))
+        || (targetLocation && (Math.round(targetLocation.x) !== k.x || Math.round(targetLocation.y) !== k.y))
+      );
+      const suuntaMuuttui = Boolean(
+        (direction && Number.isFinite(direction.x) && normAsteet(direction.x) !== k.origDir.x)
+        || (Number.isFinite(headDirection) && normAsteet(headDirection) !== k.origHeadDir)
+      );
+      if (liikkui || suuntaMuuttui) {
+        vartijaKaannot.delete(objectId);
+      } else {
+        const v = teeSuuntaVektori(k.appliedDeg, direction ? { x: k.appliedDeg, y: direction.y || 0, z: direction.z || 0, ctor: direction.constructor } : k.origDir);
+        return sijaintiAlkup.call(this, roomId, objectId, location, targetLocation, canStandUp, baseY, v, k.appliedDeg, skipLocationFix, isSlide, duration);
+      }
+    }
+    return sijaintiAlkup.apply(this, arguments);
+  };
+  e.updateRoomObjectUserLocation = sijaintiKaare;
+};
+
+const palautaVartijaKaannot = () => {
+  for (const [roomIndex, k] of [...vartijaKaannot]) {
+    const o = e.getRoomObject(huone, roomIndex, KAT_HAHMOT);
+    if (o) asetaHahmoSuunta(o, k.origDir.x, k.origHeadDir, k.origDir);
+  }
+  vartijaKaannot.clear();
+};
+
+const poistaSijaintiKoukku = () => {
+  palautaVartijaKaannot();
+  if (sijaintiKaare && e.updateRoomObjectUserLocation === sijaintiKaare) {
+    if (sijaintiOmaOminaisuus) e.updateRoomObjectUserLocation = sijaintiAlkup;
+    else delete e.updateRoomObjectUserLocation;
+  }
+  sijaintiAlkup = null;
+  sijaintiKaare = null;
+  sijaintiOmaOminaisuus = false;
+};
+
+const etsiVartijaObjekti = (m) => {
+  let nimi = m && m.ampujaNimi ? String(m.ampujaNimi) : '';
+  if (!nimi && m && m.ampujaId != null && palvelinTila && Array.isArray(palvelinTila.pelaajat)) {
+    const p = palvelinTila.pelaajat.find((q) => q && q.id === m.ampujaId);
+    if (p && p.nimi) nimi = String(p.nimi);
+  }
+  if (!nimi) return null;
+  const s = istunto();
+  const ud = s && s.userDataManager;
+  if (!ud || typeof ud.getUserDataByIndex !== 'function') return null;
+  for (const o of e.getRoomObjects(huone, KAT_HAHMOT) || []) {
+    if (!o || o.type !== 'user') continue;
+    const u = ud.getUserDataByIndex(o.id);
+    if (u && u.name && String(u.name) === nimi) return o;
+  }
+  return null;
+};
+
+const kaannaVartija = (m) => {
+  if (!paalla || !m || m.ampuja !== 'pelaaja') return;
+  const kx = Number(m.x);
+  const ky = Number(m.y);
+  if (!Number.isFinite(kx) || !Number.isFinite(ky)) return;
+  const o = etsiVartijaObjekti(m);
+  if (!o || typeof o.getLocation !== 'function') return;
+  const ol = o.getLocation();
+  if (!ol || !Number.isFinite(ol.x) || !Number.isFinite(ol.y)) return;
+  const deg = laskeSuunta8(ol.x, ol.y, kx, ky);
+  if (deg === null) return;
+
+  let k = vartijaKaannot.get(o.id);
+  if (!k) {
+    const d = typeof o.getDirection === 'function' ? o.getDirection() : null;
+    const origDir = {
+      x: d && Number.isFinite(d.x) ? normAsteet(d.x) : 0,
+      y: d && Number.isFinite(d.y) ? d.y : 0,
+      z: d && Number.isFinite(d.z) ? d.z : 0,
+      ctor: d ? d.constructor : Object,
+    };
+    let headVal = origDir.x;
+    if (o.model && typeof o.model.getValue === 'function') {
+      const hv = Number(o.model.getValue('head_direction'));
+      if (Number.isFinite(hv)) headVal = normAsteet(hv);
+    }
+    k = { origDir, origHeadDir: headVal, x: Math.round(ol.x), y: Math.round(ol.y), appliedDeg: deg };
+    vartijaKaannot.set(o.id, k);
+  } else {
+    k.appliedDeg = deg;
+  }
+  asennaSijaintiKoukku();
+  asetaHahmoSuunta(o, deg, deg, k.origDir);
 };
 
 const poistaAsuKoukku = () => {
@@ -1055,7 +1273,12 @@ const kasittelePalvelinViesti = (m) => {
       : Math.ceil((Number(m.aikaMs) || 0) / 1000);
     asetaNukkeJaKello(Number(m.nukke), kelloS);
     aktiivisetSniperit = new Set(Array.isArray(m.sniperit) ? m.sniperit : []);
-    asetaSniperit([...aktiivisetSniperit]);
+    if (m.sniperKohde && Number.isFinite(m.sniperKohde.x) && Number.isFinite(m.sniperKohde.y)) {
+      sniperKohde = { x: m.sniperKohde.x, y: m.sniperKohde.y };
+    } else if (aktiivisetSniperit.size === 0) {
+      sniperKohde = null;
+    }
+    asetaSniperit([...aktiivisetSniperit], sniperKohde);
     paivitaVartijaAsut();
     paivitaMakaavat();
     paivitaUi(nyt);
@@ -1065,15 +1288,20 @@ const kasittelePalvelinViesti = (m) => {
   if (m.t === 'sniperit') {
     const lista = Array.isArray(m.sniperit) ? m.sniperit : [];
     if (m.tila === 'tahtaa') {
+      if (Number.isFinite(m.kohdeX) && Number.isFinite(m.kohdeY)) {
+        sniperKohde = { x: m.kohdeX, y: m.kohdeY };
+      }
       for (const id of lista) aktiivisetSniperit.add(id);
     } else if (m.tila === 'lepo') {
       for (const id of lista) aktiivisetSniperit.delete(id);
+      if (aktiivisetSniperit.size === 0) sniperKohde = null;
     }
-    asetaSniperit([...aktiivisetSniperit]);
+    asetaSniperit([...aktiivisetSniperit], sniperKohde);
     return;
   }
 
   if (m.t === 'laukaus') {
+    if (m.ampuja === 'pelaaja') kaannaVartija(m);
     soitaLaukaus();
     if (m.kohdeId === omaPalvelinId) {
       const aikaLoppui = palvelinTila && Number(palvelinTila.aikaMs) <= 0;
@@ -1139,13 +1367,16 @@ const yhteysKatkesi = () => {
   omaPalvelinId = 0;
   palvelinTila = null;
   aktiivisetSniperit.clear();
+  sniperKohde = null;
   palautaKaikkiAsut();
+  palautaVartijaKaannot();
   palautaKaikkiMakaavat();
   piilotaKoppiUi();
   viestiTila.maaliVihje = false;
   viestiTila.loungeVihje = false;
   asetaNukkeJaKello(0, null);
   asetaSniperit([]);
+  palautaKaikkiEsineSuunnat();
   nukkeAaniEdellinen = null;
   viimVihrea = null;
   lopetaNukkeAani();
@@ -1714,8 +1945,10 @@ const pois = () => {
   poistaKoppiUi();
   poistaSniperKuuntelija();
   poistaAsuKoukku();
+  poistaSijaintiKoukku();
   palautaKaikkiMakaavat();
   poistaKoukku();
+  palautaKaikkiEsineSuunnat();
   palautaEsineTilat();
   if (window.squid1369Peli === tila) delete window.squid1369Peli;
 };
