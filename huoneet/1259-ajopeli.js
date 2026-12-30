@@ -1923,17 +1923,22 @@ function kohtaTeko(ev, teko) {
   if ([...napit].some(n => Ajo.SUUNNAT[n])) { odottaa = null; teko(); return; }   // ajonäppäin pohjassa: ei kirjoiteta
   odottaa = { merkki: ev.key, ajastin: setTimeout(() => { odottaa = null; if (ajo) teko(); }, KIRJOITUS_MS) };
 }
-function olikinViesti(k) {
+function olikinViesti(k, merkkiNyt) {
   if (!odottaa || k.length !== 1 || k === ' ') return false;
+  // töötin perään ajonäppäin tai toinen töötti on ajamista (sona 31.12.2026 01:23: HDHHHSDS meni chattiin). Merkit muistetaan: jos heti perään tulee muu kirjain, sana menee kokonaan chattiin.
+  if (/^h/i.test(odottaa.merkki)) {
+    if ('wasdh'.includes(k)) { odottaa.merkki += merkkiNyt; clearTimeout(odottaa.ajastin); odottaa.ajastin = setTimeout(() => { odottaa = null; }, KIRJOITUS_MS); return false; }
+    if (odottaa.merkki.length > 2 || ('erfqzxc'.includes(k) && [...napit].some(n => Ajo.SUUNNAT[n]))) { clearTimeout(odottaa.ajastin); odottaa = null; return false; }   // monta ajonäppäintä peräkkäin tai ajonäppäin pohjassa: toiminto tai ohilyönti
+  }
   const { merkki, ajastin } = odottaa, c = document.querySelector('.nitro-chat-input-control input, .nitro-chat-input-control textarea, input.nitro-chat-input-control, textarea.nitro-chat-input-control'); if (!c) return false;
-  odottaa = null; clearTimeout(ajastin); napit.delete('h');
+  odottaa = null; clearTimeout(ajastin); for (const n of merkki.toLowerCase()) napit.delete(n);
   c.focus(); document.execCommand('insertText', false, merkki); chatKlikattu = true;
   return true;   // toinen merkki kirjoittuu itse, koska kenttä on nyt valittu
 }
 const alas = ev => {
   if (ev.ctrlKey || ev.altKey || ev.metaKey || ev.isComposing) return;
   const k = String(ev.key).toLowerCase();
-  if (!ev.repeat && olikinViesti(k)) return;
+  if (!ev.repeat && olikinViesti(k, ev.key)) return;
   if (k === 'enter') { if (chatKentta()) chatKlikattu = false; return; }   // viesti lähti: näppäimet ovat taas pelin
   if (chatValittu && !ev.repeat && 'erfh'.includes(k) && chatKentta()) chatKlikattu = true;
   if (k === 'shift') { if (ajo && !kirjoittaa()) napit.add('shift'); return; }
@@ -1941,12 +1946,12 @@ const alas = ev => {
   if (ajo && k.length === 1) {
     const ohjaa = !!Ajo.SUUNNAT[k];
     if (ohjaa && ev.repeat && !chatKlikattu && chatKentta()) chatKentta().blur();
-    if (!ohjaa && !' erhf'.includes(k) && !kirjoittaa() && ([...napit].some(n => Ajo.SUUNNAT[n]) || ('qzxc'.includes(k) && !ajo.jalka && Math.hypot(ajo.vx || 0, ajo.vy || 0) > 1))) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
+    if (!ohjaa && !' erh'.includes(k) && !(k === 'f' && ajo.jalka) && !kirjoittaa() && ([...napit].some(n => Ajo.SUUNNAT[n]) || ('qzxcf'.includes(k) && !ajo.jalka && Math.hypot(ajo.vx || 0, ajo.vy || 0) > 1))) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
   }
   if (k === 'escape') { if (valikko && valikko.auki) valikko.sulje(); else if (!ajo) return; else if (!ev.repeat) { if (ajo.jalka || kilpailussa()) lopeta(); else nouse(); } }   // ensin ulos autosta, kävellessä takaisin huoneeseen
   else if (k === 'r') { if (!ajo || ajo.kalu === null || kirjoittaa()) return; if (!ev.repeat) kohtaTeko(ev, () => laheta({ t: 'reset' })); }
   else if (k === 'f') { if (!ajo || !ajo.jalka || !kalastus || kirjoittaa()) return; if (!ev.repeat) kohtaTeko(ev, () => { if (ajo.jalka) kalastus.teko(); }); }
-  else if (k === ' ' || k === 'e' || k === 'h') { if (!ajo || kirjoittaa()) return; if (!ev.repeat) { if (k === 'h') { napit.add('h'); omaTootti(); kohtaTeko(ev, () => {}); } else if (k === 'e') kohtaTeko(ev, nouse); else nouse(); } }
+  else if (k === ' ' || k === 'e' || k === 'h') { if (!ajo || kirjoittaa()) return; if (!ev.repeat) { if (k === 'h') { napit.add('h'); omaTootti(); if (!odottaa) kohtaTeko(ev, () => {}); } else if (k === 'e') kohtaTeko(ev, nouse); else nouse(); } }
   else {
     if (!Ajo.SUUNNAT[k] || kirjoittaa()) return;
     if (!ajo) { if (omaKyyti) { ilmoitus = t('auto on varattu'); return; } const a = istuttuAuto(); if (!a || !aloita(a)) return; }
