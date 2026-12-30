@@ -1798,9 +1798,9 @@ function boostipalkki(juuri) {
     palkki.style.cssText = 'position:absolute;left:0;top:0;width:64px;height:8px;box-sizing:border-box;border:1px solid #000;border-radius:4px;background:rgba(0,0,0,.6);overflow:hidden;pointer-events:none;';
     palkki.appendChild(w.document.createElement('div')).style.cssText = 'height:100%;width:100%;transform-origin:0 50%;'; juuri.appendChild(palkki);
   }
-  const sk = p.kangas.scale || 1, g = (e.getRoomInstanceRenderingCanvasScale(HUONE, 1) || sk) / sk, b = ajo.boosti === undefined ? 1 : ajo.boosti, t = palkki.firstChild.style;
+  const sk = p.kangas.scale || 1, g = (e.getRoomInstanceRenderingCanvasScale(HUONE, 1) || sk) / sk, b = ajo.boosti === undefined ? 1 : ajo.boosti, tyyli = palkki.firstChild.style;
   palkki.style.display = 'block'; palkki.style.transform = `translate(${Math.round(p.x * g - 32)}px,${Math.round((p.y + 46 * sk) * g)}px)`;
-  t.transform = `scaleX(${b.toFixed(3)})`; t.background = ajo.boostaa ? '#ff9a2e' : ajo.boostiTyhja || b < .15 ? '#ff5b4e' : '#39c5ff';
+  tyyli.transform = `scaleX(${b.toFixed(3)})`; tyyli.background = ajo.boostaa ? '#ff9a2e' : ajo.boostiTyhja || b < .15 ? '#ff5b4e' : '#39c5ff';
 }
 // töötti soi niin kauan kuin H tai nappi on pohjassa; toisen kuskin (q) töötti vaimenee matkan mukaan
 const TOOTTI_KUULUU = 15;   // ruutua, pelin omistajan pyytämä enimmäiskuuluvuus
