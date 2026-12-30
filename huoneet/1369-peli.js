@@ -61,7 +61,8 @@ const KERUU_MAX_MS = 5000;          // vastaamatta jäänyt pelaaja ei pidätä 
 const UUSINTA_MS = 1500;            // laatikko poistaa merkinnän riviltä 43 omalla 0,5 s tikillään
 const VIESTI_MS = 5000;             // maali- ja aikaviestin näyttöaika
 const MAALI_VIIVE_MS = 1500;
-const KELLO_SEIS_MS = 2500;         // käynnissä oleva kello ei seiso 10:ssä näin kauan
+const LASKENTA_S = 30;                // lähtölaskennan pituus sekunteina (sama kuin laatikon --laskenta-s)
+const KELLO_SEIS_MS = 2500;         // käynnissä oleva kello ei seiso LASKENTA_S:ssä näin kauan
 
 // Elekoodit: AvatarAction.ts:16,54 (1 wave, 2 blow, 3 laugh, 7 respect, 67 six-seven)
 const ELE_NIMET = {
@@ -93,26 +94,34 @@ const luoPelaajanAlue = (x, y) => {
   return 'muu';
 };
 
-// Pelin tila päätellään kellosta, koska vain ohjaaja saa lukea muuttujat. Alussa kello hyppää 10 -> 120,
-// pelin aikana se laskee 1/s, ja lopussa laatikko asettaa sen takaisin 10:een.
-const luoViestiTila = () => ({ seis: true, seisAt: -Infinity, kello: null, kelloAt: 0, alue: null, viesti: '', viestiAsti: 0 });
+// Pelin tila päätellään kellosta, koska vain ohjaaja saa lukea muuttujat. Alussa kello hyppää LASKENTA_S -> 120,
+// pelin aikana se laskee 1/s, ja lopussa laatikko asettaa sen takaisin LASKENTA_S:ään.
+const luoViestiTila = () => ({ seis: true, varma: false, seisAt: -Infinity, kello: null, kelloAt: 0, alue: null, viesti: '', viestiAsti: 0 });
 
 const paivitaViesti = (t, { kello, alue, nyt }) => {
   // viimeisen pelaajan maali päättää pelin jo ennen kuin hahmo ehtii näkyä maalissa
   const seisEnnen = t.seis;
   if (kello !== null) {
+    // kesken tullut ei voi pelkästä luvusta 0-30 tietää, onko se laskenta vai pelin loppu
+    if (kello >= LASKENTA_S || (t.kello !== null && kello > t.kello)) t.varma = true;
     if (kello !== t.kello) {
-      if (kello > 10 && (t.kello === null || kello > t.kello)) {
-        if (t.kello !== null) { t.viesti = ''; t.viestiAsti = 0; }
+      if (kello > LASKENTA_S && (t.kello === null || kello > t.kello)) {
+        if (t.kello !== null) {
+          t.viesti = '';
+          t.viestiAsti = 0;
+        } else if (alue !== null && alue !== 'maali') {
+          t.viesti = 'Olet mukana.';
+          t.viestiAsti = nyt + VIESTI_MS;
+        }
         t.seis = false;
       } else if (!t.seis && t.kello !== null) {
-        const aikaLoppu = kello === 0 || (t.kello <= 1 && kello === 10);
+        const aikaLoppu = kello === 0 || (t.kello <= 1 && kello === LASKENTA_S);
         if (aikaLoppu && t.kello > 0 && (alue === 'kentta' || alue === 'lahto')) { t.viesti = 'Aika loppui.'; t.viestiAsti = nyt + VIESTI_MS; }
-        if (kello <= 10 && (kello > t.kello || (kello === 10 && t.kello > 12))) t.seis = true;
+        if (kello <= LASKENTA_S && (kello > t.kello || (kello === LASKENTA_S && t.kello > LASKENTA_S + 2))) t.seis = true;
       }
       t.kello = kello;
       t.kelloAt = nyt;
-    } else if (!t.seis && kello === 10 && nyt - t.kelloAt > KELLO_SEIS_MS) {
+    } else if (!t.seis && kello === LASKENTA_S && nyt - t.kelloAt > KELLO_SEIS_MS) {
       t.seis = true;
     }
   }
@@ -122,8 +131,8 @@ const paivitaViesti = (t, { kello, alue, nyt }) => {
 
   if (t.viesti && nyt < t.viestiAsti) return t.viesti;
   if (!t.seis || alue === null) return '';
-  if (alue === 'lahto') return t.kello !== null && t.kello <= 10 ? `Peli alkaa ${Math.ceil(t.kello)} s` : '';
-  return 'Kävele lähtöalueelle, peli alkaa itse';
+  if (t.kello === null || !t.varma || t.kello > LASKENTA_S) return '';
+  return t.kello === LASKENTA_S && alue !== 'lahto' ? 'Kävele lähtöalueelle, peli alkaa itse' : `Peli alkaa ${Math.ceil(t.kello)} s`;
 };
 
 const onkoLopetaKomento = (viesti, puhujaId, vaihe) => {
@@ -361,6 +370,7 @@ if (typeof module !== 'undefined' && module.exports) {
     ISO_RIKE_TEKO_RAJA,
     ISO_RIKE_LISA_SNIPERIT,
     LOPETA_AIKA,
+    LASKENTA_S,
     ELE_NIMET,
     onkoOhjaaja,
     valitseOhjaaja,
@@ -387,6 +397,16 @@ if (!e || huone !== HUONE) return () => {};
 
 if (window.squid1369Peli && typeof window.squid1369Peli.pois === 'function') {
   try { window.squid1369Peli.pois(); } catch (err) {}
+}
+
+// Kertaluonteinen kävelylukon avaus (clientin aluevalinta voi jäädä päälle huoneen vaihtuessa).
+if (e.moveBlocked) {
+  try {
+    if (e.areaSelectionManager && typeof e.areaSelectionManager.deactivate === 'function') {
+      e.areaSelectionManager.deactivate();
+    }
+  } catch (err) {}
+  e.moveBlocked = false;
 }
 
 const dv = (o, k) => {

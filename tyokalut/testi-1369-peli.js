@@ -19,7 +19,7 @@ function luoDeterministinenRnd(arvot) {
   };
 }
 
-function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila = 0, koodi = PELI_KOODI, mobiili, kangas = null, geo = null }) {
+function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 30, nukkeTila = 0, koodi = PELI_KOODI, mobiili, kangas = null, geo = null, moveBlocked = false, areaSelectionManager = null }) {
   const lahetetyt = [];
   const offsetKutsut = [];
   const alkuperainenHandle = function () {};
@@ -62,6 +62,8 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila =
 
   const roomEngine = {
     activeRoomId: peli.HUONE,
+    moveBlocked,
+    areaSelectionManager,
     _sessionDataManager: { _userId: userId },
     _roomSessionManager: {
       getSession: (roomId) => (roomId === peli.HUONE ? session : null),
@@ -154,6 +156,7 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila =
   const pois = kaynnista();
 
   return {
+    roomEngine,
     win,
     yhteys,
     alkuperainenHandle,
@@ -496,30 +499,73 @@ test('vaihe 1: kysyy kaikilta, ampuu vain merkityn, iso rike punaisen alun arvos
   assert.equal(ajo(15), 1 + peli.ISO_RIKE_LISA_SNIPERIT);
 });
 
-test('viestirivi: lähtöohje, laskenta, maali vain kentältä ja aika loppui', () => {
+test('viestirivi: kello 30 -> 120 -> 0 -> 30, laskenta koko huoneelle, maali vain kentältä ja aika loppui', () => {
   const aja = (rivit) => {
     const t = peli.luoViestiTila();
     return rivit.map(([nyt, kello, alue]) => peli.paivitaViesti(t, { kello, alue, nyt: nyt * 1000 }));
   };
-  const OHJE = 'Kävele lähtöalueelle, peli alkaa itse';
-  assert.deepEqual(aja([[0, 10, 'muu'], [1, 10, 'lahto'], [2, 9, 'lahto'], [11, 0, 'lahto'], [12, 120, 'lahto'], [13, 119, 'kentta']]),
-    [OHJE, 'Peli alkaa 10 s', 'Peli alkaa 9 s', 'Peli alkaa 0 s', '', '']);
-  // maali kesken pelin, kerran; ohi hyppää 100 -> 10
-  assert.deepEqual(aja([[0, 10, 'lahto'], [1, 120, 'lahto'], [20, 101, 'kentta'], [21, 100, 'maali'], [22, 10, 'maali'], [27, 10, 'maali'], [28, 10, 'muu']]),
-    ['Peli alkaa 10 s', '', '', 'Pääsit maaliin.', 'Pääsit maaliin.', OHJE, OHJE]);
-  // peli päättyy (54 -> 10) hetkeä ennen kuin hahmo näkyy maalissa
-  assert.deepEqual(aja([[0, 120, 'lahto'], [66, 54, 'kentta'], [66.2, 10, 'kentta'], [66.7, 10, 'maali']]).slice(2), [OHJE, 'Pääsit maaliin.']);
-  assert.deepEqual(aja([[0, 10, 'kentta'], [1, 10, 'maali']]), [OHJE, OHJE]);
-  // maalialueella valmiiksi seisova ei saa maaliviestiä
+  assert.equal(peli.LASKENTA_S, 30);
+  // Laskenta näkyy koko huoneelle (muu ja lahto)
+  assert.deepEqual(
+    aja([[0, 30, 'muu'], [1, 30, 'lahto'], [2, 29, 'muu'], [31, 0, 'lahto'], [32, 120, 'lahto'], [33, 119, 'kentta']]),
+    ['Kävele lähtöalueelle, peli alkaa itse', 'Peli alkaa 30 s', 'Peli alkaa 29 s', 'Peli alkaa 0 s', '', '']
+  );
+  // maali kesken pelin, kerran; ohi hyppää 100 -> 30
+  assert.deepEqual(
+    aja([[0, 30, 'lahto'], [1, 120, 'lahto'], [20, 101, 'kentta'], [21, 100, 'maali'], [22, 30, 'maali'], [27, 30, 'maali'], [28, 30, 'muu']]),
+    ['Peli alkaa 30 s', '', '', 'Pääsit maaliin.', 'Pääsit maaliin.', 'Kävele lähtöalueelle, peli alkaa itse', 'Kävele lähtöalueelle, peli alkaa itse']
+  );
+  // peli päättyy (54 -> 30) hetkeä ennen kuin hahmo näkyy maalissa
+  assert.deepEqual(
+    aja([[0, 120, 'lahto'], [66, 54, 'kentta'], [66.2, 30, 'kentta'], [66.7, 30, 'maali']]).slice(2),
+    ['Kävele lähtöalueelle, peli alkaa itse', 'Pääsit maaliin.']
+  );
+  assert.deepEqual(aja([[0, 30, 'kentta'], [1, 30, 'maali']]), ['Kävele lähtöalueelle, peli alkaa itse', 'Kävele lähtöalueelle, peli alkaa itse']);
+  // maalialueella valmiiksi seisova ei saa maaliviestiä eikä "Olet mukana."
   assert.deepEqual(aja([[0, 50, 'maali'], [1, 49, 'maali']]), ['', '']);
-  // aika loppuu: kentällä olevalle
-  assert.deepEqual(aja([[0, 2, 'lahto'], [1, 120, 'kentta'], [119, 2, 'kentta'], [120, 1, 'kentta'], [121, 0, 'kentta'], [123, 0, 'muu'], [127, 10, 'muu']]).slice(3),
-    ['', 'Aika loppui.', 'Aika loppui.', OHJE]);
-  assert.deepEqual(aja([[0, 120, 'muu'], [118, 1, 'muu'], [119, 0, 'muu']]), ['', '', '']);
-  // lähtöalueelle koko pelin ajaksi jäänyt putoaa myös, joten hän näkee syyn
-  assert.deepEqual(aja([[0, 120, 'lahto'], [119, 1, 'lahto'], [120, 0, 'lahto']]), ['', '', 'Aika loppui.']);
-  // peli päättyy kohdassa 11 -> 10: kello seisoo
-  assert.deepEqual(aja([[0, 120, 'muu'], [109, 11, 'muu'], [110, 10, 'muu'], [113, 10, 'muu']]), ['', '', '', OHJE]);
+  // aika loppuu: kentällä ja lähtöalueella olevalle
+  assert.deepEqual(
+    aja([[0, 2, 'lahto'], [1, 120, 'kentta'], [119, 2, 'kentta'], [120, 1, 'kentta'], [121, 0, 'kentta'], [123, 0, 'muu'], [127, 30, 'muu']]).slice(3),
+    ['', 'Aika loppui.', 'Aika loppui.', 'Kävele lähtöalueelle, peli alkaa itse']
+  );
+  assert.deepEqual(aja([[0, 120, 'muu'], [118, 1, 'muu'], [119, 0, 'muu']]), ['Olet mukana.', '', '']);
+  assert.deepEqual(aja([[0, 120, 'lahto'], [119, 1, 'lahto'], [120, 0, 'lahto']]), ['Olet mukana.', '', 'Aika loppui.']);
+  // peli päättyy kohdassa 31 -> 30: kello seisoo
+  assert.deepEqual(aja([[0, 120, 'muu'], [89, 31, 'muu'], [90, 30, 'muu'], [93, 30, 'muu']]), ['Olet mukana.', '', '', 'Kävele lähtöalueelle, peli alkaa itse']);
+  // pelin viimeisen 30 s aikana tullut ei näe väärää laskentaa; uusi laskenta näkyy taas
+  assert.deepEqual(aja([[0, 25, 'muu'], [1, 24, 'muu'], [25, 30, 'lahto'], [26, 29, 'muu']]), ['', '', 'Peli alkaa 30 s', 'Peli alkaa 29 s']);
+});
+
+test('viestirivi: myöhässä tulija (kello > 30) näkee "Olet mukana.", maalialueella ei', () => {
+  const t1 = peli.luoViestiTila();
+  assert.equal(peli.paivitaViesti(t1, { kello: 85, alue: 'muu', nyt: 1000 }), 'Olet mukana.');
+  assert.equal(peli.paivitaViesti(t1, { kello: 84, alue: 'lahto', nyt: 2000 }), 'Olet mukana.');
+  assert.equal(peli.paivitaViesti(t1, { kello: 79, alue: 'kentta', nyt: 6500 }), '');
+
+  const t2 = peli.luoViestiTila();
+  assert.equal(peli.paivitaViesti(t2, { kello: 85, alue: 'maali', nyt: 1000 }), '');
+});
+
+test('kävelylukko: avataan kerran käynnistyessä, ei kosketa myöhemmin', () => {
+  let deactivateKutsut = 0;
+  const asm = { deactivate: () => { deactivateKutsut++; } };
+  const y = luoSelainYmparisto({ userId: 900, pelaajat: [PELAAJA_900()], moveBlocked: true, areaSelectionManager: asm });
+  assert.equal(deactivateKutsut, 1, 'deactivate() kutsutaan kerran käynnistyessä');
+  assert.equal(y.roomEngine.moveBlocked, false, 'moveBlocked nollataan käynnistyessä');
+
+  // Rakentaja käynnistää aluevalinnan myöhemmin huoneessa: skripti ei saa häiritä
+  y.roomEngine.moveBlocked = true;
+  for (let i = 0; i < 5; i++) y.tikki();
+  y.raf();
+  assert.equal(deactivateKutsut, 1, 'deactivate() ei toistu');
+  assert.equal(y.roomEngine.moveBlocked, true, 'myöhemmin asetettu moveBlocked säilyy');
+  y.pois();
+
+  // Kun moveBlocked on false alussa, deactivate() ei kutsuta
+  let deactivateFalse = 0;
+  const y2 = luoSelainYmparisto({ userId: 900, pelaajat: [PELAAJA_900()], moveBlocked: false, areaSelectionManager: { deactivate: () => { deactivateFalse++; } } });
+  assert.equal(deactivateFalse, 0);
+  y2.pois();
 });
 
 // huoneet/1369.js: lätäköt eivät tyhjene kun kello 0 -> 10, mutta tyhjenevät kun 10 -> 120
