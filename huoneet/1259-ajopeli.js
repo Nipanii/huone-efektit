@@ -369,9 +369,20 @@ function vale(avain, x, y, kuva, syvyys) {
   // true = kuva on paikallaan eikä hahmoa tarvitse enää päivittää (ensimmäisellä kerralla spriteja ei vielä ole)
   koukuta(q.vis, (v, scale) => {
     const valmis = vaihdaKuva(v, scale, q.kuva.c, q.kuva.ox, q.kuva.oy, syvyys);
-    for (const s of v.sprites) if (s) s.skipMouseHandling = true;   // maa ja puut eivät ota klikkauksia
+    const alfa = q.kuulto ? 110 : 255;
+    for (const s of v.sprites) if (s) { s.skipMouseHandling = true; if (s.alpha !== alfa) { s.alpha = alfa; paivitetty(v, s); } }   // maa ja puut eivät ota klikkauksia
     return valmis;
   });
+}
+// oman auton edessä oleva puu tai talo läpikuultavaksi, ettei auto katoa sen taakse
+function kuultavat() {
+  for (const [avain, q] of valeet) {
+    if (!avain.startsWith('puu:') || !q.vis) continue;
+    let k = false;
+    if (ajo) { const a = ajo.x - q.x, b = ajo.y - q.y, dx = (a - b) * 32 - q.kuva.ox, dy = (a + b) * 16 - 30 - q.kuva.oy; k = a + b < 0 && dx > -50 && dx < q.kuva.c.width + 50 && dy > -30 && dy < q.kuva.c.height + 30; }
+    if (k === !!q.kuulto) continue;
+    q.kuulto = k; const h = koukut.get(q.vis); if (h) h.seis = false;
+  }
 }
 function poistaVale(avain) {
   const q = valeet.get(avain); if (!q) return;
@@ -406,16 +417,29 @@ function keskivari(s) {
 // yksi maaruutu leikattuna 2x2-kalusteen kuvasta; naapuriruudut saavat palan eri neljännekset, joten kuvio jatkuu saumatta
 const solut = new Map();
 function solu(q) {
-  const i = Ajo.mod(q.x, 2), j = Ajo.mod(q.y, 2), k = q.lib + ':' + q.tila + ':' + i + j;
+  const i = Ajo.mod(q.x, 2), j = Ajo.mod(q.y, 2), k = q.lib + ':' + q.tila + ':' + (q.savy || '') + ':' + i + j;
   if (!solut.has(k)) {
     const s = hae(q.lib, 0, q.tila); if (!s) return null;
     const c = uusi(68, 36), g = c.getContext('2d'), [dx, dy] = iso(i, j);
     g.beginPath(); g.moveTo(34, 1); g.lineTo(67, 18); g.lineTo(34, 35); g.lineTo(1, 18); g.closePath(); g.clip();
     g.fillStyle = keskivari(s); g.fillRect(0, 0, 68, 36);
     g.drawImage(s.pinta, 34 - dx + s.x0, 18 - dy + s.y0);
+    if (q.savy) { g.globalCompositeOperation = 'multiply'; g.fillStyle = q.savy; g.fillRect(0, 0, 68, 36); }
     solut.set(k, c);
   }
   return solut.get(k);
+}
+// soraruutu, josta on jäljellä vain osa rakeista: neljä pikseliä leveä rae jää, jos sen arpa on alle määrän
+const rakeet = new Map();
+function rae(q) {
+  const i = Ajo.mod(q.x, 2), j = Ajo.mod(q.y, 2), k = i + ':' + j + ':' + q.maara.toFixed(2);
+  if (!rakeet.has(k)) {
+    const m = solu(q); if (!m) return null;
+    const c = uusi(68, 36), g = c.getContext('2d'); g.drawImage(m, 0, 0);
+    for (let y = 0; y < 36; y += 2) for (let x = 0; x < 68; x += 4) { const h = Math.sin(x * 12.9898 + y * 78.233 + i * 37.7 + j * 91.1) * 43758.5453; if (h - Math.floor(h) > q.maara) g.clearRect(x, y, 4, 2); }
+    rakeet.set(k, c);
+  }
+  return rakeet.get(k);
 }
 // LOHKO x LOHKO ruudun maa yhdeksi kuvaksi; null, kunnes tarvittavat kuvat on ladattu
 function maaKuva(px, py) {
@@ -423,17 +447,18 @@ function maaKuva(px, py) {
   const vanha = maakuvat.get(k);
   if (vanha !== undefined) { maakuvat.delete(k); maakuvat.set(k, vanha); return vanha; }   // viimeksi käytetty viimeiseksi
   const x0 = px * LOHKO, y0 = py * LOHKO, T = Ajo.LISTA.tie.palakoko;
-  const maat = [], tiet = [], litteat = [], puut = [];
+  const maat = [], tiet = [], litteat = [], puut = [], sorat = [];
   const oma = (q, m) => q.x >= x0 - m && q.x < x0 + LOHKO + m && q.y >= y0 - m && q.y < y0 + LOHKO + m;
   // tiepalat ja maalaukset myös naapurialueilta: muuten viereisen kuvan maa peittää tien reunan
   for (let cy = Math.floor((y0 - 3) / N); cy <= Math.floor((y0 + LOHKO + 2) / N); cy++) for (let cx = Math.floor((x0 - 3) / N); cx <= Math.floor((x0 + LOHKO + 2) / N); cx++) {
     const l = lohko(cx, cy);
     for (const q of l.ruudut) if (oma(q, 0)) maat.push({ q, c: solu(q) });
+    for (const q of l.siirtymat) if (oma(q, 3)) sorat.push({ q, c: rae(q) });
     for (const q of l.palat) if (oma(q, 3)) tiet.push({ q, s: hae(q.lib, q.suunta, q.tila) });
     for (const q of l.litteat) if (oma(q, 1)) litteat.push({ q, s: hae(q.lib, q.suunta, q.tila) });
     for (const q of l.reunat) if (oma(q, 0)) puut.push({ q, s: hae(q.lib, 0, q.tila) });
   }
-  if (maat.some(p => !p.c) || [...tiet, ...litteat, ...puut].some(p => !p.s)) return null;
+  if ([...maat, ...sorat].some(p => !p.c) || [...tiet, ...litteat, ...puut].some(p => !p.s)) return null;
   const jarjesta = l => l.sort((a, b) => a.q.x + a.q.y - b.q.x - b.q.y); jarjesta(tiet); jarjesta(litteat); jarjesta(puut);
   const c = uusi(LOHKO * 64 + 2 * REUNA, LOHKO * 32 + YLA + REUNA), g = c.getContext('2d', { willReadFrequently: true });   // piirto keskusmuistissa: ei toista kopiota näytönohjaimelle
   const origo = [LOHKO * 32 + REUNA, 16 + YLA];   // palan ruudun (x0, y0) keskipiste kuvassa
@@ -446,7 +471,9 @@ function maaKuva(px, py) {
     const [sx, sy] = kohta(q);
     g.fillStyle = keskivari(s); g.beginPath(); g.moveTo(sx, sy - 16); g.lineTo(sx + 32 * T, sy + 16 * T - 16); g.lineTo(sx, sy + 32 * T - 16); g.lineTo(sx - 32 * T, sy + 16 * T - 16); g.fill();
   }
-  piirra(tiet); piirra(litteat); piirra(puut);
+  piirra(tiet);
+  for (const { q, c: m } of sorat) { const [sx, sy] = kohta(q); g.drawImage(m, sx - 34, sy - 18); }
+  piirra(litteat); piirra(puut);
   const tulos = maat.length || tiet.length ? { c, ox: -origo[0], oy: -origo[1] } : false;
   maakuvat.set(k, tulos);
   return tulos;
@@ -545,7 +572,7 @@ let nakyma = '';
 function paivitaMaailma() {
   const kangas = e.getRoomInstanceRenderingCanvas(HUONE, 1), geo = e.getRoomInstanceGeometry(HUONE, 1);
   const nolla = geo && geo.getScreenPosition(V(0, 0, 0)); if (!kangas || !nolla) return;
-  rajamaskiPois(kangas);
+  rajamaskiPois(kangas); kuultavat();
   const sk = kangas.scale || 1, k = (geo.scale || 64) / 64;
   const nyt = [nolla.x, nolla.y, k, sk, kangas.width, kangas.height, kangas.screenOffsetX, kangas.screenOffsetY].join();
   if (nyt === nakyma && !(ajo && ajo.boostaa) && !valeet.has('liekki')) return;   // kamera on paikallaan ja kaikki on jo piirretty

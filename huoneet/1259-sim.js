@@ -44,7 +44,13 @@
     tie: { y0: 21, leveys: 6, x0: 1, palakoko: 3, pala: { lib: 'Yvess5_MKart_Rue_Droit_1', tila: 1 }, lahtoX: 28, kisaVali: 72, ovi: { x: 0, y: 25 },   // oviruutu: huoneen lattiamaali näkyy siinä, joten tie piirretään sen päälle
       kaarre: { lib: 'Yvess5_MKart_Rue_Turne_2', tila: 0 }, sisakaarre: { lib: 'Yvess5_MKart_Rue_Turne_1', tila: 0 } },
     // maa 2x2 paloista, joista leikataan ruudut
-    maa: { nurmi: { lib: 'country_grass', tila: 0 }, hiekka: { lib: 'dino_c15_floor', tila: 1 }, vesi: { lib: 'bw_water_2', tila: 0 } },
+    // savy: väri, jolla 2x2-kalusteen kuva kerrotaan (valkoinen = ennallaan)
+    maa: {
+      nurmi: { lib: 'country_grass', tila: 0 }, hiekka: { lib: 'dino_c15_floor', tila: 1 }, vesi: { lib: 'bw_water_2', tila: 0 },
+      metsa: { lib: 'country_grass', tila: 0, savy: '#8fae86' }, sammal: { lib: 'lt_patch', tila: 0, savy: '#b9cbb0' }, niitty: { lib: 'country_grass', tila: 0, savy: '#eaffb4' },
+      ranta: { lib: 'dino_c15_floor', tila: 1, savy: '#fff3d6' }, multa: { lib: 'country_soil', tila: 0 }, vilja: { lib: 'country_grass', tila: 0, savy: '#ffd977' },
+      jalkakaytava: { lib: 'es_sidewalk', tila: 0 }, tori: { lib: 'paris_c15_pavement', tila: 0 }, kivi: { lib: 'xmas12_floortile', tila: 0 }, kallio: { lib: 'dino_c15_floor', tila: 1, savy: '#a9a5a8' },
+    },
     vauhti: { lib: 'Yvess5_MKart_Speed', tila: 0 },
     hyppyri: { lib: 'Yvess5_MKart_Border', tila: 0 },
     // tämän alueen (x0 <= x < x1) sisällä huoneen omat kalusteet ovat maisema; sinne ei synny mitään
@@ -389,13 +395,17 @@
     }
     // aine[x + y*W + z*W*H]; nyt Z = 1, palikkamaailmassa sama taulu jatkuu ylöspäin
     function lohko(cx, cy) {
-      const a = new Uint8Array(N * N), esineet = [], ruudut = [], tiepalat = [], reunat = [], litteat = [];
+      const a = new Uint8Array(N * N), esineet = [], ruudut = [], tiepalat = [], reunat = [], litteat = [], siirtymat = [];
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
         const x = cx * N + i, y = cy * N + j, t = aine(x, y);
         a[i + j * N] = t;
         if (huoneessa(x, y)) continue;
         const m0 = maastoKohta(x, y), pala = t === AINE.SORA ? maa.hiekka : t === AINE.VESI ? maa.vesi : m0 === 'vesi' ? maa[(alueKohta(x, y) || SEKA).pohja] || maa.nurmi : maa[m0] || maa.nurmi;
-        if (t !== AINE.TIE) ruudut.push({ lib: pala.lib, tila: pala.tila, x, y });
+        if (t !== AINE.TIE) ruudut.push({ lib: pala.lib, tila: pala.tila, savy: pala.savy, x, y });
+        else {   // asfaltin pää: soraa sitä tiheämmin, mitä lähempänä soratie alkaa
+          let lahin = 9; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let n = 1; n <= 6 && n < lahin; n++) { const b = aine(x + n * dx, y + n * dy); if (b === AINE.SORA) lahin = n; else if (b !== AINE.TIE) break; }
+          if (lahin <= 6) siirtymat.push({ lib: maa.hiekka.lib, tila: maa.hiekka.tila, x, y, maara: 1 - lahin / 7 });
+        }
         if (mod(x - T.x0, 3) === 0 && mod(y - T.y0, 3) === 0 && t === AINE.TIE) { const p = asfalttipala(x, y); if (p) tiepalat.push({ lib: p.lib, tila: p.tila, x, y, suunta: p.suunta, tie: true }); }
         const m = merkit.get(x + ',' + y);
         if (m) { const l = m.tyyppi === 'vauhti' ? lista.vauhti : lista.hyppyri; litteat.push({ lib: l.lib, tila: l.tila, x, y, suunta: m.suunta }); }
@@ -409,7 +419,7 @@
           for (const q of Array.isArray(r) ? r : [r]) { if (a < q.osuus) { reunat.push({ lib: q.lib, tila: q.tila || 0, x, y }); break; } a -= q.osuus; }
         }
       }
-      return { cx, cy, W: N, H: N, Z: 1, aine: a, ruudut, palat: tiepalat, esineet, reunat, litteat };
+      return { cx, cy, W: N, H: N, Z: 1, aine: a, ruudut, palat: tiepalat, esineet, reunat, litteat, siirtymat };
     }
     return { aine, lohko, este, merkki: (x, y) => merkit.get(x + ',' + y), viiva, matka };
   }
