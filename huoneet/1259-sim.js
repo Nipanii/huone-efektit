@@ -88,7 +88,7 @@
   };
   // -> { x, y, ikkuna } valmiiksi peilattuna suunnalle d, tai null = kuski piilossa. Muilla autoilla hahmo auton päällä.
   function kuskiPaikka(lib, d) {
-    const k = KUSKI[lib]; if (k && d % 2) return null;   // vinokuvissa kuski jää umpikorin sisään
+    const k = KUSKI[lib]; if (k && d % 2) return ((A1259.VINOKUSKI || {})[lib] || {})[d] || null;   // 1259-vinot.js; puuttuu = kuski ei näy
     const p = k ? k[d === 2 || d === 4 ? 'etu' : 'taka'] : { x: 0, y: -108 };
     if (!p) return null;
     if (d === 2 || d === 6 || d % 2) return p;

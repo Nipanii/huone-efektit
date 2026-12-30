@@ -166,6 +166,7 @@
         "huoneet/1259-kartta/kalliot.js",
         "huoneet/1259-kartta/jarvimetsa.js",
         "huoneet/1259-sim.js",
+        "huoneet/1259-vinot.js",
         "huoneet/1259-piirto.js",
         "huoneet/1259-ajopeli.js"
       ]
@@ -220,7 +221,8 @@
     "huoneet/1259-kartta/kyla.js": "4695e879711a397488ee865f03bebce5f9851214f9da985c80ffe9003066939f",
     "huoneet/1259-kartta/pellot.js": "8bec2001147b99473d29bc4cece5022c2b2fc5f1b4db86c9fa95a6c8c6d87d9a",
     "huoneet/1259-piirto.js": "6aeb28081c9c3a9e9563c128a32047ba75e8a23a9111733329de19a8d7afa0d8",
-    "huoneet/1259-sim.js": "79ae334626c6e05901dc8170f90e70b0cb55a7d0a7b021e1e6916488495039f3",
+    "huoneet/1259-sim.js": "f44a9900da46a361ce8717dde48ff486cfa297632196b93fce15723196765543",
+    "huoneet/1259-vinot.js": "7d56cb72306cbb7ac87d71f6e76fa8a6ec80e23b9351ac73c328646c57ae2bf8",
     "huoneet/3d-nappi.js": "46eff4d62ad8130e770d4c28ca71cd0358a8a1adb551a635dc76eb0a652b43fe",
     "huoneet/424-myrsky.js": "524938ae88bf23ed52ed584b750c4625a1838446a1f858a1db12694c3f36dd65",
     "huoneet/424.js": "1ca1a0c46168888ad17911069efb87c1dffa2a9348809ce4af38030afb9e0c43",
