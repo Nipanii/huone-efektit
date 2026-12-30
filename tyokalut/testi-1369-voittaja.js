@@ -554,7 +554,7 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   c1.klikkaaHahmoa(2, 202);
   assert.ok(ymp.mouseEventsBlocked.length > blockEnnen, 'kävely klikkauksesta estettiin');
   assert.ok(ymp.dispatchedEvents.filter((ev) => ev.type === 'REOE_DESELECTED').length > deselectEnnen, 'infotaulu suljettiin');
-  assert.equal(c2.chatLahetetyt.at(-1).teksti, 'squid-43', 'ammuttu putoaa');
+  assert.equal(c2.chatLahetetyt.at(-1).teksti, 'squid-kaadu', 'ammuttu jää makaamaan ja lukitaan');
   assert.equal(ydin.tila().vaihe, 2, 'peli palasi vihreälle');
 
   // Roolista luopuminen koppiin astumalla palauttaa hotellin päivittämän uuden asun
@@ -601,7 +601,7 @@ test('sniperi: väärä klikkaus vie roolin, näyttää viestin, siirtää loung
   assert.equal(ydin.tila().vaihe, 3);
   kello.advance(VAKIOT.ARMO_MS);
   ydin.tikki();
-  c2.omaHahmo.move(12, 38);
+  c2.omaHahmo.move(12, 37);
   c2.ajaIntervalit();
   kello.advance(VAKIOT.PUNAINEN_MIN_MS - VAKIOT.ARMO_MS);
   ydin.tikki();

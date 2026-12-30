@@ -12,6 +12,8 @@ const LOPETA_SALLITUT = new Set([245, 282]);    // userId:t, joiden !lopeta pä�
 const PIILO_KOMENTO = 'squid-43';               // pienen wired-laatikon laukaisin (rivi 43)
 const PIILO_LOUNGE = 'squid-lounge';            // loungeen (34,7)
 const PIILO_PALUU = 'squid-paluu';              // paluulaatalta (37-38,11-12) odotusriville
+const PIILO_KAADU = 'squid-kaadu';              // lukitsee pelaajan paikalleen (wf_act_freeze)
+const PIILO_NOUSE = 'squid-nouse';              // vapauttaa pelaajan kävelyn (wf_act_unfreeze)
 const ON_LOUNGE = true;                         // voittajien lounge ja pelaajasniperi käytössä
 const VARTIJA_ASU = 'hd-180-1.ch-6589-1856-1408.lg-270-1856.sh-290-1408.ha-910000053-1856.fa-61156507';
 const UUDELLEEN_MS = 5000;                      // sama kuin huoneet/1259-sim.js:34
@@ -62,6 +64,7 @@ const YHTEYS_KATKESI = 'Yhteys peliin katkesi, yhdistetään uudelleen';
 // Äänet (kaikille pelaajille, ei paketteja)
 const AANI_AVAIN = 's1369.mykka';
 const NUKKE_AANI_URL = 'https://nipanii.github.io/huone-efektit/kuvat/1369/nukke.mp3'; // nuken laulu vihreän ajan (tyhjä = ei ääntä)
+const LAUKAUS_AANI_URL = 'https://nipanii.github.io/huone-efektit/kuvat/1369/laukaus.mp3'; // laukausääni (tyhjä = synteesi)
 const LAUKAUS_S = 0.24;             // laukausäänen kesto s
 const KAANNOS_S = 0.14;             // oman kääntymisäänen kesto s
 
@@ -241,7 +244,7 @@ const onkoOmaPiiloKaiku = (parser, omaIdx) => {
   if (!parser || typeof parser.message !== 'string' || typeof parser.roomIndex !== 'number') return false;
   if (omaIdx == null || parser.roomIndex !== omaIdx) return false;
   const msg = parser.message.trim().toLowerCase();
-  return msg === PIILO_KOMENTO || msg === PIILO_LOUNGE || msg === PIILO_PALUU;
+  return msg === PIILO_KOMENTO || msg === PIILO_LOUNGE || msg === PIILO_PALUU || msg === PIILO_KAADU || msg === PIILO_NOUSE;
 };
 
 // Node-testien vienti (selaimessa module ei ole määritelty)
@@ -251,6 +254,8 @@ if (typeof module !== 'undefined' && module.exports) {
     PIILO_KOMENTO,
     PIILO_LOUNGE,
     PIILO_PALUU,
+    PIILO_KAADU,
+    PIILO_NOUSE,
     ON_LOUNGE,
     VARTIJA_ASU,
     UUDELLEEN_MS,
@@ -274,6 +279,7 @@ if (typeof module !== 'undefined' && module.exports) {
     LASKENTA_S,
     AANI_AVAIN,
     NUKKE_AANI_URL,
+    LAUKAUS_AANI_URL,
     ELE_NIMET,
     luoPelaajanAlue,
     onkoPukukoppi,
@@ -514,11 +520,28 @@ const lahetaPalvelimelle = (o) => {
   }
 };
 
+const teeVierailuId = () => `v${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+let varavierailuId = null;
+const haeVierailuId = () => {
+  const s = istunto();
+  if (s && typeof s === 'object' && typeof WeakMap === 'function') {
+    if (!window.__squid1369Vierailut) window.__squid1369Vierailut = new WeakMap();
+    let vid = window.__squid1369Vierailut.get(s);
+    if (!vid) {
+      vid = teeVierailuId();
+      window.__squid1369Vierailut.set(s, vid);
+    }
+    return vid;
+  }
+  if (!varavierailuId) varavierailuId = teeVierailuId();
+  return varavierailuId;
+};
+
 const lahetaHeiJosValmis = () => {
   if (!yhteysAuki || heiLahetetty) return false;
   const s = lueSijainti();
   if (!s) return false;
-  if (lahetaPalvelimelle({ t: 'hei', nimi: omaNimi(), x: s.x, y: s.y, d: s.d })) {
+  if (lahetaPalvelimelle({ t: 'hei', nimi: omaNimi(), x: s.x, y: s.y, d: s.d, vierailu: haeVierailuId() })) {
     heiLahetetty = true;
     viimSijainti = s;
     return true;
@@ -774,12 +797,122 @@ const tarkistaVoittajaRuudut = (s) => {
   viimPaluu = paluulla;
 };
 
+// ---- Kuolleen makaaminen ja kävelyn esto (paikallinen asento + freeze/unfreeze + klikkauksen nieleminen)
+
+const makaavatIndeksit = new Set(); // roomIndex, joille asetettu 'lay'
+let omaMakaa = false;
+let omaJaa = false;
+
+const asetaHahmoAsento = (roomIndex, asento) => {
+  if (typeof e.updateRoomObjectUserPosture !== 'function') return false;
+  try {
+    e.updateRoomObjectUserPosture(huone, roomIndex, asento, '');
+    return true;
+  } catch (err) {
+    return false;
+  }
+};
+
+const lahetaPiiloKomento = (komento) => {
+  const s = istunto();
+  if (!s || typeof s.sendChatMessage !== 'function') return false;
+  asennaKoukku();
+  s.sendChatMessage(komento, 0);
+  loki.push({ piiloKomento: komento });
+  return true;
+};
+
+const asetaOmaJaa = (lukittu, pakota = false) => {
+  const arvo = Boolean(lukittu);
+  if (!pakota && arvo === omaJaa) return;
+  if (arvo) {
+    if (lahetaPiiloKomento(PIILO_KAADU)) omaJaa = true;
+  } else {
+    lahetaPiiloKomento(PIILO_NOUSE);
+    omaJaa = false;
+  }
+};
+
+const paivitaMakaavat = (synkronoiOma = true) => {
+  const makaavatNimet = new Set();
+  if (palvelinTila && Array.isArray(palvelinTila.pelaajat)) {
+    for (const p of palvelinTila.pelaajat) {
+      if (p && p.makaa && p.nimi) makaavatNimet.add(String(p.nimi));
+    }
+  }
+  const omaT = omaPalvelinTila();
+  if (synkronoiOma && omaT) {
+    const makaaNyt = Boolean(omaT.makaa);
+    omaMakaa = makaaNyt;
+    asetaOmaJaa(makaaNyt);
+  }
+  const omaN = omaNimi();
+  if (!synkronoiOma && omaMakaa && omaN) {
+    makaavatNimet.add(omaN);
+  } else if (!synkronoiOma && !omaMakaa && omaN) {
+    makaavatNimet.delete(omaN);
+  }
+
+  const s = istunto();
+  const ud = s && s.userDataManager;
+  const nakyvat = new Set();
+  for (const o of e.getRoomObjects(huone, KAT_HAHMOT) || []) {
+    if (!o || o.type !== 'user') continue;
+    nakyvat.add(o.id);
+    const u = ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(o.id) : null;
+    const nimi = u && u.name ? String(u.name) : '';
+    if (nimi && makaavatNimet.has(nimi)) {
+      makaavatIndeksit.add(o.id);
+      asetaHahmoAsento(o.id, 'lay');
+    } else if (makaavatIndeksit.has(o.id)) {
+      makaavatIndeksit.delete(o.id);
+      asetaHahmoAsento(o.id, 'std');
+    }
+  }
+  for (const roomIndex of [...makaavatIndeksit]) {
+    if (!nakyvat.has(roomIndex)) makaavatIndeksit.delete(roomIndex);
+  }
+};
+
+const palautaKaikkiMakaavat = () => {
+  for (const roomIndex of [...makaavatIndeksit]) {
+    if (e.getRoomObject(huone, roomIndex, KAT_HAHMOT)) {
+      asetaHahmoAsento(roomIndex, 'std');
+    }
+  }
+  makaavatIndeksit.clear();
+  omaMakaa = false;
+  if (omaJaa) asetaOmaJaa(false);
+};
+
 // ---- Sniperin klikkauskuuntelija (ei kävelyä eikä infotaulua)
 
 let sniperKuuntelijaAsennettu = false;
 
+const pysaytaKlikkaus = (ev) => {
+  try {
+    if (ev.eventId != null && e._roomObjectEventHandler && typeof e._roomObjectEventHandler.setMouseEventId === 'function') {
+      e._roomObjectEventHandler.setMouseEventId(0, 'click', ev.eventId);
+    }
+  } catch (err) {}
+  try {
+    if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  } catch (err) {}
+  try {
+    if (e.events && typeof e.events.dispatchEvent === 'function') {
+      e.events.dispatchEvent({ type: 'REOE_DESELECTED', objectId: -1, roomId: huone });
+    }
+  } catch (err) {}
+};
+
 const kasitteleSniperKlikkaus = (ev) => {
-  if (!paalla || !ev || ev.category !== KAT_HAHMOT) return;
+  if (!paalla || !ev) return;
+  if (omaMakaa) {
+    pysaytaKlikkaus(ev);
+    loki.push({ klikkausEstetty: true, category: ev.category, objectId: ev.objectId });
+    return;
+  }
+  if (ev.category !== KAT_HAHMOT) return;
   if (!palvelinTila || !palvelinTila.sniperIkkuna) return;
   const omaT = omaPalvelinTila();
   const omaLoc = lueSijainti();
@@ -799,19 +932,7 @@ const kasitteleSniperKlikkaus = (ev) => {
     if (kAlue === 'maali' || kAlue === 'lounge' || kAlue === 'parveke') return;
   }
 
-  try {
-    if (ev.eventId != null && e._roomObjectEventHandler && typeof e._roomObjectEventHandler.setMouseEventId === 'function') {
-      e._roomObjectEventHandler.setMouseEventId(0, 'click', ev.eventId);
-    }
-  } catch (err) {}
-  try {
-    if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
-  } catch (err) {}
-  try {
-    if (e.events && typeof e.events.dispatchEvent === 'function') {
-      e.events.dispatchEvent({ type: 'REOE_DESELECTED', objectId: -1, roomId: huone });
-    }
-  } catch (err) {}
+  pysaytaKlikkaus(ev);
 
   lahetaPalvelimelle({ t: 'ammu', kohde: String(u.name) });
   loki.push({ sniperAmmu: String(u.name), objectId: ev.objectId });
@@ -896,6 +1017,7 @@ const kasittelePalvelinViesti = (m) => {
     aktiivisetSniperit = new Set(Array.isArray(m.sniperit) ? m.sniperit : []);
     asetaSniperit([...aktiivisetSniperit]);
     paivitaVartijaAsut();
+    paivitaMakaavat();
     paivitaUi(nyt);
     return;
   }
@@ -941,6 +1063,22 @@ const kasittelePalvelinViesti = (m) => {
     return;
   }
 
+  if (m.t === 'kaadu') {
+    omaMakaa = true;
+    asetaOmaJaa(true);
+    paivitaMakaavat(false);
+    loki.push({ kaadu: true });
+    return;
+  }
+
+  if (m.t === 'nouse') {
+    omaMakaa = false;
+    asetaOmaJaa(false, true);
+    paivitaMakaavat(false);
+    loki.push({ nouse: true });
+    return;
+  }
+
   if (m.t === 'siirry') {
     suoritaSiirry(m.kohde);
     return;
@@ -958,9 +1096,13 @@ const yhteysKatkesi = () => {
   palvelinTila = null;
   aktiivisetSniperit.clear();
   palautaKaikkiAsut();
+  palautaKaikkiMakaavat();
   piilotaKoppiUi();
   asetaNukkeJaKello(0, null);
   asetaSniperit([]);
+  nukkeAaniEdellinen = null;
+  viimVihrea = null;
+  lopetaNukkeAani();
   paivitaAanet();
   asetaNaytettyViesti(YHTEYS_KATKESI);
   loki.push({ yhteys: 'katkesi' });
@@ -1182,6 +1324,9 @@ let nukkeAani = null;
 let nukkeAaniPuuttuu = false;
 let nukkeAaniEdellinen = null;
 let nukkeSoi = false;
+let viimVihrea = null;              // null = ei vielä nähty, silloin kesken olevaa vihreää ei lauleta
+let laukausAaniPuuttuu = false;
+const laukausAudiot = new Set();
 let aaniNappi = null;
 let aaniNappiMykka = null;
 
@@ -1195,14 +1340,29 @@ const sammutaSolmu = (solmu) => {
   }
 };
 
+const pysaytaAudioOlio = (a) => {
+  if (!a) return;
+  try { if (typeof a.pause === 'function') a.pause(); } catch (err) {}
+  try { a.currentTime = 0; } catch (err) {}
+};
+
 const lopetaNukkeAani = () => {
+  nukkeSoi = false;
+  if (window.__squid1369NukkeAani && window.__squid1369NukkeAani !== nukkeAani) {
+    pysaytaAudioOlio(window.__squid1369NukkeAani);
+    window.__squid1369NukkeAani = null;
+  }
   if (!nukkeAani) return;
-  try { if (typeof nukkeAani.pause === 'function') nukkeAani.pause(); } catch (err) {}
-  try { nukkeAani.currentTime = 0; } catch (err) {}
+  pysaytaAudioOlio(nukkeAani);
+  if (window.__squid1369NukkeAani === nukkeAani) window.__squid1369NukkeAani = null;
 };
 
 const sammutaAanet = () => {
   lopetaNukkeAani();
+  for (const a of [...laukausAudiot]) {
+    laukausAudiot.delete(a);
+    pysaytaAudioOlio(a);
+  }
   for (const solmu of [...aanet]) sammutaSolmu(solmu);
 };
 
@@ -1281,7 +1441,7 @@ const haeAudioContext = () => {
   }
 };
 
-const soitaLaukaus = () => {
+const soitaLaukausSynteesi = () => {
   const ctx = haeAudioContext();
   if (!ctx) return;
   try {
@@ -1335,6 +1495,44 @@ const soitaLaukaus = () => {
   } catch (err) {}
 };
 
+const soitaLaukaus = () => {
+  if (!paalla || mykka) return;
+  const AudioCtor = window.Audio;
+  if (!laukausAaniPuuttuu && LAUKAUS_AANI_URL && typeof AudioCtor === 'function') {
+    let a = null;
+    try {
+      a = new AudioCtor(LAUKAUS_AANI_URL);
+      a.loop = false;
+      a.preload = 'auto';
+      laukausAudiot.add(a);
+      const poista = () => { laukausAudiot.delete(a); };
+      if (typeof a.addEventListener === 'function') {
+        a.addEventListener('ended', poista);
+      } else {
+        a.onended = poista;
+      }
+      a.onerror = () => {
+        poista();
+        laukausAaniPuuttuu = true;
+      };
+      const p = a.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch((err) => {
+          poista();
+          if (err && (err.name === 'AbortError' || err.name === 'NotAllowedError')) return;
+          laukausAaniPuuttuu = true;
+          soitaLaukausSynteesi();
+        });
+      }
+      return;
+    } catch (err) {
+      if (a) laukausAudiot.delete(a);
+      laukausAaniPuuttuu = true;
+    }
+  }
+  soitaLaukausSynteesi();
+};
+
 const soitaKaannos = () => {
   const ctx = haeAudioContext();
   if (!ctx) return;
@@ -1368,20 +1566,30 @@ const aloitaNukkeAani = () => {
   const AudioCtor = window.Audio;
   if (typeof AudioCtor !== 'function') return;
   try {
+    lopetaNukkeAani();
     if (!nukkeAani) {
       nukkeAani = new AudioCtor(NUKKE_AANI_URL);
-      nukkeAani.loop = true;
+      nukkeAani.loop = false;
       nukkeAani.preload = 'auto';
       nukkeAani.onerror = () => {
         nukkeAaniPuuttuu = true;
         lopetaNukkeAani();
       };
+      if (typeof nukkeAani.addEventListener === 'function') {
+        nukkeAani.addEventListener('ended', () => { nukkeSoi = false; });
+      }
     }
+    nukkeAani.loop = false;
+    window.__squid1369NukkeAani = nukkeAani;
     try { nukkeAani.currentTime = 0; } catch (err) {}
+    nukkeSoi = true;
     const p = nukkeAani.play();
     if (p && typeof p.catch === 'function') {
       p.catch((err) => {
-        if (err && (err.name === 'AbortError' || err.name === 'NotAllowedError')) return;
+        if (err && (err.name === 'AbortError' || err.name === 'NotAllowedError')) {
+          nukkeSoi = false;
+          return;
+        }
         nukkeAaniPuuttuu = true;
         lopetaNukkeAani();
       });
@@ -1396,10 +1604,11 @@ const paivitaAanet = () => {
   if (!paalla) return;
   const nukkeTila = palvelinTila ? Number(palvelinTila.nukke) : lueEsineTila(e.getRoomObject(huone, NUKKE_ID, KAT_LATTIA));
   if (nukkeTila !== null && Number.isFinite(nukkeTila)) {
-    const soi = yhteysAuki && nukkeTila === 0 && !viestiTila.seis;
-    if (soi && !nukkeSoi) aloitaNukkeAani();
-    else if (!soi && nukkeSoi) lopetaNukkeAani();
-    nukkeSoi = soi;
+    // Laulu alkaa vain vihreän alusta: kesken alkanut laulu katkeaisi kääntymiseen, ja loppunut ei saa alkaa uudelleen viiveen aikana.
+    const vihrea = yhteysAuki && !!palvelinTila && Number(palvelinTila.vaihe) === 2 && nukkeTila === 0 && !viestiTila.seis;
+    if (vihrea && viimVihrea === false && !mykka) aloitaNukkeAani();
+    else if ((!vihrea || mykka) && nukkeSoi) lopetaNukkeAani();
+    if (palvelinTila) viimVihrea = vihrea;
     if (nukkeAaniEdellinen === 0 && nukkeTila === 1) soitaKaannos();
     nukkeAaniEdellinen = nukkeTila;
   }
@@ -1416,6 +1625,7 @@ const uiAjastin = setInterval(() => {
   asennaSniperKuuntelija();
   tarkistaOmaSijainti();
   paivitaVartijaAsut();
+  paivitaMakaavat();
   paivitaUi();
 }, UI_VALI_MS);
 
@@ -1454,6 +1664,7 @@ const pois = () => {
   poistaKoppiUi();
   poistaSniperKuuntelija();
   poistaAsuKoukku();
+  palautaKaikkiMakaavat();
   poistaKoukku();
   palautaEsineTilat();
   if (window.squid1369Peli === tila) delete window.squid1369Peli;
