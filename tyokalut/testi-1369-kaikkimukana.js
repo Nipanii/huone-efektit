@@ -381,6 +381,7 @@ test('kierros toistuu automaattisesti 15 s valilla ja ammuttu heraa vasta seuraa
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
   const a = luoRaakaYhteys(ydin, 'A', 4, 66);
   a.hei();
+  luoRaakaYhteys(ydin, 'B', 6, 66).hei(); // kaksi pelaajaa: yksin kuollut saisi uuden pelin jo 5 s päästä
 
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   assert.equal(ydin.tila().vaihe, 2);

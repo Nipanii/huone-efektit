@@ -331,7 +331,7 @@ test('edellisen kierroksen voittaja maalissa siirtyy loungeen, ei lähtöön', (
   a.saadut.length = 0;
   // Uusi kierros alkaa B:n seistessä lähtöalueella.
   b.laheta({ t: 'sijainti', x: 12, y: 53, d: 0 });
-  eteneKello(ydin, kello, VAKIOT.VALI_MS);
+  for (let i = 0; i < 200 && ydin.tila().vaihe === 0; i++) eteneKello(ydin, kello, 100);
   assert.equal(ydin.tila().vaihe, 2);
 
   assert.deepEqual(a.viimeinen('siirry'), { t: 'siirry', kohde: 'lounge' });

@@ -1292,7 +1292,7 @@ const kasitteleSniperKlikkaus = (ev) => {
   const kl = kohdeObj && typeof kohdeObj.getLocation === 'function' ? kohdeObj.getLocation() : null;
   if (kl) {
     const kAlue = luoPelaajanAlue(kl.x, kl.y);
-    if (kAlue === 'maali' || kAlue === 'lounge' || kAlue === 'parveke') return;
+    if (kAlue === 'lounge' || kAlue === 'parveke') return;   // viivan yli ehtinyttä rikkojaa saa ampua
   }
 
   pysaytaKlikkaus(ev);
