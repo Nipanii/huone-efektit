@@ -309,6 +309,7 @@ function luoClient({
     chatLahetetyt,
     handleMenneet,
     asennot,
+    moottori: roomEngine,
     estetytKlikit,
     omaHahmo,
     socketit,
@@ -465,6 +466,14 @@ test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, j
   assert.equal(c1.asennot.some((a) => a.objectId === 1 && a.posture === 'lay'), true);
   assert.equal(c2.asennot.some((a) => a.objectId === 1 && a.posture === 'lay'), true);
 
+  // Palvelimen tilapaketti ei nosta kaatunutta pystyyn (vilkkuminen, 30.12. 22:57), muut hahmot ennallaan
+  for (const asento of ['std', 'mv']) {
+    c1.moottori.updateRoomObjectUserPosture(1369, 1, asento, '');
+    assert.equal(c1.asennot.at(-1).posture, 'lay');
+    c1.moottori.updateRoomObjectUserPosture(1369, 2, asento, '');
+    assert.equal(c1.asennot.at(-1).posture, asento);
+  }
+
   // Myöhään huoneeseen tuleva (katsomassa/maalissa/kentällä) näkee makaavan tila-viestistä
   const c3 = luoClient({ userId: 3, nimi: 'P3', x: 18, y: 8, ydin, kelloObj: kello, muutHahmot: [{ id: 1, nimi: 'P1', x: 12, y: 30 }] });
   c3.avaaUusin();
@@ -497,6 +506,10 @@ test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, j
   c1.omaHahmo.move(12, 66);
   c1.tikitaAjastimet();
   assert.equal(nouseita(), ennenPerille + 1);
+
+  // Nousun jälkeen palvelimen asento menee taas läpi
+  c1.moottori.updateRoomObjectUserPosture(1369, 1, 'mv', '');
+  assert.equal(c1.asennot.at(-1).posture, 'mv');
 
   // Klikkaus ei enää niele nousun jälkeen
   const pysaytetty2 = c1.klikkaa(10, 0, 100);

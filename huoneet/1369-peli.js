@@ -1142,10 +1142,32 @@ let omaJaa = false;
 // lukko jäisi päälle. Siksi vapautus lähetetään vielä kerran, kun paikka on vaihtunut.
 let vapautaPerilla = false;
 
+// Palvelimen tilapaketti asettaa kaatuneen hahmon hetkeksi pystyyn, ja se näkyi vilkkumisena.
+// Kaatuneelle välitetään siksi aina makuuasento, jo ennen piirtoa.
+let asentoAlku = null;
+let asentoOma = false;
+const asennaAsentoKoukku = () => {
+  if (asentoAlku || typeof e.updateRoomObjectUserPosture !== 'function') return;
+  asentoOma = Object.prototype.hasOwnProperty.call(e, 'updateRoomObjectUserPosture');
+  asentoAlku = e.updateRoomObjectUserPosture;
+  const alku = asentoAlku;
+  e.updateRoomObjectUserPosture = function asentoKoukku(rid, roomIndex, asento, param) {
+    if (rid === huone && asento !== 'lay' && makaavatIndeksit.has(roomIndex)) return alku.call(this, rid, roomIndex, 'lay', '');
+    return alku.apply(this, arguments);
+  };
+};
+const poistaAsentoKoukku = () => {
+  if (!asentoAlku) return;
+  if (asentoOma) e.updateRoomObjectUserPosture = asentoAlku;
+  else delete e.updateRoomObjectUserPosture;
+  asentoAlku = null;
+};
+
 const asetaHahmoAsento = (roomIndex, asento) => {
-  if (typeof e.updateRoomObjectUserPosture !== 'function') return false;
+  const aseta = asentoAlku || e.updateRoomObjectUserPosture;
+  if (typeof aseta !== 'function') return false;
   try {
-    e.updateRoomObjectUserPosture(huone, roomIndex, asento, '');
+    aseta.call(e, huone, roomIndex, asento, '');
     return true;
   } catch (err) {
     return false;
@@ -1201,6 +1223,7 @@ const paivitaMakaavat = (synkronoiOma = true) => {
     const u = ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(o.id) : null;
     const nimi = u && u.name ? String(u.name) : '';
     if (nimi && makaavatNimet.has(nimi)) {
+      asennaAsentoKoukku();
       makaavatIndeksit.add(o.id);
       asetaHahmoAsento(o.id, 'lay');
     } else if (makaavatIndeksit.has(o.id)) {
@@ -1220,6 +1243,7 @@ const palautaKaikkiMakaavat = () => {
     }
   }
   makaavatIndeksit.clear();
+  poistaAsentoKoukku();
   omaMakaa = false;
   if (omaJaa) asetaOmaJaa(false);
 };
