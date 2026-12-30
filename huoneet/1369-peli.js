@@ -10,7 +10,10 @@ const KAT_LATTIA = 10;
 const KAT_HAHMOT = 100;
 const LOPETA_SALLITUT = new Set([245, 282]);    // userId:t, joiden !lopeta päättää pelin
 const PIILO_KOMENTO = 'squid-43';               // pienen wired-laatikon laukaisin (rivi 43)
-const ON_LOUNGE = false;                        // loungea ei ole vielä rakennettu: voittaja jää maaliin
+const PIILO_LOUNGE = 'squid-lounge';            // loungeen (34,7)
+const PIILO_PALUU = 'squid-paluu';              // paluulaatalta (37-38,11-12) odotusriville
+const ON_LOUNGE = true;                         // voittajien lounge ja pelaajasniperi käytössä
+const VARTIJA_ASU = 'hd-180-1.ch-6589-1856-1408.lg-270-1856.sh-290-1408.ha-910000053-1856.fa-61156507';
 const UUDELLEEN_MS = 5000;                      // sama kuin huoneet/1259-sim.js:34
 
 const OLETUS_PALVELIMET = [
@@ -23,6 +26,20 @@ const LAHTO = { xMin: 5, xMax: 23, yMin: 38, yMax: 40 };
 const KENTTA = { xMin: 5, xMax: 23, yMin: 10, yMax: 37 };
 const MAALI = { xMin: 5, xMax: 23, yMin: 8, yMax: 9 };
 const PUDOTUS_RIVI = 43;
+const AMPUJA_ALUEET = [
+  [0, 0, 25, 1],
+  [0, 0, 1, 34],
+];
+const LOUNGE_ALUEET = [
+  [22, 1, 14, 1],
+  [24, 2, 15, 2],
+  [25, 4, 14, 10],
+];
+const PUKUKOPIT = [
+  { x: 36, y: 4 },
+  { x: 37, y: 4 },
+];
+const PALUU = { xMin: 37, xMax: 38, yMin: 11, yMax: 12 };
 
 const NUKKE_ID = 1031889;     // ruutu 13,5 (tila 0 vihreä/lepo, 1 punainen)
 const KELLO_ID = 1031920;
@@ -59,13 +76,31 @@ const ELE_NIMET = {
 
 // ---- Puhdas logiikka (ei sivuvaikutuksia, testattavissa nodella)
 
+const alueissa = (rx, ry, lista) => lista.some(([ax, ay, aw, al]) => (
+  rx >= ax && rx < ax + aw && ry >= ay && ry < ay + al
+));
+
 const luoPelaajanAlue = (x, y) => {
   const rx = Math.round(x);
   const ry = Math.round(y);
   if (rx >= LAHTO.xMin && rx <= LAHTO.xMax && ry >= LAHTO.yMin && ry <= LAHTO.yMax) return 'lahto';
   if (rx >= KENTTA.xMin && rx <= KENTTA.xMax && ry >= KENTTA.yMin && ry <= KENTTA.yMax) return 'kentta';
   if (rx >= MAALI.xMin && rx <= MAALI.xMax && ry >= MAALI.yMin && ry <= MAALI.yMax) return 'maali';
+  if (alueissa(rx, ry, AMPUJA_ALUEET)) return 'parveke';
+  if (alueissa(rx, ry, LOUNGE_ALUEET)) return 'lounge';
   return 'muu';
+};
+
+const onkoPukukoppi = (x, y) => {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  return PUKUKOPIT.some((k) => k.x === rx && k.y === ry);
+};
+
+const onkoPaluu = (x, y) => {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  return rx >= PALUU.xMin && rx <= PALUU.xMax && ry >= PALUU.yMin && ry <= PALUU.yMax;
 };
 
 const luoViestiTila = () => ({
@@ -82,7 +117,7 @@ const asetaViesti = (t, teksti, nyt) => {
   t.viestiAsti = nyt + VIESTI_MS;
 };
 
-const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true }) => {
+const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true, sniperIkkuna = false, ikkunaMs = 0, vartija = false }) => {
   if (!yhteysAuki) {
     t.seis = true;
     t.alue = alue;
@@ -91,7 +126,7 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
 
   if (vaihe !== null) {
     const seisNyt = vaihe === 0;
-    if (t.edVaihe === null && !seisNyt && alue !== null && alue !== 'maali') {
+    if (t.edVaihe === null && !seisNyt && alue !== null && alue !== 'maali' && alue !== 'lounge' && alue !== 'parveke') {
       asetaViesti(t, 'Olet mukana.', nyt);
     } else if (t.edVaihe !== null && t.edVaihe !== 0 && seisNyt && t.kello === 0 && (alue === 'kentta' || alue === 'lahto')) {
       asetaViesti(t, 'Aika loppui.', nyt);
@@ -106,6 +141,10 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
   t.kello = kello;
   t.alue = alue;
 
+  if (sniperIkkuna && vartija && alue === 'parveke') {
+    const s = Math.max(0, Math.ceil((Number(ikkunaMs) || 0) / 1000));
+    return `Klikkaa hävinnyttä (${s} s)`;
+  }
   if (t.viesti && nyt < t.viestiAsti) return t.viesti;
   if (!t.seis || alue === null || kello === null) return '';
 
@@ -201,7 +240,8 @@ const tulkkaaEle = (parser, muisti) => {
 const onkoOmaPiiloKaiku = (parser, omaIdx) => {
   if (!parser || typeof parser.message !== 'string' || typeof parser.roomIndex !== 'number') return false;
   if (omaIdx == null || parser.roomIndex !== omaIdx) return false;
-  return parser.message.trim().toLowerCase() === PIILO_KOMENTO;
+  const msg = parser.message.trim().toLowerCase();
+  return msg === PIILO_KOMENTO || msg === PIILO_LOUNGE || msg === PIILO_PALUU;
 };
 
 // Node-testien vienti (selaimessa module ei ole määritelty)
@@ -209,7 +249,10 @@ if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     HUONE,
     PIILO_KOMENTO,
+    PIILO_LOUNGE,
+    PIILO_PALUU,
     ON_LOUNGE,
+    VARTIJA_ASU,
     UUDELLEEN_MS,
     UUSINTA_MS,
     YHTEYS_KATKESI,
@@ -219,6 +262,10 @@ if (typeof module !== 'undefined' && module.exports) {
     KENTTA,
     MAALI,
     PUDOTUS_RIVI,
+    AMPUJA_ALUEET,
+    LOUNGE_ALUEET,
+    PUKUKOPIT,
+    PALUU,
     NUKKE_ID,
     KELLO_ID,
     SNIPERIT,
@@ -229,6 +276,8 @@ if (typeof module !== 'undefined' && module.exports) {
     NUKKE_AANI_URL,
     ELE_NIMET,
     luoPelaajanAlue,
+    onkoPukukoppi,
+    onkoPaluu,
     luoViestiTila,
     paivitaViesti,
     onkoLopetaKomento,
@@ -477,6 +526,312 @@ const lahetaHeiJosValmis = () => {
   return false;
 };
 
+const omaPalvelinTila = () => {
+  if (!palvelinTila || !Array.isArray(palvelinTila.pelaajat)) return null;
+  if (omaPalvelinId) {
+    const byId = palvelinTila.pelaajat.find((p) => p && p.id === omaPalvelinId);
+    if (byId) return byId;
+  }
+  const n = omaNimi();
+  return n ? (palvelinTila.pelaajat.find((p) => p && p.nimi === n) || null) : null;
+};
+
+// ---- Vartija-asu (vain paikallinen renderöinti, ei asupaketteja palvelimelle)
+
+const vartijaNimet = new Set();
+const vartijaAlkuperaiset = new Map(); // roomIndex -> { figure, gender, subType, isRiding }
+let asuAlkup = null;
+let asuKaare = null;
+let asuOmaOminaisuus = false;
+
+const onkoVartijaIndeksi = (roomIndex) => {
+  const s = istunto();
+  const ud = s && s.userDataManager;
+  const u = ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(roomIndex) : null;
+  return Boolean(u && u.name && vartijaNimet.has(String(u.name)));
+};
+
+const lueAlkuperainenAsu = (roomIndex) => {
+  const s = istunto();
+  const ud = s && s.userDataManager;
+  const u = ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(roomIndex) : null;
+  const o = e.getRoomObject(huone, roomIndex, KAT_HAHMOT);
+  let fig = (u && u.figure) ? String(u.figure) : '';
+  if (!fig && o && o.model && typeof o.model.getValue === 'function') {
+    fig = String(o.model.getValue('figure') || '');
+  }
+  return {
+    figure: fig,
+    gender: (u && u.sex) ? String(u.sex) : 'M',
+    subType: null,
+    isRiding: Boolean(u && u.isRiding),
+  };
+};
+
+const asetaPaikallinenAsu = (roomIndex, figure, gender, subType, isRiding) => {
+  const fn = asuAlkup || e.updateRoomObjectUserFigure;
+  if (typeof fn !== 'function') return;
+  try { fn.call(e, huone, roomIndex, figure, gender || 'M', subType ?? null, Boolean(isRiding)); } catch (err) {}
+};
+
+const asennaAsuKoukku = () => {
+  if (asuKaare || typeof e.updateRoomObjectUserFigure !== 'function') return;
+  asuAlkup = e.updateRoomObjectUserFigure;
+  asuOmaOminaisuus = Object.prototype.hasOwnProperty.call(e, 'updateRoomObjectUserFigure');
+  asuKaare = function (roomId, objectId, figure, gender, subType, isRiding) {
+    if (paalla && roomId === huone && onkoVartijaIndeksi(objectId)) {
+      vartijaAlkuperaiset.set(objectId, {
+        figure: String(figure || ''),
+        gender: gender || 'M',
+        subType: subType ?? null,
+        isRiding: Boolean(isRiding),
+      });
+      return asuAlkup.call(this, roomId, objectId, VARTIJA_ASU, gender || 'M', subType ?? null, Boolean(isRiding));
+    }
+    return asuAlkup.apply(this, arguments);
+  };
+  e.updateRoomObjectUserFigure = asuKaare;
+};
+
+const palautaKaikkiAsut = () => {
+  for (const [roomIndex, orig] of vartijaAlkuperaiset) {
+    if (orig && orig.figure && e.getRoomObject(huone, roomIndex, KAT_HAHMOT)) {
+      asetaPaikallinenAsu(roomIndex, orig.figure, orig.gender, orig.subType, orig.isRiding);
+    }
+  }
+  vartijaAlkuperaiset.clear();
+  vartijaNimet.clear();
+};
+
+const poistaAsuKoukku = () => {
+  palautaKaikkiAsut();
+  if (asuKaare && e.updateRoomObjectUserFigure === asuKaare) {
+    if (asuOmaOminaisuus) e.updateRoomObjectUserFigure = asuAlkup;
+    else delete e.updateRoomObjectUserFigure;
+  }
+  asuAlkup = null;
+  asuKaare = null;
+  asuOmaOminaisuus = false;
+};
+
+const paivitaVartijaAsut = () => {
+  if (!paalla) return;
+  vartijaNimet.clear();
+  if (palvelinTila && Array.isArray(palvelinTila.pelaajat)) {
+    for (const p of palvelinTila.pelaajat) {
+      if (p && p.vartija && p.nimi) vartijaNimet.add(String(p.nimi));
+    }
+  }
+  if (vartijaNimet.size > 0) asennaAsuKoukku();
+
+  const s = istunto();
+  const ud = s && s.userDataManager;
+  const nakyvat = new Set();
+  for (const o of e.getRoomObjects(huone, KAT_HAHMOT) || []) {
+    if (!o || o.type !== 'user') continue;
+    nakyvat.add(o.id);
+    const u = ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(o.id) : null;
+    const nimi = u && u.name ? String(u.name) : '';
+    const onVartija = Boolean(nimi && vartijaNimet.has(nimi));
+    if (onVartija) {
+      if (!vartijaAlkuperaiset.has(o.id)) {
+        vartijaAlkuperaiset.set(o.id, lueAlkuperainenAsu(o.id));
+      }
+      const orig = vartijaAlkuperaiset.get(o.id);
+      let nytFig = null;
+      try { nytFig = o.model && typeof o.model.getValue === 'function' ? o.model.getValue('figure') : null; } catch (err) {}
+      if (nytFig !== VARTIJA_ASU) {
+        asetaPaikallinenAsu(o.id, VARTIJA_ASU, orig.gender, orig.subType, orig.isRiding);
+      }
+    } else if (vartijaAlkuperaiset.has(o.id)) {
+      const orig = vartijaAlkuperaiset.get(o.id);
+      vartijaAlkuperaiset.delete(o.id);
+      if (orig && orig.figure) {
+        asetaPaikallinenAsu(o.id, orig.figure, orig.gender, orig.subType, orig.isRiding);
+      }
+    }
+  }
+  for (const [roomIndex] of [...vartijaAlkuperaiset]) {
+    if (!nakyvat.has(roomIndex)) vartijaAlkuperaiset.delete(roomIndex);
+  }
+};
+
+// ---- Pukukopin valinta ja paluulaatta
+
+let koppiUi = null;
+let koppiKylla = null;
+let koppiEi = null;
+let viimKoppiRuutu = null;
+let viimPaluu = false;
+
+const kasitteleKoppiKylla = (ev) => {
+  if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  piilotaKoppiUi();
+  lahetaPalvelimelle({ t: 'vartija', paalla: true });
+};
+
+const kasitteleKoppiEi = (ev) => {
+  if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  piilotaKoppiUi();
+};
+
+const luoKoppiUi = () => {
+  if (koppiUi || typeof document === 'undefined' || !document.body) return koppiUi;
+  const box = document.createElement('div');
+  box.setAttribute('data-squid1369', 'pukukoppi');
+  box.style.cssText = 'position:fixed;bottom:64px;left:50%;transform:translateX(-50%);z-index:99998;pointer-events:auto;'
+    + 'display:none;flex-direction:column;gap:8px;align-items:center;padding:10px 14px;border-radius:8px;'
+    + 'background:rgba(0,0,0,0.82);border:1px solid #555;color:#fff;font:600 14px/1.3 sans-serif;text-align:center;';
+
+  const nappiTyyli = 'padding:8px 14px;border:1px solid #555;border-radius:6px;background:rgba(24,26,28,.95);'
+    + 'color:#fff;font:600 13px/1.3 sans-serif;cursor:pointer;touch-action:manipulation;';
+
+  const kylla = document.createElement('button');
+  kylla.type = 'button';
+  kylla.textContent = 'Pue vartijan asu ja ota sniperin paikka';
+  kylla.style.cssText = nappiTyyli + 'border-color:#e0569c;';
+
+  const ei = document.createElement('button');
+  ei.type = 'button';
+  ei.textContent = 'Ei kiitos';
+  ei.style.cssText = nappiTyyli;
+
+  if (typeof kylla.addEventListener === 'function') {
+    for (const t of ['pointerdown', 'mousedown', 'mouseup']) kylla.addEventListener(t, estaaAaniKohdistus);
+    kylla.addEventListener('click', kasitteleKoppiKylla);
+  }
+  if (typeof ei.addEventListener === 'function') {
+    for (const t of ['pointerdown', 'mousedown', 'mouseup']) ei.addEventListener(t, estaaAaniKohdistus);
+    ei.addEventListener('click', kasitteleKoppiEi);
+  }
+
+  box.appendChild(kylla);
+  box.appendChild(ei);
+  document.body.appendChild(box);
+  koppiUi = box;
+  koppiKylla = kylla;
+  koppiEi = ei;
+  return koppiUi;
+};
+
+const naytaKoppiUi = () => {
+  const el = luoKoppiUi();
+  if (el) el.style.display = 'flex';
+};
+
+const piilotaKoppiUi = () => {
+  if (koppiUi) koppiUi.style.display = 'none';
+};
+
+const poistaKoppiUi = () => {
+  if (koppiKylla && typeof koppiKylla.removeEventListener === 'function') {
+    for (const t of ['pointerdown', 'mousedown', 'mouseup']) koppiKylla.removeEventListener(t, estaaAaniKohdistus);
+    koppiKylla.removeEventListener('click', kasitteleKoppiKylla);
+  }
+  if (koppiEi && typeof koppiEi.removeEventListener === 'function') {
+    for (const t of ['pointerdown', 'mousedown', 'mouseup']) koppiEi.removeEventListener(t, estaaAaniKohdistus);
+    koppiEi.removeEventListener('click', kasitteleKoppiEi);
+  }
+  if (koppiUi && typeof koppiUi.remove === 'function') koppiUi.remove();
+  else if (koppiUi && koppiUi.parentNode && typeof koppiUi.parentNode.removeChild === 'function') {
+    koppiUi.parentNode.removeChild(koppiUi);
+  }
+  koppiUi = null;
+  koppiKylla = null;
+  koppiEi = null;
+};
+
+const tarkistaVoittajaRuudut = (s) => {
+  if (!s) return;
+  const omaT = omaPalvelinTila();
+  const kopissa = onkoPukukoppi(s.x, s.y);
+  const koppiAvain = kopissa ? `${s.x},${s.y}` : null;
+  if (kopissa && koppiAvain !== viimKoppiRuutu) {
+    if (omaT && omaT.voittaja) {
+      if (omaT.vartija) {
+        if (!viimKoppiRuutu) {
+          lahetaPalvelimelle({ t: 'vartija', paalla: false });
+          piilotaKoppiUi();
+        }
+      } else {
+        naytaKoppiUi();
+      }
+    } else {
+      piilotaKoppiUi();
+    }
+  } else if (!kopissa && viimKoppiRuutu) {
+    piilotaKoppiUi();
+  }
+  viimKoppiRuutu = koppiAvain;
+
+  const paluulla = onkoPaluu(s.x, s.y);
+  if (paluulla) {
+    if (!viimPaluu && omaT && omaT.vartija) {
+      lahetaPalvelimelle({ t: 'vartija', paalla: false });
+    }
+    suoritaSiirry('paluu');
+  }
+  viimPaluu = paluulla;
+};
+
+// ---- Sniperin klikkauskuuntelija (ei kävelyä eikä infotaulua)
+
+let sniperKuuntelijaAsennettu = false;
+
+const kasitteleSniperKlikkaus = (ev) => {
+  if (!paalla || !ev || ev.category !== KAT_HAHMOT) return;
+  if (!palvelinTila || !palvelinTila.sniperIkkuna) return;
+  const omaT = omaPalvelinTila();
+  const omaLoc = lueSijainti();
+  if (!omaT || !omaT.vartija || !omaLoc || luoPelaajanAlue(omaLoc.x, omaLoc.y) !== 'parveke') return;
+  const omaIdx = omaIndeksi();
+  if (omaIdx != null && ev.objectId === omaIdx) return;
+
+  const s = istunto();
+  const ud = s && s.userDataManager;
+  const u = ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(ev.objectId) : null;
+  if (!u || !u.name) return;
+
+  const kohdeObj = e.getRoomObject(huone, ev.objectId, KAT_HAHMOT);
+  const kl = kohdeObj && typeof kohdeObj.getLocation === 'function' ? kohdeObj.getLocation() : null;
+  if (kl) {
+    const kAlue = luoPelaajanAlue(kl.x, kl.y);
+    if (kAlue === 'maali' || kAlue === 'lounge' || kAlue === 'parveke') return;
+  }
+
+  try {
+    if (ev.eventId != null && e._roomObjectEventHandler && typeof e._roomObjectEventHandler.setMouseEventId === 'function') {
+      e._roomObjectEventHandler.setMouseEventId(0, 'click', ev.eventId);
+    }
+  } catch (err) {}
+  try {
+    if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  } catch (err) {}
+  try {
+    if (e.events && typeof e.events.dispatchEvent === 'function') {
+      e.events.dispatchEvent({ type: 'REOE_DESELECTED', objectId: -1, roomId: huone });
+    }
+  } catch (err) {}
+
+  lahetaPalvelimelle({ t: 'ammu', kohde: String(u.name) });
+  loki.push({ sniperAmmu: String(u.name), objectId: ev.objectId });
+};
+
+const asennaSniperKuuntelija = () => {
+  if (sniperKuuntelijaAsennettu) return;
+  if (!e.events || typeof e.events.addEventListener !== 'function') return;
+  e.events.addEventListener('ROE_MOUSE_CLICK', kasitteleSniperKlikkaus);
+  sniperKuuntelijaAsennettu = true;
+};
+
+const poistaSniperKuuntelija = () => {
+  if (!sniperKuuntelijaAsennettu) return;
+  if (e.events && typeof e.events.removeEventListener === 'function') {
+    e.events.removeEventListener('ROE_MOUSE_CLICK', kasitteleSniperKlikkaus);
+  }
+  sniperKuuntelijaAsennettu = false;
+};
+
 const tarkistaOmaSijainti = () => {
   if (!yhteysAuki) return;
   if (!heiLahetetty) {
@@ -489,17 +844,17 @@ const tarkistaOmaSijainti = () => {
     viimSijainti = s;
     lahetaPalvelimelle({ t: 'sijainti', x: s.x, y: s.y, d: s.d });
   }
+  tarkistaVoittajaRuudut(s);
 };
 
 const suoritaSiirry = (kohde) => {
-  if (kohde === 'lounge') {
-    if (!ON_LOUNGE) {
-      loki.push({ siirry: 'lounge_ohitettu' });
-      return;
-    }
+  if (kohde === 'lounge' && !ON_LOUNGE) {
+    loki.push({ siirry: 'lounge_ohitettu' });
+    return;
   }
-  if (kohde !== 'pudotus' && kohde !== 'lahto' && kohde !== 'lounge') return;
+  if (kohde !== 'pudotus' && kohde !== 'lahto' && kohde !== 'lounge' && kohde !== 'paluu') return;
 
+  const komento = kohde === 'lounge' ? PIILO_LOUNGE : kohde === 'paluu' ? PIILO_PALUU : PIILO_KOMENTO;
   const nyt = Date.now();
   if (edellinenSiirry.kohde === kohde && (nyt - edellinenSiirry.at) < UUSINTA_MS) {
     loki.push({ siirry: 'odotetaan', kohde });
@@ -512,8 +867,8 @@ const suoritaSiirry = (kohde) => {
   }
   asennaKoukku();
   edellinenSiirry = { kohde, at: nyt };
-  s.sendChatMessage(PIILO_KOMENTO, 0);
-  loki.push({ siirry: 'lahetetty', kohde, komento: PIILO_KOMENTO });
+  s.sendChatMessage(komento, 0);
+  loki.push({ siirry: 'lahetetty', kohde, komento });
 };
 
 const kasittelePalvelinViesti = (m) => {
@@ -540,6 +895,7 @@ const kasittelePalvelinViesti = (m) => {
     asetaNukkeJaKello(Number(m.nukke), kelloS);
     aktiivisetSniperit = new Set(Array.isArray(m.sniperit) ? m.sniperit : []);
     asetaSniperit([...aktiivisetSniperit]);
+    paivitaVartijaAsut();
     paivitaUi(nyt);
     return;
   }
@@ -578,6 +934,13 @@ const kasittelePalvelinViesti = (m) => {
     return;
   }
 
+  if (m.t === 'vaara_kohde') {
+    asetaViesti(viestiTila, 'Väärä kohde, menetit vartijan paikan', nyt);
+    paivitaUi(nyt);
+    loki.push({ vaaraKohde: true });
+    return;
+  }
+
   if (m.t === 'siirry') {
     suoritaSiirry(m.kohde);
     return;
@@ -594,6 +957,8 @@ const yhteysKatkesi = () => {
   omaPalvelinId = 0;
   palvelinTila = null;
   aktiivisetSniperit.clear();
+  palautaKaikkiAsut();
+  piilotaKoppiUi();
   asetaNukkeJaKello(0, null);
   asetaSniperit([]);
   paivitaAanet();
@@ -716,6 +1081,7 @@ const paivitaUi = (nyt = Date.now()) => {
       ? Math.ceil((Number(palvelinTila.jaljellaMs) || 0) / 1000)
       : Math.ceil((Number(palvelinTila.aikaMs) || 0) / 1000))
     : lueEsineTila(etsiKello());
+  const omaT = omaPalvelinTila();
   const teksti = paivitaViesti(viestiTila, {
     vaihe: palvelinTila ? palvelinTila.vaihe : null,
     laskentaKaynnissa: palvelinTila ? Boolean(palvelinTila.laskentaKaynnissa) : false,
@@ -723,6 +1089,9 @@ const paivitaUi = (nyt = Date.now()) => {
     alue: l ? luoPelaajanAlue(l.x, l.y) : null,
     nyt,
     yhteysAuki,
+    sniperIkkuna: palvelinTila ? Boolean(palvelinTila.sniperIkkuna) : false,
+    ikkunaMs: palvelinTila ? (Number(palvelinTila.ikkunaMs) || 0) : 0,
+    vartija: Boolean(omaT && omaT.vartija),
   });
   paivitaAanet();
   asetaNaytettyViesti(teksti);
@@ -1039,11 +1408,14 @@ const paivitaAanet = () => {
 // ---- Käynnistys
 
 asennaKoukku();
+asennaSniperKuuntelija();
 luoAaniNappi();
 const uiAjastin = setInterval(() => {
   if (!paalla) return;
   asennaKoukku();
+  asennaSniperKuuntelija();
   tarkistaOmaSijainti();
+  paivitaVartijaAsut();
   paivitaUi();
 }, UI_VALI_MS);
 
@@ -1079,6 +1451,9 @@ const pois = () => {
   }
   nukkeAani = null;
   poistaAaniNappi();
+  poistaKoppiUi();
+  poistaSniperKuuntelija();
+  poistaAsuKoukku();
   poistaKoukku();
   palautaEsineTilat();
   if (window.squid1369Peli === tila) delete window.squid1369Peli;
