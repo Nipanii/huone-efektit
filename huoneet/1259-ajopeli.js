@@ -655,18 +655,23 @@ function palautaReunat() {
 }
 // clientin rajamaski leikkaa kuvan 5000 pikselin päästä huoneen reunasta (RoomSpriteCanvas.createMaskPolygon), ja sen takana näkyy
 // vain sininen tausta. Kun ulkomaailma on piirretty, kuva rajataan clientin omalla ruudun kokoisella maskilla.
-let rajaton = null;   // { kangas, oma }
+// Client piirtää oviruudun hahmot 3000 ruutua taaemmas (RoomEngine.ts:441-445), seinien taakse. Täällä ei ole seiniä, joten maa peitti
+// ovella seisovan hahmon, kunnes hän käveli: siirto pois samalla.
+let rajaton = null;   // { kangas, oma, geo, siirrot }
 function rajamaskiPois(kangas) {
   if (rajaton && rajaton.kangas === kangas) return;
   rajamaskiTakaisin();
   if (typeof kangas.updateBoundaryMask !== 'function' || !kangas._display || !kangas._mask) return;
   const oma = () => {};
   kangas.updateBoundaryMask = oma; kangas._display.mask = kangas._mask;
-  rajaton = { kangas, oma };
+  const geo = kangas.geometry, siirrot = geo && geo._displacements ? [...geo._displacements] : [];
+  if (siirrot.length) { geo._displacements.clear(); geo._updateId++; }
+  rajaton = { kangas, oma, geo, siirrot };
 }
 function rajamaskiTakaisin() {
   if (!rajaton) return;
-  const { kangas, oma } = rajaton; rajaton = null;
+  const { kangas, oma, geo, siirrot } = rajaton; rajaton = null;
+  if (siirrot.length && geo._displacements) { for (const [k, q] of siirrot) if (!geo._displacements.has(k)) geo._displacements.set(k, q); geo._updateId++; }
   if (kangas.updateBoundaryMask === oma) delete kangas.updateBoundaryMask;
   kangas._lastBoundaryGeometryId = -1;   // client laskee oman maskinsa uudelleen seuraavassa kuvassa
 }
