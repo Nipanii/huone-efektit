@@ -1,23 +1,26 @@
 // Huone 1369 (Pysähdyspeli testi): paikalliset verilätäköt pelin pudotuksiin.
 // Pohja: huoneet/656.js:19-32 (fdata, veriLatakko, veriLatakot, hp_blood).
 // Vain luku, ei paketteja, ei ääntä, ei välkettä.
-// Kellon tilan luku clientin lähteestä:
-//   - Nitro_Render_V3/packages/api/src/nitro/room/object/RoomObjectCategory.ts:6 (WALL = 20, FLOOR = 10, UNIT = 100)
+// Kellon (tyyppi 3645, ruutu 6,5) tilan luku clientin lähteestä:
+//   - Nitro_Render_V3/packages/api/src/nitro/room/object/RoomObjectCategory.ts:6 (FLOOR = 10, WALL = 20, UNIT = 100)
 //   - Nitro_Render_V3/packages/api/src/nitro/room/object/RoomObjectVariable.ts:52,80 (FURNITURE_DATA, FURNITURE_TYPE_ID)
 //   - Nitro_Render_V3/packages/room/src/object/logic/furniture/FurnitureLogic.ts:243-254 (processDataUpdateMessage: setState + writeRoomObjectModel)
 //   - Nitro_Render_V3/packages/room/src/object/RoomObject.ts:87-95 (getState(0) palauttaa this._states[0])
-//   - Nitro_Render_V3/packages/room/src/RoomEngine.ts:2327-2345 (updateRoomObjectWall -> ObjectDataUpdateMessage)
-//   - Nitro_Render_V3/packages/room/src/RoomMessageHandler.ts:1722,2634,2759 (seinäkalusteet välittävät state + stuffData)
 //   - DarkUI/src/components/room/widgets/context-menu/useTakeSimilarFurni.ts:21,27,34 (model.getValue('furniture_type_id'), 'furniture_data', getState(0))
+// Mitattu huoneessa 1369: kello on lattiaesine (luokka 10), getState(0) = jäljellä olevat sekunnit (116 pelin aikana, 0 pelin jälkeen).
 
 const HUONE = 1369;
-const KAT_SEINA = 20;
+const KAT_LATTIA = 10;
 const KAT_HAHMOT = 100;
 const VERI = 'hp_blood';
 // Kenttä [5,10,19,28] (x 5-23, y 10-37) + lähtö [5,38,19,3] (x 5-23, y 38-40).
 const ALUE = { xMin: 5, xMax: 23, yMin: 10, yMax: 40 };
 const PUDOTUS_RIVI = 43;
-const MIN_SIIRTYMA = 2; // pudotus = siirtymä yli 2 ruutua edellisestä lukemasta
+const HISTORIA_MS = 2000; // näytehistorian pituus 2 s (speksattu ikkuna pudotuksen ja lähtöpaikan hakuun)
+const PUDOTUS_LAHTORAJA_Y = 40.5; // kenttä/lähtö päättyy riville 40 (reuna 40.5); mitattu liuku alkaa tältä tai pienemmältä y:ltä
+const PUDOTUS_MAX_MS = 700; // kävellen 40.5 -> 42.5 vie vähintään 1000 ms (2 ruutua/s), liuku alimmaltakin lähtöriviltä noin 330 ms
+const LAHTO_VERTAILU_MS = 100; // aikaväli liikkumattomuuden/kävelynopeuden tarkistukseen ennen lähtöä
+const LAHTO_MAX_SIIRTYMA = 0.4; // 4 ruutua/s * 100 ms; kävely 2 ruutua/s (vinottain ~2,8) jää alle, x-hyppy/liuku menee yli
 const KELLO_TYPE_ID = 3645;
 const KELLO_X = 6;
 const KELLO_Y = 5;
@@ -34,7 +37,7 @@ let paalla = true;
 let raf = 0;
 let veriId = -955001;
 const veret = new Set();
-const edelliset = new Map(); // oid -> { x, y, z, oliKentalla }
+const historia = new Map(); // oid -> Array<[aika, x, y, z]>
 let edellinenKelloTila = null;
 let kelloPuuttuuLogattu = false;
 
@@ -139,8 +142,8 @@ const lueKellonTila = (o) => {
 
 const etsiKello = () => {
   try {
-    const seinat = e.getRoomObjects(HUONE, KAT_SEINA) || [];
-    for (const o of seinat) {
+    const lattia = e.getRoomObjects(HUONE, KAT_LATTIA) || [];
+    for (const o of lattia) {
       if (!o || !o.model || typeof o.model.getValue !== 'function') continue;
       const typeId = Number(o.model.getValue('furniture_type_id'));
       if (typeId !== KELLO_TYPE_ID) continue;
@@ -174,6 +177,21 @@ const tarkistaKello = () => {
   edellinenKelloTila = tilaNyt;
 };
 
+const etsiLahtopaikka = (hist) => {
+  for (let i = hist.length - 1; i >= 0; i--) {
+    const s = hist[i];
+    if (!onKentalla(Math.round(s[1]), Math.round(s[2]))) continue;
+    const target = s[0] - LAHTO_VERTAILU_MS;
+    let j = i - 1;
+    while (j >= 0 && hist[j][0] > target) j--;
+    const vertailu = j >= 0 ? hist[j] : hist[0];
+    if (Math.hypot(s[1] - vertailu[1], s[2] - vertailu[2]) <= LAHTO_MAX_SIIRTYMA) {
+      return s;
+    }
+  }
+  return null;
+};
+
 const tarkistaHahmot = () => {
   let hahmot = [];
   try {
@@ -182,6 +200,7 @@ const tarkistaHahmot = () => {
     loki.push({ hahmot: String(err) });
     return;
   }
+  const nyt = performance.now();
   const nahdyt = new Set();
   for (const o of hahmot) {
     if (!o || o.id < 0 || typeof o.getLocation !== 'function') continue;
@@ -192,16 +211,39 @@ const tarkistaHahmot = () => {
     const rx = Math.round(l.x);
     const ry = Math.round(l.y);
     const z = Number.isFinite(l.z) ? l.z : 0;
-    const ed = edelliset.get(o.id);
-    const nytKentalla = onKentalla(rx, ry);
-    const nytPudotus = onPudotusrivi(rx, ry);
-    if (ed && ed.oliKentalla && nytPudotus && Math.hypot(l.x - ed.x, l.y - ed.y) > MIN_SIIRTYMA) {
-      veriLatakot(ed.x, ed.y, ed.z);
+    let hist = historia.get(o.id);
+    if (!hist) {
+      hist = [];
+      historia.set(o.id, hist);
     }
-    edelliset.set(o.id, { x: l.x, y: l.y, z, oliKentalla: nytKentalla });
+    const ed = hist.length ? hist[hist.length - 1] : null;
+    const oliPudotus = ed ? onPudotusrivi(Math.round(ed[1]), Math.round(ed[2])) : false;
+    const nytPudotus = onPudotusrivi(rx, ry);
+    hist.push([nyt, l.x, l.y, z]);
+    while (hist.length > 0 && nyt - hist[0][0] > HISTORIA_MS) {
+      hist.shift();
+    }
+    if (ed && !oliPudotus && nytPudotus) {
+      let viimY = null;
+      for (let i = hist.length - 1; i >= 0; i--) {
+        if (hist[i][2] <= PUDOTUS_LAHTORAJA_Y) {
+          viimY = hist[i];
+          break;
+        }
+      }
+      if (viimY !== null && nyt - viimY[0] < PUDOTUS_MAX_MS) {
+        const lahto = etsiLahtopaikka(hist);
+        if (lahto) {
+          veriLatakot(lahto[1], lahto[2], lahto[3]);
+          historia.delete(o.id);
+        } else {
+          loki.push({ pudotus: 'lähtöpaikka puuttuu', id: o.id, t: nyt - viimY[0], loppu: [l.x, l.y] });
+        }
+      }
+    }
   }
-  for (const id of edelliset.keys()) {
-    if (!nahdyt.has(id)) edelliset.delete(id);
+  for (const id of historia.keys()) {
+    if (!nahdyt.has(id)) historia.delete(id);
   }
 };
 
@@ -220,7 +262,7 @@ const pois = () => {
     raf = 0;
   }
   tyhjennaLatakot();
-  edelliset.clear();
+  historia.clear();
   if (window.squid1369 === tila) delete window.squid1369;
 };
 
