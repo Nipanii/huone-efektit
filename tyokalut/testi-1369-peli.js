@@ -713,7 +713,10 @@ test('äänet: mykistysnappi, tallennus, laukaus-viesti, nuken kääntyminen ja 
   const c = luoSelainClient({ localStorage, AudioContext: FakeAC });
   const nappi = c.haeAaniNappi();
   assert.ok(nappi);
-  assert.equal(nappi.textContent, 'Äänet: päällä');
+  assert.ok(String(nappi.innerHTML || '').includes('<svg'), 'mykistysnappi on kaiutinkuvake');
+  assert.equal(nappi.title, 'Mykistä äänet');
+  assert.equal(nappi.getAttribute('aria-label'), 'Mykistä äänet');
+  assert.equal(nappi.getAttribute('aria-pressed'), 'false');
 
   const ws = c.avatutSocketit[0];
   ws.open();
@@ -725,7 +728,10 @@ test('äänet: mykistysnappi, tallennus, laukaus-viesti, nuken kääntyminen ja 
   assert.equal(tila.laukaukset, 1, 'Laukausääni soi laukaus-viestistä');
 
   nappi.dispatch('click');
-  assert.equal(nappi.textContent, 'Äänet: pois');
+  assert.ok(String(nappi.innerHTML || '').includes('<svg'));
+  assert.equal(nappi.title, 'Äänet mykistetty, ota ääni käyttöön');
+  assert.equal(nappi.getAttribute('aria-label'), 'Äänet mykistetty, ota ääni käyttöön');
+  assert.equal(nappi.getAttribute('aria-pressed'), 'true');
   assert.equal(store.get(peli.AANI_AVAIN), '1');
 
   ws.onmessage({ data: JSON.stringify({ t: 'laukaus', kohdeId: 3, kohdeNimi: 'Kolmas', ampuja: 'npc', sniperit: [peli.SNIPERIT[0]], x: 12, y: 20 }) });

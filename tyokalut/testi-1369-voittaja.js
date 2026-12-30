@@ -474,28 +474,35 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   c2.omaHahmo.move(12, 30);
   c2.ajaIntervalit();
 
-  // Voittaja c1 astuu koppiin 48,4 -> valinta näkyy
+  // Voittaja c1 astuu koppiin 48,4 -> ei valikkoa, vaan asu ja rooli menevät heti päälle + ilmoitus
   c1.omaHahmo.move(48, 4);
   c1.ajaIntervalit();
-  const koppiUi = c1.haeKoppiUi();
-  assert.ok(koppiUi, 'voittajalle näkyy pukukoppivalinta');
-  assert.notEqual(koppiUi.style.display, 'none');
-  const napit = koppiUi.children.filter((el) => el.tagName === 'BUTTON');
-  const kylla = napit.find((b) => b.textContent.includes('Pue vartijan asu'));
-  const ei = napit.find((b) => b.textContent === 'Ei kiitos');
-  assert.ok(kylla && ei, 'valinnassa on kyllä- ja ei-napit');
+  assert.equal(c1.haeKoppiUi(), null, 'pukukoppivalikkoa ei enää näytetä');
+  assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, true);
+  assert.equal(c1.omaHahmo.model.getValue('figure'), VARTIJA_ASU);
+  assert.ok(c1.haeViestirivi().textContent.includes('Astu koppiin uudelleen'));
+  assert.equal(ymp.lahetetytPaketit.length, 0, 'asupakettia ei saa lähettää palvelimelle');
 
-  // Ei kiitos sulkee valinnan ilman roolia
-  ei.dispatch('click');
-  assert.equal(koppiUi.style.display, 'none');
-  assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, false);
-
-  // Uudelleen koppiin (49,4) -> valinta näkyy -> Kyllä
+  // Kopissa seisominen (tai siirtyminen suoraan viereiseen koppiruutuun 49,4) ei vaihda edestakaisin
   c1.omaHahmo.move(49, 4);
   c1.ajaIntervalit();
-  assert.notEqual(c1.haeKoppiUi().style.display, 'none');
-  const kylla2 = c1.haeKoppiUi().children.find((el) => el.tagName === 'BUTTON' && el.textContent.includes('Pue vartijan asu'));
-  kylla2.dispatch('click');
+  assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, true, 'kopissa pysyminen ei riisu roolia');
+
+  // Poistutaan kopista -> sitten uudelleen koppiin -> rooli ja asu pois
+  c1.omaHahmo.move(48, 5);
+  c1.ajaIntervalit();
+  assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, true);
+  c1.omaHahmo.move(48, 4);
+  c1.ajaIntervalit();
+  assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, false);
+  assert.equal(c1.omaHahmo.model.getValue('figure'), 'hd-180-1.ch-100-1');
+  assert.ok(c1.haeViestirivi().textContent.includes('poistettu'));
+
+  // Poistutaan kopista -> takaisin koppiin -> asu ja rooli taas päälle jatkoa varten
+  c1.omaHahmo.move(48, 5);
+  c1.ajaIntervalit();
+  c1.omaHahmo.move(49, 4);
+  c1.ajaIntervalit();
 
   // Kaikki huoneessa näkevät vartijan asussa, eikä asupakettia lähetetä palvelimelle
   assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, true);
@@ -593,7 +600,6 @@ test('sniperi: väärä klikkaus vie roolin, näyttää viestin, siirtää loung
   c1.ajaIntervalit();
   c1.omaHahmo.move(48, 4);
   c1.ajaIntervalit();
-  c1.haeKoppiUi().children.find((el) => el.tagName === 'BUTTON' && el.textContent.includes('Pue vartijan asu')).dispatch('click');
   c1.omaHahmo.move(10, 0);
   c1.ajaIntervalit();
 
@@ -642,7 +648,6 @@ test('asu palautuu pelaajan lähtiessä ja pois() poistaa kuuntelijat, elementit
   c1.ajaIntervalit();
   c1.omaHahmo.move(48, 4);
   c1.ajaIntervalit();
-  c1.haeKoppiUi().children.find((el) => el.tagName === 'BUTTON' && el.textContent.includes('Pue vartijan asu')).dispatch('click');
 
   assert.equal(c1.omaHahmo.model.getValue('figure'), VARTIJA_ASU);
   assert.equal(c1.haeKuuntelijaMaara('ROE_MOUSE_CLICK'), 1);

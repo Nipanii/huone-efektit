@@ -260,8 +260,29 @@ function luoSelainYmp({
   }
 
   const body = luoMockEl('body');
+  const head = luoMockEl('head');
   const document = {
     body,
+    head,
+    pointerLockElement: null,
+    exitPointerLockCalls: 0,
+    exitPointerLock() {
+      this.exitPointerLockCalls++;
+      this.pointerLockElement = null;
+    },
+    _listeners: new Map(),
+    addEventListener(t, fn) {
+      if (!this._listeners.has(t)) this._listeners.set(t, new Set());
+      this._listeners.get(t).add(fn);
+    },
+    removeEventListener(t, fn) {
+      if (this._listeners.has(t)) this._listeners.get(t).delete(fn);
+    },
+    dispatchEvent(t, ev) {
+      const set = this._listeners.get(t);
+      if (set) for (const fn of [...set]) fn(ev);
+    },
+    elementFromPoint: () => null,
     createElement: (tag) => luoMockEl(tag),
   };
 
@@ -380,6 +401,8 @@ function luoSelainYmp({
   return {
     win,
     body,
+    head,
+    document,
     events,
     eventListeners,
     winListeners,
@@ -578,13 +601,13 @@ test('3. palvelin lähettää {t:"kohteet"} VAIN muurilla oleville vartijoille e
   assert.ok(vMuuriId > 0);
 });
 
-test('4. tähtäin seuraa hiirtä, ei estä klikkausta (pointer-events: none), puuttuu kosketusnäytöltä ja poistuu ikkunan loputtua', () => {
+test('4. kaukoputki-tähtäin avautuu työpöydällä, puuttuu kosketusnäytöltä ja poistuu ikkunan loputtua', () => {
   const g = luoHahmo(1, 'Vartija', 0, 20, 0);
   g._nimi = 'Vartija';
   const r = luoHahmo(2, 'R', 15, 25, 0);
   r._nimi = 'R';
 
-  // Työpöytä: tähtäin päällä
+  // Työpöytä: kaukoputki päällä
   const ymp = luoSelainYmp({ hahmot: [g, r], omaIdx: 1, kosketus: false });
   ymp.ws.viesti({
     t: 'tila',
@@ -599,22 +622,23 @@ test('4. tähtäin seuraa hiirtä, ei estä klikkausta (pointer-events: none), p
     ],
   });
   ymp.ws.viesti({ t: 'kohteet', idt: [2] });
-  ymp.win.lahetaWinTapahtuma('mousemove', { clientX: 321, clientY: 234 });
 
+  const putki = ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki');
+  assert.ok(putki, 'kaukoputki-canvas puuttuu');
+  assert.ok(putki._ctx.ops.some((o) => o[0] === 'fillText' && /\d+\s*s/.test(String(o[1]))), 'jäljellä olevat sekunnit puuttuvat');
   const c = ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'tahtain');
-  assert.ok(c, 'tähtäin-canvas puuttuu');
+  assert.ok(c, 'merkkicanvas puuttuu');
   assert.ok(c.style.cssText.includes('pointer-events:none'), 'pointer-events:none puuttuu');
-  assert.strictEqual(c.dataset.tahtain, '1', 'tähtäimen pitäisi näkyä työpöydällä');
-  assert.ok(c._ctx.ops.some((o) => o[0] === 'arc' && o[1] === 321 && o[2] === 234), 'tähtäin ei seuraa hiirtä');
-  assert.ok(c._ctx.ops.some((o) => o[0] === 'fillText' && /\d+\s*s/.test(String(o[1]))), 'jäljellä olevat sekunnit puuttuvat');
+  assert.strictEqual(c.dataset.tahtain, '1');
 
-  // Ikkuna loppuu -> tähtäin ja merkit piiloon
+  // Ikkuna loppuu -> kaukoputki ja merkit pois
   ymp.ws.viesti({ t: 'tila', vaihe: 2, nukke: 0, sniperIkkuna: false, ikkunaMs: 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }] });
+  assert.strictEqual(ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki'), undefined);
   assert.strictEqual(c.style.display, 'none');
   assert.strictEqual(c.dataset.tahtain, '0');
   ymp.pois();
 
-  // Kosketusnäyttö: ei tähtäintä, vain merkit
+  // Kosketusnäyttö: ei kaukoputkea, vain merkit
   const ympK = luoSelainYmp({ hahmot: [g, r], omaIdx: 1, kosketus: true });
   ympK.ws.viesti({
     t: 'tila',
@@ -629,9 +653,10 @@ test('4. tähtäin seuraa hiirtä, ei estä klikkausta (pointer-events: none), p
     ],
   });
   ympK.ws.viesti({ t: 'kohteet', idt: [2] });
+  assert.strictEqual(ympK.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki'), undefined, 'kaukoputki ei saa avautua kosketusnäytöllä');
   const cK = ympK.body.children.find((el) => el.getAttribute('data-squid1369') === 'tahtain');
   assert.ok(cK, 'merkkicanvas puuttuu kosketusnäytöllä');
-  assert.strictEqual(cK.dataset.tahtain, '0', 'tähtäin ei saa näkyä kosketusnäytöllä');
+  assert.strictEqual(cK.dataset.tahtain, '0');
   assert.ok(cK._ctx.ops.some((o) => o[0] === 'strokeRect'), 'kohdemerkki puuttuu kosketusnäytöllä');
   ympK.pois();
 });
@@ -641,7 +666,9 @@ test('5. anteeksiantava klikkaus osuu kohdemerkkiin ja klikkaus lattiaan ei käv
   g._nimi = 'Vartija';
   const r = luoHahmo(2, 'R', 15, 25, 0);
   r._nimi = 'R';
-  const ymp = luoSelainYmp({ hahmot: [g, r], omaIdx: 1 });
+  const s = luoHahmo(3, 'S', 15, 25, 0);
+  s._nimi = 'S';
+  const ymp = luoSelainYmp({ hahmot: [g, r, s], omaIdx: 1, kosketus: true });
   ymp.ws.viesti({
     t: 'tila',
     vaihe: 1,
@@ -652,6 +679,7 @@ test('5. anteeksiantava klikkaus osuu kohdemerkkiin ja klikkaus lattiaan ei käv
     pelaajat: [
       { id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' },
       { id: 2, nimi: 'R', alue: 'kentta' },
+      { id: 3, nimi: 'S', alue: 'kentta' },
     ],
   });
   ymp.ws.viesti({ t: 'kohteet', idt: [2] });
@@ -666,14 +694,21 @@ test('5. anteeksiantava klikkaus osuu kohdemerkkiin ja klikkaus lattiaan ei käv
   assert.strictEqual(stopped, 1, 'lattiaklikkausta ei pysäytetty');
   assert.strictEqual(ymp.lahetetytWs.filter((m) => m.t === 'ammu').length, 0);
 
-  // Klikkaus lattiaan (category 0) kohdemerkin sisällä -> osuu R:ään
+  // 0b: Klikkaus syyttömään hahmoon S kohdemerkin sisällä -> ammutaan merkitty R
   let stopped2 = 0;
   ymp.win.lahetaWinTapahtuma('mousedown', { clientX: box.x + 5, clientY: box.y + 5 });
-  ymp.events.dispatchEvent({ type: 'ROE_MOUSE_CLICK', category: 0, objectId: 100, eventId: 11, stopPropagation: () => { stopped2++; } });
+  ymp.events.dispatchEvent({ type: 'ROE_MOUSE_CLICK', category: 100, objectId: 3, eventId: 11, stopPropagation: () => { stopped2++; } });
   assert.strictEqual(stopped2, 1);
-  const ammuViestit = ymp.lahetetytWs.filter((m) => m.t === 'ammu');
+  let ammuViestit = ymp.lahetetytWs.filter((m) => m.t === 'ammu');
   assert.strictEqual(ammuViestit.length, 1);
   assert.strictEqual(ammuViestit[0].kohde, 'R');
+
+  // Merkin ulkopuolella oleva väärä hahmo ampuu väärän (vie roolin palvelimella)
+  ymp.win.lahetaWinTapahtuma('mousedown', { clientX: 20, clientY: 20 });
+  ymp.events.dispatchEvent({ type: 'ROE_MOUSE_CLICK', category: 100, objectId: 3, eventId: 12, stopPropagation: () => {} });
+  ammuViestit = ymp.lahetetytWs.filter((m) => m.t === 'ammu');
+  assert.strictEqual(ammuViestit.length, 2);
+  assert.strictEqual(ammuViestit[1].kohde, 'S');
   ymp.pois();
 });
 
@@ -738,4 +773,154 @@ test('7. pois() siivoaa kaikki kuuntelijat, elementit, ajastimet ja oliot', () =
     assert.strictEqual(s.size, 0, `window-kuuntelija ${k} jäi jäljelle`);
   }
   assert.strictEqual(ymp.win.squid1369Peli, undefined);
+});
+
+test('8. kaukoputki: eri kuvakulma vasemmalla ja takaseinällä, suurennos ja täsmällinen kameran palautus', () => {
+  assert.notStrictEqual(
+    puhdas.laskeMuuriSuunta(0, 20).directionX,
+    puhdas.laskeMuuriSuunta(20, 0).directionX,
+    'vasemman ja takaseinän kuvakulmien pitää olla eri',
+  );
+  assert.strictEqual(puhdas.laskeMuuriSuunta(0, 20).seina, 'vasen');
+  assert.strictEqual(puhdas.laskeMuuriSuunta(20, 0).seina, 'taka');
+
+  const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+  g._nimi = 'Vartija';
+  const r = luoHahmo(2, 'R', 15, 25, 0);
+  r._nimi = 'R';
+  const ymp = luoSelainYmp({ hahmot: [g, r], omaIdx: 1 });
+
+  // Rakennetaan oikeanmuotoinen kamera + geometria kaukoputkea varten
+  let skaala = 1;
+  let offset = new FakeVec(12, -34, 0);
+  const cam = { targetId: 1 };
+  const geo = {
+    direction: new FakeVec(-135, 30, 0),
+    location: new FakeVec(10, 10, 10),
+    directionAxis: new FakeVec(1, 1, -1),
+    setDepthVector(v) { this._depth = v; },
+    getScreenPoint: (p) => ({ x: (p.x - p.y) * 16, y: (p.x + p.y) * 8 - (p.z || 0) * 16 }),
+    getScreenPosition: (p) => ({ x: (p.x - p.y) * 16, y: (p.x + p.y) * 8 - (p.z || 0) * 16 }),
+  };
+  const cv = {
+    geometry: geo,
+    _scale: 1,
+    scale: 1,
+    _width: 800,
+    _height: 600,
+    width: 800,
+    height: 600,
+    _screenOffsetX: 12,
+    _screenOffsetY: -34,
+    screenOffsetX: 12,
+    screenOffsetY: -34,
+    _effectDirection: new FakeVec(-135, 30, 0),
+  };
+  ymp.engine.getRoomCamera = () => cam;
+  ymp.engine.getRoomInstanceRenderingCanvas = () => cv;
+  ymp.engine.getRoomInstanceGeometry = () => geo;
+  ymp.engine.getRoomInstanceRenderingCanvasScale = () => skaala;
+  ymp.engine.setRoomInstanceRenderingCanvasScale = (_h, _c, s) => { skaala = s; cv._scale = s; cv.scale = s; };
+  ymp.engine.getRoomInstanceRenderingCanvasOffset = () => offset;
+  ymp.engine.setRoomInstanceRenderingCanvasOffset = (_h, _c, o) => { offset = o; cv._screenOffsetX = o.x; cv._screenOffsetY = o.y; cv.screenOffsetX = o.x; cv.screenOffsetY = o.y; };
+
+  ymp.ws.viesti({
+    t: 'tila', vaihe: 1, nukke: 1, sniperIkkuna: true, ikkunaMs: 4000, sniperit: [],
+    pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }, { id: 2, nimi: 'R', alue: 'kentta' }],
+  });
+  ymp.ws.viesti({ t: 'kohteet', idt: [2] });
+
+  assert.ok(ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki'));
+  assert.strictEqual(skaala, puhdas.KAUKOPUTKI_ZOOM, 'kaukoputki zoomaa sisään');
+  assert.strictEqual(geo.direction.x, 0, 'vasemmalta seinältä katse +x-suuntaan');
+  assert.strictEqual(cam.targetId, -1, 'kameranseuranta pois putken ajaksi');
+
+  // Esc sulkee ja palauttaa kameran täsmälleen
+  ymp.document.dispatchEvent('keydown', { key: 'Escape', preventDefault: () => {} });
+  assert.strictEqual(ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki'), undefined);
+  assert.strictEqual(skaala, 1, 'zoom palautui');
+  assert.strictEqual(geo.direction.x, -135, 'kameran suunta palautui');
+  assert.strictEqual(offset.x, 12, 'offset X palautui');
+  assert.strictEqual(offset.y, -34, 'offset Y palautui');
+  assert.strictEqual(cam.targetId, 1, 'kameranseuranta palautui');
+
+  // Yhteys katkeaa -> kaukoputki ei jää auki ja elementit siivoutuvat
+  ymp.ws.viesti({
+    t: 'tila', vaihe: 2, nukke: 0, sniperIkkuna: false, ikkunaMs: 0, sniperit: [],
+    pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }],
+  });
+  ymp.ws.viesti({
+    t: 'tila', vaihe: 1, nukke: 1, sniperIkkuna: true, ikkunaMs: 4000, sniperit: [],
+    pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }],
+  });
+  assert.ok(ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki'));
+  ymp.ws.viesti({ t: 'kaadu' });
+  assert.strictEqual(ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki'), undefined, 'oma kuolema sulkee kaukoputken');
+  assert.strictEqual(cam.targetId, 1);
+
+  ymp.pois();
+});
+
+test('9. kill cam TV: ei tee mitään ilman televisiota; TV:n kanssa näyttää pelaajalaukauksen uusinnan siirtämättä kameraa', () => {
+  const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+  g._nimi = 'Vartija';
+  const r = luoHahmo(2, 'R', 15, 25, 0);
+  r._nimi = 'R';
+
+  // Ilman televisiota -> ei DOM-elementtiä
+  const ympIlman = luoSelainYmp({ hahmot: [g, r], omaIdx: 1 });
+  ympIlman.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'R', ampuja: 'pelaaja', ampujaId: 1, ampujaNimi: 'Vartija', sniperit: [], x: 15, y: 25 });
+  assert.strictEqual(ympIlman.body.children.find((el) => el.getAttribute('data-squid1369') === 'killcam'), undefined);
+  ympIlman.pois();
+
+  // TV huoneessa -> kill cam -ruutu piirtyy TV-esineen päälle, kamera ei siirry
+  const ympTv = luoSelainYmp({ hahmot: [g, r], omaIdx: 1 });
+  ympTv.kalusteet.set(999111, luoKaluste(999111, 42, 6, 0, 0));
+  ympTv.win.S1369_KILL_CAM_TV_ID = 999111;
+  let camMoved = 0;
+  ympTv.engine.setRoomInstanceRenderingCanvasOffset = () => { camMoved++; };
+  ympTv.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'R', ampuja: 'pelaaja', ampujaId: 1, ampujaNimi: 'Vartija', sniperit: [], x: 15, y: 25 });
+  const kc = ympTv.body.children.find((el) => el.getAttribute('data-squid1369') === 'killcam');
+  assert.ok(kc && kc.style.display === 'block', 'kill cam ei näy kun TV on huoneessa');
+  assert.strictEqual(camMoved, 0, 'kill cam ei saa siirtää kameraa');
+  ympTv.pois();
+  assert.strictEqual(ympTv.body.children.find((el) => el.getAttribute('data-squid1369') === 'killcam'), undefined);
+});
+
+test('10. äänenvoimakkuus pyydetään alussa GET_SOUND_SETTINGS-viestillä, kun soundManager puuttuu', () => {
+  const g = luoHahmo(1, 'Vartija', 1, 20, 0);
+  g._nimi = 'Vartija';
+  const sent = [];
+  class FakeGetSoundSettingsComposer {}
+  const conn = {
+    _cryptoState: {},
+    _messages: { _composers: new Map([[puhdas.GET_SOUND_SETTINGS_HEADER, FakeGetSoundSettingsComposer]]) },
+    send(msg) { sent.push(msg); },
+    handleMessages() {},
+  };
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+  ymp.engine._roomSessionManager.conn = conn;
+  ymp.pois();
+
+  // Ajetaan uudestaan ympäristössä, jossa conn on olemassa alussa
+  const ymp2 = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+  ymp2.engine._roomSessionManager.conn = conn;
+  const ctx2 = vm.createContext({
+    window: ymp2.win,
+    document: ymp2.document,
+    kupla: { roomId: () => 1369 },
+    WebSocket: class { constructor() { this.readyState = 0; } close() {} send() {} },
+    setTimeout: ymp2.win.setTimeout,
+    clearTimeout: ymp2.win.clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
+    requestAnimationFrame: ymp2.win.requestAnimationFrame,
+    cancelAnimationFrame: ymp2.win.cancelAnimationFrame,
+    console, Date, Math, JSON, Map, Set, WeakMap, Number, String, Array, Object, Boolean, RegExp, Float32Array,
+  });
+  const pois2 = vm.runInContext(`(function(){${KOODI}})()`, ctx2);
+  assert.strictEqual(sent.length, 1, 'GET_SOUND_SETTINGS pitää lähettää kerran alussa');
+  assert.ok(sent[0] instanceof FakeGetSoundSettingsComposer);
+  pois2();
+  ymp2.pois();
 });
