@@ -44,7 +44,7 @@ const YHTEYS_KATKESI = 'Yhteys peliin katkesi, yhdistetään uudelleen';
 
 // Äänet (kaikille pelaajille, ei paketteja)
 const AANI_AVAIN = 's1369.mykka';
-const NUKKE_AANI_URL = '';          // nuken vihreän ajan äänitiedoston osoite (tyhjä = ei ääntä)
+const NUKKE_AANI_URL = 'https://nipanii.github.io/huone-efektit/kuvat/1369/nukke.mp3'; // nuken laulu vihreän ajan (tyhjä = ei ääntä)
 const LAUKAUS_S = 0.24;             // laukausäänen kesto s
 const KAANNOS_S = 0.14;             // oman kääntymisäänen kesto s
 
