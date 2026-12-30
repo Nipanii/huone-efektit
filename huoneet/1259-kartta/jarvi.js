@@ -1,0 +1,28 @@
+// Huone 1259 ajopeli, kartan alue "jarvi": järven ranta: laajat kaaret veden ympäri. Pelkkää dataa; muoto on kuvattu tiedostossa 1259-kartta/LUE.md.
+(g => {
+  // tien ruudukko: 6 x 6 ruudun solut. R = solun keskikohta tielle, K = solun vasen yläkulma, M = merkki tien solussa
+  const R = (cx, cy, o) => ({ x: 6 * cx + 3.5, y: 6 * cy + 23.5, ...o }), K = (cx, cy) => [6 * cx + 1, 6 * cy + 21], M = (tyyppi, cx, cy, suunta) => ({ tyyppi, x: 6 * cx + 3, y: 6 * cy + 23, suunta });
+  (g.A1259Kartta = g.A1259Kartta || {}).jarvi = {
+    nro: 2,
+    laatikot: [[...K(19.5, -20), ...K(46, 1)], [...K(19.5, 1), ...K(25, 14)]],
+    tie: [
+      R(19.5, 8, { l: 6 }),
+      R(23, 8, { l: 6, r: 14 }),
+      R(23, -6, { l: 7, r: 18 }),
+      R(34, -6, { l: 7, r: 18 }),
+    ],
+    loppu: R(34, 1, { l: 6 }),
+    asfaltti: [],
+    maasto: [
+      { maa: 'vesi', kulmat: [K(24.5, -4.5), K(32.5, -4.5), K(32.5, 1), K(24.5, 1)] },
+    ],
+    esineet: [],
+    hajonta: [
+      { lib: 'xmas_c15_alpinetree', tila: 1, osuus: 0.03, korkeus: 210 },
+    ],
+    reuna: { lib: 'xmas_c15_alpinetree', tila: 1, osuus: 0.3 },
+    merkit: [
+      M('vauhti', 23, 0, 0),
+    ],
+  };
+})(globalThis);

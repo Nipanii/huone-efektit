@@ -46,44 +46,23 @@
     hyppyri: { lib: 'Yvess5_MKart_Border', tila: 0 },
     // tämän alueen (x0 <= x < x1) sisällä huoneen omat kalusteet ovat maisema; sinne ei synny mitään
     huone: { x0: 1, y0: 1, x1: 49, y1: 49 },
-    // esineet alueittain: osuus ruuduista tien lähellä (3 ruutua tiestä eteenpäin); korkeus px ja leveys ruutuina peittävyyttä varten
-    esineet: {
-      metsa: [{ lib: 'xmas_c15_alpinetree', tila: 1, osuus: 0.07, korkeus: 210 }, { lib: 'lm_bigrock', tila: 1, osuus: 0.004, korkeus: 66 }],
-      jarvi: [{ lib: 'xmas_c15_alpinetree', tila: 1, osuus: 0.03, korkeus: 210 }],
-      kallio: [{ lib: 'lm_bigrock', tila: 1, osuus: 0.05, korkeus: 66 }, { lib: 'xmas_c15_alpinetree', tila: 1, osuus: 0.025, korkeus: 210 }],
-      pelto: [{ lib: 'horse_hay', tila: 0, osuus: 0.03, korkeus: 30 }, { lib: 'xmas_c15_alpinetree', tila: 1, osuus: 0.006, korkeus: 210 }],
-      kyla: [{ lib: 'easter_c17_barn', tila: 0, osuus: 0.02, korkeus: 130, suunta: 2 }, { lib: 'val14_bench', tila: 0, osuus: 0.01, korkeus: 50, suunta: 2 }, { lib: 'circus_c24_flags', tila: 0, osuus: 0.015, korkeus: 80 }, { lib: 'xmas_c15_alpinetree', tila: 1, osuus: 0.01, korkeus: 210 }],
-      kaupunki: [{ lib: 'easter_c17_barn', tila: 0, osuus: 0.05, korkeus: 130, suunta: 2 }, { lib: 'benzine_roood', tila: 0, osuus: 0.012, korkeus: 110 }, { lib: 'circus_c24_flags', tila: 0, osuus: 0.015, korkeus: 80 }, { lib: 'summer_c17_burgertruck', tila: 0, osuus: 0.004, korkeus: 100, suunta: 2 }],
-    },
-    // tiheä reuna (ajoalueen ulkopuolella, piirretään maan kuvaan): osuus ruuduista
-    reuna: { puu: { lib: 'xmas_c15_alpinetree', tila: 1, osuus: 0.3 }, kivi: { lib: 'lm_bigrock', tila: 1, osuus: 0.18 } },
   };
-  // Rata: suljettu lenkki, mutkat ruutuina (x, y). r = kaarresäde ruutuina soraosuuksilla; l = tien leveys; a = asfaltti (muuten sora).
-  // Koordinaatit 6 ruudun ruudukossa: ruutu (cx, cy) alkaa x = 6cx+1, y = 6cy+21; huone on rivillä 0.
-  const RK = (cx, cy, o) => ({ x: 6 * cx + 3.5, y: 6 * cy + 23.5, ...o });
-  const RATA = [
-    RK(-8, 0, { a: 1 }),            // lähtösuora huoneen läpi itään
-    RK(16, 0, { r: 16 }),           // laaja kaari etelään, kuusimetsä
-    RK(16, 3, { l: 6, r: 10 }), RK(17.6, 4.5, { l: 6, r: 10 }), RK(16, 6, { l: 6, r: 10 }),   // nopea S-mutka
-    RK(16, 8, { l: 5, r: 5 }),      // tiukka jarrutus
-    RK(23, 8, { l: 6, r: 14 }), RK(23, -6, { l: 7, r: 18 }),   // järven ranta: laajat kaaret
-    RK(34, -6, { l: 7, r: 18 }), RK(34, 4, { l: 6, r: 6 }),
-    RK(29, 4, { a: 1 }), RK(29, 11, { a: 1 }), RK(34, 11, { a: 1 }),   // kylä ja sikaani
-    RK(34, 20, { a: 1 }),           // kaupunki ja katusuora
-    RK(22, 20, { a: 1 }),
-    RK(22, 15, { l: 5, r: 5 }), RK(20, 15, { l: 5, r: 6 }), RK(20, 22, { l: 5, r: 6 }),   // neula
-    RK(6, 22, { l: 8, r: 16 }),     // peltosuora
-    RK(6, 12, { l: 6, r: 4 }), RK(0, 12, { l: 5, r: 8 }), RK(0, 18, { l: 5, r: 8 }),       // kalliomutkat
-    RK(-10, 18, { l: 6, r: 14 }), RK(-10, 8, { l: 5, r: 4 }), RK(-4, 8, { l: 6, r: 12 }), RK(-4, 3, { l: 6, r: 8 }),
-    RK(-16, 3, { l: 7, r: 18 }), RK(-16, -8, { l: 7, r: 18 }), RK(-8, -8, { l: 6, r: 12 }), // järvimetsä
-    // viimeinen kaarre takaisin huoneen suoralle
-    RK(-8, 0, { l: 6, r: 12 }),
-  ];
-  // hyppyrit ja vauhtilaatat ruutukoordinaateissa (cx, cy); suunta = ajosuunta kohdassa
-  const MERKIT = { hyppy: [[12, 0, 2], [34, 14, 4], [-10, 3, 6], [11, 22, 6], [-12, -8, 2]], vauhti: [[23, 0, 0], [26, 20, 6], [-10, 12, 0]] };
-  // alueet ruutukoordinaateissa [x0, y0, x1, y1]; muualla metsää
-  const ALUEET = [['jarvi', 24.5, -4.5, 32.5, 2.5], ['jarvi', -14.8, -6.5, -9.5, 1.5], ['kyla', 24, 4.8, 33, 11], ['kaupunki', 26, 12, 39, 22],
-    ['kallio', -9, 9, -5, 17], ['kallio', 1, 13, 5, 21], ['pelto', 7, 13, 19, 25]];
+  // Kartta: jokainen alue omassa tiedostossaan (huoneet/1259-kartta/, muoto LUE.md). Client lataa ne ennen tätä, node hakee kansion.
+  if (!juuri.A1259Kartta && typeof require === 'function' && typeof __dirname === 'string') {
+    const fs = require('fs'), kansio = require('path').join(__dirname, '1259-kartta');
+    for (const n of fs.readdirSync(kansio).sort()) if (n.endsWith('.js')) require(kansio + '/' + n);
+  }
+  const KARTTA = Object.entries(juuri.A1259Kartta || {}).map(([nimi, a]) => ({ nimi, ...a })).sort((a, b) => a.nro - b.nro);
+  // suljettu lenkki: alueiden pisteet peräkkäin; viimeinen piste on sama kuin ensimmäinen
+  const RATA = KARTTA.flatMap((a, i) => a.tie.slice(1).concat(a.loppu)); if (RATA.length) RATA.unshift(KARTTA[0].tie[0]);
+  // liitoskohta suoralla tiellä ei saa lyhentää viereistä kaarretta
+  for (let i = RATA.length - 2; i > 0; i--) {
+    const a = RATA[i - 1], q = RATA[i], b = RATA[i + 1], ux = q.x - a.x, uy = q.y - a.y, wx = b.x - q.x, wy = b.y - q.y;
+    if (Math.abs(ux * wy - uy * wx) < 1e-6 && ux * wx + uy * wy > 0 && !q.a === !b.a && (q.l || 6) === (b.l || 6)) RATA.splice(i, 1);
+  }
+  const SEKA = { hajonta: [], reuna: { lib: 'xmas_c15_alpinetree', tila: 1, osuus: 0.3 }, maasto: [] };   // alueiden ulkopuolella
+  const alueKohta = (x, y) => KARTTA.find(a => a.laatikot.some(q => x >= q[0] && x < q[2] && y >= q[1] && y < q[3])) || null;
+  const sisalla = (k, x, y) => { let s = false; for (let i = 0, j = k.length - 1; i < k.length; j = i++) if ((k[i][1] > y) !== (k[j][1] > y) && x < (k[j][0] - k[i][0]) * (y - k[i][1]) / (k[j][1] - k[i][1]) + k[i][0]) s = !s; return s; };
   const AUTOT = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => 'hbx_r19_car_' + n);
   // huoneen kalusteet, joilla voi ajaa
   const ISTUTTAVAT = ['bw_van', 'bw_van_g', 'bw_van_p', 'val_c22_punkvan', 'val_c22_beachvan', 'army15_ltdhumvee', 'hween_c25_ambulance', 'hween_c25_retrocar1',
@@ -290,9 +269,7 @@
     // asfaltti: 6 x 6 -ruudut ruudukossa (huoneen palojen tahdissa); sora: ruudut keskiviivan leveydellä
     const asfaltti = new Map(), tie = new Map();   // asfaltti: 'cx,cy' -> Set(yhteydet 'ita','lansi','etela','pohjoinen')
     const merkitse = (cx, cy, s) => { const k = cx + ',' + cy; if (!asfaltti.has(k)) asfaltti.set(k, new Set()); if (s) asfaltti.get(k).add(s); };
-    for (let i = 0; i + 1 < RATA.length; i++) {
-      const a = RATA[i], b = RATA[i + 1]; if (!b.a && !(i === 0 && a.a)) continue;
-      const ca = [Math.round((a.x - 3.5) / 6), Math.round((a.y - 23.5) / 6)], cb = [Math.round((b.x - 3.5) / 6), Math.round((b.y - 23.5) / 6)];
+    const viivaa = (ca, cb) => {
       const dx = Math.sign(cb[0] - ca[0]), dy = Math.sign(cb[1] - ca[1]), eteen = dx > 0 ? 'ita' : dx < 0 ? 'lansi' : dy > 0 ? 'etela' : 'pohjoinen', taakse = { ita: 'lansi', lansi: 'ita', etela: 'pohjoinen', pohjoinen: 'etela' }[eteen];
       for (let x = ca[0], y = ca[1]; ; x += dx, y += dy) {
         const alku = x === ca[0] && y === ca[1], loppu = x === cb[0] && y === cb[1];
@@ -300,9 +277,13 @@
         if (!loppu) merkitse(x, y, eteen);
         if (loppu) break;
       }
+    };
+    for (let i = 0; i + 1 < RATA.length; i++) {
+      const a = RATA[i], b = RATA[i + 1]; if (!b.a) continue;
+      const solu = q => [Math.round((q.x - 3.5) / 6), Math.round((q.y - 23.5) / 6)];
+      viivaa(solu(a), solu(b));
     }
-    // huoneen suora jatkuu lähtösuorana: ruudut -8..16 rivillä 0
-    for (let cx = -7; cx <= 15; cx++) { merkitse(cx, 0, 'ita'); merkitse(cx, 0, 'lansi'); }
+    for (const a of KARTTA) for (const [x0, y0, x1, y1] of a.asfaltti || []) viivaa([x0, y0], [x1, y1]);
     for (const [k] of asfaltti) { const [cx, cy] = k.split(',').map(Number); for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) tie.set(avain(6 * cx + 1 + i, 6 * cy + 21 + j), AINE.TIE); }
     for (const q of viiva) {
       const s = q.l / 2;
@@ -321,26 +302,37 @@
     }
     const tienKohta = (x, y) => tie.get(avain(x, y));
     const matka = (x, y) => { const d = etaisyys.get(avain(x, y)); return d === undefined ? KAUAS + 1 : d; };
-    const alue = (x, y) => { const cx = (x - 1) / 6, cy = (y - 21) / 6; const a = ALUEET.find(q => cx >= q[1] && cx < q[3] && cy >= q[2] && cy < q[4]); return a ? a[0] : 'metsa'; };
-    // järvi ei ylety tielle eikä pientareelle
-    const vesi = (x, y) => !huoneessa(x, y) && matka(x, y) > 4 && alue(x, y) === 'jarvi';
+    const maastoMuisti = new Map();
+    const maastoKohta = (x, y) => { const k = avain(x, y); let m = maastoMuisti.get(k); if (m === undefined) { const a = alueKohta(x, y) || SEKA; const q = [...(a.maasto || [])].reverse().find(q => sisalla(q.kulmat, x + 0.5, y + 0.5)); maastoMuisti.set(k, m = q ? q.maa : 'nurmi'); } return m; };
+    // vesi ei ylety tielle eikä pientareelle
+    const vesi = (x, y) => !huoneessa(x, y) && matka(x, y) > 4 && maastoKohta(x, y) === 'vesi';
     const aine = (x, y) => { const t = tienKohta(x, y); if (t !== undefined) return t; if (vesi(x, y)) return AINE.VESI; return matka(x, y) > M && !huoneessa(x, y) ? AINE.METSA : AINE.NURMI; };
     // peittäisikö korkea esine kohdassa (x, y) tietä: tie näytöllä esineen takana
     const peittaa = (x, y, korkeus) => { for (let a = 0; a * 16 < korkeus + 16; a++) for (let b = Math.max(0, a - 3); b <= a + 3 && (a + b) * 16 < korkeus + 16; b++) if ((a || b) && tienKohta(x - a, y - b) !== undefined) return true; return false; };
+    // alueen yksittäiset esineet: vasen yläruutu -> esine, ja kaikki ruudut, joilla ne ovat
+    const omat = new Map(), omatRuudut = new Map();
+    for (const a of KARTTA) for (const q of a.esineet || []) {
+      omat.set(avain(q.x, q.y), q); const [w, h2] = q.koko || [1, 1];
+      for (let j = 0; j < h2; j++) for (let i = 0; i < w; i++) omatRuudut.set(avain(q.x + i, q.y + j), q);
+    }
     const esine = (x, y) => {
+      const oma = omat.get(avain(x, y)); if (oma) return oma;
       const d = matka(x, y);
-      if (huoneessa(x, y) || d < 3 || d > M || vesi(x, y)) return null;
+      if (huoneessa(x, y) || d < 3 || d > M || vesi(x, y) || omatRuudut.has(avain(x, y))) return null;
       let a = arpa(x, y, siemen);
-      for (const m of lista.esineet[alue(x, y)]) { if (a < m.osuus) return peittaa(x, y, m.korkeus) ? null : m; a -= m.osuus; }
+      for (const m of (alueKohta(x, y) || SEKA).hajonta || []) { if (a < m.osuus) return peittaa(x, y, m.korkeus) ? null : m; a -= m.osuus; }
       return null;
     };
     const esineMuisti = new Map();
     const esineKohta = (x, y) => { const k = avain(x, y); let q = esineMuisti.get(k); if (q === undefined) esineMuisti.set(k, q = esine(x, y)); return q; };
     // ajoa estävä ruutu: kartan tiheä reuna, vesi tai esine
-    const este = (x, y) => !huoneessa(x, y) && tienKohta(x, y) === undefined && (matka(x, y) > M || vesi(x, y) || !!esineKohta(x, y));
+    const este = (x, y) => {
+      if (huoneessa(x, y) || tienKohta(x, y) !== undefined) return false;
+      if (matka(x, y) > M || vesi(x, y)) return true;
+      const q = omatRuudut.get(avain(x, y)) || esineKohta(x, y); return !!q && q.este !== false;
+    };
     const merkit = new Map();   // 'x,y' -> { tyyppi, suunta }
-    for (const [tyyppi, lista2] of Object.entries(MERKIT)) for (const [cx, cy, d] of lista2) {
-      const x = 6 * cx + 3, y = 6 * cy + 23;
+    for (const a of KARTTA) for (const { tyyppi, x, y, suunta: d } of a.merkit || []) {
       // poikkisuunta ajosuuntaan nähden
       for (let j = -3; j <= 4; j++) { const [mx, my] = d % 4 === 2 ? [x, y + j] : [x + j, y]; if (tienKohta(mx, my) !== undefined && (tyyppi === 'hyppy' || j === -1 || j === 2)) merkit.set(mx + ',' + my, { tyyppi, suunta: d }); }
     }
@@ -365,18 +357,18 @@
         const x = cx * N + i, y = cy * N + j, t = aine(x, y);
         a[i + j * N] = t;
         if (huoneessa(x, y)) continue;
-        const pala = t === AINE.SORA ? maa.hiekka : t === AINE.VESI ? maa.vesi : maa.nurmi;
+        const m0 = maastoKohta(x, y), pala = t === AINE.SORA ? maa.hiekka : t === AINE.VESI ? maa.vesi : m0 === 'vesi' ? maa.nurmi : maa[m0] || maa.nurmi;
         if (t !== AINE.TIE) ruudut.push({ lib: pala.lib, tila: pala.tila, x, y });
         if (mod(x - T.x0, 3) === 0 && mod(y - T.y0, 3) === 0 && t === AINE.TIE) { const p = asfalttipala(x, y); if (p) tiepalat.push({ lib: p.lib, tila: p.tila, x, y, suunta: p.suunta, tie: true }); }
         const m = merkit.get(x + ',' + y);
         if (m) { const l = m.tyyppi === 'vauhti' ? lista.vauhti : lista.hyppyri; litteat.push({ lib: l.lib, tila: l.tila, x, y, suunta: m.suunta }); }
         const q = esineKohta(x, y);
-        if (q) esineet.push({ lib: q.lib, tila: q.tila || 0, x, y, suunta: q.suunta || 0, este: true });
+        if (q) esineet.push({ lib: q.lib, tila: q.tila || 0, x, y, suunta: q.suunta || 0, este: q.este !== false });
         // tiheä reuna maan kuvaan
         const d = matka(x, y);
         if (d > M && t !== AINE.VESI) {
-          const r = alue(x, y) === 'kallio' ? lista.reuna.kivi : lista.reuna.puu;
-          if (arpa(x, y, siemen + 1) < r.osuus) reunat.push({ lib: r.lib, tila: r.tila, x, y });
+          const r = (alueKohta(x, y) || SEKA).reuna || SEKA.reuna;
+          if (!omatRuudut.has(avain(x, y)) && arpa(x, y, siemen + 1) < r.osuus) reunat.push({ lib: r.lib, tila: r.tila, x, y });
         }
       }
       return { cx, cy, W: N, H: N, Z: 1, aine: a, ruudut, palat: tiepalat, esineet, reunat, litteat };
@@ -384,7 +376,7 @@
     return { aine, lohko, este, merkki: (x, y) => merkit.get(x + ',' + y), viiva, matka };
   }
 
-  const A1259 = { ASETUS, LISTA, RATA, MERKIT, ALUEET, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
+  const A1259 = { ASETUS, LISTA, RATA, KARTTA, alueKohta, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
   juuri.A1259 = A1259;
   if (typeof module !== 'undefined' && module.exports) module.exports = A1259;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
