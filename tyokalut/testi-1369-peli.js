@@ -403,14 +403,14 @@ test('piilokomento: vain oman squid-43-kaiun tunnistus palauttaa true', () => {
 
 test('viestirivi: laskenta, kesken tulija, aika loppui ja yhteys katkesi', () => {
   const t = peli.luoViestiTila();
-  assert.equal(peli.paivitaViesti(t, { vaihe: 0, laskentaKaynnissa: false, kello: 30, alue: 'kentta', nyt: 0, yhteysAuki: true }), 'Kävele lähtöalueelle, peli alkaa itse');
-  assert.equal(peli.paivitaViesti(t, { vaihe: 0, laskentaKaynnissa: true, kello: 29, alue: 'lahto', nyt: 1000, yhteysAuki: true }), 'Peli alkaa 29 s');
-  assert.equal(peli.paivitaViesti(t, { vaihe: 0, laskentaKaynnissa: true, kello: 28, alue: 'kentta', nyt: 2000, yhteysAuki: true }), 'Peli alkaa 28 s, palaa lähtöalueelle');
+  assert.equal(peli.paivitaViesti(t, { vaihe: 0, laskentaKaynnissa: false, kello: 10, alue: 'kentta', nyt: 0, yhteysAuki: true }), '');
+  assert.equal(peli.paivitaViesti(t, { vaihe: 0, laskentaKaynnissa: true, kello: 9, alue: 'lahto', nyt: 1000, yhteysAuki: true }), 'Olet mukana. Peli alkaa 9 s');
+  assert.equal(peli.paivitaViesti(t, { vaihe: 0, laskentaKaynnissa: true, kello: 8, alue: 'kentta', nyt: 2000, yhteysAuki: true }), 'Olet mukana. Peli alkaa 8 s');
   assert.equal(peli.paivitaViesti(t, { vaihe: 2, laskentaKaynnissa: false, kello: 120, alue: 'kentta', nyt: 3000, yhteysAuki: true }), '');
-  assert.equal(peli.paivitaViesti(t, { vaihe: 0, laskentaKaynnissa: false, kello: 30, alue: 'kentta', nyt: 4000, yhteysAuki: true }), 'Kävele lähtöalueelle, peli alkaa itse', 'aikaa oli jäljellä');
+  assert.equal(peli.paivitaViesti(t, { vaihe: 0, laskentaKaynnissa: false, kello: 10, alue: 'kentta', nyt: 4000, yhteysAuki: true }), '', 'aikaa oli jäljellä');
   peli.paivitaViesti(t, { vaihe: 1, laskentaKaynnissa: false, kello: 0, alue: 'kentta', nyt: 4200, yhteysAuki: true });
-  assert.equal(peli.paivitaViesti(t, { vaihe: 0, laskentaKaynnissa: false, kello: 30, alue: 'kentta', nyt: 4500, yhteysAuki: true }), 'Aika loppui.');
-  assert.equal(peli.paivitaViesti(t, { vaihe: 0, laskentaKaynnissa: false, kello: 30, alue: 'kentta', nyt: 5000, yhteysAuki: false }), 'Yhteys peliin katkesi, yhdistetään uudelleen');
+  assert.equal(peli.paivitaViesti(t, { vaihe: 0, laskentaKaynnissa: false, kello: 10, alue: 'kentta', nyt: 4500, yhteysAuki: true }), 'Aika loppui.');
+  assert.equal(peli.paivitaViesti(t, { vaihe: 0, laskentaKaynnissa: false, kello: 10, alue: 'kentta', nyt: 5000, yhteysAuki: false }), 'Yhteys peliin katkesi, yhdistetään uudelleen');
 
   const t2 = peli.luoViestiTila();
   assert.equal(peli.paivitaViesti(t2, { vaihe: 2, laskentaKaynnissa: false, kello: 90, alue: 'kentta', nyt: 1000, yhteysAuki: true }), 'Olet mukana.');
@@ -448,7 +448,7 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 2);
   assert.equal(c1.furnit.get(peli.NUKKE_ID).getState(), 0);
-  assert.equal(c1.furnit.get(peli.KELLO_ID).getState(), 60);
+  assert.equal(c1.furnit.get(peli.KELLO_ID).getState(), 30);
 
   // Vihreällä Aino ja Sara liikkuvat kentälle, Mikko jää kentälle
   c1.omaHahmo.move(10, 20);
@@ -496,29 +496,31 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   assert.equal(c3.haeViestirivi().textContent, 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.');
   assert.equal(c3.chatLahetetyt.length, 0);
 
-  // Aino ja Sara menevät seinän ovesta [6,5] -> saavat squid-lounge ja kierros päättyy -> Mikko nousee ja siirtyy riville 43
-  c1.omaHahmo.move(6, 5);
+  // Aino ja Sara menevät seinän ovesta [6,6] -> saavat squid-lounge ja kierros päättyy -> Mikko nousee ja siirtyy riville 43
+  c1.omaHahmo.move(6, 6);
   c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.length, 1);
   assert.equal(c1.chatLahetetyt[0].teksti, 'squid-lounge');
   assert.equal(c1.window.squid1369Peli.vaihe(), 2, 'Kierros jatkuu vielä kun Sara odottaa maalissa');
 
-  c3.omaHahmo.move(6, 5);
+  c3.omaHahmo.move(6, 6);
   c3.ajaIntervalit();
   assert.equal(c3.chatLahetetyt.length, 1);
   assert.equal(c3.chatLahetetyt[0].teksti, 'squid-lounge');
 
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 0);
-  assert.equal(c2.chatLahetetyt.some((m) => m.teksti === 'squid-nouse'), true);
-  assert.equal(c2.chatLahetetyt.some((m) => m.teksti === 'squid-43'), true);
+  const nousut = () => c2.chatLahetetyt.filter((m) => m.teksti === 'squid-nouse').length;
+  const ennenHeraamista = nousut();
 
-  // Uusi kierros alkaa -> veret tyhjenevät
+  // Uusi kierros alkaa -> Mikko herää ja siirtyy lähtöön, veret tyhjenevät
   c1.omaHahmo.move(10, 39);
   c1.ajaIntervalit();
   kello.advance(30000);
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 2);
+  assert.equal(nousut(), ennenHeraamista + 1, 'ammuttu herää vasta seuraavan pelin alkaessa');
+  assert.equal(c2.chatLahetetyt.some((m) => m.teksti === 'squid-43'), true);
   assert.equal(c1.floorAdded.size, 0, 'Uusi kierros tyhjensi edellisen kierroksen veret');
 
   c1.cleanup();

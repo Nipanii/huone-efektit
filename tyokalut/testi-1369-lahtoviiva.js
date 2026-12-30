@@ -188,7 +188,7 @@ function luoClient({ userId = 1, nimi = 'P1', x = 12, y = 39, d = 0, ydin = null
   };
 }
 
-test('aika loppuu: lahtoalueella seisovaa ei merkitä eikä ammuta, kentalla oleva ammutaan', () => {
+test('aika loppuu: lahtoalueella seisova ja kentalla oleva ammutaan (AIKA_AMPUU_LAHDOSSA=true)', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
   const cLahto = luoClient({ userId: 1, nimi: 'Lahto', x: 10, y: 39, ydin, kelloObj: kello });
@@ -216,12 +216,11 @@ test('aika loppuu: lahtoalueella seisovaa ei merkitä eikä ammuta, kentalla ole
   const pLahto = [...ydin.pelaajat.values()].find((p) => p.nimi === 'Lahto');
   const pKentta = [...ydin.pelaajat.values()].find((p) => p.nimi === 'Kentta');
   const ammututIdt = new Set(lahtoLaukaukset.map((x) => x.laukaus));
-  assert.equal(ammututIdt.has(pLahto.id), false, 'lahtoalueella seisovaa ei saa ampua');
+  assert.equal(ammututIdt.has(pLahto.id), true, 'lahtoalueella seisova ammutaan ajan loppuessa');
   assert.equal(ammututIdt.has(pKentta.id), true, 'kentalla oleva ammutaan');
-  assert.equal(cLahto.chatLahetetyt.some((c) => c.teksti === 'squid-43'), false, 'lahtoalueella olevaa ei siirreta');
-  assert.equal(lahtoLaukaukset.length, 1);
+  assert.equal(lahtoLaukaukset.length, 2);
   assert.match(cLahto.viestirivi(), /aika loppui/i);
-  assert.match(cLahto.viestirivi(), /turva/i);
+  assert.doesNotMatch(cLahto.viestirivi(), /turva/i);
   assert.equal(/[\u2013\u2014]/.test(cLahto.viestirivi()), false, 'ei ajatusviivoja');
 
   cLahto.pois();
@@ -279,9 +278,9 @@ test('etulähtö maaliin, kentälle ja taakse (y<38, x 5-23): siirto lähtöön,
   }
 
   // Siirtoviiveen aikana liike maalille, ovelle tai punaisella ei tuota rikettä, voittoa eikä ovesta pääsyä.
-  cMaali.omaHahmo.move(6, 5); cMaali.ajaIntervalit();
+  cMaali.omaHahmo.move(6, 6); cMaali.ajaIntervalit();
   cTakana.omaHahmo.move(8, 8); cTakana.ajaIntervalit();
-  cTakana.omaHahmo.move(6, 5); cTakana.ajaIntervalit();
+  cTakana.omaHahmo.move(6, 6); cTakana.ajaIntervalit();
   eteneKello(ydin, kello, VAKIOT.VIHREA_MIN_MS + 100);
   assert.equal(ydin.tila().vaihe, 3);
   eteneKello(ydin, kello, VAKIOT.ARMO_MS + 100);
@@ -332,16 +331,16 @@ test('edellisen kierroksen voittaja maalissa siirtyy loungeen, ei lähtöön', (
   a.saadut.length = 0;
   // Uusi kierros alkaa B:n seistessä lähtöalueella.
   b.laheta({ t: 'sijainti', x: 12, y: 39, d: 0 });
-  eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
+  eteneKello(ydin, kello, VAKIOT.VALI_MS);
   assert.equal(ydin.tila().vaihe, 2);
 
   assert.deepEqual(a.viimeinen('siirry'), { t: 'siirry', kohde: 'lounge' });
   assert.equal(a.kaikkien('etulahto').length, 0);
 });
 
-test('OVI on takaseinällä [6, 5]: voittaja säilyttää voittonsa y 5-7 ja pääsee ovesta, ei-voittaja ei', () => {
-  assert.deepEqual(peli.OVI, [[6, 5]]);
-  assert.deepEqual(ydinMod.OVI, [[6, 5]]);
+test('OVI on takaseinällä [6, 6]: voittaja säilyttää voittonsa y 5-7 ja pääsee ovesta, ei-voittaja ei', () => {
+  assert.deepEqual(peli.OVI, [[6, 6]]);
+  assert.deepEqual(ydinMod.OVI, [[6, 6]]);
 
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
@@ -365,29 +364,30 @@ test('OVI on takaseinällä [6, 5]: voittaja säilyttää voittonsa y 5-7 ja pä
   assert.equal(pV.maalissa, true, 'voittaja sailyttaa maalissa-tilansa y 5-7');
   assert.equal(voittaja.viimeinen('siirry'), null);
 
-  // Voittaja astuu ovelle [6, 5] -> kerran loungeen.
-  voittaja.laheta({ t: 'sijainti', x: 6, y: 5, d: 0 });
+  // Voittaja astuu ovelle [6, 6] -> kerran loungeen.
+  voittaja.laheta({ t: 'sijainti', x: 6, y: 6, d: 0 });
   assert.deepEqual(voittaja.viimeinen('siirry'), { t: 'siirry', kohde: 'lounge' });
   assert.equal(voittaja.kaikkien('siirry').length, 1);
 
-  // Ei-voittaja ei pääse ovesta [6, 5] vaiheessa 0.
+  // Ei-voittaja ei pääse ovesta [6, 6] vaiheessa 0.
   eteneKello(ydin, kello, VAKIOT.PUNAINEN_MAX_MS);
-  eiVoittaja.laheta({ t: 'sijainti', x: 6, y: 5, d: 0 });
+  eiVoittaja.laheta({ t: 'sijainti', x: 6, y: 6, d: 0 });
   assert.equal(eiVoittaja.viimeinen('siirry'), null);
 });
 
-test('viesti kierroksen aikana lähtöalueella olevalle kertoo turvasta ja vihreällä ylittämisestä', () => {
+test('viesti kierroksen aikana lähtöalueella olevalle kertoo liikkumisesta ja aikarajasta', () => {
   const t = peli.luoViestiTila();
   // Ensin kierros alkaa -> mahdollinen 'Olet mukana.' tai ei mitään; 6 s kuluttua pysyvä lähtöviesti.
   peli.paivitaViesti(t, { vaihe: 2, laskentaKaynnissa: false, kello: 55, alue: 'lahto', nyt: 1000, yhteysAuki: true });
   const msg = peli.paivitaViesti(t, { vaihe: 2, laskentaKaynnissa: false, kello: 49, alue: 'lahto', nyt: 7000, yhteysAuki: true });
-  assert.match(msg, /turva/i);
-  assert.match(msg, /viiva/i);
-  assert.match(msg, /vihre/i);
+  assert.match(msg, /älä liiku/i);
+  assert.match(msg, /maaliin/i);
+  assert.match(msg, /aika/i);
+  assert.doesNotMatch(msg, /turva/i);
   assert.equal(/[\u2013\u2014]/.test(msg), false, 'ei ajatusviivoja');
 });
 
-test('aika loppuu: takarivillä (rivi 43) seisovaa ei ammuta', () => {
+test('aika loppuu: takarivillä (rivi 43) seisova ammutaan (AIKA_AMPUU_LAHDOSSA=true)', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
   const taka = luoRaakaYhteys(ydin, 'Taka', 10, 43);
@@ -401,6 +401,7 @@ test('aika loppuu: takarivillä (rivi 43) seisovaa ei ammuta', () => {
   for (let i = 0; i < 2000 && ydin.tila().aikaMs > 0 && ydin.tila().vaihe !== 0; i++) eteneKello(ydin, kello, 100);
   for (let i = 0; i < 120 && ydin.tila().vaihe !== 0; i++) eteneKello(ydin, kello, 100);
   const idt = new Map([...ydin.pelaajat.values()].map((p) => [p.nimi, p.id]));
-  const ammutut = taka.kaikkien('laukaus').map((m) => m.kohdeId);
-  assert.deepEqual(ammutut, [idt.get('Kentta')]);
+  const ammutut = new Set(taka.kaikkien('laukaus').map((m) => m.kohdeId));
+  assert.equal(ammutut.has(idt.get('Kentta')), true);
+  assert.equal(ammutut.has(idt.get('Taka')), true);
 });

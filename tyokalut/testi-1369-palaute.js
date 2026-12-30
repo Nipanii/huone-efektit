@@ -470,13 +470,16 @@ test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, j
   c3.avaaUusin();
   assert.equal(c3.asennot.some((a) => a.objectId === 1 && a.posture === 'lay'), true);
 
-  // Kierros päättyy (P2 maaliin ja ovesta [6,5]) -> P1 nousee, unfreeze ja siirtyy riville 43
+  // Kierros päättyy (P2 maaliin ja ovesta [6,6]) -> P1 nousee, unfreeze ja siirtyy riville 43
   c2.omaHahmo.move(14, 8);
   c2.tikitaAjastimet();
   assert.equal(ydin.tila().vaihe, 2);
-  c2.omaHahmo.move(6, 5);
+  c2.omaHahmo.move(6, 6);
   c2.tikitaAjastimet();
   assert.equal(ydin.tila().vaihe, 0);
+  assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'P1').makaa, true, 'ammuttu makaa tauon ajan');
+  for (let i = 0; i < 400 && ydin.tila().vaihe === 0; i++) { kello.advance(100); ydin.tikki(); }
+  assert.equal(ydin.tila().vaihe, 2);
   const p1Lopussa = ydin.tila().pelaajat.find((p) => p.nimi === 'P1');
   assert.equal(p1Lopussa.makaa, false);
   assert.equal(c1.chatLahetetyt.some((m) => m.teksti === 'squid-nouse'), true);
