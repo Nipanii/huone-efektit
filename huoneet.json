@@ -163,6 +163,12 @@
         "huoneet/1259-piirto.js",
         "huoneet/1259-ajopeli.js"
       ]
+    },
+    "1369": {
+      "nimi": "Pysähdyspeli testi",
+      "skriptit": [
+        "huoneet/1369.js"
+      ]
     }
   },
   "kaikki": {
@@ -209,6 +215,7 @@
     "huoneet/1259-piirto.js": "6aeb28081c9c3a9e9563c128a32047ba75e8a23a9111733329de19a8d7afa0d8",
     "huoneet/1259-sim.js": "9d9df83e26f7ac9e27276093bcb46f35cda7f62fed784be80e6c6745af69fe94",
     "huoneet/1259-vinot.js": "7d56cb72306cbb7ac87d71f6e76fa8a6ec80e23b9351ac73c328646c57ae2bf8",
+    "huoneet/1369.js": "d1e695d30fbb745ecea8a77504b388c354bd525b0be58b2463dfc4ba601dc615",
     "huoneet/3d-nappi.js": "46eff4d62ad8130e770d4c28ca71cd0358a8a1adb551a635dc76eb0a652b43fe",
     "huoneet/424-myrsky.js": "524938ae88bf23ed52ed584b750c4625a1838446a1f858a1db12694c3f36dd65",
     "huoneet/424.js": "1ca1a0c46168888ad17911069efb87c1dffa2a9348809ce4af38030afb9e0c43",
