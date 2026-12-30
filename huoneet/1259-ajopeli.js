@@ -293,7 +293,7 @@ function pueAuto(o, oma) {
     const t = tekstuuri(v, k.oma.c, scale); if (!t) return;
     k.omat.add(t);
     for (const q of v.sprites) if (q && !k.omat.has(q.texture)) k.alku.set(q, { flipH: q.flipH, flipV: q.flipV, texture: q.texture, offsetX: q.offsetX, offsetY: q.offsetY, visible: q.visible });
-    vaihdaKuva(v, scale, k.oma.c, k.oma.x0, k.oma.y0);
+    vaihdaKuva(v, scale, k.oma.c, k.oma.x0, k.oma.y0, k.oma.syvyys);
     if (o.id < 0) for (const q of v.sprites) if (q) q.skipMouseHandling = true;   // valikkoautoa ei voi klikata: hotelli ei tunne sitä
   });
   // heti samassa ruudussa kuin paikka ja suunta: clientin seuraavaan päivitykseen asti näkyisi vanha kuva uudessa paikassa
@@ -413,7 +413,7 @@ function kuultavat() {
   for (const [avain, q] of valeet) {
     if (!avain.startsWith('puu:') || !q.vis) continue;
     let k = false;
-    if (ajo) { const a = ajo.x - q.x, b = ajo.y - q.y, dx = (a - b) * 32 - q.kuva.ox, dy = (a + b) * 16 - 30 - q.kuva.oy; k = a + b < 0 && dx > -50 && dx < q.kuva.c.width + 50 && dy > -30 && dy < q.kuva.c.height + 30; }
+    if (ajo && (ajo.jalka || !Ajo.lentaa(ajo))) { const a = ajo.x - q.x, b = ajo.y - q.y, dx = (a - b) * 32 - q.kuva.ox, dy = (a + b) * 16 - 30 - q.kuva.oy; k = a + b < 0 && dx > -50 && dx < q.kuva.c.width + 50 && dy > -30 && dy < q.kuva.c.height + 30; }
     if (k === !!q.kuulto) continue;
     q.kuulto = k; const h = koukut.get(q.vis); if (h) h.seis = false;
   }
@@ -1109,12 +1109,13 @@ function asento(h, oma) {
 function palautaAsento(h) { if (!asennot.has(h)) return; const a = hotellinAsento(h); asennot.delete(h); if (arvo(h, 'figure_posture') !== a) h.model.setValue('figure_posture', a); }
 // helikopteri (1259-heli.js): runko ja lavat ilmassa, varjo maassa omana valeolionaan
 const heli = w.A1259Heli ? w.A1259Heli.luo({ osoite: n => (typeof KUVAT === 'string' ? KUVAT + n + '.png' : KUVAT[n]), virhe }) : null;
+const ILMASSA = -60;   // syvyys: lentävä kopteri piirtyy edempänäkin olevien talojen ja puiden päälle (korkein talo 1040 px, eli ulottuu ruudulla 65 ruutuaskelta taakse)
 const kopterit = new Map();   // kalu-id -> { x, y, oma }
 function asetaKopteri(kalu, lib, pohja, x, y, z, d, maassa) {
   const [fx, fy] = pohja, k = heli.kuva(lib, d, kalu.id, maassa, performance.now()), vanha = kopterit.get(kalu.id);
   siirra(kalu, x - (fx - 1) / 2, y - (fy - 1) / 2, z, 2);
   let oma = TYHJA;
-  if (k) { const x0 = k.x0 + (fx - fy) * 16, y0 = k.y0 + (fx + fy - 2) * 8; oma = vanha && vanha.oma.c === k.c && vanha.oma.x0 === x0 && vanha.oma.y0 === y0 ? vanha.oma : { c: k.c, x0, y0 }; }
+  if (k) { const x0 = k.x0 + (fx - fy) * 16, y0 = k.y0 + (fx + fy - 2) * 8, syvyys = k.ilmassa ? ILMASSA : 0; oma = vanha && vanha.oma.c === k.c && vanha.oma.x0 === x0 && vanha.oma.y0 === y0 && vanha.oma.syvyys === syvyys ? vanha.oma : { c: k.c, x0, y0, syvyys }; }
   kopterit.set(kalu.id, { x, y, oma });
   pueAuto(kalu, oma);
 }

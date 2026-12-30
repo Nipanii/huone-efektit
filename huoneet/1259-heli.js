@@ -8,14 +8,14 @@
   const LAPA = 150, PERALAPA = 28;    // lapojen säteet
 
   const HELI = { js_r16_heli: {
-    0: { runko: [-177, -208], roottori: [0, -194], pyrsto: [-139, -68] },
-    1: { runko: [-194, -114], roottori: [0, -99], pyrsto: [-173, -96] },
-    2: { runko: [-175, -205], roottori: [1, -130], pyrsto: [-161, -184] },
-    3: { runko: [-56, -162], roottori: [1, -119], pyrsto: [1, -149] },
-    4: { runko: [-133, -205], roottori: [-1, -130], pyrsto: [161, -184] },
-    5: { runko: [-125, -114], roottori: [0, -99], pyrsto: [173, -96] },
-    6: { runko: [-131, -208], roottori: [0, -194], pyrsto: [139, -68] },
-    7: { runko: [-56, -145], roottori: [1, -119], pyrsto: [1, -30] },
+    0: { runko: [-182, -155], roottori: [0, -141], pyrsto: [-152, -20] },
+    1: { runko: [-195, -114], roottori: [0, -99], pyrsto: [-174, -96] },
+    2: { runko: [-176, -205], roottori: [0, -130], pyrsto: [-162, -184] },
+    3: { runko: [-57, -162], roottori: [0, -119], pyrsto: [0, -149] },
+    4: { runko: [-132, -205], roottori: [0, -130], pyrsto: [162, -184] },
+    5: { runko: [-124, -114], roottori: [0, -99], pyrsto: [174, -96] },
+    6: { runko: [-126, -155], roottori: [0, -141], pyrsto: [152, -20] },
+    7: { runko: [-57, -145], roottori: [0, -119], pyrsto: [0, -30] },
   } };
 
   // osoite(nimi) = kuvan osoite, virhe(missä, err)
@@ -58,7 +58,7 @@
         const dt = Math.min(.25, Math.max(0, (nyt - q.nyt) / 1000)), kohde = maassa ? 0 : KORKEUS; q.nyt = nyt;
         q.h += Math.max(-NOUSU * dt, Math.min(NOUSU * dt, kohde - q.h));
         const k = kuva(lib, d, maassa && q.h === 0 ? null : Math.floor(nyt / VAIHE_MS) % VAIHEITA);
-        return k && { c: k.c, x0: k.x0, y0: k.y0 - Math.round(q.h) };
+        return k && { c: k.c, x0: k.x0, y0: k.y0 - Math.round(q.h), ilmassa: q.h > 0 };
       },
       nayte: lib => kuva(lib, 2, null),
       varjo() {
