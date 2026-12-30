@@ -27,7 +27,7 @@ const OLETUS_PALVELIMET = [
 const LAHTO = { xMin: 5, xMax: 23, yMin: 38, yMax: 40 };
 const KENTTA = { xMin: 5, xMax: 23, yMin: 10, yMax: 37 };
 const MAALI = { xMin: 5, xMax: 23, yMin: 8, yMax: 9 };
-const OVI = [[6, 5]]; // takaseinän teleporter-ovi (ovi seinässä 6,4; pidettävä samana kuin palvelimen OVI)
+const OVI = [[6, 6]]; // takaseinän ovi (kaluste 6,4); rivi 5 on ajastimen alla eikä siihen pääse; sama kuin palvelimen OVI
 const PUDOTUS_RIVI = 43;
 const AMPUJA_ALUEET = [
   [0, 0, 25, 1],
@@ -57,7 +57,8 @@ const SNIPERI_AMP = 8;
 const UI_VALI_MS = 200;
 const UUSINTA_MS = 1500;            // mitattu: wired-siirto riville 43 kestää noin 1,5 s
 const VIESTI_MS = 5000;             // maali- ja aikaviestin näyttöaika
-const LASKENTA_S = 30;              // lähtölaskennan pituus sekunteina
+const LASKENTA_S = 10;              // lähtölaskennan pituus sekunteina (omistaja 30.12.2026)
+const KATSOJA_AVAIN = 'squid1369Katsoja'; // localStorage = '1' -> lähetetään hei-viestissä katsoja: true
 
 // Yhteysteksti
 const YHTEYS_KATKESI = 'Yhteys peliin katkesi, yhdistetään uudelleen';
@@ -146,7 +147,7 @@ const laskeSuunta8 = (ax, ay, bx, by) => {
 const MAALI_VIESTI = 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.';
 const PALUU_RADALLE_VIESTI = 'Palasit radalle. Olet taas pelissä ja sinuun voidaan osua.';
 const LOUNGE_VIHJE = 'Pukukopista saat vartijan asun ja sniperin paikan.';
-const LAHTO_VIESTI = 'Olet turvassa viivan takana. Pääset mukaan ylittämällä viivan vihreällä.';
+const LAHTO_VIESTI = 'Viivan takana saa liikkua, mutta maaliin on päästävä ennen kuin aika loppuu.';
 const ETULAHTO_VIESTI = 'Olit viivan edessä, sinut siirrettiin lähtöön.';
 
 const luoViestiTila = () => ({
@@ -179,10 +180,8 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
     const seisNyt = vaihe === 0;
     if (t.edVaihe === null && !seisNyt && alue !== null && alue !== 'maali' && alue !== 'lounge' && alue !== 'parveke') {
       asetaViesti(t, 'Olet mukana.', nyt);
-    } else if (t.edVaihe !== null && t.edVaihe !== 0 && seisNyt && t.kello === 0 && alue === 'kentta') {
+    } else if (t.edVaihe !== null && t.edVaihe !== 0 && seisNyt && t.kello === 0 && (alue === 'kentta' || alue === 'lahto')) {
       asetaViesti(t, 'Aika loppui.', nyt);
-    } else if (t.edVaihe !== null && t.edVaihe !== 0 && seisNyt && t.kello === 0 && alue === 'lahto') {
-      asetaViesti(t, 'Aika loppui. Olet turvassa viivan takana.', nyt);
     } else if (t.edVaihe === 0 && !seisNyt) {
       t.viesti = '';
       t.viestiAsti = 0;
@@ -218,11 +217,13 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
   if (!t.seis || alue === null || kello === null) return '';
 
   const n = Math.ceil(kello);
-  if (!laskentaKaynnissa && n >= LASKENTA_S) {
-    return alue !== 'lahto' ? 'Kävele lähtöalueelle, peli alkaa itse' : `Peli alkaa ${n} s`;
+  if (!laskentaKaynnissa) {
+    return '';
   }
-  if (alue !== 'lahto' && alue !== 'maali') return `Peli alkaa ${n} s, palaa lähtöalueelle`;
-  return `Peli alkaa ${n} s`;
+  if (alue === 'lounge' || alue === 'parveke' || vartija) {
+    return `Peli alkaa ${n} s`;
+  }
+  return `Olet mukana. Peli alkaa ${n} s`;
 };
 
 const onkoLopetaKomento = (viesti, puhujaId, vaihe) => {
@@ -357,6 +358,7 @@ if (typeof module !== 'undefined' && module.exports) {
     SNIPERI_LEPO,
     SNIPERI_AMP,
     LASKENTA_S,
+    KATSOJA_AVAIN,
     AANI_AVAIN,
     NUKKE_AANI_URL,
     LAUKAUS_AANI_URL,
@@ -699,11 +701,21 @@ const haeVierailuId = () => {
   return varavierailuId;
 };
 
+const lueKatsoja = () => {
+  try {
+    return !!(window.localStorage && window.localStorage.getItem(KATSOJA_AVAIN) === '1');
+  } catch (err) {
+    return false;
+  }
+};
+
 const lahetaHeiJosValmis = () => {
   if (!yhteysAuki || heiLahetetty) return false;
   const s = lueSijainti();
   if (!s) return false;
-  if (lahetaPalvelimelle({ t: 'hei', nimi: omaNimi(), x: s.x, y: s.y, d: s.d, vierailu: haeVierailuId() })) {
+  const viesti = { t: 'hei', nimi: omaNimi(), x: s.x, y: s.y, d: s.d, vierailu: haeVierailuId() };
+  if (lueKatsoja()) viesti.katsoja = true;
+  if (lahetaPalvelimelle(viesti)) {
     heiLahetetty = true;
     viimSijainti = s;
     viimSuuntaPunaisella = Boolean(palvelinTila && palvelinTila.vaihe === 3);
