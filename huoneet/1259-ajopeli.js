@@ -259,7 +259,7 @@ function kuskiKuva(figure, d) {
   if (!kuskikuvat.has(k)) {
     kuskikuvat.set(k, null);
     lataaKuva('/avatarimage?figure=' + encodeURIComponent(figure) + '&size=m&direction=' + d + '&head_direction=' + d + '&action=sit')
-      .then(im => { const c = uusi(im.width, RAJAUS); c.getContext('2d').drawImage(im, 0, 0); kuskikuvat.set(k, c); }, err => virhe('kuski', err));
+      .then(im => { const c = uusi(im.width, RAJAUS); c.getContext('2d').drawImage(im, 0, 0); kuskikuvat.set(k, c); }, err => { virhe('kuski', err); setTimeout(() => kuskikuvat.delete(k), 5000); });   // uusi yritys, ettei kuski jää puuttumaan
   }
   return kuskikuvat.get(k);
 }
@@ -286,14 +286,13 @@ function puekuski(o, figure, lib, autonD) {
   if (!k) kuskit.set(o, k = { alku: new Map(), omat: new Set() });
   k.figure = figure; k.lib = lib; k.d = autonD; k.vis = vis;
   koukuta(vis, (v, scale) => {
-    const q = kuskiAutossa(k.figure, k.lib, k.d); if (!q) return;
-    const c = q.c || kuskiKuva(k.figure, puoli(k.d)); if (!c) return;
-    const t = tekstuuri(v, c, scale);
-    k.omat.add(t);
+    const q = kuskiAutossa(k.figure, k.lib, k.d);
+    if (q && q.c) k.omat.add(tekstuuri(v, q.c, scale));
     // clientin omat arvot: ensimmäisellä kerralla ja aina kun client on itse piirtänyt näkyvän spriten uudelleen (ei meidän piilottamaa)
     for (const s of v.sprites) if (s && (!k.alku.has(s) || (s.visible && !k.omat.has(s.texture)))) k.alku.set(s, { flipH: s.flipH, flipV: s.flipV, texture: s.texture, offsetX: s.offsetX, offsetY: s.offsetY, visible: s.visible });
     // hahmo-olio on ruudun auton keskipisteen alapuolella (16 px)
-    if (q.c) vaihdaKuva(v, scale, c, q.x, q.y - 16);
+    // kuva lataamatta tai umpinainen auto: clientin oma hahmo piiloon, ettei se istu tiellä auton edessä
+    if (q && q.c) vaihdaKuva(v, scale, q.c, q.x, q.y - 16);
     else if (v.sprites.some(s => s.visible)) v.sprites.forEach(s => { if (s.visible) { s.visible = false; paivitetty(v, s); } });
   });
 }
@@ -307,9 +306,18 @@ function riisu(o) {
 // ---- valeoliot: maan palat ja puut huoneen ulkopuolella
 const valeet = new Map();   // avain -> { g, x, y, kuva, vis }
 let seuraavaG = -730001;
+// Jokainen uusi valeolio on clientille hahmo, jonka kuvan se piirtää näytönohjaimeen, eikä muisti vapaudu poistossa. Siksi vapautunut
+// olio jää piilotettuna varastoon ja otetaan sieltä uudelleen; oma varasto joka syvyydelle, koska sprite muistaa syvyytensä.
+const varasto = new Map();   // syvyys -> [{ g, vis }]
 function vale(avain, x, y, kuva, syvyys) {
   let q = valeet.get(avain);
-  if (!q) valeet.set(avain, q = { g: seuraavaG--, x, y, vis: null });
+  if (!q) {
+    const vapaa = (varasto.get(syvyys) || []).pop();
+    valeet.set(avain, q = { g: vapaa ? vapaa.g : seuraavaG--, x, y, syvyys, vis: null });
+    const vanha = vapaa && e.getRoomObject(HUONE, q.g, 100);
+    if (vapaa && (!vanha || vanha.visualization !== vapaa.vis)) irrota(vapaa.vis);
+    if (vanha) vanha.setLocation(V(x, y, 0));
+  }
   q.kuva = kuva;
   let o = e.getRoomObject(HUONE, q.g, 100);
   if (!o) {
@@ -329,10 +337,18 @@ function vale(avain, x, y, kuva, syvyys) {
 }
 function poistaVale(avain) {
   const q = valeet.get(avain); if (!q) return;
+  valeet.delete(avain);
+  if (!q.vis) { poistaOlio(q); return; }
+  const piilota = v => { for (const s of v.sprites) if (s && s.visible) { s.visible = false; paivitetty(v, s); } return true; };
+  piilota(q.vis); koukuta(q.vis, piilota);
+  if (!varasto.has(q.syvyys)) varasto.set(q.syvyys, []);
+  varasto.get(q.syvyys).push({ g: q.g, vis: q.vis });
+}
+function poistaOlio(q) {
   if (q.vis) irrota(q.vis);
   try { e.removeRoomObjectUser(HUONE, q.g); } catch (err) { virhe('poisto', err); }
-  valeet.delete(avain);
 }
+function tyhjennaVarasto() { for (const l of varasto.values()) l.forEach(poistaOlio); varasto.clear(); }
 
 // ---- maailma huoneen ulkopuolella
 const maailma = Ajo.luoMaailma(), lohkot = new Map(), maakuvat = new Map();
@@ -521,11 +537,9 @@ function poistaPalat(turha) {
   const alku = performance.now();
   for (const a of [...valeet.keys()]) if (turha(a)) { poistaVale(a); if (performance.now() - alku > BUDJETTI) return; }
 }
-// heti = kaikki kerralla (skriptin purku); muuten monen kuvan aikana
-function siivoaMaailma(heti) {
-  if (heti) for (const a of [...valeet.keys()]) poistaVale(a); else poistaPalat(() => true);
-  if (valeet.size) return;
-  rajamaskiTakaisin(); palautaReunat();
+function siivoaMaailma() {
+  for (const a of [...valeet.keys()]) poistaVale(a);
+  tyhjennaVarasto(); rajamaskiTakaisin(); palautaReunat();
 }
 
 // ---- kamera seuraa autoa: alussa ruutukohta säilyy (ei hyppyä), sitten liukuu kohti näkymän keskikohtaa
@@ -771,10 +785,10 @@ function ruutu() {
   }
   for (const [id, a] of [...ajetut]) if (!mukana.has(id)) { if (a.h) { riisu(a.h); palauta(a.h); } palauta(a.kalu); ajetut.delete(id); }
   liikutaTonaistyt(dt, ajossa);
-  // ulkomaailma: kun joku ajaa, tai oma hahmo istuu autossa (valmiina ennen lähtöä)
+  // ulkomaailma näkyy aina: ennen se välkkyi kaikilla, kun joku lähti ajamaan tai lopetti. Vain ruudulla näkyvä osa piirretään
   const istuttu = istuttuAuto();
   if (istuttu) ajoKuvat(istuttu.o, istuttu.lib);   // valmiiksi ennen lähtöä
-  if (ajo || mukana.size || istuttu) paivitaMaailma(); else siivoaMaailma();
+  paivitaMaailma();
   nimilaput();
 }
 
@@ -836,7 +850,7 @@ const rajapinta = w.a1259 = {
     clearTimeout(uusinta); clearInterval(vahti); cancelAnimationFrame(raf);
     if (kaare && rm.update === kaare.oma) rm.update = kaare.alku;
     for (const a of ajetut.values()) { if (a.h) { riisu(a.h); palauta(a.h); } palauta(a.kalu); }
-    ajetut.clear(); siivoaMaailma(true); poistaLaput();
+    ajetut.clear(); siivoaMaailma(); poistaLaput();
     for (const k of tonaistyt.values()) palauta(k.o);
     tonaistyt.clear();
     w.removeEventListener('keydown', alas, true); w.removeEventListener('keyup', ylos, true); w.removeEventListener('blur', nollaa); w.removeEventListener('pointerdown', osoitin, true);
