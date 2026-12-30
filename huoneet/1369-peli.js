@@ -1125,7 +1125,7 @@ const luoAaniNappi = () => {
   const nappi = document.createElement('button');
   nappi.type = 'button';
   nappi.className = 's1369-mykka';
-  nappi.style.cssText = 'position:fixed;top:12px;right:12px;z-index:99998;pointer-events:auto;box-sizing:border-box;padding:5px 8px;border:1px solid #555;border-radius:6px;background:rgba(24,26,28,.88);color:#fff;font:13px Ubuntu,sans-serif;white-space:nowrap;cursor:pointer;';
+  nappi.style.cssText = 'position:fixed;top:12px;left:12px;z-index:99998;pointer-events:auto;box-sizing:border-box;padding:5px 8px;border:1px solid #555;border-radius:6px;background:rgba(24,26,28,.88);color:#fff;font:13px Ubuntu,sans-serif;white-space:nowrap;cursor:pointer;';
   if (typeof nappi.addEventListener === 'function') {
     for (const t of ['pointerdown', 'mousedown', 'mouseup']) nappi.addEventListener(t, estaaAaniKohdistus);
     nappi.addEventListener('click', vaihdaMykka);
