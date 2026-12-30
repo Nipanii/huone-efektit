@@ -159,6 +159,7 @@
       "nimi": "Kupla GP: ajopeli",
       "skriptit": [
         "huoneet/1259-sim.js",
+        "huoneet/1259-vinot.js",
         "huoneet/1259-piirto.js",
         "huoneet/1259-ajopeli.js"
       ]
@@ -204,9 +205,10 @@
     "huoneet/1177.js": "326c62c79b6e5b9e69e112c31f8ab722fdcffab732456f1eaf6fc7ac8fe26ecf",
     "huoneet/1180.js": "0cdab1886abe1b9ff90d6ba6ec2a9a141ec13be8ad5b79da23f3c0f3c7b1cffd",
     "huoneet/1240.js": "4c663466243eeb1db8c70b59d9813b01e2b0a42bb05b09e781404181047d3967",
-    "huoneet/1259-ajopeli.js": "33f12582ee20c8678ad571a49539847b7df2bef7a32e1c8c8a21036629d40d36",
+    "huoneet/1259-ajopeli.js": "2b806ef46d4bf51dadf59e80c6b8082818c18f6d11f4a3f5700704b09c828a26",
     "huoneet/1259-piirto.js": "6aeb28081c9c3a9e9563c128a32047ba75e8a23a9111733329de19a8d7afa0d8",
-    "huoneet/1259-sim.js": "cc71c621033028ffb7dfde5edc6b52e38825efa311db2001a94f0decf9a2bc7e",
+    "huoneet/1259-sim.js": "9eebca1f67faf29c6192453c56f71f6d481ca414b9fdca2b10559ac220f059b1",
+    "huoneet/1259-vinot.js": "7d56cb72306cbb7ac87d71f6e76fa8a6ec80e23b9351ac73c328646c57ae2bf8",
     "huoneet/3d-nappi.js": "46eff4d62ad8130e770d4c28ca71cd0358a8a1adb551a635dc76eb0a652b43fe",
     "huoneet/424-myrsky.js": "524938ae88bf23ed52ed584b750c4625a1838446a1f858a1db12694c3f36dd65",
     "huoneet/424.js": "1ca1a0c46168888ad17911069efb87c1dffa2a9348809ce4af38030afb9e0c43",

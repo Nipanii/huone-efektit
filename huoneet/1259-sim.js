@@ -74,9 +74,11 @@
   };
   // -> { x, y, ikkuna } valmiiksi peilattuna suunnalle d, tai null = kuski piilossa. Muilla autoilla hahmo auton päällä.
   function kuskiPaikka(lib, d) {
-    const k = KUSKI[lib], p = k ? k[d === 2 || d === 4 ? 'etu' : 'taka'] : { x: 0, y: -108 };
+    const k = KUSKI[lib];
+    if (k && d % 2) return ((A1259.VINOKUSKI || {})[lib] || {})[d] || null;
+    const p = k ? k[d === 2 || d === 4 ? 'etu' : 'taka'] : { x: 0, y: -108 };
     if (!p) return null;
-    if (d === 2 || d === 6) return p;
+    if (d === 2 || d === 6 || d % 2) return p;
     return { x: -p.x, y: p.y, ikkuna: p.ikkuna && p.ikkuna.map(([x, y]) => [-x, y]) };
   }
   // omat kuvat myös suunnalle 0, kun peilikuva ei kelpaa (teksti väärin päin)
@@ -85,13 +87,12 @@
   const AINE = { NURMI: 0, TIE: 1, LAHTO: 2 };
   const mod = (a, n) => ((a % n) + n) % n;
 
-  // Auton kuvasuunta (0 = -y, 2 = +x, 4 = +y, 6 = -x). Vinossa edellinen pidetään, kunnes toinen akseli on selvästi suurempi.
+  // Auton kuvasuunta (0 = -y, 2 = +x, 4 = +y, 6 = -x, parittomat vinoon). Edellinen pidetään rajan tuntumassa, ettei kuva väpätä.
   function kuvaSuunta(vx, vy, edellinen) {
-    const ax = Math.abs(vx), ay = Math.abs(vy);
-    if (ax < 0.05 && ay < 0.05) return edellinen;
-    const xEhdokas = vx > 0 ? 2 : 6, yEhdokas = vy > 0 ? 4 : 0;
-    if (Math.abs(ax - ay) < 0.15 * Math.max(ax, ay) && (edellinen === xEhdokas || edellinen === yEhdokas)) return edellinen;
-    return ax >= ay ? xEhdokas : yEhdokas;
+    if (Math.hypot(vx, vy) < 0.05) return edellinen;
+    const k = Math.atan2(vy, vx) / (Math.PI / 4) + 2, uusi = mod(Math.round(k), 8);
+    const ero = Math.abs(mod(k - edellinen + 4, 8) - 4);
+    return ero < 0.5 + 6 / 45 ? edellinen : uusi;
   }
 
   // auto = {x, y, vx, vy, d}; napit = Set('w','a','s','d'); maasto = { aine(x,y), este(x,y,sade) }

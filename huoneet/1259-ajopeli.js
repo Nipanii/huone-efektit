@@ -82,9 +82,29 @@ function libSuunnat(lib) {
 }
 // -> { d: kalusteelle annettava suunta, oma: oma takakulman kuva { c, x0, y0 } tai null }
 function autonSuunta(lib, d) {
+  if (d % 2) { const v = vinoKuva(lib, d); if (v) return { d: 2, oma: v, vino: true }; d = (d + 7) % 8; }
   const s = libSuunnat(lib);
   if (!s || !s.length || s.includes(d)) return { d, oma: null };
   return { d: (d + 4) % 8, oma: takaKuva(lib, d) };   // ilman omaa kuvaa auto näyttää peruuttavan
+}
+// vinokuvat: Ajo.VINOT[lib] = { suunta: [x, y] }, kuvan vasen yläkulma auton jalanjäljen keskipisteestä; suunta 5 on tarvittaessa suunnan 1 peilikuva
+const vinot = new Map();
+function vinoKuva(lib, d) {
+  const v = (Ajo.VINOT || {})[lib]; if (!v) return null;
+  const peili = d === 5 && !v[5], q = peili ? 1 : d; if (!v[q]) return null;
+  const k = lib + ':' + d;
+  if (!vinot.has(k)) {
+    vinot.set(k, null);
+    const nimi = lib + '_' + q, im = new Image(); im.crossOrigin = 'anonymous';
+    im.onload = () => {
+      const c = uusi(im.width, im.height), g = c.getContext('2d');
+      if (peili) { g.translate(im.width, 0); g.scale(-1, 1); }
+      g.drawImage(im, 0, 0); vinot.set(k, { c, x0: peili ? -v[q][0] - im.width : v[q][0], y0: v[q][1] });
+    };
+    im.onerror = () => virhe('vinokuva', new Error(nimi));
+    im.src = typeof KUVAT === 'string' ? KUVAT + nimi + '.png' : KUVAT[nimi];
+  }
+  return vinot.get(k);
 }
 // kuvan peittävien pikseleiden rajat (varjo ei ole mukana)
 function peittoRajat(c) {
@@ -267,11 +287,12 @@ const kuskit = new Map();   // hahmo-olio -> { d, figure, alku: clientin omat sp
 // kuskin kuva auton suunnassa: rajattu ikkunaan tai oven yläpuolelle; null = lataamatta, { c: null } = piilossa
 const rajatut = new Map();
 function kuskiAutossa(figure, lib, autonD) {
+  if (autonD % 2 && !vinoKuva(lib, autonD)) autonD = puoli(autonD);   // ilman vinokuvaa auto näkyy suorassa suunnassa
   const p = Ajo.kuskiPaikka(lib, autonD);
   if (!p) return { c: null };
   const k = figure + ':' + lib + ':' + autonD;
   if (!rajatut.has(k)) {
-    const im = kuskiKuva(figure, autonD % 2 ? 2 : autonD); if (!im) return null;
+    const im = kuskiKuva(figure, autonD); if (!im) return null;
     const vasen = p.x - im.width / 2, c = uusi(im.width, im.height), g = c.getContext('2d');
     if (p.ikkuna) { g.beginPath(); p.ikkuna.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](x - vasen, y - p.y)); g.closePath(); g.clip(); }
     g.drawImage(im, 0, 0);
@@ -685,18 +706,25 @@ function ennakoi(m, nyt) {
 // ---- joka kuva ennen piirtoa
 let ennen = performance.now(), lahetetty = 0;
 const ajetut = new Map();   // ajajan id -> { kalu-olio, hahmo-olio }
+// vinokuvan paikka on jalanjäljen keskipisteestä, kalusteen kuva piirretään sen alkuruudusta
+const keskitetyt = new Map();   // vinokuva -> siirretty kopio
+function keskelle(oma, fx, fy) {
+  let k = keskitetyt.get(oma);
+  if (!k) keskitetyt.set(oma, k = { c: oma.c, x0: oma.x0 + (fx - fy) * 16, y0: oma.y0 + (fx + fy - 2) * 8 });
+  return k;
+}
 function asetaAuto(kalu, lib, pohja, x, y, z, d) {
   const nakyva = autonSuunta(lib, d), [fx, fy] = koko(pohja, nakyva.d);
   siirra(kalu, x - (fx - 1) / 2, y - (fy - 1) / 2, z, nakyva.d);
-  const oma = nakyva.oma || hae(lib, nakyva.d, ajoTila(kalu, lib));
+  const oma = (nakyva.vino ? keskelle(nakyva.oma, fx, fy) : nakyva.oma) || hae(lib, nakyva.d, ajoTila(kalu, lib));
   if (oma) pueAuto(kalu, oma); else riisuAuto(kalu);
 }
-const puoli = d => (d % 2 ? 0 : d);
+const puoli = d => (d % 2 ? (d + 7) % 8 : d);
 // pakun tila 1 on poikkileikkaus sisätiloihin: ajossa piirretään aina umpikori (tila 0), parkissa client näyttää huoneen oman tilan
 const AVATTAVAT = ['val_c22_punkvan', 'val_c22_beachvan'];
 const ajoTila = (kalu, lib) => (AVATTAVAT.includes(lib) || !kalu.getState ? 0 : kalu.getState(0));
 // ajossa auto piirretään omana yhtenä kuvanaan: suunta, paikka ja kuva vaihtuvat samassa ruudussa (clientin spritet tulevat ruudun jäljessä)
-const ajoKuvat = (kalu, lib) => { for (const d of [2, 4]) hae(lib, d, ajoTila(kalu, lib)); };
+const ajoKuvat = (kalu, lib) => { for (const d of [2, 4]) hae(lib, d, ajoTila(kalu, lib)); for (const d of [1, 3, 5, 7]) vinoKuva(lib, d); };
 // ---- nimilaput: ajossa olevan auton yllä kuskin nimi, clientin oman nimikyltin luokilla (tyyli tulee pelin CSS:stä)
 const laput = new Map();   // auton id -> div
 function nimilappu(id, nimi) {
