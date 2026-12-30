@@ -5,10 +5,10 @@
 (function (juuri) {
   // Koearvot: näitä ei ole vielä päätetty.
   const ASETUS = {
-    huippu: 18,         // ruutua sekunnissa tiellä
+    huippu: 22,         // ruutua sekunnissa tiellä
     nurmiKerroin: 0.45, // huippunopeus tien ulkopuolella
-    kiihtyvyys: 14,     // ruutua/s² paikaltaan; hiipuu huippunopeutta kohti
-    hiipuminen: 0.75,   // kuinka suuri osa kiihtyvyydestä on kadonnut huippunopeudessa
+    kiihtyvyys: 22,     // ruutua/s² paikaltaan; hiipuu huippunopeutta kohti
+    hiipuminen: 0.85,   // kuinka suuri osa kiihtyvyydestä on kadonnut huippunopeudessa
     jarru: 22,          // ruutua/s², vastanäppäin
     pito: 18,           // ruutua/s², sivuttaisliikkeen vaimennus käännöksessä
     kitka: 9,           // ruutua/s², näppäimet ylhäällä
@@ -31,7 +31,10 @@
     sivuMaasto: 12,     // näin monta ruutua tien sivulle pääsee ajamaan; kauempana on tiheä metsä, kallio tai järvi
     soraPito: 0.35,     // soralla sivuttaisliike vaimenee näin paljon heikommin (luisto)
     soraKiihtyvyys: 0.85,
-    boosti: 1.35,       // vauhtilaatta nostaa vauhdin näin moninkertaiseksi huippunopeudesta
+    boosti: 1.35,       // vauhtilaatta ja shift-boosti nostavat huippunopeuden näin moninkertaiseksi
+    boostiVeto: 1.8,    // shift-boostin kiihtyvyyden kerroin
+    boostiS: 2.5,       // täysi mittari kestää boostia näin monta sekuntia
+    boostiTaytto: 14,   // ja täyttyy tyhjästä näin monessa sekunnissa
     hyppy: 0.11,        // hyppyrin nousunopeus = vauhti * tämä (ruutua/s korkeutta)
     painovoima: 9,
   };
@@ -143,8 +146,14 @@
     for (const n of napit) if (SUUNNAT[n]) { kx += SUUNNAT[n][0]; ky += SUUNNAT[n][1]; }
     const pit = Math.hypot(kx, ky);
     const rx = Math.round(auto.x), ry = Math.round(auto.y), pinta = maasto.aine(rx, ry), sora = pinta === AINE.SORA;
-    const huippu = A.huippu * (pinta === AINE.NURMI ? A.nurmiKerroin : 1);
-    const pito = A.pito * (sora ? A.soraPito : 1), veto = A.kiihtyvyys * (sora ? A.soraKiihtyvyys : 1);
+    // shift-boosti kuluttaa mittaria; tyhjennyttyään se lähtee vasta, kun näppäin on käynyt ylhäällä
+    const shift = !!(napit.has && napit.has('shift')); if (auto.boosti === undefined) auto.boosti = 1;
+    if (!shift) auto.boostiTyhja = false;
+    auto.boostaa = shift && pit > 0 && !auto.boostiTyhja && auto.boosti > 0;
+    auto.boosti = auto.boostaa ? Math.max(0, auto.boosti - dt / A.boostiS) : Math.min(1, auto.boosti + dt / A.boostiTaytto);
+    if (auto.boostaa && auto.boosti === 0) auto.boostiTyhja = true;
+    const kerroin = auto.boostaa ? A.boosti : 1, huippu = A.huippu * kerroin * (pinta === AINE.NURMI ? A.nurmiKerroin : 1);
+    const pito = A.pito * (sora ? A.soraPito : 1), veto = A.kiihtyvyys * (auto.boostaa ? A.boostiVeto : 1) * (sora ? A.soraKiihtyvyys : 1);
     // vauhtilaatta antaa sysäyksen kerran per ylitys, hyppyri nostaa ilmaan
     const merkki = maasto.merkki ? maasto.merkki(rx, ry) : null, v0 = Math.hypot(auto.vx, auto.vy);
     if (merkki && !auto.merkilla && v0 > 1 && !(auto.h > 0)) {
@@ -159,7 +168,7 @@
       let pitkin = auto.vx * ux + auto.vy * uy, sx = auto.vx - pitkin * ux, sy = auto.vy - pitkin * uy;
       const sivu = Math.hypot(sx, sy), jaa = sivu > pito * dt ? 1 - pito * dt / sivu : 0;
       if (pitkin < 0) pitkin += A.jarru * dt;
-      else if (pitkin < huippu) pitkin = Math.min(huippu, pitkin + veto * (1 - A.hiipuminen * pitkin / A.huippu) * dt);
+      else if (pitkin < huippu) pitkin = Math.min(huippu, pitkin + veto * (1 - A.hiipuminen * pitkin / (A.huippu * kerroin)) * dt);
       else pitkin = Math.max(huippu, pitkin - 2 * A.kitka * dt);
       auto.vx = ux * pitkin + sx * jaa; auto.vy = uy * pitkin + sy * jaa;
     } else {

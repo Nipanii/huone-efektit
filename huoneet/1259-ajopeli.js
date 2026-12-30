@@ -548,7 +548,7 @@ function paivitaMaailma() {
   rajamaskiPois(kangas);
   const sk = kangas.scale || 1, k = (geo.scale || 64) / 64;
   const nyt = [nolla.x, nolla.y, k, sk, kangas.width, kangas.height, kangas.screenOffsetX, kangas.screenOffsetY].join();
-  if (nyt === nakyma) return;   // kamera on paikallaan ja kaikki on jo piirretty
+  if (nyt === nakyma && !(ajo && ajo.boostaa) && !valeet.has('liekki')) return;   // kamera on paikallaan ja kaikki on jo piirretty
   let kesken = false;
   const ruudulla = (x, y) => { const [ix, iy] = iso(x, y); return [(nolla.x + ix * k) * sk + kangas.width / 2 + kangas.screenOffsetX, (nolla.y + iy * k) * sk + kangas.height / 2 + kangas.screenOffsetY]; };
   const tile = (sx, sy) => { const ix = ((sx - kangas.width / 2 - kangas.screenOffsetX) / sk - nolla.x) / k, iy = ((sy - kangas.height / 2 - kangas.screenOffsetY) / sk - nolla.y) / k; return [(ix / 32 + iy / 16) / 2, (iy / 16 - ix / 32) / 2]; };
@@ -584,6 +584,7 @@ function paivitaMaailma() {
   // -0.005: lattiamaalin edessä, mutta hahmojen (-0.01) takana
   if (ovi) { nakyy.add('ovi'); vale('ovi', Ajo.LISTA.tie.ovi.x, Ajo.LISTA.tie.ovi.y, ovi, -0.005); }
   else kesken = true;
+  liekki(nakyy, performance.now());
   if (!poistaPalat(a => !nakyy.has(a))) kesken = true;
   // valeolion kuva asettuu vasta clientin seuraavassa päivityksessä: silloin tarkistetaan vielä kerran
   if ([...valeet.values()].some(q => !q.vis)) kesken = true;
@@ -897,8 +898,36 @@ function ruutu() {
   // ulkomaailma näkyy kaikille heti huoneeseen tullessa
   paivitaMaailma();
   if (nyt - siistitty > 1000) { siistitty = nyt; siistiReunat(); }   // huoneen kalusteet voivat vaihtua
-  nimilaput();
+  nimilaput(); paivitaNaytot(nyt);
 }
+
+// ---- minikartta ja mittarit (1259-naytto.js), töötti ja boostin liekit (1259-tehosteet.js)
+let naytto = null, tehosteet = null;
+function paivitaNaytot(nyt) {
+  const juuri = w.document.querySelector('.nitro-room-widgets') || w.document.body;
+  if (!naytto && w.A1259Naytto) naytto = w.A1259Naytto.luo({ juuri, Ajo });
+  if (!tehosteet && w.A1259Tehosteet) tehosteet = w.A1259Tehosteet.luo({ juuri });
+  if (naytto) {
+    const pisteet = [...autot].filter(([, m]) => !ajo || m.kalu !== ajo.kalu).map(([id, m]) => ({ id, x: m.nx, y: m.ny }));
+    if (ajo) pisteet.push({ id: 'oma', x: ajo.x, y: ajo.y, oma: true });
+    naytto.paivita({ autot: pisteet, boosti: ajo && ajo.boosti !== undefined ? ajo.boosti : 1, boostaa: !!(ajo && ajo.boostaa), nopeus: ajo ? Math.hypot(ajo.vx, ajo.vy) : 0 });
+  }
+  if (tehosteet) tehosteet.paivita(nyt);
+}
+function toottaa() {
+  const p = tehosteet && ruutuKohta(ajo.x, ajo.y, ajo.z); if (!p) return;
+  tehosteet.toot({ x: p.x, y: p.y - 110 * (p.kangas.scale || 1), voima: 1, lib: ajo.lib });
+}
+// liekki auton perän taakse omana valeolionaan, joten auto peittää sen oikein; kuva vaihtuu, joten koukku ajetaan joka kerta
+const LIEKIN_VAIHE = 70;   // ms
+function liekki(nakyy, nyt) {
+  if (!ajo || !ajo.boostaa || !tehosteet) return;
+  const [ux, uy] = KULKU[ajo.d], l = ajo.pit + 0.1, x = ajo.x - ux * l, y = ajo.y - uy * l;
+  nakyy.add('liekki'); vale('liekki', x, y, tehosteet.liekit(Math.floor(nyt / LIEKIN_VAIHE), ajo.d));
+  const q = valeet.get('liekki'), o = q && e.getRoomObject(HUONE, q.g, 100), k = q && q.vis && koukut.get(q.vis);
+  if (o) o.setLocation(V(x, y, ajo.z + (ajo.h || 0))); if (k) k.seis = false;
+}
+const S2 = Math.SQRT1_2, KULKU = [[0, -1], [S2, -S2], [1, 0], [S2, S2], [0, 1], [-S2, S2], [-1, 0], [-S2, -S2]];
 
 // ---- näppäimet
 let chatKlikattu = false;
@@ -906,14 +935,17 @@ const chatKentta = () => { const a = document.activeElement; return a && a.close
 // tyhjä chat-kenttä, johon client siirsi kohdistuksen itse, on pelin (kuten 1167-kavely.js); klikattu tai kirjoitettu kenttä on kirjoittamista
 const kirjoittaa = () => {
   const a = document.activeElement; if (!a) return false;
-  if (chatKentta()) return chatKlikattu || !!a.value;
+  if (chatKentta()) return chatKlikattu || !/^[wasdh ]*$/i.test(a.value || '');   // pelkät ajonäppäimet klikkaamattomassa kentässä ovat ajamista
   return ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) || !!a.isContentEditable;
 };
 const osoitin = ev => { chatKlikattu = !!(ev.target && ev.target.closest && ev.target.closest('.nitro-chat-input-control')); };
 const alas = ev => {
-  if (ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey || ev.isComposing) return;
+  if (ev.ctrlKey || ev.altKey || ev.metaKey || ev.isComposing) return;
   const k = String(ev.key).toLowerCase();
+  if (k === 'enter') { if (chatKentta()) chatKlikattu = false; return; }   // viesti lähti: näppäimet ovat taas pelin
+  if (k === 'shift') { if (ajo && !kirjoittaa()) napit.add('shift'); return; }
   if (k === 'escape') { if (!ajo) return; lopeta(); }
+  else if (k === ' ' || k === 'h') { if (!ajo || kirjoittaa()) return; if (k === ' ') lopeta('hyppäsit ulos'); else if (!ev.repeat) toottaa(); }
   else {
     if (!Ajo.SUUNNAT[k] || kirjoittaa()) return;
     if (!ajo) { if (omaKyyti) { ilmoitus = 'auto on varattu'; return; } const a = istuttuAuto(); if (!a || !aloita(a)) return; }
@@ -959,6 +991,7 @@ const rajapinta = w.a1259 = {
     if (kaare && rm.update === kaare.oma) rm.update = kaare.alku;
     for (const a of ajetut.values()) { if (a.h) { riisu(a.h); palauta(a.h); } palauta(a.kalu); }
     ajetut.clear(); siivoaMaailma(); poistaLaput();
+    if (naytto) naytto.pura(); if (tehosteet) tehosteet.pura();
     for (const h of kyydissa.keys()) { riisu(h); palauta(h); }
     kyydissa.clear(); if (omaKyyti) kameraPois();
     for (const k of tonaistyt.values()) palauta(k.o);
