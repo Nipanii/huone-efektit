@@ -31,7 +31,8 @@ const TAUSTA = 1000;    // maan suhteellinen syvyys: palan omien esineiden takan
 let suljettu = false;
 const virheet = [];
 const uusi = (leveys, korkeus) => { const c = document.createElement('canvas'); c.width = leveys; c.height = korkeus; return c; };
-const lataaKuva = src => new Promise((ok, ei) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ei(new Error('kuva ' + src)); i.src = src; });
+// crossOrigin: ilman sitä toisen osoitteen kuva ei kelpaa WebGL:lle, ja talo piirtyy mustana laatikkona
+const lataaKuva = src => new Promise((ok, ei) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => ei(new Error('kuva ' + src)); i.src = src; });
 const virhe = (mika, err) => { virheet.push(mika + ' ' + (err && err.message)); console.warn('[ajopeli] ' + mika, err); };
 const iso = (x, y) => [(x - y) * 32, (x + y) * 16];
 
