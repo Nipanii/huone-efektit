@@ -84,8 +84,8 @@ function luoClient({
   });
 
   const furnit = new Map();
-  furnit.set(peli.KELLO_ID, teeKaluste(peli.KELLO_ID, 30, { furniture_type_id: 3645 }, new Vec3(6, 5, 0)));
-  furnit.set(peli.NUKKE_ID, teeKaluste(peli.NUKKE_ID, 0, {}, new Vec3(13, 5, 0)));
+  furnit.set(peli.KELLO_ID, teeKaluste(peli.KELLO_ID, 30, { furniture_type_id: 3645 }, new Vec3(5, 4, 0)));
+  furnit.set(peli.NUKKE_ID, teeKaluste(peli.NUKKE_ID, 0, {}, new Vec3(19, 5, 0)));
   for (const sid of peli.SNIPERIT) {
     furnit.set(sid, teeKaluste(sid, peli.SNIPERI_LEPO, {}, new Vec3(0, 12, 0)));
   }
@@ -202,7 +202,7 @@ function eteneKello(ydin, kello, ms, askel = 100) {
 
 function valmistelePunainen(kello) {
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const a = luoClient({ userId: 1, nimi: 'A', x: 14, y: 39, d: 0, ydin, kelloObj: kello });
+  const a = luoClient({ userId: 1, nimi: 'A', x: 14, y: 63, d: 0, ydin, kelloObj: kello });
   a.socketit[0].open();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   a.omaHahmo.move(14, 25);
@@ -255,7 +255,7 @@ test('vanha client ilman punaisella-tietoa sailyttaa 1 s armon', () => {
   const laheta = (o) => y.vastaanota(JSON.stringify(o));
   const etene = (ms) => { nyt += ms; ydin.tikki(); };
 
-  laheta({ t: 'hei', nimi: 'V', x: 14, y: 39, d: 0 });
+  laheta({ t: 'hei', nimi: 'V', x: 14, y: 63, d: 0 });
   etene(VAKIOT.LASKENTA_MS);
   laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });
   etene(VAKIOT.VIHREA_MIN_MS);

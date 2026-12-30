@@ -136,8 +136,8 @@ function luoHuoneYmp({ ydin, kello }) {
     });
 
     const furnit = new Map();
-    furnit.set(peli.KELLO_ID, teeKaluste(peli.KELLO_ID, 30, { furniture_type_id: 3645 }, new Vec3(6, 5, 0)));
-    furnit.set(peli.NUKKE_ID, teeKaluste(peli.NUKKE_ID, 0, {}, new Vec3(13, 5, 0)));
+    furnit.set(peli.KELLO_ID, teeKaluste(peli.KELLO_ID, 30, { furniture_type_id: 3645 }, new Vec3(5, 4, 0)));
+    furnit.set(peli.NUKKE_ID, teeKaluste(peli.NUKKE_ID, 0, {}, new Vec3(19, 5, 0)));
     for (const sid of peli.SNIPERIT) {
       furnit.set(sid, teeKaluste(sid, peli.SNIPERI_LEPO, {}, new Vec3(0, 12, 0)));
     }
@@ -388,37 +388,37 @@ function luoHuoneYmp({ ydin, kello }) {
 
 // --- 1. Palvelimen alueet uuden pohjan mukaan ---
 test('palvelin: uuden pohjan käveltävät ruudut ovat lounge tai parveke, vanhat alueet säilyvät', () => {
-  // Takamuurin taso [0,0,25,1] ja vasemman muurin taso [0,0,1,34]
-  for (let x = 0; x < 25; x++) assert.equal(paikanAlue(x, 0), 'parveke', `takamuuri (${x},0)`);
-  for (let y = 0; y < 34; y++) assert.equal(paikanAlue(0, y), 'parveke', `vasen muuri (0,${y})`);
+  // Takamuurin taso [0,0,37,1] ja vasemman muurin taso [0,0,1,58]
+  for (let x = 0; x < 37; x++) assert.equal(paikanAlue(x, 0), 'parveke', `takamuuri (${x},0)`);
+  for (let y = 0; y < 58; y++) assert.equal(paikanAlue(0, y), 'parveke', `vasen muuri (0,${y})`);
 
-  // Portaat y=1 x=25..33, tasanne x=22..24 y=1, käytävä 34,1..34,4
-  for (let x = 22; x <= 34; x++) assert.equal(paikanAlue(x, 1), 'lounge', `tasanne/portaat (${x},1)`);
-  for (let y = 1; y <= 4; y++) assert.equal(paikanAlue(34, y), 'lounge', `käytävä (34,${y})`);
+  // Portaat y=1 x=37..45, tasanne x=34..36 y=1, käytävä 46,1..46,4
+  for (let x = 34; x <= 46; x++) assert.equal(paikanAlue(x, 1), 'lounge', `tasanne/portaat (${x},1)`);
+  for (let y = 1; y <= 4; y++) assert.equal(paikanAlue(46, y), 'lounge', `käytävä (46,${y})`);
 
   // Pukukopit, tulopaikka, paluulaatta
-  assert.equal(paikanAlue(36, 4), 'lounge');
-  assert.equal(paikanAlue(37, 4), 'lounge');
-  assert.equal(paikanAlue(34, 7), 'lounge');
-  assert.equal(paikanAlue(37, 11), 'lounge');
-  assert.equal(paikanAlue(38, 12), 'lounge');
+  assert.equal(paikanAlue(48, 4), 'lounge');
+  assert.equal(paikanAlue(49, 4), 'lounge');
+  assert.equal(paikanAlue(46, 7), 'lounge');
+  assert.equal(paikanAlue(49, 11), 'lounge');
+  assert.equal(paikanAlue(50, 12), 'lounge');
 
-  // Vanhat kenttä-, lähtö-, maali- ja odotusruudut säilyvät samoina
-  for (let x = 5; x <= 23; x++) {
+  // Kenttä-, lähtö-, maali- ja odotusruudut (31x52)
+  for (let x = 5; x <= 35; x++) {
     for (let y = 8; y <= 9; y++) assert.equal(paikanAlue(x, y), 'maali', `maali (${x},${y})`);
-    for (let y = 10; y <= 37; y++) assert.equal(paikanAlue(x, y), 'kentta', `kentta (${x},${y})`);
-    for (let y = 38; y <= 40; y++) assert.equal(paikanAlue(x, y), 'lahto', `lahto (${x},${y})`);
-    assert.equal(paikanAlue(x, 43), 'pudotus', `pudotus (${x},43)`);
+    for (let y = 10; y <= 61; y++) assert.equal(paikanAlue(x, y), 'kentta', `kentta (${x},${y})`);
+    for (let y = 62; y <= 64; y++) assert.equal(paikanAlue(x, y), 'lahto', `lahto (${x},${y})`);
+    assert.equal(paikanAlue(x, 67), 'pudotus', `pudotus (${x},67)`);
   }
 
-  // Jos PARAS_POHJA on annettu, tarkistetaan jokainen sen uusi käveltävä ruutu (x>=24 tai y<=1 lounge/muuri-alueella)
+  // Jos PARAS_POHJA on annettu, tarkistetaan jokainen sen uusi käveltävä ruutu (x>=36 tai y<=1 lounge/muuri-alueella)
   if (process.env.PARAS_POHJA) {
     const pohja = JSON.parse(fs.readFileSync(process.env.PARAS_POHJA, 'utf8'));
     const rows = pohja.kartta.rows;
     for (let y = 0; y < rows.length; y++) {
       for (let x = 0; x < rows[y].length; x++) {
         if (rows[y][x] !== '0') continue;
-        const onUusi = (y === 0 && x <= 24) || (x === 0 && y <= 33) || (y === 1 && x >= 22) || (y >= 2 && x >= 24);
+        const onUusi = (y === 0 && x <= 36) || (x === 0 && y <= 57) || (y === 1 && x >= 34) || (y >= 2 && x >= 36);
         if (!onUusi) continue;
         const alue = paikanAlue(x, y);
         assert.ok(alue === 'lounge' || alue === 'parveke', `uusi käveltävä (${x},${y}) oli '${alue}'`);
@@ -442,9 +442,9 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
   const ymp = luoHuoneYmp({ ydin, kello });
 
-  const c1 = ymp.makeClient({ roomIndex: 1, userId: 10, nimi: 'Voittaja', x: 10, y: 39, figure: 'hd-180-1.ch-100-1', gender: 'M' });
-  const c2 = ymp.makeClient({ roomIndex: 2, userId: 11, nimi: 'Juoksija', x: 12, y: 39, figure: 'hd-180-1.ch-200-2', gender: 'F' });
-  const c3 = ymp.makeClient({ roomIndex: 3, userId: 12, nimi: 'Paikallaan', x: 14, y: 39, figure: 'hd-180-1.ch-300-3', gender: 'M' });
+  const c1 = ymp.makeClient({ roomIndex: 1, userId: 10, nimi: 'Voittaja', x: 10, y: 63, figure: 'hd-180-1.ch-100-1', gender: 'M' });
+  const c2 = ymp.makeClient({ roomIndex: 2, userId: 11, nimi: 'Juoksija', x: 12, y: 63, figure: 'hd-180-1.ch-200-2', gender: 'F' });
+  const c3 = ymp.makeClient({ roomIndex: 3, userId: 12, nimi: 'Paikallaan', x: 14, y: 63, figure: 'hd-180-1.ch-300-3', gender: 'M' });
 
   for (const c of [c1, c2, c3]) c.avatutSocketit[0].open();
 
@@ -463,19 +463,19 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   assert.equal(c1.chatLahetetyt.length, 1);
   assert.equal(c1.chatLahetetyt[0].teksti, 'squid-lounge');
 
-  // c1 saapuu tulopaikalle 34,7
-  c1.omaHahmo.move(34, 7);
+  // c1 saapuu tulopaikalle 46,7
+  c1.omaHahmo.move(46, 7);
   c1.ajaIntervalit();
 
   // Ei-voittaja c2 käy pukukopilla (jos sinne pääsisi) -> ei valintaa eikä roolia
-  c2.omaHahmo.move(36, 4);
+  c2.omaHahmo.move(48, 4);
   c2.ajaIntervalit();
   assert.equal(c2.haeKoppiUi(), null, 'ei-voittajalle ei näytetä pukukoppivalintaa');
   c2.omaHahmo.move(12, 30);
   c2.ajaIntervalit();
 
-  // Voittaja c1 astuu koppiin 36,4 -> valinta näkyy
-  c1.omaHahmo.move(36, 4);
+  // Voittaja c1 astuu koppiin 48,4 -> valinta näkyy
+  c1.omaHahmo.move(48, 4);
   c1.ajaIntervalit();
   const koppiUi = c1.haeKoppiUi();
   assert.ok(koppiUi, 'voittajalle näkyy pukukoppivalinta');
@@ -490,8 +490,8 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   assert.equal(koppiUi.style.display, 'none');
   assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, false);
 
-  // Uudelleen koppiin (37,4) -> valinta näkyy -> Kyllä
-  c1.omaHahmo.move(37, 4);
+  // Uudelleen koppiin (49,4) -> valinta näkyy -> Kyllä
+  c1.omaHahmo.move(49, 4);
   c1.ajaIntervalit();
   assert.notEqual(c1.haeKoppiUi().style.display, 'none');
   const kylla2 = c1.haeKoppiUi().children.find((el) => el.tagName === 'BUTTON' && el.textContent.includes('Pue vartijan asu'));
@@ -504,10 +504,10 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
 
   // Kävely käytävää, portaita ja tasannetta pitkin muurin taakse säilyttää roolin
   const reitti = [
-    [34, 4], [34, 3], [34, 2], [34, 1],
-    [33, 1], [30, 1], [27, 1], [25, 1],
-    [24, 1], [23, 1], [22, 1],
-    [22, 0], [15, 0], [5, 0], [0, 0], [0, 12],
+    [46, 4], [46, 3], [46, 2], [46, 1],
+    [45, 1], [42, 1], [39, 1], [37, 1],
+    [36, 1], [35, 1], [34, 1],
+    [34, 0], [15, 0], [5, 0], [0, 0], [0, 12],
   ];
   for (const [rx, ry] of reitti) {
     c1.omaHahmo.move(rx, ry);
@@ -562,13 +562,13 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   assert.equal(ydin.tila().vaihe, 2, 'peli palasi vihreälle');
 
   // Roolista luopuminen koppiin astumalla palauttaa hotellin päivittämän uuden asun
-  c1.omaHahmo.move(36, 4);
+  c1.omaHahmo.move(48, 4);
   c1.ajaIntervalit();
   assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, false);
   assert.equal(c1.omaHahmo.model.getValue('figure'), 'hd-180-1.ch-999-9', 'päivitetty alkuperäinen asu palautui');
 
-  // Paluulaatta (37,11) lähettää squid-paluu
-  c1.omaHahmo.move(37, 11);
+  // Paluulaatta (49,11) lähettää squid-paluu
+  c1.omaHahmo.move(49, 11);
   c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.at(-1).teksti, 'squid-paluu');
 
@@ -582,16 +582,16 @@ test('sniperi: väärä klikkaus vie roolin, näyttää viestin, siirtää loung
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
   const ymp = luoHuoneYmp({ ydin, kello });
 
-  const c1 = ymp.makeClient({ roomIndex: 1, userId: 10, nimi: 'Vartija', x: 10, y: 39, figure: 'hd-180-1.ch-111-1' });
-  const c2 = ymp.makeClient({ roomIndex: 2, userId: 11, nimi: 'Liikkuja', x: 12, y: 39 });
-  const c3 = ymp.makeClient({ roomIndex: 3, userId: 12, nimi: 'Syyton', x: 14, y: 39 });
+  const c1 = ymp.makeClient({ roomIndex: 1, userId: 10, nimi: 'Vartija', x: 10, y: 63, figure: 'hd-180-1.ch-111-1' });
+  const c2 = ymp.makeClient({ roomIndex: 2, userId: 11, nimi: 'Liikkuja', x: 12, y: 63 });
+  const c3 = ymp.makeClient({ roomIndex: 3, userId: 12, nimi: 'Syyton', x: 14, y: 63 });
   for (const c of [c1, c2, c3]) c.avatutSocketit[0].open();
 
   kello.advance(VAKIOT.LASKENTA_MS);
   ydin.tikki();
   c1.omaHahmo.move(10, 8);
   c1.ajaIntervalit();
-  c1.omaHahmo.move(36, 4);
+  c1.omaHahmo.move(48, 4);
   c1.ajaIntervalit();
   c1.haeKoppiUi().children.find((el) => el.tagName === 'BUTTON' && el.textContent.includes('Pue vartijan asu')).dispatch('click');
   c1.omaHahmo.move(10, 0);
@@ -605,7 +605,7 @@ test('sniperi: väärä klikkaus vie roolin, näyttää viestin, siirtää loung
   assert.equal(ydin.tila().vaihe, 3);
   kello.advance(VAKIOT.ARMO_MS);
   ydin.tikki();
-  c2.omaHahmo.move(12, 37);
+  c2.omaHahmo.move(12, 61);
   c2.ajaIntervalit();
   kello.advance(VAKIOT.PUNAINEN_MIN_MS - VAKIOT.ARMO_MS);
   ydin.tikki();
@@ -631,8 +631,8 @@ test('asu palautuu pelaajan lähtiessä ja pois() poistaa kuuntelijat, elementit
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
   const ymp = luoHuoneYmp({ ydin, kello });
 
-  const c1 = ymp.makeClient({ roomIndex: 1, userId: 10, nimi: 'Vartija', x: 10, y: 39, figure: 'hd-180-1.ch-777-7' });
-  const c2 = ymp.makeClient({ roomIndex: 2, userId: 11, nimi: 'Katsoja', x: 12, y: 39, figure: 'hd-180-1.ch-888-8' });
+  const c1 = ymp.makeClient({ roomIndex: 1, userId: 10, nimi: 'Vartija', x: 10, y: 63, figure: 'hd-180-1.ch-777-7' });
+  const c2 = ymp.makeClient({ roomIndex: 2, userId: 11, nimi: 'Katsoja', x: 12, y: 63, figure: 'hd-180-1.ch-888-8' });
   c1.avatutSocketit[0].open();
   c2.avatutSocketit[0].open();
 
@@ -640,7 +640,7 @@ test('asu palautuu pelaajan lähtiessä ja pois() poistaa kuuntelijat, elementit
   ydin.tikki();
   c1.omaHahmo.move(10, 8);
   c1.ajaIntervalit();
-  c1.omaHahmo.move(36, 4);
+  c1.omaHahmo.move(48, 4);
   c1.ajaIntervalit();
   c1.haeKoppiUi().children.find((el) => el.tagName === 'BUTTON' && el.textContent.includes('Pue vartijan asu')).dispatch('click');
 
