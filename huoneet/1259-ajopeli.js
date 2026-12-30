@@ -31,6 +31,7 @@ const REUNA = 96;      // piirtopalan ylimääräinen reuna pikseleinä: 3x3 tie
 const YLA = 224;       // perusvara ylhäällä; palan omat korkeat puut (esim. dino_c15_tree7 -384, arbol2_h17_blas -499) kasvattavat varaa palakohtaisesti
 const RAJAUS = 84;     // kuljettajan kuvasta jää näkyviin yläosa (pää ja ylävartalo), pikseleitä 130:stä
 const TIE_ALLA = 20;   // huoneen maan ja tien suhteellinen syvyys: auton syvyys lasketaan sen takakulmasta, joten pitkä auto jää lähempänä olevia paloja taaemmas; 3 ei riittänyt pitkille autoille
+const HIEKALLA = TIE_ALLA - .5;   // oman hiekkapalan edessä, autojen ja hahmojen takana
 const POHJASYVYYS = 1060;   // pohjakartta kaikkien tarkkojen maan palojen takana: pala ja sen puut yltävät enintään noin 50 syvyyttä taaksepäin
 const TAUSTA = 1000;    // maan suhteellinen syvyys: palan omien esineiden takana, mutta huoneen lattiatason edessä (muuten lattian reuna näkyy mustana viivana)
 
@@ -776,6 +777,40 @@ function oviPala() {
   }
   return oviKuva;
 }
+// Huoneen oma hiekka ja nurmi ovat 2x2-paloja, joiden raja on suora viiva: hiekan reunaan ruohonrakeita, tiheimmin rajalla.
+const RUOHORAJA = 1.6, RAJAVALI = 5000;   // EHDOTUS: rakeiden leveys ruutuina rajasta; ms: esineet luetaan uudelleen
+let rajapalat = [], rajaAvain = '', rajaLuettu = -Infinity;
+function hiekkarajat() {
+  const nyt = performance.now(); if (nyt - rajaLuettu < RAJAVALI) return rajapalat;
+  const { hiekka, nurmi } = Ajo.LISTA.maa, ruoho = new Set(), hiekat = [], peitto = new Set(); rajaLuettu = nyt;
+  for (const o of e.getRoomObjects(HUONE, 10) || []) {
+    const l = o.getLocation(); if (l.z > LITTEA_Z) continue;
+    const lib = String(o.type || '').split('*')[0], fx = Number(arvo(o, 'furniture_size_x')) || 1, fy = Number(arvo(o, 'furniture_size_y')) || 1;
+    if (lib === hiekka.lib) { if (o.id > 0) hiekat.push([l.x, l.y]); continue; }
+    const ulos = lib === nurmi.lib || lib === 'grassElevatorBw' ? ruoho : Number(arvo(o, 'furniture_size_z')) <= LITTEA_SZ ? peitto : null; if (!ulos) continue;
+    for (let i = 0; i < fx; i++) for (let j = 0; j < fy; j++) ulos.add((l.x + i) + ',' + (l.y + j));   // litteät esineet jäävät rakeiden päälle
+  }
+  const avain = [hiekat.join(';'), [...ruoho].join(';'), [...peitto].join(';')].join('/'); if (avain === rajaAvain) return rajapalat;
+  const vanha = rajapalat, uudet = [], M = Math.ceil(RUOHORAJA);
+  for (const [X, Y] of hiekat) {
+    const lahella = []; for (let y = Y - M; y <= Y + 1 + M; y++) for (let x = X - M; x <= X + 1 + M; x++) if (ruoho.has(x + ',' + y) && !(x >= X && x <= X + 1 && y >= Y && y <= Y + 1)) lahella.push([x, y]);
+    if (!lahella.length) continue;
+    const c = uusi(132, 68), g = c.getContext('2d'); let rakeita = 0;
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+      if (peitto.has((X + i) + ',' + (Y + j))) continue;
+      const m = solu({ lib: nurmi.lib, tila: nurmi.tila, x: X + i, y: Y + j }); if (!m) { rajaLuettu = -Infinity; return vanha; }
+      const [dx, dy] = iso(i, j); g.drawImage(m, 66 + dx - 34, 18 + dy - 18);
+    }
+    for (let y = 0; y < 68; y += 2) for (let x = 0; x < 132; x += 4) {
+      const a = (x + 2 - 66) / 64, b = (y + 1 - 18) / 32, wx = X + b + a, wy = Y + b - a;   // rakeen paikka ruutuina
+      let d = 99; for (const [rx, ry] of lahella) d = Math.min(d, Math.hypot(Math.max(0, Math.abs(wx - rx) - .5), Math.max(0, Math.abs(wy - ry) - .5)));
+      const h = Math.sin(x * 12.9898 + y * 78.233 + X * 37.7 + Y * 91.1) * 43758.5453, raja = Math.max(0, 1 - d / RUOHORAJA) ** 1.5;
+      if (h - Math.floor(h) >= raja) g.clearRect(x, y, 4, 2); else rakeita++;
+    }
+    if (rakeita) uudet.push({ nimi: 'raja:' + X + ',' + Y, x: X, y: Y, kuva: { c, ox: -66, oy: -18 } });
+  }
+  rajaAvain = avain; return rajapalat = uudet;
+}
 // huoneen lähireunan tie- ja hiekkapaloilla on tumma ääriviiva, jonka huoneessa peittää naapuripala. Ulkomaailmaa vasten
 // se näkyisi viivana tien poikki: hiekan viivakerros piiloon, tiepalan kuva ilman tummaa alareunaa (vain tässä selaimessa).
 const reunapalat = new Map();   // olio -> Map(sprite -> clientin omat arvot)
@@ -979,6 +1014,7 @@ function paivitaMaailma() {
   // -0.005: lattiamaalin edessä, mutta hahmojen (-0.01) takana
   if (ovi) { nakyy.add('ovi'); vale('ovi', Ajo.LISTA.tie.ovi.x, Ajo.LISTA.tie.ovi.y, ovi, TIE_ALLA); }
   else kesken = true;
+  for (const q of hiekkarajat()) { nakyy.add(q.nimi); if (mahtuu(q.nimi)) vale(q.nimi, q.x, q.y, q.kuva, HIEKALLA); else kesken = true; }
   liekki(nakyy, performance.now()); for (const a of liikkuvatPalat()) nakyy.add(a);
   if (!poistaPalat(a => !nakyy.has(a))) kesken = true;
   // valeolion kuva asettuu vasta clientin seuraavassa päivityksessä: silloin tarkistetaan vielä kerran
