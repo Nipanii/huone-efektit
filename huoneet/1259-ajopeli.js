@@ -1024,6 +1024,9 @@ function kuljetaMatkustajat(dt) {
   else if (omaKyyti && !ajo) kameraPois();
   omaKyyti = !!oma;
 }
+// ---- auton alle jäävä kävelijä lentää 1-3 ruutua ja jää hetkeksi makaamaan (1259-osumat.js); jokainen client laskee osumat itse
+const liikkuvat = () => { const l = ajo ? [{ avain: 'oma', x: ajo.x, y: ajo.y, vx: ajo.vx, vy: ajo.vy, d: ajo.d, pit: ajo.pit, lev: ajo.lev, h: ajo.h || 0 }] : []; for (const [id, m] of autot) if (m.nx !== undefined) l.push({ avain: id, x: m.nx, y: m.ny, vx: m.vx, vy: m.vy, d: m.d, pit: m.pit, lev: m.lev, h: 0 }); return l; };
+const osumat = w.A1259Osumat ? w.A1259Osumat.luoOsumat({ e, HUONE, Ajo, tila: liikkuvat }) : null;
 function ruutu() {
   if (suljettu || Number(e.activeRoomId) !== HUONE) return;
   const nyt = performance.now(), dt = Math.min(0.25, Math.max(0, (nyt - ennen) / 1000)); ennen = nyt;
@@ -1075,6 +1078,7 @@ function ruutu() {
   for (const [id, a] of [...ajetut]) if (!mukana.has(id)) { if (a.h) { riisu(a.h); palauta(a.h); } palauta(a.kalu); ajetut.delete(id); }
   kuljetaMatkustajat(dt);
   liikutaTonaistyt(dt, ajossa);
+  if (osumat) osumat.paivita(nyt);
   const istuttu = istuttuAuto();
   ohjausNakyviin(!!(ajo || istuttu));
   if (istuttu) ajoKuvat(istuttu.o, istuttu.lib);   // valmiiksi ennen lähtöä
@@ -1166,6 +1170,7 @@ const rajapinta = w.a1259 = {
   get lataus() { return { puuttuu, maakuvia: maakuvat.size, edessa: edessa.length, edessaPuuttuu: edessa.filter(k => !maakuvat.has(k)).length, kuviaJonossa: latausjono.length + latauksia }; },
   istuttu() { const a = istuttuAuto(); return a ? { kalu: a.id, lib: a.lib, x: a.cx, y: a.cy } : null; },
   get tonaistyja() { return tonaistyt.size; },
+  get kaatuneita() { return osumat ? osumat.kaatuneita : 0; },
   kuvat: { autonSuunta, hae, kuskiAutossa },   // koontikuvaa ja testiä varten
   autotHuoneessa: () => huoneenAutot().map(a => ({ kalu: a.id, lib: a.lib, x: a.cx, y: a.cy, d: a.koti.d })),
   pura() {
@@ -1176,7 +1181,7 @@ const rajapinta = w.a1259 = {
     if (kaare && rm.update === kaare.oma) rm.update = kaare.alku;
     for (const a of ajetut.values()) { if (a.h) { riisu(a.h); palauta(a.h); } palauta(a.kalu); }
     ajetut.clear(); siivoaMaailma(); poistaLaput(); ohjausNakyviin(false);
-    if (naytto) naytto.pura(); if (tehosteet) tehosteet.pura();
+    if (naytto) naytto.pura(); if (tehosteet) tehosteet.pura(); if (osumat) osumat.pura();
     for (const h of kyydissa.keys()) { riisu(h); palauta(h); }
     kyydissa.clear(); if (omaKyyti) kameraPois();
     for (const k of tonaistyt.values()) palauta(k.o);
