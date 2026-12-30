@@ -802,6 +802,9 @@ const tarkistaVoittajaRuudut = (s) => {
 const makaavatIndeksit = new Set(); // roomIndex, joille asetettu 'lay'
 let omaMakaa = false;
 let omaJaa = false;
+// Siirto muistaa kävelyluvan lähtöhetkeltä ja palauttaa sen perillä: jos se ehti nähdä pelaajan lukittuna,
+// lukko jäisi päälle. Siksi vapautus lähetetään vielä kerran, kun paikka on vaihtunut.
+let vapautaPerilla = false;
 
 const asetaHahmoAsento = (roomIndex, asento) => {
   if (typeof e.updateRoomObjectUserPosture !== 'function') return false;
@@ -962,8 +965,13 @@ const tarkistaOmaSijainti = () => {
   const s = lueSijainti();
   if (!s) return;
   if (!viimSijainti || s.x !== viimSijainti.x || s.y !== viimSijainti.y || s.d !== viimSijainti.d) {
+    const paikkaVaihtui = !viimSijainti || s.x !== viimSijainti.x || s.y !== viimSijainti.y;
     viimSijainti = s;
     lahetaPalvelimelle({ t: 'sijainti', x: s.x, y: s.y, d: s.d });
+    if (paikkaVaihtui && vapautaPerilla) {
+      vapautaPerilla = false;
+      if (!omaMakaa) lahetaPiiloKomento(PIILO_NOUSE);
+    }
   }
   tarkistaVoittajaRuudut(s);
 };
@@ -1065,6 +1073,7 @@ const kasittelePalvelinViesti = (m) => {
 
   if (m.t === 'kaadu') {
     omaMakaa = true;
+    vapautaPerilla = false;
     asetaOmaJaa(true);
     paivitaMakaavat(false);
     loki.push({ kaadu: true });
@@ -1073,6 +1082,7 @@ const kasittelePalvelinViesti = (m) => {
 
   if (m.t === 'nouse') {
     omaMakaa = false;
+    vapautaPerilla = true;
     asetaOmaJaa(false, true);
     paivitaMakaavat(false);
     loki.push({ nouse: true });

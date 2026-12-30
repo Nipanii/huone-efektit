@@ -480,6 +480,18 @@ test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, j
   assert.equal(c1.chatLahetetyt.some((m) => m.teksti === 'squid-43'), true);
   assert.equal(c1.asennot.some((a) => a.objectId === 1 && a.posture === 'std'), true);
 
+  // Siirto palauttaa perillä lähtöhetken kävelyluvan: vapautus lähetetään uudelleen, kun paikka on vaihtunut (livekoe 30.12. 19:08)
+  const nouseita = () => c1.chatLahetetyt.filter((m) => m.teksti === 'squid-nouse').length;
+  const ennenPerille = nouseita();
+  c1.tikitaAjastimet();
+  assert.equal(nouseita(), ennenPerille);
+  c1.omaHahmo.move(12, 43);
+  c1.tikitaAjastimet();
+  assert.equal(nouseita(), ennenPerille + 1);
+  c1.omaHahmo.move(12, 42);
+  c1.tikitaAjastimet();
+  assert.equal(nouseita(), ennenPerille + 1);
+
   // Klikkaus ei enää niele nousun jälkeen
   const pysaytetty2 = c1.klikkaa(10, 0, 100);
   assert.equal(pysaytetty2, false);
