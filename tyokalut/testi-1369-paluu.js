@@ -72,7 +72,7 @@ function luoRaakaYhteys(ydin, nimi, x, y, d = 0) {
   return { saadut, laheta, hei, kaikkien, viimeinen, sulje: y_.sulje };
 }
 
-function luoClient({ userId = 1, nimi = 'P1', x = 12, y = 39, d = 0, ydin = null, kelloObj = null } = {}) {
+function luoClient({ userId = 1, nimi = 'P1', x = 12, y = 63, d = 0, ydin = null, kelloObj = null } = {}) {
   const kello = kelloObj || luoKello();
   const chatLahetetyt = [];
   const socketit = [];
@@ -111,8 +111,8 @@ function luoClient({ userId = 1, nimi = 'P1', x = 12, y = 39, d = 0, ydin = null
     setState(s) { this._state = s; this.model.setValue('furniture_data', String(s)); },
   });
   const furnit = new Map();
-  furnit.set(peli.KELLO_ID, teeKaluste(peli.KELLO_ID, 30, { furniture_type_id: 3645 }, new Vec3(6, 5, 0)));
-  furnit.set(peli.NUKKE_ID, teeKaluste(peli.NUKKE_ID, 0, {}, new Vec3(13, 5, 0)));
+  furnit.set(peli.KELLO_ID, teeKaluste(peli.KELLO_ID, 30, { furniture_type_id: 3645 }, new Vec3(5, 4, 0)));
+  furnit.set(peli.NUKKE_ID, teeKaluste(peli.NUKKE_ID, 0, {}, new Vec3(19, 5, 0)));
   for (const sid of peli.SNIPERIT) furnit.set(sid, teeKaluste(sid, peli.SNIPERI_LEPO, {}, new Vec3(0, 12, 0)));
 
   const elementit = [];
@@ -232,7 +232,7 @@ function luoClient({ userId = 1, nimi = 'P1', x = 12, y = 39, d = 0, ydin = null
 test('voittaja palaa maalista kentalle vihrealla: taas mukana, uusi maaliin paasy voittaa uudelleen', () => {
   const kello = luoKello();
   const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
-  const p1 = luoRaakaYhteys(ydin, 'P1', 12, 39);
+  const p1 = luoRaakaYhteys(ydin, 'P1', 12, 63);
   p1.hei();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS + 100);
   assert.equal(ydin.tila().vaihe, 2);
@@ -267,7 +267,7 @@ test('voittaja palaa maalista kentalle vihrealla: taas mukana, uusi maaliin paas
 test('kentalle palannut entinen voittaja ammutaan ajan loppuessa', () => {
   const kello = luoKello();
   const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
-  const p1 = luoRaakaYhteys(ydin, 'P1', 12, 39);
+  const p1 = luoRaakaYhteys(ydin, 'P1', 12, 63);
   p1.hei();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS + 100);
   p1.laheta({ t: 'sijainti', x: 12, y: 9, d: 0 });
@@ -288,7 +288,7 @@ test('palaava askel maalista kentalle punaisella: armoa kunnioitetaan, armon jal
   {
     const kello = luoKello();
     const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
-    const p1 = luoRaakaYhteys(ydin, 'P1', 12, 39);
+    const p1 = luoRaakaYhteys(ydin, 'P1', 12, 63);
     p1.hei();
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS + 100);
     p1.laheta({ t: 'sijainti', x: 12, y: 9, d: 0 });
@@ -306,8 +306,8 @@ test('palaava askel maalista kentalle punaisella: armoa kunnioitetaan, armon jal
   {
     const kello = luoKello();
     const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
-    const p1 = luoRaakaYhteys(ydin, 'P1', 12, 39);
-    const p2 = luoRaakaYhteys(ydin, 'P2', 14, 39);
+    const p1 = luoRaakaYhteys(ydin, 'P1', 12, 63);
+    const p2 = luoRaakaYhteys(ydin, 'P2', 14, 63);
     p1.hei();
     p2.hei();
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS + 100);
@@ -333,8 +333,8 @@ test('palaava askel maalista kentalle punaisella: armoa kunnioitetaan, armon jal
 test('turva-alueet pysyvat turvassa: maali, nuken puoli (y 5-7), ovi, lounge, muuri ja paluulaatta', () => {
   const kello = luoKello();
   const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
-  const p1 = luoRaakaYhteys(ydin, 'P1', 12, 39);
-  const p2 = luoRaakaYhteys(ydin, 'P2', 14, 39);
+  const p1 = luoRaakaYhteys(ydin, 'P1', 12, 63);
+  const p2 = luoRaakaYhteys(ydin, 'P2', 14, 63);
   p1.hei();
   p2.hei();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS + 100);
@@ -362,13 +362,13 @@ test('turva-alueet pysyvat turvassa: maali, nuken puoli (y 5-7), ovi, lounge, mu
   assert.equal(p1.kaikkien('paluu_radalle').length, 0);
 
   // Lounge ja muuri (parveke) pysyvat turvassa, vartija toimii ja lahto poistaa vartijan
-  p1.laheta({ t: 'sijainti', x: 34, y: 7, d: 0 });
+  p1.laheta({ t: 'sijainti', x: 46, y: 7, d: 0 });
   p1.laheta({ t: 'vartija', paalla: true });
   assert.equal(ydin.pelaajat.get('P1').vartija, true);
   p1.laheta({ t: 'sijainti', x: 0, y: 10, d: 0 });
   assert.equal(ydin.pelaajat.get('P1').vartija, true);
   assert.equal(ydin.pelaajat.get('P1').voittaja, true);
-  p1.laheta({ t: 'sijainti', x: 12, y: 39, d: 0 });
+  p1.laheta({ t: 'sijainti', x: 12, y: 63, d: 0 });
   assert.equal(ydin.pelaajat.get('P1').vartija, false);
   assert.equal(p1.kaikkien('paluu_radalle').length, 0);
 });
@@ -376,7 +376,7 @@ test('turva-alueet pysyvat turvassa: maali, nuken puoli (y 5-7), ovi, lounge, mu
 test('client nayttaa selvan viestin radalle palatessa ja tyhjentaa maalivihjeen', () => {
   const kello = luoKello();
   const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
-  const c1 = luoClient({ userId: 1, nimi: 'P1', x: 12, y: 39, ydin, kelloObj: kello });
+  const c1 = luoClient({ userId: 1, nimi: 'P1', x: 12, y: 63, ydin, kelloObj: kello });
   try {
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS + 100);
     c1.omaHahmo.move(12, 9);
@@ -402,7 +402,7 @@ test('client nayttaa selvan viestin radalle palatessa ja tyhjentaa maalivihjeen'
 test('vanhentunut alue loungessa: tauolla (vaihe 0) siirtyminen paivittaa clientin tilan heti', () => {
   const kello = luoKello();
   const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
-  const c1 = luoClient({ userId: 1, nimi: 'P1', x: 12, y: 39, ydin, kelloObj: kello });
+  const c1 = luoClient({ userId: 1, nimi: 'P1', x: 12, y: 63, ydin, kelloObj: kello });
   try {
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS + 100);
     c1.omaHahmo.move(12, 9);
@@ -413,8 +413,8 @@ test('vanhentunut alue loungessa: tauolla (vaihe 0) siirtyminen paivittaa client
     assert.equal(ydin.tila().vaihe, 0);
     assert.equal(ydin.tila().laskentaKaynnissa, false);
 
-    // Pelaaja siirtyy loungeen (34, 7) tauon aikana
-    c1.omaHahmo.move(34, 7);
+    // Pelaaja siirtyy loungeen (46, 7) tauon aikana
+    c1.omaHahmo.move(46, 7);
     kello.advance(200);
     c1.tikita();
     ydin.tikki();
@@ -424,7 +424,7 @@ test('vanhentunut alue loungessa: tauolla (vaihe 0) siirtyminen paivittaa client
     assert.equal(c1Tila.alue, 'lounge', `clientin tilassa alue ei saa jaada vanhaksi (${c1Tila.alue})`);
 
     // Varmistus: vartijan roolin ottaminen loungessa onnistuu
-    c1.omaHahmo.move(36, 4);
+    c1.omaHahmo.move(48, 4);
     kello.advance(200);
     c1.tikita();
     c1.win.squid1369Peli.vartija(true);

@@ -9,9 +9,9 @@ const HUONE = 1369;
 const KAT_LATTIA = 10;
 const KAT_HAHMOT = 100;
 const LOPETA_SALLITUT = new Set([245, 282]);    // userId:t, joiden !lopeta päättää pelin
-const PIILO_KOMENTO = 'squid-43';               // pienen wired-laatikon laukaisin (rivi 43)
-const PIILO_LOUNGE = 'squid-lounge';            // loungeen (34,7)
-const PIILO_PALUU = 'squid-paluu';              // paluulaatalta (37-38,11-12) odotusriville
+const PIILO_KOMENTO = 'squid-43';               // pienen wired-laatikon laukaisin (rivi 67)
+const PIILO_LOUNGE = 'squid-lounge';            // loungeen (46,7)
+const PIILO_PALUU = 'squid-paluu';              // paluulaatalta (49-50,11-12) odotusriville
 const PIILO_KAADU = 'squid-kaadu';              // lukitsee pelaajan paikalleen (wf_act_freeze)
 const PIILO_NOUSE = 'squid-nouse';              // vapauttaa pelaajan kävelyn (wf_act_unfreeze)
 const ON_LOUNGE = true;                         // voittajien lounge ja pelaajasniperi käytössä
@@ -24,38 +24,38 @@ const OLETUS_PALVELIMET = [
 ];
 
 // Alueet ja esineet
-const LAHTO = { xMin: 5, xMax: 23, yMin: 38, yMax: 40 };
-const KENTTA = { xMin: 5, xMax: 23, yMin: 10, yMax: 37 };
-const MAALI = { xMin: 5, xMax: 23, yMin: 8, yMax: 9 };
-const OVI = [[6, 6]]; // takaseinän ovi (kaluste 6,4); rivi 5 on ajastimen alla eikä siihen pääse; sama kuin palvelimen OVI
-const PUDOTUS_RIVI = 43;
+const LAHTO = { xMin: 5, xMax: 35, yMin: 62, yMax: 64 };
+const KENTTA = { xMin: 5, xMax: 35, yMin: 10, yMax: 61 };
+const MAALI = { xMin: 5, xMax: 35, yMin: 8, yMax: 9 };
+const OVI = [[6, 5], [6, 6]]; // takaseinän ovi (kaluste 6,4); rivi 5 on nyt kuljettava; sama kuin palvelimen OVI
+const PUDOTUS_RIVI = 67;
 const AMPUJA_ALUEET = [
-  [0, 0, 25, 1],
-  [0, 0, 1, 34],
+  [0, 0, 37, 1],
+  [0, 0, 1, 58],
 ];
 const LOUNGE_ALUEET = [
-  [22, 1, 14, 1],
-  [24, 2, 15, 2],
-  [25, 4, 14, 10],
+  [34, 1, 14, 1],
+  [36, 2, 15, 2],
+  [37, 4, 14, 10],
 ];
 const PUKUKOPIT = [
-  { x: 36, y: 4 },
-  { x: 37, y: 4 },
+  { x: 48, y: 4 },
+  { x: 49, y: 4 },
 ];
-const PALUU = { xMin: 37, xMax: 38, yMin: 11, yMax: 12 };
+const PALUU = { xMin: 49, xMax: 50, yMin: 11, yMax: 12 };
 
-const NUKKE_ID = 1031889;     // ruutu 13,5 (tila 0 vihreä/lepo, 1 punainen)
+const NUKKE_ID = 1031889;     // ruutu 19,5 (tila 0 vihreä/lepo, 1 punainen)
 const KELLO_ID = 1031920;
 const KELLO_TYPE_ID = 3645;
-const KELLO_X = 6;
-const KELLO_Y = 5;
-const SNIPERIT = [1031897, 1031900, 1031901, 1031902, 1031904, 1031905, 1031921, 1031922];
+const KELLO_X = 5;
+const KELLO_Y = 4;
+const SNIPERIT = [1031897, 1031900, 1031901, 1031902, 1031904, 1031905, 1031921, 1031922, 1031896, 1033457, 1033462, 1033461, 1033460, 1033459];
 const SNIPERI_LEPO = 6;
 const SNIPERI_AMP = 8;
 
 // Ajoitus
 const UI_VALI_MS = 200;
-const UUSINTA_MS = 1500;            // mitattu: wired-siirto riville 43 kestää noin 1,5 s
+const UUSINTA_MS = 1500;            // mitattu: wired-siirto riville 67 kestää noin 1,5 s
 const VIESTI_MS = 5000;             // maali- ja aikaviestin näyttöaika
 const LASKENTA_S = 10;              // lähtölaskennan pituus sekunteina (omistaja 30.12.2026)
 const KATSOJA_AVAIN = 'squid1369Katsoja'; // localStorage = '1' -> lähetetään hei-viestissä katsoja: true

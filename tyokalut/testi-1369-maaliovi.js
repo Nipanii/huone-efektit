@@ -33,7 +33,7 @@ function luoClient({
   userId = 1,
   nimi = 'P1',
   x = 12,
-  y = 39,
+  y = 63,
   d = 0,
   ydin = null,
   kelloObj = null,
@@ -90,8 +90,8 @@ function luoClient({
   });
 
   const furnit = new Map();
-  furnit.set(peli.KELLO_ID, teeKaluste(peli.KELLO_ID, 30, { furniture_type_id: 3645 }, new Vec3(6, 5, 0)));
-  furnit.set(peli.NUKKE_ID, teeKaluste(peli.NUKKE_ID, 0, {}, new Vec3(13, 5, 0)));
+  furnit.set(peli.KELLO_ID, teeKaluste(peli.KELLO_ID, 30, { furniture_type_id: 3645 }, new Vec3(5, 4, 0)));
+  furnit.set(peli.NUKKE_ID, teeKaluste(peli.NUKKE_ID, 0, {}, new Vec3(19, 5, 0)));
   for (const sid of peli.SNIPERIT) {
     furnit.set(sid, teeKaluste(sid, peli.SNIPERI_LEPO, {}, new Vec3(0, 12, 0)));
   }
@@ -318,18 +318,55 @@ function teeFakeAudioLuokka() {
   return { FakeAudio, soitetut };
 }
 
-test('OVI-vakio täsmää clientissä ja palvelimessa ja kierrosaika on 30 s', () => {
+test('OVI-vakio täsmää clientissä ja palvelimessa ja kierrosaika on 60 s', () => {
   assert.ok(Array.isArray(peli.OVI) && peli.OVI.length > 0, 'clientin OVI puuttuu');
   assert.ok(Array.isArray(ydinMod.OVI) && ydinMod.OVI.length > 0, 'palvelimen OVI puuttuu');
   assert.deepEqual(peli.OVI, ydinMod.OVI);
-  assert.deepEqual(peli.OVI, [[6, 6]]);
-  assert.equal(VAKIOT.KESTO_MS, 30 * 1000);
+  assert.deepEqual(peli.OVI, [[6, 5], [6, 6]]);
+  assert.equal(VAKIOT.KESTO_MS, 60 * 1000);
+});
+
+test('asiakkaan ja palvelimen alueet täsmäävät (lähtö, kenttä, maali, ovi, lounge, paluu, parveke, pudotusrivi)', () => {
+  const { ALUEET, paikanAlue } = ydinMod;
+  const rectToArr = (r) => [r.xMin, r.yMin, r.xMax - r.xMin + 1, r.yMax - r.yMin + 1];
+
+  assert.deepEqual(rectToArr(peli.LAHTO), ALUEET.lahto, 'lahto');
+  assert.deepEqual(rectToArr(peli.KENTTA), ALUEET.kentta, 'kentta');
+  assert.deepEqual(rectToArr(peli.MAALI), ALUEET.maali, 'maali');
+  assert.deepEqual(peli.OVI, ALUEET.ovi, 'ovi');
+  assert.deepEqual(peli.LOUNGE_ALUEET, ALUEET.lounge, 'lounge');
+  assert.deepEqual(peli.AMPUJA_ALUEET, ALUEET.sniperParveke, 'parveke');
+  assert.equal(peli.PUDOTUS_RIVI, ALUEET.pudotusRivi, 'pudotusrivi');
+
+  // Paluulaatta ja pukukopit kuuluvat palvelimella loungeen
+  for (let x = peli.PALUU.xMin; x <= peli.PALUU.xMax; x++) {
+    for (let y = peli.PALUU.yMin; y <= peli.PALUU.yMax; y++) {
+      assert.equal(paikanAlue(x, y), 'lounge', `paluu (${x},${y}) loungessa`);
+    }
+  }
+  for (const k of peli.PUKUKOPIT) {
+    assert.equal(paikanAlue(k.x, k.y), 'lounge', `pukukoppi (${k.x},${k.y}) loungessa`);
+  }
+
+  // Kaikki kulmapisteet ja pudotusrivi luokitellaan samoin asiakkaassa ja palvelimessa
+  for (let x = 0; x <= 52; x++) {
+    for (let y = 0; y <= 68; y++) {
+      const cAlue = peli.luoPelaajanAlue(x, y);
+      const sAlue = paikanAlue(x, y);
+      if (sAlue === 'pudotus') {
+        assert.equal(y, peli.PUDOTUS_RIVI);
+        assert.equal(cAlue, 'muu');
+      } else {
+        assert.equal(cAlue, sAlue, `alue (${x},${y}): client=${cAlue} server=${sAlue}`);
+      }
+    }
+  }
 });
 
 test('yksi pelaaja maaliin: jää maaliin, on turvassa, näkee viestin ja kierros jatkuu kellon loppuun', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 39, ydin, kelloObj: kello });
+  const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 63, ydin, kelloObj: kello });
   c1.socketit[0].open();
 
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
@@ -367,8 +404,8 @@ test('yksi pelaaja maaliin: jää maaliin, on turvassa, näkee viestin ja kierro
 test('kaksi voittajaa: ovi laukeaa kerran per käynti ja kierros päättyy vasta viimeisen lähdettyä', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 39, ydin, kelloObj: kello });
-  const c2 = luoClient({ userId: 11, nimi: 'B', x: 12, y: 39, ydin, kelloObj: kello });
+  const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 63, ydin, kelloObj: kello });
+  const c2 = luoClient({ userId: 11, nimi: 'B', x: 12, y: 63, ydin, kelloObj: kello });
   c1.socketit[0].open();
   c2.socketit[0].open();
 
@@ -406,8 +443,8 @@ test('kaksi voittajaa: ovi laukeaa kerran per käynti ja kierros päättyy vasta
 test('voittaja + kentällä oleva ajan loppuessa: voittaja loungeen, kentällä oleva ammutaan', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const c1 = luoClient({ userId: 10, nimi: 'V', x: 10, y: 39, ydin, kelloObj: kello });
-  const c2 = luoClient({ userId: 11, nimi: 'K', x: 12, y: 39, ydin, kelloObj: kello });
+  const c1 = luoClient({ userId: 10, nimi: 'V', x: 10, y: 63, ydin, kelloObj: kello });
+  const c2 = luoClient({ userId: 11, nimi: 'K', x: 12, y: 63, ydin, kelloObj: kello });
   c1.socketit[0].open();
   c2.socketit[0].open();
 
@@ -434,7 +471,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
     const { FakeAudio, soitetut } = teeFakeAudioLuokka();
     const kello = luoKello(10000);
     const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-    const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 39, ydin, kelloObj: kello, AudioCtor: FakeAudio });
+    const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 63, ydin, kelloObj: kello, AudioCtor: FakeAudio });
     c1.socketit[0].open();
 
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
@@ -447,7 +484,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
     assert.equal(a.paused, false, 'laulu EI katkea viimeisen lähtiessä ovesta');
 
     // Uusi kierros alkaa laulun vielä soidessa -> uusi ei ala päälle
-    c1.omaHahmo.move(10, 39); c1.ajaIntervalit();
+    c1.omaHahmo.move(10, 63); c1.ajaIntervalit();
     eteneKello(ydin, kello, VAKIOT.VALI_MS);
     assert.equal(ydin.tila().vaihe, 2);
     assert.equal(a.playCount, 1, 'uusi laulu ei ala vanhan päälle');
@@ -461,7 +498,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
     const { FakeAudio, soitetut } = teeFakeAudioLuokka();
     const kello = luoKello(10000);
     const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0.5 });
-    const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 39, ydin, kelloObj: kello, AudioCtor: FakeAudio });
+    const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 63, ydin, kelloObj: kello, AudioCtor: FakeAudio });
     c1.socketit[0].open();
 
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
@@ -483,7 +520,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
     const { FakeAudio, soitetut } = teeFakeAudioLuokka();
     const kello = luoKello(10000);
     const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0.5 });
-    const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 39, ydin, kelloObj: kello, AudioCtor: FakeAudio });
+    const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 63, ydin, kelloObj: kello, AudioCtor: FakeAudio });
     c1.socketit[0].open();
 
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
@@ -504,7 +541,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
 test('ei-voittaja ovella ei siirry; maaliviivan ylitys suoraan oviruudulle jättää maaliin', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const c1 = luoClient({ userId: 10, nimi: 'E', x: 10, y: 39, ydin, kelloObj: kello });
+  const c1 = luoClient({ userId: 10, nimi: 'E', x: 10, y: 63, ydin, kelloObj: kello });
   c1.socketit[0].open();
 
   // Ennen kierrosta ei-voittaja käy ovella -> ei mitään
@@ -512,7 +549,7 @@ test('ei-voittaja ovella ei siirry; maaliviivan ylitys suoraan oviruudulle jätt
   assert.equal(c1.chatLahetetyt.length, 0);
 
   // Kierros käyntiin, pelaaja maaliin -> jää maaliin
-  c1.omaHahmo.move(10, 39); c1.ajaIntervalit();
+  c1.omaHahmo.move(10, 63); c1.ajaIntervalit();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   c1.omaHahmo.move(8, 8); c1.ajaIntervalit();
   assert.equal(ydin.tila().pelaajat[0].voittaja, true);
@@ -528,8 +565,8 @@ test('ei-voittaja ovella ei siirry; maaliviivan ylitys suoraan oviruudulle jätt
 test('asun löytäminen loungessa: näkyy voittajalle kunnes menee koppiin tai lähtee loungesta, ei ajatusviivoja', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const c1 = luoClient({ userId: 10, nimi: 'V', x: 10, y: 39, ydin, kelloObj: kello });
-  const c2 = luoClient({ userId: 11, nimi: 'E', x: 12, y: 39, ydin, kelloObj: kello });
+  const c1 = luoClient({ userId: 10, nimi: 'V', x: 10, y: 63, ydin, kelloObj: kello });
+  const c2 = luoClient({ userId: 11, nimi: 'E', x: 12, y: 63, ydin, kelloObj: kello });
   c1.socketit[0].open();
   c2.socketit[0].open();
 
@@ -538,7 +575,7 @@ test('asun löytäminen loungessa: näkyy voittajalle kunnes menee koppiin tai l
   c1.omaHahmo.move(6, 6); c1.ajaIntervalit();
 
   // Voittaja saapuu loungeen -> vihje näkyy ja pysyy
-  c1.omaHahmo.move(34, 7); c1.ajaIntervalit();
+  c1.omaHahmo.move(46, 7); c1.ajaIntervalit();
   const v = c1.haeViestirivi().textContent;
   assert.match(v, /pukukop/i);
   assert.match(v, /vartijan asu/i);
@@ -550,23 +587,23 @@ test('asun löytäminen loungessa: näkyy voittajalle kunnes menee koppiin tai l
   assert.equal(c1.haeViestirivi().textContent, v, 'pysyy näkyvissä loungessa');
 
   // Ei-voittaja ei näe vihjettä
-  c2.omaHahmo.move(34, 7); c2.ajaIntervalit();
+  c2.omaHahmo.move(46, 7); c2.ajaIntervalit();
   assert.equal(/pukukop/i.test(c2.haeViestirivi().textContent), false);
 
   // Voittaja menee pukukoppiin -> vihje katoaa
-  c1.omaHahmo.move(36, 4); c1.ajaIntervalit();
+  c1.omaHahmo.move(48, 4); c1.ajaIntervalit();
   assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false);
 
   // Voittaja palaa loungesta pois -> ei näy muurilla
-  c1.omaHahmo.move(24, 3); c1.ajaIntervalit();
+  c1.omaHahmo.move(36, 3); c1.ajaIntervalit();
   c1.omaHahmo.move(0, 12); c1.ajaIntervalit();
   assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false);
 
   // Voittaja palaa pelialueelta uudelleen loungeen -> näkyy taas kunnes lähtee loungesta
-  c1.omaHahmo.move(10, 43); c1.ajaIntervalit();
-  c1.omaHahmo.move(34, 7); c1.ajaIntervalit();
+  c1.omaHahmo.move(10, 67); c1.ajaIntervalit();
+  c1.omaHahmo.move(46, 7); c1.ajaIntervalit();
   assert.match(c1.haeViestirivi().textContent, /pukukop/i);
-  c1.omaHahmo.move(10, 43); c1.ajaIntervalit();
+  c1.omaHahmo.move(10, 67); c1.ajaIntervalit();
   assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false);
 
   c1.cleanup();

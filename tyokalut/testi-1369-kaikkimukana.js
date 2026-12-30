@@ -72,7 +72,7 @@ function luoRaakaYhteys(ydin, nimi, x, y, d = 0) {
   return { saadut, laheta, hei, kaikkien, viimeinen, sulje: y_.sulje };
 }
 
-function luoClient({ userId = 1, nimi = 'P1', x = 4, y = 42, d = 0, ydin = null, kelloObj = null, katsojaLippu = '0' } = {}) {
+function luoClient({ userId = 1, nimi = 'P1', x = 4, y = 66, d = 0, ydin = null, kelloObj = null, katsojaLippu = '0' } = {}) {
   const kello = kelloObj || luoKello();
   const chatLahetetyt = [];
   const socketit = [];
@@ -112,8 +112,8 @@ function luoClient({ userId = 1, nimi = 'P1', x = 4, y = 42, d = 0, ydin = null,
     setState(s) { this._state = s; this.model.setValue('furniture_data', String(s)); },
   });
   const furnit = new Map();
-  furnit.set(peli.KELLO_ID, teeKaluste(peli.KELLO_ID, 10, { furniture_type_id: 3645 }, new Vec3(6, 5, 0)));
-  furnit.set(peli.NUKKE_ID, teeKaluste(peli.NUKKE_ID, 0, {}, new Vec3(13, 5, 0)));
+  furnit.set(peli.KELLO_ID, teeKaluste(peli.KELLO_ID, 10, { furniture_type_id: 3645 }, new Vec3(5, 4, 0)));
+  furnit.set(peli.NUKKE_ID, teeKaluste(peli.NUKKE_ID, 0, {}, new Vec3(19, 5, 0)));
   for (const sid of peli.SNIPERIT) furnit.set(sid, teeKaluste(sid, peli.SNIPERI_LEPO, {}, new Vec3(0, 12, 0)));
 
   const elementit = [];
@@ -214,13 +214,13 @@ function luoClient({ userId = 1, nimi = 'P1', x = 4, y = 42, d = 0, ydin = null,
   };
 }
 
-test('yksi pelaaja ovella 4,42 kaynnistaa 10 s laskennan ja on heti mukana', () => {
+test('yksi pelaaja ovella 4,66 kaynnistaa 10 s laskennan ja on heti mukana', () => {
   assert.equal(VAKIOT.LASKENTA_MS, 10000);
   assert.equal(peli.LASKENTA_S, 10);
 
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const a = luoRaakaYhteys(ydin, 'Ovi', 4, 42);
+  const a = luoRaakaYhteys(ydin, 'Ovi', 4, 66);
   a.hei();
 
   assert.equal(ydin.tila().vaihe, 0);
@@ -234,15 +234,15 @@ test('yksi pelaaja ovella 4,42 kaynnistaa 10 s laskennan ja on heti mukana', () 
   assert.equal(ydin.pelaajat.get('Ovi').mukana, true, 'ovella oleva on heti mukana');
 });
 
-test('kesken kierroksen tuleva on heti mukana (myos ovella 4,42)', () => {
+test('kesken kierroksen tuleva on heti mukana (myos ovella 4,66)', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const a = luoRaakaYhteys(ydin, 'A', 4, 42);
+  const a = luoRaakaYhteys(ydin, 'A', 4, 66);
   a.hei();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   assert.equal(ydin.tila().vaihe, 2);
 
-  const b = luoRaakaYhteys(ydin, 'B', 4, 42);
+  const b = luoRaakaYhteys(ydin, 'B', 4, 66);
   b.hei();
   assert.equal(ydin.pelaajat.get('B').mukana, true, 'kesken tuleva on heti mukana');
 });
@@ -250,13 +250,13 @@ test('kesken kierroksen tuleva on heti mukana (myos ovella 4,42)', () => {
 test('aika loppuu viivan takana -> ammutaan, ja AIKA_AMPUU_LAHDOSSA=false sammuttaa sen', () => {
   assert.equal(VAKIOT.AIKA_AMPUU_LAHDOSSA, true);
 
-  // Oletus: AIKA_AMPUU_LAHDOSSA = true -> viivan takana (ja ovella 4,42 / rivilla 43) ammutaan
+  // Oletus: AIKA_AMPUU_LAHDOSSA = true -> viivan takana (ja ovella 4,66 / rivilla 67) ammutaan
   {
     const kello = luoKello(10000);
     const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-    const lahto = luoRaakaYhteys(ydin, 'Lahto', 10, 39);
-    const ovi = luoRaakaYhteys(ydin, 'Ovi', 4, 42);
-    const taka = luoRaakaYhteys(ydin, 'Taka', 12, 43);
+    const lahto = luoRaakaYhteys(ydin, 'Lahto', 10, 63);
+    const ovi = luoRaakaYhteys(ydin, 'Ovi', 4, 66);
+    const taka = luoRaakaYhteys(ydin, 'Taka', 12, 67);
     lahto.hei(); ovi.hei(); taka.hei();
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
     assert.equal(ydin.tila().vaihe, 2);
@@ -275,8 +275,8 @@ test('aika loppuu viivan takana -> ammutaan, ja AIKA_AMPUU_LAHDOSSA=false sammut
   try {
     const kello = luoKello(10000);
     const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-    const lahto = luoRaakaYhteys(ydin, 'Lahto', 10, 39);
-    const kentta = luoRaakaYhteys(ydin, 'Kentta', 12, 39);
+    const lahto = luoRaakaYhteys(ydin, 'Lahto', 10, 63);
+    const kentta = luoRaakaYhteys(ydin, 'Kentta', 12, 63);
     lahto.hei(); kentta.hei();
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
     kentta.laheta({ t: 'sijainti', x: 12, y: 20, d: 0 });
@@ -293,17 +293,17 @@ test('aika loppuu viivan takana -> ammutaan, ja AIKA_AMPUU_LAHDOSSA=false sammut
 test('ei suojarajaa: liike viivan takana punaisella on rike, paikallaan seisova ei', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const a = luoRaakaYhteys(ydin, 'A', 10, 39);
-  const b = luoRaakaYhteys(ydin, 'B', 12, 38);
+  const a = luoRaakaYhteys(ydin, 'A', 10, 63);
+  const b = luoRaakaYhteys(ydin, 'B', 12, 62);
   a.hei(); b.hei();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   odotaVaihe(ydin, kello, 3);
   eteneKello(ydin, kello, VAKIOT.ARMO_MS + 100);
 
-  a.laheta({ t: 'sijainti', x: 11, y: 39, d: 2, punaisella: true });
-  const taka = luoRaakaYhteys(ydin, 'Taka', 14, 43);
+  a.laheta({ t: 'sijainti', x: 11, y: 63, d: 2, punaisella: true });
+  const taka = luoRaakaYhteys(ydin, 'Taka', 14, 67);
   taka.hei();
-  b.laheta({ t: 'sijainti', x: 12, y: 37, d: 0 }); // ylitys kentalle -> rike
+  b.laheta({ t: 'sijainti', x: 12, y: 61, d: 0 }); // ylitys kentalle -> rike
 
   assert.equal(ydin.pelaajat.get('A').merkitty, true, 'viivan takana liike on rike');
   assert.equal(ydin.pelaajat.get('Taka').merkitty, false, 'kesken punaisen tullut, paikallaan seisova ei ole rikkonut');
@@ -327,7 +327,7 @@ test('pelkka katsoja ei kaynnista pelia, hanta ei ammuta eika siirreta, ja peli 
     assert.equal(ydin.tila().vaihe, 0, 'pelkka katsoja ei kaynnista pelia');
 
     // Oikea pelaaja liittyy -> peli alkaa
-    const p1 = luoRaakaYhteys(ydin, 'P1', 4, 42);
+    const p1 = luoRaakaYhteys(ydin, 'P1', 4, 66);
     p1.hei();
     assert.equal(ydin.tila().laskentaKaynnissa, true);
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
@@ -357,7 +357,7 @@ test('pelkka katsoja ei kaynnista pelia, hanta ei ammuta eika siirreta, ja peli 
   {
     const kello2 = luoKello(10000);
     const ydin2 = luoYdin({ kello: () => kello2.now(), arpa: () => 0 });
-    const c = luoClient({ userId: 2, nimi: 'Vaihtaja', x: 4, y: 42, ydin: ydin2, kelloObj: kello2, katsojaLippu: '1' });
+    const c = luoClient({ userId: 2, nimi: 'Vaihtaja', x: 4, y: 66, ydin: ydin2, kelloObj: kello2, katsojaLippu: '1' });
     try {
       c.socketit[0].open();
       assert.equal(c.socketit[0].sent.find((m) => m.t === 'hei').katsoja, true);
@@ -379,7 +379,7 @@ test('pelkka katsoja ei kaynnista pelia, hanta ei ammuta eika siirreta, ja peli 
 test('kierros toistuu automaattisesti 15 s valilla ja ammuttu heraa vasta seuraavan pelin alkaessa', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const a = luoRaakaYhteys(ydin, 'A', 4, 42);
+  const a = luoRaakaYhteys(ydin, 'A', 4, 66);
   a.hei();
 
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
@@ -407,17 +407,17 @@ test('kierros toistuu automaattisesti 15 s valilla ja ammuttu heraa vasta seuraa
 test('vartija ja loungessa oleva eivat ole mukana eivatka kaynnista pelia', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const l = luoRaakaYhteys(ydin, 'Loungessa', 34, 7);
+  const l = luoRaakaYhteys(ydin, 'Loungessa', 46, 7);
   const m = luoRaakaYhteys(ydin, 'Muurilla', 0, 12);
   l.hei(); m.hei();
   assert.equal(ydin.tila().laskentaKaynnissa, false, 'lounge/muuri ei kaynnista pelia');
 
   // Annetaan pelaajalle voittaja-tila ja vartija-rooli
-  const v = luoRaakaYhteys(ydin, 'Vartija', 4, 42);
+  const v = luoRaakaYhteys(ydin, 'Vartija', 4, 66);
   v.hei();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   v.laheta({ t: 'sijainti', x: 10, y: 8, d: 0 }); // maali -> voittaja
-  v.laheta({ t: 'sijainti', x: 34, y: 7, d: 0 }); // lounge
+  v.laheta({ t: 'sijainti', x: 46, y: 7, d: 0 }); // lounge
   v.laheta({ t: 'vartija', paalla: true });
   v.laheta({ t: 'sijainti', x: 0, y: 12, d: 0 }); // parveke
   assert.equal(ydin.pelaajat.get('Vartija').vartija, true);

@@ -7,7 +7,7 @@ const KAT_LATTIA = 10;
 const KAT_HAHMOT = 100;
 const VERI = 'hp_blood';
 // Kenttä [5,10,19,28] (x 5-23, y 10-37) + lähtö [5,38,19,3] (x 5-23, y 38-40).
-const ALUE = { xMin: 5, xMax: 23, yMin: 10, yMax: 40 };
+const ALUE = { xMin: 5, xMax: 35, yMin: 10, yMax: 64 };
 
 const e = window.NitroDevTools && window.NitroDevTools.roomEngine;
 const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && kupla.roomId()) || (e && e.activeRoomId) || 0);

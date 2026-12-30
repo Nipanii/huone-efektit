@@ -14,14 +14,20 @@ const { luoYdin, VAKIOT } = ydinPolku ? require(ydinPolku) : {};
 const puhdas = require(PELI_POLKU);
 
 const SNIPERI_PAIKAT = [
-  { id: 1031897, x: 16, y: 1, alkup: 90 },
+  { id: 1031900, x: 1, y: 34, alkup: 180 },
+  { id: 1031896, x: 24, y: 1, alkup: 90 },
+  { id: 1031897, x: 28, y: 1, alkup: 90 },
+  { id: 1031901, x: 32, y: 1, alkup: 90 },
+  { id: 1031902, x: 1, y: 41, alkup: 180 },
+  { id: 1031904, x: 1, y: 48, alkup: 180 },
+  { id: 1031905, x: 1, y: 55, alkup: 180 },
   { id: 1031921, x: 20, y: 1, alkup: 90 },
   { id: 1031922, x: 12, y: 1, alkup: 90 },
-  { id: 1031900, x: 0, y: 34, alkup: 180 },
-  { id: 1031901, x: 1, y: 12, alkup: 180 },
-  { id: 1031902, x: 1, y: 27, alkup: 180 },
-  { id: 1031904, x: 1, y: 20, alkup: 180 },
-  { id: 1031905, x: 1, y: 7, alkup: 180 },
+  { id: 1033457, x: 16, y: 1, alkup: 90 },
+  { id: 1033462, x: 1, y: 12, alkup: 180 },
+  { id: 1033461, x: 1, y: 27, alkup: 180 },
+  { id: 1033460, x: 1, y: 20, alkup: 180 },
+  { id: 1033459, x: 1, y: 7, alkup: 180 },
 ];
 
 const KENTTA_PISTEET = [
@@ -110,8 +116,8 @@ function luoHahmo(id, nimi, x, y, dirDeg = 0, headDirDeg = dirDeg) {
 
 function luoYmp({ hahmot = [], omaIdx = 1, omaWebId = 100 } = {}) {
   const kalusteet = new Map();
-  kalusteet.set(1031889, luoKaluste(1031889, 13, 5, 180, 0));
-  kalusteet.set(1031920, luoKaluste(1031920, 6, 5, 180, 60));
+  kalusteet.set(1031889, luoKaluste(1031889, 19, 5, 180, 0));
+  kalusteet.set(1031920, luoKaluste(1031920, 5, 4, 180, 60));
   for (const s of SNIPERI_PAIKAT) {
     kalusteet.set(s.id, luoKaluste(s.id, s.x, s.y, s.alkup, 6));
   }
@@ -332,7 +338,7 @@ test('yhteyden katkeaminen ja skriptin purku palauttavat suunnat', () => {
   // Skriptin purku palauttaa NPC-sniperit ja pelaajavartijan
   const ymp2 = luoYmp({ hahmot: [luoHahmo(1, 'Oma', 14, 20, 0, 0), luoHahmo(2, 'Vartija', 1, 20, 0, 0)] });
   const guard2 = ymp2.userMap.get(2);
-  ymp2.ws.viesti({ t: 'sniperit', tila: 'tahtaa', sniperit: [1031904], kohdeX: 20, kohdeY: 20 });
+  ymp2.ws.viesti({ t: 'sniperit', tila: 'tahtaa', sniperit: [1031904], kohdeX: 20, kohdeY: 48 });
   ymp2.ws.viesti({ t: 'laukaus', kohdeId: 3, kohdeNimi: 'Kohde', ampuja: 'pelaaja', ampujaId: 2, ampujaNimi: 'Vartija', x: 20, y: 20 });
   assert.strictEqual(ymp2.kalusteet.get(1031904).getDirection().x, 180);
   assert.strictEqual(guard2.getDirection().x, 90);
@@ -396,8 +402,8 @@ test('palvelinydin lahettaa kohdeX/kohdeY tahtayksen alkaessa ja lukitsee ne', {
     y.vastaanota(JSON.stringify({ t: 'hei', nimi, x, y: py, d: 0 }));
     return { saadut, y, laheta: (o) => y.vastaanota(JSON.stringify(o)) };
   };
-  const a = luoP('A', 14, 38);
-  const b = luoP('B', 10, 38);
+  const a = luoP('A', 14, 62);
+  const b = luoP('B', 10, 62);
   const etene = (ms) => { nyt += ms; ydin.tikki(); };
 
   etene(VAKIOT.LASKENTA_MS);

@@ -123,8 +123,8 @@ function luoSelainClient({
   });
 
   const furnit = new Map();
-  furnit.set(peli.KELLO_ID, teeKaluste(peli.KELLO_ID, alkuKello, { furniture_type_id: 3645 }, new Vec3(6, 5, 0)));
-  furnit.set(peli.NUKKE_ID, teeKaluste(peli.NUKKE_ID, alkuNukke, {}, new Vec3(13, 5, 0)));
+  furnit.set(peli.KELLO_ID, teeKaluste(peli.KELLO_ID, alkuKello, { furniture_type_id: 3645 }, new Vec3(5, 4, 0)));
+  furnit.set(peli.NUKKE_ID, teeKaluste(peli.NUKKE_ID, alkuNukke, {}, new Vec3(19, 5, 0)));
   for (const sid of peli.SNIPERIT) {
     const alkup = alkuSniperit && alkuSniperit.has(sid) ? alkuSniperit.get(sid) : peli.SNIPERI_LEPO;
     furnit.set(sid, teeKaluste(sid, alkup, {}, new Vec3(24, 12, 0)));
@@ -433,9 +433,9 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
 
-  const c1 = luoSelainClient({ userId: 10, nimi: 'Aino', x: 10, y: 39, ydin, kelloObj: kello, lataaVeri: true });
-  const c2 = luoSelainClient({ userId: 11, nimi: 'Mikko', x: 12, y: 39, ydin, kelloObj: kello, lataaVeri: true });
-  const c3 = luoSelainClient({ userId: 12, nimi: 'Sara', x: 14, y: 39, ydin, kelloObj: kello, lataaVeri: true });
+  const c1 = luoSelainClient({ userId: 10, nimi: 'Aino', x: 10, y: 63, ydin, kelloObj: kello, lataaVeri: true });
+  const c2 = luoSelainClient({ userId: 11, nimi: 'Mikko', x: 12, y: 63, ydin, kelloObj: kello, lataaVeri: true });
+  const c3 = luoSelainClient({ userId: 12, nimi: 'Sara', x: 14, y: 63, ydin, kelloObj: kello, lataaVeri: true });
 
   for (const c of [c1, c2, c3]) c.avatutSocketit[0].open();
 
@@ -448,7 +448,7 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 2);
   assert.equal(c1.furnit.get(peli.NUKKE_ID).getState(), 0);
-  assert.equal(c1.furnit.get(peli.KELLO_ID).getState(), 30);
+  assert.equal(c1.furnit.get(peli.KELLO_ID).getState(), 60);
 
   // Vihreällä Aino ja Sara liikkuvat kentälle, Mikko jää kentälle
   c1.omaHahmo.move(10, 20);
@@ -496,7 +496,7 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   assert.equal(c3.haeViestirivi().textContent, 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.');
   assert.equal(c3.chatLahetetyt.length, 0);
 
-  // Aino ja Sara menevät seinän ovesta [6,6] -> saavat squid-lounge ja kierros päättyy -> Mikko nousee ja siirtyy riville 43
+  // Aino ja Sara menevät seinän ovesta [6,6] -> saavat squid-lounge ja kierros päättyy -> Mikko nousee ja siirtyy riville 67
   c1.omaHahmo.move(6, 6);
   c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.length, 1);
@@ -514,7 +514,7 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   const ennenHeraamista = nousut();
 
   // Uusi kierros alkaa -> Mikko herää ja siirtyy lähtöön, veret tyhjenevät
-  c1.omaHahmo.move(10, 39);
+  c1.omaHahmo.move(10, 63);
   c1.ajaIntervalit();
   kello.advance(30000);
   ydin.tikki();
@@ -566,8 +566,8 @@ test('integrointi: samaa siirry-käskyä ei lähetetä uudelleen 1500 ms sisäll
 test('integrointi: yhteyden katko ja paluu (teksti, nukke lepotilaan, kukaan ei putoa)', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const c1 = luoSelainClient({ userId: 10, nimi: 'Aino', x: 10, y: 39, ydin, kelloObj: kello });
-  const c2 = luoSelainClient({ userId: 11, nimi: 'Mikko', x: 12, y: 39, ydin, kelloObj: kello });
+  const c1 = luoSelainClient({ userId: 10, nimi: 'Aino', x: 10, y: 63, ydin, kelloObj: kello });
+  const c2 = luoSelainClient({ userId: 11, nimi: 'Mikko', x: 12, y: 63, ydin, kelloObj: kello });
   c1.avatutSocketit[0].open();
   c2.avatutSocketit[0].open();
 
