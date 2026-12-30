@@ -520,8 +520,8 @@ function paivitaMaailma() {
   const sk = kangas.scale || 1, k = (geo.scale || 64) / 64;
   const ruudulla = (x, y) => { const [ix, iy] = iso(x, y); return [(nolla.x + ix * k) * sk + kangas.width / 2 + kangas.screenOffsetX, (nolla.y + iy * k) * sk + kangas.height / 2 + kangas.screenOffsetY]; };
   const tile = (sx, sy) => { const ix = ((sx - kangas.width / 2 - kangas.screenOffsetX) / sk - nolla.x) / k, iy = ((sy - kangas.height / 2 - kangas.screenOffsetY) / sk - nolla.y) / k; return [(ix / 32 + iy / 16) / 2, (iy / 16 - ix / 32) / 2]; };
-  const marg = 2 * REUNA * k * sk;
-  const kulmat = [tile(-marg, -marg), tile(kangas.width + marg, -marg), tile(-marg, kangas.height + marg), tile(kangas.width + marg, kangas.height + marg)];
+  const marg = 2 * REUNA * k * sk, [W, H] = kankaanKoko(kangas);
+  const kulmat = [tile(-marg, -marg), tile(W + marg, -marg), tile(-marg, H + marg), tile(W + marg, H + marg)];
   const x0 = Math.floor(Math.min(...kulmat.map(p => p[0])) / LOHKO), x1 = Math.floor(Math.max(...kulmat.map(p => p[0])) / LOHKO);
   const y0 = Math.floor(Math.min(...kulmat.map(p => p[1])) / LOHKO), y1 = Math.floor(Math.max(...kulmat.map(p => p[1])) / LOHKO);
   karsiMaakuvat();
@@ -532,7 +532,7 @@ function paivitaMaailma() {
   for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) {
     const ax = px * LOHKO, ay = py * LOHKO, L = LOHKO;
     const p = [ruudulla(ax, ay), ruudulla(ax + L, ay), ruudulla(ax, ay + L), ruudulla(ax + L, ay + L)];
-    if (Math.max(...p.map(q => q[0])) < -marg || Math.min(...p.map(q => q[0])) > kangas.width + marg || Math.max(...p.map(q => q[1])) < -marg || Math.min(...p.map(q => q[1])) > kangas.height + marg) continue;
+    if (Math.max(...p.map(q => q[0])) < -marg || Math.min(...p.map(q => q[0])) > W + marg || Math.max(...p.map(q => q[1])) < -marg || Math.min(...p.map(q => q[1])) > H + marg) continue;
     const avain = 'maa:' + px + ',' + py;
     const uusiKuva = !maakuvat.has(px + ',' + py);
     if (uusiKuva && rakennettu) continue;   // yksi uusi kuva ruutua kohden, ettei piirto nyi
@@ -568,6 +568,8 @@ function siivoaMaailma() {
 
 // ---- kamera seuraa autoa: alussa ruutukohta säilyy (ei hyppyä), sitten liukuu kohti näkymän keskikohtaa
 let kamera = null, kameraKaare = null;
+// piirtoalueen koko kuvapisteinä: kangas.width ja kangas.height ovat koko kerrottuna zoomilla
+function kankaanKoko(kangas) { const sk = kangas.scale || 1; return [kangas._width || kangas.width / sk, kangas._height || kangas.height / sk]; }
 function ruutuKohta(x, y, z) {
   const kangas = e.getRoomInstanceRenderingCanvas(HUONE, 1), geo = e.getRoomInstanceGeometry(HUONE, 1);
   const sp = geo && geo.getScreenPosition(V(x, y, z)); if (!kangas || !sp) return null;
@@ -576,8 +578,9 @@ function ruutuKohta(x, y, z) {
 }
 function seuraa(x, y, z, dt, vauhti) {
   const s = ruutuKohta(x, y, z); if (!s) return;
+  const [W, H] = kankaanKoko(s.kangas), sk = s.kangas.scale || 1;
   if (!kamera) {
-    kamera = { alku: e.getRoomInstanceRenderingCanvasOffset(HUONE, 1), tx: s.x, ty: s.y };
+    kamera = { alku: e.getRoomInstanceRenderingCanvasOffset(HUONE, 1), W0: W, H0: H, sk0: sk, W, H, tx: s.x, ty: s.y };
     if (typeof e.updateRoomCameras === 'function') {
       const alku = e.updateRoomCameras, oma = function (...a) { return kamera ? undefined : alku.apply(this, a); };
       e.updateRoomCameras = oma; kameraKaare = { alku, oma };
@@ -585,16 +588,22 @@ function seuraa(x, y, z, dt, vauhti) {
     return;
   }
   const osa = Math.min(1, dt * (A.kameraNopeus + A.kameraVauhti * vauhti / A.huippu));
-  kamera.tx += (s.kangas.width / 2 - kamera.tx) * osa; kamera.ty += (s.kangas.height / 2 - kamera.ty) * osa;
+  if (kamera.W !== W || kamera.H !== H) { kamera.tx *= W / kamera.W; kamera.ty *= H / kamera.H; kamera.W = W; kamera.H = H; }   // zoomaus muutti kankaan kokoa
+  kamera.tx += (W / 2 - kamera.tx) * osa; kamera.ty += (H / 2 - kamera.ty) * osa;
   const o = e.getRoomInstanceRenderingCanvasOffset(HUONE, 1); if (!o) return;
   o.x = Math.round(o.x + kamera.tx - s.x); o.y = Math.round(o.y + kamera.ty - s.y);
   e.setRoomInstanceRenderingCanvasOffset(HUONE, 1, o);
 }
 function kameraPois() {
   if (!kamera) return;
-  const alku = kamera.alku; kamera = null;
+  const { alku, W0, H0, sk0 } = kamera, kangas = e.getRoomInstanceRenderingCanvas(HUONE, 1); kamera = null;
   if (kameraKaare) { if (e.updateRoomCameras === kameraKaare.oma) e.updateRoomCameras = kameraKaare.alku; kameraKaare = null; }
-  if (alku) e.setRoomInstanceRenderingCanvasOffset(HUONE, 1, alku);
+  if (!alku) return;
+  if (kangas) {   // sama huoneen kohta keskelle, vaikka ajon aikana zoomattiin
+    const [W, H] = kankaanKoko(kangas), sk = kangas.scale || 1, siirto = (o, a, b) => Math.round(b / 2 - sk * ((a / 2 - o) / sk0 - a / 2 + b / 2));
+    if (sk !== sk0 || W !== W0 || H !== H0) { alku.x = siirto(alku.x, W0, W); alku.y = siirto(alku.y, H0, H); }
+  }
+  e.setRoomInstanceRenderingCanvasOffset(HUONE, 1, alku);
 }
 
 // ---- palvelin: muiden autot
@@ -645,12 +654,12 @@ const napit = new Set();
 // ohjaustapa: tavallinen (W = tien suuntaan ylös oikealle) tai suora (W = ruudulla suoraan ylös); valinta säilyy selaimessa
 const OHJAUS = 'a1259-ohjaus';
 try { napit.suora = w.localStorage.getItem(OHJAUS) === 'suora'; } catch (x) { napit.suora = false; }
-let ohjausnappi = null;
+let ohjausnappi = null, nappiMitattu = 0;
 function ohjausNakyviin(nakyy) {
-  if (!nakyy) { if (ohjausnappi) { ohjausnappi.remove(); ohjausnappi = null; } return; }
+  if (!nakyy) { if (ohjausnappi) { ohjausnappi.remove(); ohjausnappi = null; nappiMitattu = 0; } return; }
   if (!ohjausnappi) {
     const b = ohjausnappi = w.document.createElement('button'); b.type = 'button'; b.className = 'a1259-ohjaus';
-    b.style.cssText = 'position:fixed;left:50%;bottom:78px;transform:translateX(-50%);z-index:60;padding:5px 12px;border:1px solid #555;border-radius:6px;background:rgba(24,26,28,.88);color:#fff;font:14px Ubuntu,sans-serif;white-space:nowrap;cursor:pointer';
+    b.style.cssText = 'position:fixed;left:50%;bottom:78px;transform:translateX(-50%);z-index:71;padding:5px 12px;border:1px solid #555;border-radius:6px;background:rgba(24,26,28,.88);color:#fff;font:14px Ubuntu,sans-serif;white-space:nowrap;cursor:pointer';
     b.title = 'Vaihda ohjaustapa';
     // painallus ei saa siirtää kohdistusta: muuten näppäimet menisivät napille
     for (const t of ['pointerdown', 'mousedown', 'mouseup']) b.addEventListener(t, ev => { ev.preventDefault(); ev.stopPropagation(); });
@@ -659,6 +668,13 @@ function ohjausNakyviin(nakyy) {
   }
   const teksti = napit.suora ? 'Ohjaus: W suoraan ylös ↑' : 'Ohjaus: W tien suuntaan ↗';
   if (ohjausnappi.textContent !== teksti) ohjausnappi.textContent = teksti;
+  // chattikentän paikka ja koko vaihtelevat (ikkunan leveys, puhelin, näppäimistö): nappi mitataan sen yläpuolelle
+  if (performance.now() - nappiMitattu < 250) return;
+  nappiMitattu = performance.now();
+  const kentta = w.document.querySelector('.nitro-chat-input-shell'), r = kentta && kentta.getBoundingClientRect(), o = r && r.height ? r : null;
+  const puoli2 = ohjausnappi.offsetWidth / 2 + 4, x = o ? o.left + o.width / 2 : w.innerWidth / 2;
+  ohjausnappi.style.left = Math.round(Math.max(puoli2, Math.min(w.innerWidth - puoli2, x))) + 'px';
+  ohjausnappi.style.bottom = Math.round(o ? w.innerHeight - o.top + 10 : 78) + 'px';
 }
 let ilmoitus = '';
 function aloita(a) {
@@ -767,8 +783,10 @@ function nimilaput() {
     if (!k || !nimi) continue;
     const l = o.getLocation(), p = ruutuKohta(l.x, l.y, l.z); if (!p) continue;
     const s = ((geo && geo.scale) || 64) / 64 * (p.kangas.scale || 1), d = nimilappu(id, nimi);
+    // kokonaisten zoomitasojen välissä client kutistaa kankaan CSS:llä; lappu on kankaan ulkopuolella, joten se kerrotaan samalla
+    const g = (e.getRoomInstanceRenderingCanvasScale(HUONE, 1) || p.kangas.scale || 1) / (p.kangas.scale || 1);
     // keskelle auton kuvaa, sen yläreunan päälle
-    nakyvat.push({ id, d, x: Math.round(p.x + (k.oma.x0 + k.oma.c.width / 2) * s - d.offsetWidth / 2), y: Math.round(p.y + k.oma.y0 * s - d.offsetHeight - 2), w: d.offsetWidth, h: d.offsetHeight });
+    nakyvat.push({ id, d, x: Math.round((p.x + (k.oma.x0 + k.oma.c.width / 2) * s) * g - d.offsetWidth / 2), y: Math.round((p.y + k.oma.y0 * s) * g - d.offsetHeight - 2), w: d.offsetWidth, h: d.offsetHeight });
   }
   for (const [id, d] of [...laput]) if (!nakyvat.some(q => q.id === id)) { d.remove(); laput.delete(id); }
   // päällekkäiset laput pinoon: alempi (lähempänä katsojaa) pitää paikkansa, muut nousevat sen päälle
