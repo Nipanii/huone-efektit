@@ -16,8 +16,8 @@
     3: { alku: 0.111875, loppu: 0.627938 },
     4: { alku: 0.18, loppu: 1.18 },   // rekan torvi
   };
-  // EHDOTUS (30.12.2026): mikä töötti milläkin autolla. Pakettiautot ja isot 4, pienet autot 1-3.
-  const AUTON_TOOTTI = { hween_c25_retrocar1: 2, hween_c15_car: 3, ads_ontrackgp_f1car: 1, js_r16_heli: 1 };
+  // EHDOTUS (30.12.2026): pakettiautot ja isot 4, muut 1. 2 ja 3 ovat valittavissa: lisää auto tähän, esim. hween_c15_car: 3
+  const AUTON_TOOTTI = { hween_c25_ambulance: 4 }, PIENI = 1, ISO = 4;
   const TESTIAANI = { alku: 0.12, loppu: 1.12 };   // soi vain, jos äänitettä ei saatu ladattua
   const TASO = 0.6, TESTITASO = 0.3;
   const LYHIN_S = 0.2;       // lyhytkin painallus soi näin kauan
@@ -44,8 +44,8 @@
   const mod = (a, n) => ((a % n) + n) % n;
 
   function tootinNumero(lib) {
-    const nimi = String(lib || '').split('*')[0], mini = /^hbx_r19_car_([1-9])$/.exec(nimi);
-    return AUTON_TOOTTI[nimi] || (mini ? 1 + (mini[1] - 1) % 3 : ISO_PAKUT.test(nimi) || nimi === 'hween_c25_ambulance' ? 4 : 1);
+    const nimi = String(lib || '').split('*')[0];
+    return AUTON_TOOTTI[nimi] || (ISO_PAKUT.test(nimi) ? ISO : PIENI);
   }
 
   // testiäänen nopeus: isot autot matalammalta, ambulanssi korkeammalta
@@ -229,7 +229,7 @@
     function lataaAanet() {
       const AC = glob.OfflineAudioContext, kansio = glob.A1259_AANET || 'https://nipanii.github.io/huone-efektit/kuvat/1259/';   // osoite tai { numero: äänen osoite }
       if (!AC || typeof glob.fetch !== 'function') return;
-      for (const n of Object.keys(TOOTIT)) glob.fetch(typeof kansio === 'string' ? kansio + 'tootti_' + n + '.wav' : kansio[n]).then(r => { if (!r.ok) throw new Error('töötti ' + r.status); return r.arrayBuffer(); }).then(b => new AC(1, 1, 32000).decodeAudioData(b)).then(b => { aanitteet.set(+n, b); }).catch(() => {});   // testiääni jää käyttöön
+      for (const n of new Set([PIENI, ISO, ...Object.values(AUTON_TOOTTI)])) glob.fetch(typeof kansio === 'string' ? kansio + 'tootti_' + n + '.wav' : kansio[n]).then(r => { if (!r.ok) throw new Error('töötti ' + r.status); return r.arrayBuffer(); }).then(b => new AC(1, 1, 32000).decodeAudioData(b)).then(b => { aanitteet.set(n, b); }).catch(() => {});   // testiääni jää käyttöön
     }
     lataaAanet();
 

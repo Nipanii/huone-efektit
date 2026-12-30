@@ -1132,7 +1132,7 @@ async function valitseAuto(lib) {
   if (suljettu || !h || !u || !(u.webID > 0)) return false;
   const { x, y, d } = ajo && !ajo.jalka && (!Ajo.lentaa(ajo) || Ajo.lentaa({ lib })) ? ajo : vapaaTie(ajo ? ajo.jalka || ajo : paikkaNyt(h), Ajo.muoto(pohja));   // kopteri voi olla metsän tai järven päällä, auto alkaa tieltä
   lopeta('', true);
-  ajo = { kalu: -u.webID, lib, pohja, z: 0, x, y, kotiX: x, kotiY: y, vx: 0, vy: 0, d, kotiD: d, istuin: paikkaNyt(h), lahtenyt: true, r: Ajo.sade(...koko(pohja, d)), ...Ajo.muoto(pohja), k: 0, jalka: null };
+  ajo = { kalu: -u.webID, lib, pohja, z: 0, x, y, kotiX: x, kotiY: y, vx: 0, vy: 0, d, kotiD: d, istuin: paikkaNyt(h), lahtenyt: true, r: Ajo.sade(...koko(pohja, d)), ...Ajo.muoto(pohja), k: 0, jalka: null, hotelliSiirsi: hotellinAsento(h) === 'mv' ? performance.now() : -Infinity };
   ilmoitus = '';
   laheta(heiViesti());
   return true;
@@ -1210,7 +1210,7 @@ function tarkistaPaikka(nyt) {
   if (nousi) ajo.noussut = true;   // istuin huoneessa on tyhjä, autoon pääsee silti takaisin
   // huoneen lattialla ilman autoa kävelevä, jonka hotelli siirtää, jatkaa hotellin omaa kävelyä; oma auto pysyy, missä se on
   if (kilpailussa() || (j && !autoa && siirtyi && !samaKavely && huoneessa(j.x, j.y))) { if (siirtyi) siirretyt.delete(h); lopeta(nousi ? 'nousit autosta' : 'siirryit pois autolta'); }
-  else if (!j) nouse();
+  else if (!j && (nousi || !samaKavely)) nouse();   // auton valinta kesken kävelyn: hotellin loput askeleet eivät nosta autosta
 }
 function kavele(dt) {
   const j = ajo.jalka, S = napit.suora ? Ajo.SUORAT : Ajo.SUUNNAT; let kx = 0, ky = 0;
