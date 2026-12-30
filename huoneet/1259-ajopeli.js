@@ -716,7 +716,7 @@ function paivitaMaailma() {
   rajamaskiPois(kangas); kuultavat();
   const sk = kangas.scale || 1, k = (geo.scale || 64) / 64;
   const nyt = [nolla.x, nolla.y, k, sk, kangas.width, kangas.height, kangas.screenOffsetX, kangas.screenOffsetY].join();
-  if (nyt === nakyma && !(ajo && ajo.boostaa) && !valeet.has('liekki')) { liikkuvatPalat(); return; }   // kamera on paikallaan ja kaikki on jo piirretty
+  if (nyt === nakyma && !(ajo && ajo.boostaa) && !valeet.has('liekki:taka') && !valeet.has('liekki:etu')) { liikkuvatPalat(); return; }   // kamera on paikallaan ja kaikki on jo piirretty
   let kesken = false;
   const ruudulla = (x, y) => { const [ix, iy] = iso(x, y); return [(nolla.x + ix * k) * sk + kangas.width / 2 + kangas.screenOffsetX, (nolla.y + iy * k) * sk + kangas.height / 2 + kangas.screenOffsetY]; };
   const tile = (sx, sy) => { const ix = ((sx - kangas.width / 2 - kangas.screenOffsetX) / sk - nolla.x) / k, iy = ((sy - kangas.height / 2 - kangas.screenOffsetY) / sk - nolla.y) / k; return [(ix / 32 + iy / 16) / 2, (iy / 16 - ix / 32) / 2]; };
@@ -1359,11 +1359,14 @@ function toottaa(q) {
 }
 // liekki auton perän taakse omana valeolionaan, joten auto peittää sen oikein; kuva vaihtuu, joten koukku ajetaan joka kerta
 const LIEKIN_VAIHE = 70;   // ms
+const LIEKKI_ALLA = 2;     // suhteellinen syvyys: auton ja tien (TIE_ALLA 3) välissä
 function liekki(nakyy, nyt) {
   if (!ajo || !ajo.boostaa || !tehosteet || Ajo.lentaa(ajo)) return;
   const [ux, uy] = KULKU[ajo.d], l = ajo.pit + 0.1, x = ajo.x - ux * l, y = ajo.y - uy * l;
-  nakyy.add('liekki'); vale('liekki', x, y, tehosteet.liekit(Math.floor(nyt / LIEKIN_VAIHE), ajo.d));
-  const q = valeet.get('liekki'), o = q && e.getRoomObject(HUONE, q.g, 100), k = q && q.vis && koukut.get(q.vis);
+  // perä on katsojasta poispäin: liekki auton alle, mutta tien päälle (TIE_ALLA). Muuten liekki on auton edessä.
+  const taka = ux + uy >= 0, nimi = taka ? 'liekki:taka' : 'liekki:etu';
+  nakyy.add(nimi); vale(nimi, x, y, tehosteet.liekit(Math.floor(nyt / LIEKIN_VAIHE), ajo.d), taka ? LIEKKI_ALLA : undefined);
+  const q = valeet.get(nimi), o = q && e.getRoomObject(HUONE, q.g, 100), k = q && q.vis && koukut.get(q.vis);
   if (o) o.setLocation(V(x, y, ajo.z + (ajo.h || 0))); if (k) k.seis = false;
 }
 // onki, siima ja koho kävelijän kohdalla, oma ja muiden
