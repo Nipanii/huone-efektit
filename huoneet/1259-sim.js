@@ -84,6 +84,7 @@
   // omat kuvat myös suunnalle 0, kun peilikuva ei kelpaa (teksti väärin päin)
   const OMA_0 = ['val_c22_punkvan'];
   const SUUNNAT = { w: [0, -1], a: [-1, 0], s: [0, 1], d: [1, 0] };   // sama kuin huoneen 1167 kävely
+  const SUORAT = { w: [-1, -1], a: [-1, 1], s: [1, 1], d: [1, -1] };   // vaihtoehtoinen ohjaus: w = ruudulla suoraan ylös, d = suoraan oikealle
   const AINE = { NURMI: 0, TIE: 1, LAHTO: 2 };
   const mod = (a, n) => ((a % n) + n) % n;
 
@@ -98,7 +99,8 @@
   // auto = {x, y, vx, vy, d}; napit = Set('w','a','s','d'); maasto = { aine(x,y), este(x,y,sade) }
   function aja(auto, napit, dt, maasto, A = ASETUS) {
     let kx = 0, ky = 0;
-    for (const n of napit) if (SUUNNAT[n]) { kx += SUUNNAT[n][0]; ky += SUUNNAT[n][1]; }
+    const S = napit.suora ? SUORAT : SUUNNAT;
+    for (const n of napit) if (S[n]) { kx += S[n][0]; ky += S[n][1]; }
     const pit = Math.hypot(kx, ky);
     const huippu = A.huippu * (maasto.aine(Math.round(auto.x), Math.round(auto.y)) === AINE.NURMI ? A.nurmiKerroin : 1);
     if (pit) {
