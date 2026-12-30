@@ -90,7 +90,7 @@
     'ads_ontrackgp_f1car', 'hween_c15_car', ...AUTOT];
   // Törmäyssäde jalanjäljestä (2x2 -> 1, 3x2 -> 1.25). SADE_MAX = suurin auton jalanjälki 2x4.
   const sade = (fx, fy) => (fx + fy) / 4;
-  const SADE_MAX = 1.5;
+  const SADE_MAX = 1.5, PUOLI_MAX = 2;   // PUOLI_MAX = pisimmän auton (4 ruutua) puolikas
   // parkissa olevina törmättävät autot, joilla ei ajeta
   const MUUT_AUTOT = ['mafia_c26_car', 'summer_c17_burgertruck'];
   // autot, joille on oma takakulman kuva (kuvat/1259/<lib>_6.png; suunta 0 on sen peilikuva)
@@ -109,9 +109,10 @@
   };
   // -> { x, y, ikkuna } valmiiksi peilattuna suunnalle d, tai null = kuski piilossa. Muilla autoilla hahmo auton päällä.
   function kuskiPaikka(lib, d) {
-    const k = KUSKI[lib], p = k ? k[d === 2 || d === 4 ? 'etu' : 'taka'] : { x: 0, y: -108 };
+    const k = KUSKI[lib]; if (k && d % 2) return null;   // vinokuvissa kuski jää umpikorin sisään
+    const p = k ? k[d === 2 || d === 4 ? 'etu' : 'taka'] : { x: 0, y: -108 };
     if (!p) return null;
-    if (d === 2 || d === 6) return p;
+    if (d === 2 || d === 6 || d % 2) return p;
     return { x: -p.x, y: p.y, ikkuna: p.ikkuna && p.ikkuna.map(([x, y]) => [-x, y]) };
   }
   // omat kuvat myös suunnalle 0, kun peilikuva ei kelpaa (teksti väärin päin)
@@ -120,13 +121,41 @@
   const AINE = { NURMI: 0, TIE: 1, LAHTO: 2, SORA: 3, VESI: 4, METSA: 5 };
   const mod = (a, n) => ((a % n) + n) % n;
 
-  // Auton kuvasuunta (0 = -y, 2 = +x, 4 = +y, 6 = -x). Vinossa edellinen pidetään, kunnes toinen akseli on selvästi suurempi.
+  // Kulkusuunnat 0..7 (0 = -y, 2 = +x, 4 = +y, 6 = -x, parittomat vinoon).
+  const V = Math.SQRT1_2, KULKU = [[0, -1], [V, -V], [1, 0], [V, V], [0, 1], [-V, V], [-1, 0], [-V, -V]];
+  // Auton suunta nopeudesta. Edellinen pidetään, kunnes kulma on selvästi (6 astetta) sen puolikkaan ulkopuolella.
   function kuvaSuunta(vx, vy, edellinen) {
-    const ax = Math.abs(vx), ay = Math.abs(vy);
-    if (ax < 0.05 && ay < 0.05) return edellinen;
-    const xEhdokas = vx > 0 ? 2 : 6, yEhdokas = vy > 0 ? 4 : 0;
-    if (Math.abs(ax - ay) < 0.15 * Math.max(ax, ay) && (edellinen === xEhdokas || edellinen === yEhdokas)) return edellinen;
-    return ax >= ay ? xEhdokas : yEhdokas;
+    if (Math.hypot(vx, vy) < 0.05) return edellinen;
+    const k = Math.atan2(vy, vx) / (Math.PI / 4) + 2, uusi = mod(Math.round(k), 8);
+    const ero = Math.abs(mod(k - edellinen + 4, 8) - 4);
+    return ero < 0.5 + 6 / 45 ? edellinen : uusi;
+  }
+
+  // ---- auton muoto: suorakaide kulkusuunnassa. auto = { x, y, d, pit, lev }, pit ja lev = puolikas pituus ja leveys ruutuina
+  // jalanjälki [leveys, pituus] on kalusteen koko suunnissa 0 ja 4
+  const muoto = pohja => ({ pit: pohja[1] / 2, lev: pohja[0] / 2 });
+  const tuki = (o, nx, ny) => { const [ux, uy] = KULKU[mod(Math.round(o.d || 0), 8)], r = o.r || 1; return (o.pit || r) * Math.abs(ux * nx + uy * ny) + (o.lev || r) * Math.abs(uy * nx - ux * ny); };
+  // päällekkäisyys: { s = syvyys, nx, ny = b:stä a:han }, tai null. sivu = puoli, jolta tultiin (nopea auto ei hyppää toisen läpi)
+  function limitys(a, b, sivu) {
+    const dx = a.x - b.x, dy = a.y - b.y; let paras = null;
+    const akselit = []; for (const o of [a, b]) { const u = KULKU[mod(Math.round(o.d || 0), 8)]; akselit.push(u, [-u[1], u[0]]); }
+    for (let [nx, ny] of akselit) {
+      const v = dx * nx + dy * ny; if (v < 0) { nx = -nx; ny = -ny; }
+      const s = tuki(a, nx, ny) + tuki(b, nx, ny) - Math.abs(v);
+      if (s <= 1e-6) return null;
+      if (!paras || s < paras.s) paras = { s, nx, ny };
+    }
+    if (sivu && paras.nx * sivu.x + paras.ny * sivu.y < -0.5) {
+      const { x: nx, y: ny } = sivu; paras = { s: tuki(a, nx, ny) + tuki(b, nx, ny) - (dx * nx + dy * ny), nx, ny };
+    }
+    return paras;
+  }
+  // omalle lähtöpaikalle pääsee aina: kotipaikoilla jo oleva päällekkäisyys sallitaan
+  const kotona = o => ({ ...o, x: o.kotiX, y: o.kotiY, d: o.kotiD === undefined ? o.d : o.kotiD });
+  function osuma(auto, muu, sivu) {
+    const l = limitys(auto, muu, sivu); if (!l) return null;
+    if (auto.kotiX !== undefined && muu.kotiX !== undefined) { const k = limitys(kotona(auto), kotona(muu)); if (k) l.s -= k.s; }
+    return l.s > 1e-6 ? l : null;
   }
 
   // auto = {x, y, vx, vy, d}; napit = Set('w','a','s','d'); maasto = { aine(x,y), este(x,y,sade) }
@@ -159,39 +188,37 @@
       auto.vx *= jaa; auto.vy *= jaa;
     }
     const ux = auto.x + auto.vx * dt, uy = auto.y + auto.vy * dt;
-    if (!maasto.este(ux, auto.y, A.autonSade)) auto.x = ux; else auto.vx = 0;
-    if (!maasto.este(auto.x, uy, A.autonSade)) auto.y = uy; else auto.vy = 0;
+    // koko auton muoto osuu esteisiin; kääntyessä esteen viereen jäänyt kulma ei jumita autoa, vaan silloin riittää keskikohdan säde
+    const sade = Math.min(A.autonSade, auto.lev || A.autonSade);
+    const kiinni = maasto.este(auto.x, auto.y, sade, auto), osuu = (x, y) => maasto.este(x, y, sade, kiinni ? null : auto);
+    if (!osuu(ux, auto.y)) auto.x = ux; else auto.vx = 0;
+    if (!osuu(auto.x, uy)) auto.y = uy; else auto.vy = 0;
     auto.d = kuvaSuunta(auto.vx, auto.vy, auto.d);
     return auto;
   }
 
-  // Lähin sallittu väli: säteiden summa, mutta omalle lähtöpaikalle pääsee aina, vaikka naapuri olisi vieressä.
-  const vali = (auto, r, kx, ky, kr) => Math.min(r + kr, auto.kotiX === undefined ? Infinity : Math.hypot(auto.kotiX - kx, auto.kotiY - ky));
-  // Parkissa oleva auto kohde = { koti: {x, y}, r, ox, oy, vx, vy } (ox, oy = tönäisyn siirtymä). Muuttaa ajavaa autoa ja kohdetta;
-  // palauttaa törmäysnopeuden (0 = ei osumaa). Poispäin ajavaa ei pidätellä, joten kiinni ei voi jäädä.
-  function tormaaParkkiin(auto, r, kohde, A = ASETUS) {
-    const x = kohde.koti.x + kohde.ox, y = kohde.koti.y + kohde.oy;
-    const dx = auto.x - x, dy = auto.y - y, d = Math.hypot(dx, dy), min = vali(auto, r, kohde.koti.x, kohde.koti.y, kohde.r);
-    if (d >= min - 1e-6 || d < 1e-6) return 0;
-    const nx = dx / d, ny = dy / d, vn = (auto.vx - kohde.vx) * nx + (auto.vy - kohde.vy) * ny;
-    auto.x += nx * (min - d) * 0.5; auto.y += ny * (min - d) * 0.5;
+  // Parkissa oleva auto kohde = { koti: {x, y}, d, pit, lev, ox, oy, vx, vy } (ox, oy = tönäisyn siirtymä). Muuttaa ajavaa autoa ja
+  // kohdetta; palauttaa törmäysnopeuden (0 = ei osumaa). Poispäin ajavaa ei pidätellä, joten kiinni ei voi jäädä.
+  function tormaaParkkiin(auto, kohde, A = ASETUS) {
+    const l = osuma(auto, { x: kohde.koti.x + kohde.ox, y: kohde.koti.y + kohde.oy, kotiX: kohde.koti.x, kotiY: kohde.koti.y, d: kohde.d, pit: kohde.pit, lev: kohde.lev, r: kohde.r });
+    if (!l) return 0;
+    const { nx, ny } = l, vn = (auto.vx - kohde.vx) * nx + (auto.vy - kohde.vy) * ny;
+    auto.x += nx * l.s * 0.5; auto.y += ny * l.s * 0.5;
     if (vn >= 0) return 0;
     auto.vx -= (1 + A.kimmo) * vn * nx; auto.vy -= (1 + A.kimmo) * vn * ny;
     kohde.vx += vn * A.tonaisy * nx; kohde.vy += vn * A.tonaisy * ny;
     return -vn;
   }
-  // Toisen ajajan auto muu = { x, y, vx, vy, r, kotiX, kotiY } ennakoituna tähän hetkeen. Palvelin ratkaisee törmäyksen, mutta sen
-  // vastaus on verkon viiveen verran myöhässä, joten oma auto kimpoaa heti; toisen selain tekee saman omalle autolleen.
+  const massa = o => (o.pit && o.lev ? 4 * o.pit * o.lev : (o.r || 1) ** 2 * 4);
+  // Toisen ajajan auto muu = { x, y, d, vx, vy, pit, lev, kotiX, kotiY, kotiD } ennakoituna tähän hetkeen. Palvelin ratkaisee törmäyksen,
+  // mutta sen vastaus on verkon viiveen verran myöhässä, joten oma auto kimpoaa heti; toisen selain tekee saman omalle autolleen.
   // muu.sivu muistaa, miltä puolelta tultiin, ettei ennakoinnin hyppäys työnnä autoa toisen läpi. Palauttaa törmäysnopeuden.
-  function tormaaAjajaan(auto, r, muu, A = ASETUS) {
-    let dx = auto.x - muu.x, dy = auto.y - muu.y, d = Math.hypot(dx, dy);
-    const min = vali(auto, r, muu.kotiX, muu.kotiY, muu.r);
-    if (d >= min - 1e-6 || d < 1e-6) { if (d >= min) muu.sivu = d > 1e-6 ? { x: dx / d, y: dy / d } : null; return 0; }
-    let nx = dx / d, ny = dy / d;
-    if (muu.sivu && nx * muu.sivu.x + ny * muu.sivu.y < 0) { nx = muu.sivu.x; ny = muu.sivu.y; d = -d; }
-    else muu.sivu = { x: nx, y: ny };
-    const osa = muu.r * muu.r / (r * r + muu.r * muu.r);
-    auto.x += nx * (min - d) * osa; auto.y += ny * (min - d) * osa;
+  function tormaaAjajaan(auto, muu, A = ASETUS) {
+    const l = osuma(auto, muu, muu.sivu);
+    if (!l) { const dx = auto.x - muu.x, dy = auto.y - muu.y, d = Math.hypot(dx, dy); muu.sivu = d > 1e-6 && !limitys(auto, muu) ? { x: dx / d, y: dy / d } : muu.sivu; return 0; }
+    const { nx, ny } = l, osa = massa(muu) / (massa(auto) + massa(muu));
+    muu.sivu = { x: nx, y: ny };
+    auto.x += nx * l.s * osa; auto.y += ny * l.s * osa;
     const vn = (auto.vx - muu.vx) * nx + (auto.vy - muu.vy) * ny;
     if (vn >= 0) return 0;
     auto.vx -= (1 + A.kimmo) * vn * osa * nx; auto.vy -= (1 + A.kimmo) * vn * osa * ny;
@@ -357,7 +384,7 @@
     return { aine, lohko, este, merkki: (x, y) => merkit.get(x + ',' + y), viiva, matka };
   }
 
-  const A1259 = { ASETUS, LISTA, RATA, MERKIT, ALUEET, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, sade, vali, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
+  const A1259 = { ASETUS, LISTA, RATA, MERKIT, ALUEET, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
   juuri.A1259 = A1259;
   if (typeof module !== 'undefined' && module.exports) module.exports = A1259;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
