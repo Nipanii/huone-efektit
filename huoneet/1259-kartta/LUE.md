@@ -8,7 +8,7 @@ Luvut ovat huoneen ruutuja (x, y), ellei toisin sanota. Alueet liitetään järj
 - `asfaltti`: lisäsuorat soluina [cx0, cy0, cx1, cy1].
 - `maasto`: { maa: avain LISTA.maa-taulusta, kulmat: [[x, y], ...] }. 'vesi' estää ajon ja jää aina yli 4 ruudun päähän tiestä.
 - `esineet`: yksittäiset { lib, tila, suunta, x, y, koko: [w, h], este }. x, y = vasen yläruutu, koko oletus [1, 1], este oletus true.
-- `hajonta`: satunnaiset { lib, tila, suunta, osuus, korkeus, koko } 3-12 ruudun päässä tiestä; korkeus pikseleinä estää esinettä peittämästä tietä.
+- `hajonta`: satunnaiset { lib, tila, suunta, koko: [w, h], osuus, kuva: [x0, y0, x1, y1] } 3-12 ruudun päässä tiestä. kuva = spriten rajat pikseleinä ankkuriruudun keskeltä tässä suunnassa; esine ei synny, jos se peittäisi tietä. Isompi kuin 1 x 1 syntyy 4 x 4 -solun kulmaan, joten koko on enintään 4 x 4.
 - `reuna`: { lib, tila, osuus } ajoalueen takana, piirretään maan kuvaan.
 - `merkit`: { tyyppi: 'hyppy' | 'vauhti', x, y, suunta } suoralla tiellä, suunta 0 / 2 / 4 / 6 = ajosuunta.
 

@@ -60,7 +60,7 @@
     const a = RATA[i - 1], q = RATA[i], b = RATA[i + 1], ux = q.x - a.x, uy = q.y - a.y, wx = b.x - q.x, wy = b.y - q.y;
     if (Math.abs(ux * wy - uy * wx) < 1e-6 && ux * wx + uy * wy > 0 && !q.a === !b.a && (q.l || 6) === (b.l || 6)) RATA.splice(i, 1);
   }
-  const SEKA = { hajonta: [], reuna: { lib: 'xmas_c15_alpinetree', tila: 1, osuus: 0.3 }, maasto: [] };   // alueiden ulkopuolella
+  const SEKA = { hajonta: [], reuna: { lib: 'AC_city_sapin', tila: 0, osuus: 0.3 }, maasto: [] };   // alueiden ulkopuolella
   const alueKohta = (x, y) => KARTTA.find(a => a.laatikot.some(q => x >= q[0] && x < q[2] && y >= q[1] && y < q[3])) || null;
   const sisalla = (k, x, y) => { let s = false; for (let i = 0, j = k.length - 1; i < k.length; j = i++) if ((k[i][1] > y) !== (k[j][1] > y) && x < (k[j][0] - k[i][0]) * (y - k[i][1]) / (k[j][1] - k[i][1]) + k[i][0]) s = !s; return s; };
   const AUTOT = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => 'hbx_r19_car_' + n);
@@ -307,29 +307,52 @@
     // vesi ei ylety tielle eikä pientareelle
     const vesi = (x, y) => !huoneessa(x, y) && matka(x, y) > 4 && maastoKohta(x, y) === 'vesi';
     const aine = (x, y) => { const t = tienKohta(x, y); if (t !== undefined) return t; if (vesi(x, y)) return AINE.VESI; return matka(x, y) > M && !huoneessa(x, y) ? AINE.METSA : AINE.NURMI; };
-    // peittäisikö korkea esine kohdassa (x, y) tietä: tie näytöllä esineen takana
-    const peittaa = (x, y, korkeus) => { for (let a = 0; a * 16 < korkeus + 16; a++) for (let b = Math.max(0, a - 3); b <= a + 3 && (a + b) * 16 < korkeus + 16; b++) if ((a || b) && tienKohta(x - a, y - b) !== undefined) return true; return false; };
-    // alueen yksittäiset esineet: vasen yläruutu -> esine, ja kaikki ruudut, joilla ne ovat
-    const omat = new Map(), omatRuudut = new Map();
+    // peittäisikö sprite (kuva = rajat pikseleinä ankkuriruudun keskeltä) näytöllä tietä tai huonetta: jonkin ruudun vinoneliö osuu suorakaiteeseen
+    const peittaa = (x, y, [x0, y0, x1, y1]) => {
+      for (let v = Math.floor(y0 / 16); v <= Math.ceil(y1 / 16); v++) for (let u = Math.floor(x0 / 32); u <= Math.ceil(x1 / 32); u++) {
+        if ((u + v) & 1) continue;
+        const dx = Math.max(x0 - u * 32, 0, u * 32 - x1), dy = Math.max(y0 - v * 16, 0, v * 16 - y1);
+        if (dx / 32 + dy / 16 < 1) { const a = x + (u + v) / 2, b = y + (v - u) / 2; if (tienKohta(a, b) !== undefined || huoneessa(a, b)) return true; }
+      }
+      return false;
+    };
+    // alueen yksittäiset esineet: vasen yläruutu -> esine, jalanjäljen ruudut, ja ympärys, johon ei synny satunnaista
+    const omat = new Map(), omatRuudut = new Map(), rauha = new Set();
     for (const a of KARTTA) for (const q of a.esineet || []) {
-      omat.set(avain(q.x, q.y), q); const [w, h2] = q.koko || [1, 1];
-      for (let j = 0; j < h2; j++) for (let i = 0; i < w; i++) omatRuudut.set(avain(q.x + i, q.y + j), q);
+      omat.set(avain(q.x, q.y), q); const [w, k] = q.koko || [1, 1];
+      for (let j = -2; j < k + 4; j++) for (let i = -2; i < w + 4; i++) { rauha.add(avain(q.x + i, q.y + j)); if (i >= 0 && j >= 0 && i < w && j < k) omatRuudut.set(avain(q.x + i, q.y + j), q); }
     }
-    const esine = (x, y) => {
-      const oma = omat.get(avain(x, y)); if (oma) return oma;
-      const d = matka(x, y);
-      if (huoneessa(x, y) || d < 3 || d > M || vesi(x, y) || omatRuudut.has(avain(x, y))) return null;
-      let a = arpa(x, y, siemen);
-      for (const m of (alueKohta(x, y) || SEKA).hajonta || []) { if (a < m.osuus) return peittaa(x, y, m.korkeus) ? null : m; a -= m.osuus; }
+    const YKSI = [1, 1], muisti = laske => { const m = new Map(); return (x, y) => { const k = avain(x, y); let q = m.get(k); if (q === undefined) m.set(k, q = laske(x, y)); return q; }; };
+    const kelpaa = (x, y, m) => {
+      const [w, k] = m.koko || YKSI;
+      for (let j = 0; j < k; j++) for (let i = 0; i < w; i++) { const a = x + i, b = y + j, d = matka(a, b); if (huoneessa(a, b) || d < 3 || d > M || vesi(a, b) || rauha.has(avain(a, b))) return false; }
+      return !peittaa(x, y, m.kuva);
+    };
+    // yhtä ruutua suuremmat syntyvät vain 4 x 4 -solun kulmaan (osuus kerrotaan solun koolla), joten ne eivät mene päällekkäin
+    const SOLU = 4;
+    const valitse = (x, y, iso) => {
+      let a = arpa(x, y, siemen + (iso ? 2 : 0));
+      for (const m of (alueKohta(x, y) || SEKA).hajonta || []) {
+        const [w, k] = m.koko || YKSI; if ((w * k > 1) !== iso) continue;
+        const osuus = m.osuus * (iso ? SOLU * SOLU : 1);
+        if (a < osuus) return kelpaa(x, y, m) ? m : null;
+        a -= osuus;
+      }
       return null;
     };
-    const esineMuisti = new Map();
-    const esineKohta = (x, y) => { const k = avain(x, y); let q = esineMuisti.get(k); if (q === undefined) esineMuisti.set(k, q = esine(x, y)); return q; };
-    // ajoa estävä ruutu: kartan tiheä reuna, vesi tai esine
+    const isoSolussa = muisti((x, y) => valitse(x, y, true));
+    const isonAlla = (x, y) => { const sx = x - mod(x, SOLU), sy = y - mod(y, SOLU), m = isoSolussa(sx, sy), k = m && m.koko; return !!m && x - sx < k[0] && y - sy < k[1]; };
+    const esineKohta = muisti((x, y) => {
+      const oma = omat.get(avain(x, y)); if (oma) return oma; if (omatRuudut.has(avain(x, y))) return null;
+      if (mod(x, SOLU) === 0 && mod(y, SOLU) === 0 && isoSolussa(x, y)) return isoSolussa(x, y);
+      return isonAlla(x, y) ? null : valitse(x, y, false);
+    });
+    // ajoa estävä ruutu: kartan tiheä reuna, vesi tai esineen koko jalanjälki
     const este = (x, y) => {
       if (huoneessa(x, y) || tienKohta(x, y) !== undefined) return false;
       if (matka(x, y) > M || vesi(x, y)) return true;
-      const q = omatRuudut.get(avain(x, y)) || esineKohta(x, y); return !!q && q.este !== false;
+      const oma = omatRuudut.get(avain(x, y)); if (oma) return oma.este !== false;
+      return isonAlla(x, y) || !!esineKohta(x, y);
     };
     const merkit = new Map();   // 'x,y' -> { tyyppi, suunta }
     for (const a of KARTTA) for (const { tyyppi, x, y, suunta: d } of a.merkit || []) {
@@ -368,7 +391,7 @@
         const d = matka(x, y);
         if (d > M && t !== AINE.VESI) {
           const r = (alueKohta(x, y) || SEKA).reuna || SEKA.reuna;
-          if (!omatRuudut.has(avain(x, y)) && arpa(x, y, siemen + 1) < r.osuus) reunat.push({ lib: r.lib, tila: r.tila, x, y });
+          if (!rauha.has(avain(x, y)) && arpa(x, y, siemen + 1) < r.osuus) reunat.push({ lib: r.lib, tila: r.tila, x, y });
         }
       }
       return { cx, cy, W: N, H: N, Z: 1, aine: a, ruudut, palat: tiepalat, esineet, reunat, litteat };
