@@ -790,6 +790,10 @@ function hiekkarajat() {
     const ulos = lib === nurmi.lib || lib === 'grassElevatorBw' ? ruoho : Number(arvo(o, 'furniture_size_z')) <= LITTEA_SZ ? peitto : null; if (!ulos) continue;
     for (let i = 0; i < fx; i++) for (let j = 0; j < fy; j++) ulos.add((l.x + i) + ',' + (l.y + j));   // litteät esineet jäävät rakeiden päälle
   }
+  // huoneen rajan yli: ulkona on hiekkaa vasemmalla ja ylhäällä, nurmea alhaalla ja oikealla (1259-sim.js rajaRakeet)
+  const L = 2 * Math.ceil(RUOHORAJA / 2), ulkona = (x, y) => !huoneessa(x, y) && maailma.aine(x, y) !== Ajo.AINE.TIE;
+  for (let y = H.y0 - L; y < H.y1; y += 2) for (let x = H.x0 - L; x < H.x1; x += 2) if (ulkona(x, y)) { hiekat.push([x, y]); for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (!ulkona(x + i, y + j)) peitto.add((x + i) + ',' + (y + j)); }
+  for (let n = 0; n < L; n++) for (let q = 0; q < Math.max(H.x1, H.y1); q++) for (const [x, y] of [[H.x1 + n, q], [q, H.y1 + n]]) if (ulkona(x, y)) ruoho.add(x + ',' + y);
   const avain = [hiekat.join(';'), [...ruoho].join(';'), [...peitto].join(';')].join('/'); if (avain === rajaAvain) return rajapalat;
   const vanha = rajapalat, uudet = [], M = Math.ceil(RUOHORAJA);
   for (const [X, Y] of hiekat) {
@@ -853,7 +857,7 @@ function siistiReunat() {
     const p = paikkaNyt(o), [fx, fy] = koko([Number(arvo(o, 'furniture_size_x')) || 1, Number(arvo(o, 'furniture_size_y')) || 1], p.d);
     const onLittea = !onTie && litteaKorkeusOk(o, p);
     if (!onTie && !onMaa && !onLittea) continue;
-    const reuna = p.x + fx >= H.x1 || p.y + fy >= H.y1;
+    const reuna = p.x + fx >= H.x1 || p.y + fy >= H.y1 || (lib === hiekka && (p.x <= H.x0 || p.y <= H.y0));   // hiekan ääriviiva näkyy portaana myös ylä- ja vasemmalla reunalla
     if (onTie && (!reuna || lib !== tie.lib)) {   // keskellä huonetta kuva jää ennalleen, pala vain autojen taakse
       const alku = new Map(); reunapalat.set(o, alku);
       koukuta(o.visualization, v => {
@@ -1248,7 +1252,7 @@ function jalan(h, dt, nyt) {
   if (m) Object.assign(j, { x: m.nx, y: m.ny, d: puoli(m.d), liikkuu: false });
   else {
     for (let q = dt; q > 0; q -= 1 / 60) kavele(Math.min(q, 1 / 60));
-    asento(h, kavelyssa(h, j, nyt) ? 'mv' : 'std'); siirra(h, j.x, j.y, 0, j.d); seuraa(j.x, j.y, 0, dt, 0);
+    kavelijanKuva(h, j.x, j.y, j.d, kavelyssa(h, j, nyt)); seuraa(j.x, j.y, 0, dt, 0);
   }
   ajo.x = j.x; ajo.y = j.y;
   if (nyt - lahetetty >= A.lahetysMs && omaId) { lahetetty = nyt; laheta({ t: 'tila', x: j.x, y: j.y, vx: 0, vy: 0, d: j.d, k: ajo.k, jx: j.x, jy: j.y, jd: j.d }); }
@@ -1309,16 +1313,36 @@ function kavele(dt) {
   }
 }
 // ---- klikattu paikka kartalla
-// lyhin reitti ruutuja pitkin (8 suuntaa, ei kulmien läpi); saavuttamattomaan paikkaan mennään niin lähelle kuin pääsee
-function reitti(j, kohde) {
-  const N = 4096, avain = (x, y) => (x + N / 2) * N + y + N / 2, kesken = [], hinnat = new Map(), mista = new Map(), valmiit = new Set(), auki = (x, y) => !maasto.este(x, y, JALKA);
+// lyhin reitti ruutuja pitkin (8 suuntaa, ei kulmien läpi). Klikattu este (puu, talo, vesi) tai umpinainen piha: mennään sen lähimpään ruutuun, johon pääsee.
+function reitti(j, klikattu) {
+  const auki = (x, y) => !maasto.este(x, y, JALKA), suljetut = new Set(), tunnus = (x, y) => x + ',' + y;
+  for (let R = 0; ; R++) {
+    const reuna = []; for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x += Math.abs(y) === R || !R ? 1 : 2 * R) { const a = klikattu.x + x, b = klikattu.y + y; if (!suljetut.has(tunnus(a, b)) && auki(a, b)) reuna.push({ x: a, y: b, m: Math.hypot(x, y), oma: Math.hypot(a - j.x, b - j.y) }); }
+    reuna.sort((a, b) => a.m - b.m || a.oma - b.oma);
+    for (const kohde of reuna) {
+      if (suljetut.has(tunnus(kohde.x, kohde.y))) continue;
+      const r = reittiRuutuun(j, kohde, auki, suljetut); if (r !== undefined) return r;
+    }
+  }
+}
+// reitti vapaaseen ruutuun; undefined = kohde on umpinaisella alueella, jonka ruudut lisättiin suljettuihin
+function reittiRuutuun(j, kohde, auki, suljetut) {
+  const N = 4096, avain = (x, y) => (x + N / 2) * N + y + N / 2, kesken = [], hinnat = new Map(), mista = new Map(), valmiit = new Set();
   const arvio = (x, y) => { const a = Math.abs(x - kohde.x), b = Math.abs(y - kohde.y); return Math.max(a, b) + (Math.SQRT2 - 1) * Math.min(a, b); };
   const lisaa = (x, y, g) => { const q = { x, y, g, f: g + arvio(x, y) }; let i = kesken.push(q) - 1; while (i) { const v = (i - 1) >> 1; if (kesken[v].f <= q.f) break; kesken[i] = kesken[v]; i = v; } kesken[i] = q; };
   const ota = () => { const eka = kesken[0], q = kesken.pop(); if (kesken.length) { let i = 0; for (;;) { let l = 2 * i + 1; if (l >= kesken.length) break; if (l + 1 < kesken.length && kesken[l + 1].f < kesken[l].f) l++; if (kesken[l].f >= q.f) break; kesken[i] = kesken[l]; i = l; } kesken[i] = q; } return eka; };
   const suoraan = q => { const n = Math.ceil(Math.hypot(q.x - j.x, q.y - j.y) / JALKA) || 1; for (let i = 1; i <= n; i++) if (!auki(j.x + (q.x - j.x) * i / n, j.y + (q.y - j.y) * i / n)) return false; return true; };
   for (const x of new Set([Math.floor(j.x), Math.ceil(j.x)])) for (const y of new Set([Math.floor(j.y), Math.ceil(j.y)])) if (auki(x, y) && suoraan({ x, y })) { const g = Math.hypot(x - j.x, y - j.y); hinnat.set(avain(x, y), g); lisaa(x, y, g); }
   let paras = null, parasArvio = Infinity;
+  // kohteesta leviää samaa tahtia vastahaku: jos se loppuu kesken, kohde on umpinaisella alueella eikä koko karttaa tarvitse käydä läpi
+  const alue = new Map([[avain(kohde.x, kohde.y), kohde]]), jono = [kohde]; let seuraava = 0;
   while (kesken.length) {
+    if (seuraava === jono.length) {
+      if (![...hinnat.keys()].some(a => alue.has(a))) { for (const q of jono) suljetut.add(q.x + ',' + q.y); return undefined; }
+    } else {
+      const q = jono[seuraava++];
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const x = q.x + dx, y = q.y + dy, a = avain(x, y); if (alue.has(a) || !auki(x, y) || (dx && dy && (!auki(q.x + dx, q.y) || !auki(q.x, q.y + dy)))) continue; const r = { x, y }; alue.set(a, r); jono.push(r); }
+    }
     const q = ota(), a = avain(q.x, q.y); if (valmiit.has(a)) continue; valmiit.add(a);
     const matka = arvio(q.x, q.y); if (matka < parasArvio) { paras = q; parasArvio = matka; } if (!matka) break;
     for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
@@ -1328,9 +1352,26 @@ function reitti(j, kohde) {
       hinnat.set(b, g); mista.set(b, q); lisaa(x, y, g);
     }
   }
-  const tie = []; for (let q = paras; q; q = mista.get(avain(q.x, q.y))) tie.unshift({ x: q.x, y: q.y });
+  const tie = []; for (let q = paras; q; q = mista.get(avain(q.x, q.y))) tie.push({ x: q.x, y: q.y });
+  suorista(tie.reverse(), auki);
   if (tie.length && Math.hypot(tie[0].x - j.x, tie[0].y - j.y) < 1e-6) tie.shift();   // jo siinä ruudussa
   return tie.length ? tie : null;
+}
+// sama matka vähemmillä käännöksillä: väli kuljetaan ensin vinoon ja sitten suoraan (tai toisin päin) aina, kun se on auki, kuten hotellissa
+function suorista(tie, auki) {
+  const vali = (a, b, vinoEnsin) => {
+    const ruudut = [], sx = Math.sign(b.x - a.x), sy = Math.sign(b.y - a.y), lx = Math.abs(b.x - a.x), ly = Math.abs(b.y - a.y), vinot = Math.min(lx, ly), n = Math.max(lx, ly); let { x, y } = a;
+    for (let i = 0; i < n; i++) {
+      const vino = vinoEnsin ? i < vinot : i >= n - vinot, dx = vino || lx > ly ? sx : 0, dy = vino || ly > lx ? sy : 0;
+      if (!auki(x + dx, y + dy) || (dx && dy && (!auki(x + dx, y) || !auki(x, y + dy)))) return null;
+      ruudut.push({ x: x += dx, y: y += dy });
+    }
+    return ruudut;
+  };
+  for (let i = 0; i < tie.length - 2;) {
+    let r = null, k = tie.length; while (!r && --k > i + 1) r = vali(tie[i], tie[k], true) || vali(tie[i], tie[k], false);
+    if (r) { tie.splice(i + 1, k - i, ...r); i = k; } else i++;
+  }
 }
 const onKalu = o => arvo(o, 'furniture_size_x') !== undefined;
 // ruutu, johon selaimen kohta osuu: näkymä on affiini, joten kolme pistettä riittää
@@ -1466,14 +1507,27 @@ function haePohja(lib) {
   return pohjat.get(lib);
 }
 // ---- hahmon asento näkymässä: kävelijä kävelee ja kuski istuu, vaikka hotelli pitää hahmoa muussa asennossa
-const asennot = new Map();   // hahmo -> { oma, hotelli }
-const hotellinAsento = h => { const q = asennot.get(h), nyt = arvo(h, 'figure_posture'); return q && nyt === q.oma ? q.hotelli : nyt; };
-function asento(h, oma) {
-  const hotelli = hotellinAsento(h);
-  asennot.set(h, { oma, hotelli });
+const asennot = new Map();   // hahmo -> { oma, hotelli, lepo, merkki, par }
+// hotelli kirjoittaa asennon ja sen parametrin aina yhdessä: pelin oma merkki parametrissa kertoo, onko hotelli kirjoittanut välissä samankin asennon
+const PAR = 'figure_posture_parameter', MERKKI = { sit: '0.50', lay: '0.50' }, merkki = oma => MERKKI[oma] || ' ', hotelliKirjoitti = (h, q) => !q || arvo(h, 'figure_posture') !== q.oma || arvo(h, PAR) !== q.merkki;
+const hotellinAsento = h => { const q = asennot.get(h), nyt = arvo(h, 'figure_posture'); return hotelliKirjoitti(h, q) ? nyt : q.hotelli; };
+// :sit ja :lay kävellessä: hotelli lähettää asennon uudelleen joka komennolla. Se näkyy, kunnes hahmo liikkuu tai hotelli nostaa sen.
+const LEPO = ['sit', 'lay'];
+const seisova = h => { const q = asennot.get(h), nyt = arvo(h, 'figure_posture'); return q && (hotelliKirjoitti(h, q) ? (q.oma === 'std' || q.lepo) && LEPO.includes(nyt) && nyt : q.lepo) || 'std'; };
+const lepoKorkeus = oma => (oma === 'sit' ? 0.5 : 0);   // hotelli nostaa lattialla istuvan näin, ja client piirtää sen saman verran alemmas
+function asento(h, oma, lepo = null) {
+  const hotelli = hotellinAsento(h), vanha = asennot.get(h), par = hotelliKirjoitti(h, vanha) ? arvo(h, PAR) : vanha.par;
+  asennot.set(h, { oma, hotelli, lepo, par, merkki: merkki(oma) }); if (arvo(h, PAR) !== merkki(oma)) h.model.setValue(PAR, merkki(oma));
   if (arvo(h, 'figure_posture') !== oma) h.model.setValue('figure_posture', oma);
 }
-function palautaAsento(h) { if (!asennot.has(h)) return; const a = hotellinAsento(h); asennot.delete(h); const b = a === 'mv' ? 'std' : a; if (arvo(h, 'figure_posture') !== b) h.model.setValue('figure_posture', b); }   // hotellin kävely on voinut loppua huomaamatta; jatkuvaan kävelyyn hotelli asettaa asennon askeleella itse
+function kavelijanKuva(h, x, y, d, liikkuu) {
+  const lepo = liikkuu ? null : seisova(h), oma = lepo || 'mv';
+  const lepaa = LEPO.includes(oma), oliLepo = (asennot.get(h) || {}).lepo;
+  // oma hahmo lähti liikkeelle: se nousee myös hotellissa, muuten seuraava :sit ei tee makaavalle mitään
+  if (liikkuu && oliLepo && h.id === omaIndeksi()) { const i = sessio(); if (i && i.sendChatMessage) i.sendChatMessage(':stand', 0, ''); }
+  asento(h, oma, lepaa ? oma : null); siirra(h, x, y, lepoKorkeus(oma), lepaa ? d - d % 2 : d);   // istuvasta ja makaavasta on kuvat vain parillisiin suuntiin, kuten hotellissa
+}
+function palautaAsento(h) { if (!asennot.has(h)) return; const a = hotellinAsento(h), q = asennot.get(h), par = hotelliKirjoitti(h, q) ? arvo(h, PAR) : q.par; asennot.delete(h); const b = a === 'mv' ? 'std' : a; h.model.setValue(PAR, a === 'mv' ? '' : par); if (arvo(h, 'figure_posture') !== b) h.model.setValue('figure_posture', b); }   // hotellin kävely on voinut loppua huomaamatta; jatkuvaan kävelyyn hotelli asettaa asennon askeleella itse
 // helikopteri (1259-heli.js): runko ja lavat ilmassa, varjo maassa omana valeolionaan
 const heli = w.A1259Heli ? w.A1259Heli.luo({ osoite: n => (typeof KUVAT === 'string' ? KUVAT + n + '.png' : KUVAT[n]), virhe }) : null;
 const ILMASSA = -200;   // syvyys: lentävä kopteri piirtyy edempänäkin olevien talojen, puiden ja huoneen kattojen päälle, jotka -60:llä jäivät sen eteen (korkein talo 1040 px, eli ulottuu ruudulla 65 ruutuaskelta taakse)
@@ -1653,7 +1707,7 @@ function ruutu() {
       const z = ajo.z + (ajo.h || 0);
       asetaAuto(kalu, ajo.lib, ajo.pohja, ajo.x, ajo.y, z, ajo.d, !!ajo.jalka);
       const d = puoli(ajo.d), jk = ajo.jalka;
-      if (jk) { asento(h, kavelyssa(h, jk, nyt) ? 'mv' : 'std'); siirra(h, jk.x, jk.y, 0, jk.d); seuraa(jk.x, jk.y, 0, dt, 0); }
+      if (jk) { kavelijanKuva(h, jk.x, jk.y, jk.d, kavelyssa(h, jk, nyt)); seuraa(jk.x, jk.y, 0, dt, 0); }
       else {
         asento(h, 'sit'); siirra(h, ajo.x + 0.5, ajo.y + 0.5, z, d);
         puekuski(h, (kayttaja(omaIndeksi()) || {}).figure, ajo.lib, ajo.d);
@@ -1679,7 +1733,7 @@ function ruutu() {
     const jk = m.jalka || null;
     if (jk) { if (m.jx === undefined) { m.jx = jk.x; m.jy = jk.y; } m.jx += (jk.x - m.jx) * Math.min(1, dt * 10); m.jy += (jk.y - m.jy) * Math.min(1, dt * 10); } else m.jx = undefined;
     ajetut.set(id, { id: m.kalu, kalu, h, jalka: jk });
-    const kavelija = () => { riisu(h); asento(h, Math.hypot(jk.x - m.jx, jk.y - m.jy) > 0.05 ? 'mv' : 'std'); siirra(h, m.jx, m.jy, 0, jk.d); };
+    const kavelija = () => { riisu(h); kavelijanKuva(h, m.jx, m.jy, jk.d, Math.hypot(jk.x - m.jx, jk.y - m.jy) > 0.05); };
     if (!kalu) { m.nx = m.jx; m.ny = m.jy; if (h && !autot.has(m.kyyti)) kavelija(); continue; }   // ilman autoa; kyydissä olevan asettaa kuljetaMatkustajat
     const pohja = vpohja || [Number(arvo(kalu, 'furniture_size_x')) || 1, Number(arvo(kalu, 'furniture_size_y')) || 1];
     const z = m.kalu < 0 ? 0 : (siirretyt.get(kalu) || { koti: paikkaNyt(kalu) }).koti.z, lib = m.kalu < 0 ? m.auto : String(kalu.type).split('*')[0];
