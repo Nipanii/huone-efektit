@@ -248,7 +248,7 @@ test('ele punaisen nakymisen jalkeen armon aikana on rike', () => {
   a.cleanup();
 });
 
-test('vanha client ilman punaisella-tietoa sailyttaa 1 s armon', () => {
+test('vanha client ilman punaisella-tietoa sailyttaa armon', () => {
   let nyt = 10000;
   const ydin = luoYdin({ kello: () => nyt, arpa: () => 0 });
   const y = ydin.yhdista(() => {});

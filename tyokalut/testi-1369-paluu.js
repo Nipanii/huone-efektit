@@ -293,7 +293,7 @@ test('palaava askel maalista kentalle punaisella: armoa kunnioitetaan, armon jal
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS + 100);
     p1.laheta({ t: 'sijainti', x: 12, y: 9, d: 0 });
     odotaVaihe(ydin, kello, 3);
-    eteneKello(ydin, kello, 500);
+    eteneKello(ydin, kello, VAKIOT.ARMO_MS - 100);
     p1.laheta({ t: 'sijainti', x: 12, y: 10, d: 4 });
     const s1 = ydin.pelaajat.get('P1');
     assert.equal(s1.maalissa, false);
