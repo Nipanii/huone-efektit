@@ -31,6 +31,7 @@ const REUNA = 96;      // piirtopalan ylimääräinen reuna pikseleinä: 3x3 tie
 const YLA = 224;       // perusvara ylhäällä; palan omat korkeat puut (esim. dino_c15_tree7 -384, arbol2_h17_blas -499) kasvattavat varaa palakohtaisesti
 const RAJAUS = 84;     // kuljettajan kuvasta jää näkyviin yläosa (pää ja ylävartalo), pikseleitä 130:stä
 const TIE_ALLA = 20;   // huoneen maan ja tien suhteellinen syvyys: auton syvyys lasketaan sen takakulmasta, joten pitkä auto jää lähempänä olevia paloja taaemmas; 3 ei riittänyt pitkille autoille
+const HIEKALLA = TIE_ALLA - .5;   // oman hiekkapalan edessä, autojen ja hahmojen takana
 const POHJASYVYYS = 1060;   // pohjakartta kaikkien tarkkojen maan palojen takana: pala ja sen puut yltävät enintään noin 50 syvyyttä taaksepäin
 const TAUSTA = 1000;    // maan suhteellinen syvyys: palan omien esineiden takana, mutta huoneen lattiatason edessä (muuten lattian reuna näkyy mustana viivana)
 
@@ -536,6 +537,34 @@ function piirraMatto(g, sx, sy, suunta) {
   for (const a of [-1.45, -.95, -.45, .05]) ala(a < -.9 ? '#2fb4e8' : '#7df3ff', k(a, -.5), k(a + .3, 0), k(a, .5), k(a + .2, .5), k(a + .5, 0), k(a + .2, -.5));
 }
 // LOHKO x LOHKO ruudun maa yhdeksi kuvaksi pätkissä, ettei yksikään kuva veny. yield: ei arvoa = jatkuu, taulukko = odottaa näitä esinekuvia
+// asfalttikaari: suoran tien kuva taivutettuna kaarelle pikseli kerrallaan, joten viivat ja asfaltti jatkuvat samanlaisina
+const kaarikuvat = new Map();
+const KAARIPALA = [Ajo.LISTA.tie.pala.lib, 2, Ajo.LISTA.tie.pala.tila];
+function kaarikuva(k) {
+  if (kaarikuvat.has(k)) return kaarikuvat.get(k);
+  const s = maisema(...KAARIPALA), T = Ajo.LISTA.tie.palakoko, L = Ajo.LISTA.tie.leveys, S = 1024;
+  // suora tie: pala alkaa ruudusta (0, 0), tien reunat ovat y = -0,5 ja y = leveys - 0,5
+  const m = uusi(S, S), mg = m.getContext('2d', { willReadFrequently: true }); mg.imageSmoothingEnabled = false;
+  mg.fillStyle = keskivari(s); mg.fillRect(0, 0, S, S);
+  for (let x = -2 * T; x <= 2 * T; x += T) for (let y = 0; y < L; y += T) { const [dx, dy] = iso(x, y); mg.drawImage(s.pinta, S / 2 + dx + s.x0, S / 2 + dy + s.y0); }
+  const lahde = new Uint32Array(mg.getImageData(0, 0, S, S).data.buffer);
+  const { x: X, y: Y, r, u, w } = k, R = r + L / 2, a = [-w.x, -w.y], b = [-u.x, -u.y];   // a = kaaren alun suunta keskipisteestä, b = lopun
+  const kulmat = [[0, 0], [a[0] * R, a[1] * R], [b[0] * R, b[1] * R], [(a[0] + b[0]) * R, (a[1] + b[1]) * R]].map(q => iso(...q)), x0 = Math.floor(Math.min(...kulmat.map(q => q[0]))) - 1, y0 = Math.floor(Math.min(...kulmat.map(q => q[1]))) - 1;
+  const W = Math.ceil(Math.max(...kulmat.map(q => q[0]))) + 2 - x0, Hh = Math.ceil(Math.max(...kulmat.map(q => q[1]))) + 2 - y0, c = uusi(W, Hh), g = c.getContext('2d', { willReadFrequently: true }), kuva = g.createImageData(W, Hh), ulos = new Uint32Array(kuva.data.buffer);
+  const matka = Math.round(r * Math.PI / 2 / T) * T;   // katkoviivat jatkuvat suoralle: kokonaisia paloja
+  const [e1, f1] = iso(1, 0), [e2, f2] = iso(0, 1), det = e1 * f2 - e2 * f1;
+  for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
+    const px = i + x0 + .5, py = j + y0 + .5, wx = (px * f2 - py * e2) / det, wy = (py * e1 - px * f1) / det;
+    const p = wx * a[0] + wy * a[1], q = wx * b[0] + wy * b[1]; if (p < 0 || q < 0) continue;   // vain oma neljännes
+    const sivu = Math.hypot(p, q) - r; if (Math.abs(sivu) > L / 2) continue;
+    const pitkin = Ajo.mod(Math.atan2(q, p) / (Math.PI / 2) * matka, T) - .5, [sx, sy] = iso(pitkin, Math.max(-.48, Math.min(L - .52, sivu + L / 2 - .5)));
+    ulos[i + j * W] = lahde[Math.floor(S / 2 + sx) + Math.floor(S / 2 + sy) * S];
+  }
+  g.putImageData(kuva, 0, 0);
+  const t = { c, x0, y0, x: X, y: Y };
+  kaarikuvat.set(k, t); return t;
+}
+const kaarenAlue = k => { const R = k.r + Ajo.LISTA.tie.leveys / 2, x = k.x - (k.u.x + k.w.x) * R, y = k.y - (k.u.y + k.w.y) * R; return [Math.min(k.x, x), Math.min(k.y, y), Math.max(k.x, x), Math.max(k.y, y)]; };
 const PATKA = 24;   // piirtoa yhdessä pätkässä
 function* rakennaMaa(px, py) {
   const x0 = px * LOHKO, y0 = py * LOHKO, T = Ajo.LISTA.tie.palakoko;
@@ -551,6 +580,8 @@ function* rakennaMaa(px, py) {
     for (const q of l.siirtymat) if (oma(q, 3)) vaadi(q, 0);
     for (const q of [...l.palat, ...l.litteat]) if (oma(q, 3) && !q.merkki) vaadi(q, q.suunta);
   }
+  const kaaret = maailma.kaaret.filter(k => { const [a, b, c, d] = kaarenAlue(k); return c > x0 - 3 && a < x0 + LOHKO + 3 && d > y0 - 3 && b < y0 + LOHKO + 3; });
+  if (kaaret.length) tarve.set('kaari', KAARIPALA);
   for (;;) { const puuttuu = [...tarve.values()].filter(t => !maisema(...t)); if (!puuttuu.length) break; yield puuttuu; }
   yield;
   const maat = [], tiet = [], litteat = [], puut = [], sorat = [], rajat = [];
@@ -579,6 +610,11 @@ function* rakennaMaa(px, py) {
   for (const { q, s } of tiet) {
     const [sx, sy] = kohta(q);
     g.fillStyle = keskivari(s); g.beginPath(); g.moveTo(sx, sy - 16); g.lineTo(sx + 32 * T, sy + 16 * T - 16); g.lineTo(sx, sy + 32 * T - 16); g.lineTo(sx - 32 * T, sy + 16 * T - 16); g.fill();
+  }
+  if (kaaret.length) {   // rajattu samaan varaan kuin tiepalat
+    g.save(); g.beginPath(); for (const [i, q] of [[x0 - 3.5, y0 - 3.5], [x0 + LOHKO + 2.5, y0 - 3.5], [x0 + LOHKO + 2.5, y0 + LOHKO + 2.5], [x0 - 3.5, y0 + LOHKO + 2.5]].entries()) { const [sx, sy] = kohta({ x: q[0], y: q[1] }); if (i) g.lineTo(sx, sy); else g.moveTo(sx, sy); } g.clip();
+    for (const k of kaaret) { const t = kaarikuva(k), [sx, sy] = kohta(k); g.drawImage(t.c, Math.round(sx) + t.x0, Math.round(sy) + t.y0); }
+    g.restore(); yield;
   }
   yield* piirra(tiet);
   for (const { q, c: m } of sorat) { const [sx, sy] = kohta(q); g.drawImage(m, sx - 34, sy - 18); }
@@ -740,6 +776,40 @@ function oviPala() {
     oviKuva = { c, ox: -34, oy: -18 };
   }
   return oviKuva;
+}
+// Huoneen oma hiekka ja nurmi ovat 2x2-paloja, joiden raja on suora viiva: hiekan reunaan ruohonrakeita, tiheimmin rajalla.
+const RUOHORAJA = 1.6, RAJAVALI = 5000;   // EHDOTUS: rakeiden leveys ruutuina rajasta; ms: esineet luetaan uudelleen
+let rajapalat = [], rajaAvain = '', rajaLuettu = -Infinity;
+function hiekkarajat() {
+  const nyt = performance.now(); if (nyt - rajaLuettu < RAJAVALI) return rajapalat;
+  const { hiekka, nurmi } = Ajo.LISTA.maa, ruoho = new Set(), hiekat = [], peitto = new Set(); rajaLuettu = nyt;
+  for (const o of e.getRoomObjects(HUONE, 10) || []) {
+    const l = o.getLocation(); if (l.z > LITTEA_Z) continue;
+    const lib = String(o.type || '').split('*')[0], fx = Number(arvo(o, 'furniture_size_x')) || 1, fy = Number(arvo(o, 'furniture_size_y')) || 1;
+    if (lib === hiekka.lib) { if (o.id > 0) hiekat.push([l.x, l.y]); continue; }
+    const ulos = lib === nurmi.lib || lib === 'grassElevatorBw' ? ruoho : Number(arvo(o, 'furniture_size_z')) <= LITTEA_SZ ? peitto : null; if (!ulos) continue;
+    for (let i = 0; i < fx; i++) for (let j = 0; j < fy; j++) ulos.add((l.x + i) + ',' + (l.y + j));   // litteät esineet jäävät rakeiden päälle
+  }
+  const avain = [hiekat.join(';'), [...ruoho].join(';'), [...peitto].join(';')].join('/'); if (avain === rajaAvain) return rajapalat;
+  const vanha = rajapalat, uudet = [], M = Math.ceil(RUOHORAJA);
+  for (const [X, Y] of hiekat) {
+    const lahella = []; for (let y = Y - M; y <= Y + 1 + M; y++) for (let x = X - M; x <= X + 1 + M; x++) if (ruoho.has(x + ',' + y) && !(x >= X && x <= X + 1 && y >= Y && y <= Y + 1)) lahella.push([x, y]);
+    if (!lahella.length) continue;
+    const c = uusi(132, 68), g = c.getContext('2d'); let rakeita = 0;
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
+      if (peitto.has((X + i) + ',' + (Y + j))) continue;
+      const m = solu({ lib: nurmi.lib, tila: nurmi.tila, x: X + i, y: Y + j }); if (!m) { rajaLuettu = -Infinity; return vanha; }
+      const [dx, dy] = iso(i, j); g.drawImage(m, 66 + dx - 34, 18 + dy - 18);
+    }
+    for (let y = 0; y < 68; y += 2) for (let x = 0; x < 132; x += 4) {
+      const a = (x + 2 - 66) / 64, b = (y + 1 - 18) / 32, wx = X + b + a, wy = Y + b - a;   // rakeen paikka ruutuina
+      let d = 99; for (const [rx, ry] of lahella) d = Math.min(d, Math.hypot(Math.max(0, Math.abs(wx - rx) - .5), Math.max(0, Math.abs(wy - ry) - .5)));
+      const h = Math.sin(x * 12.9898 + y * 78.233 + X * 37.7 + Y * 91.1) * 43758.5453, raja = Math.max(0, 1 - d / RUOHORAJA) ** 1.5;
+      if (h - Math.floor(h) >= raja) g.clearRect(x, y, 4, 2); else rakeita++;
+    }
+    if (rakeita) uudet.push({ nimi: 'raja:' + X + ',' + Y, x: X, y: Y, kuva: { c, ox: -66, oy: -18 } });
+  }
+  rajaAvain = avain; return rajapalat = uudet;
 }
 // huoneen lähireunan tie- ja hiekkapaloilla on tumma ääriviiva, jonka huoneessa peittää naapuripala. Ulkomaailmaa vasten
 // se näkyisi viivana tien poikki: hiekan viivakerros piiloon, tiepalan kuva ilman tummaa alareunaa (vain tässä selaimessa).
@@ -944,6 +1014,7 @@ function paivitaMaailma() {
   // -0.005: lattiamaalin edessä, mutta hahmojen (-0.01) takana
   if (ovi) { nakyy.add('ovi'); vale('ovi', Ajo.LISTA.tie.ovi.x, Ajo.LISTA.tie.ovi.y, ovi, TIE_ALLA); }
   else kesken = true;
+  for (const q of hiekkarajat()) { nakyy.add(q.nimi); if (mahtuu(q.nimi)) vale(q.nimi, q.x, q.y, q.kuva, HIEKALLA); else kesken = true; }
   liekki(nakyy, performance.now()); for (const a of liikkuvatPalat()) nakyy.add(a);
   if (!poistaPalat(a => !nakyy.has(a))) kesken = true;
   // valeolion kuva asettuu vasta clientin seuraavassa päivityksessä: silloin tarkistetaan vielä kerran
@@ -1139,6 +1210,7 @@ async function valitseAuto(lib) {
 }
 // ---- kävely: kuski nousee autosta, ja auto jää siihen
 const KAVELY = 2;      // ruutua sekunnissa: hotellin oma kävelyvauhti
+const PELIKAVELY = 4;  // EHDOTUS: näppäimillä ja kartan klikkauksella kaksi kertaa hotellin vauhti (kp 30.12. 20:19)
 const JALKA = 0.35;    // hahmon säde (1259-osumat.js HAHMO_PUOLI)
 const SEIS = new Set();   // auto rullaa ilman kuskia
 const autonLuona = () => { const j = ajo.jalka; return ajo.kalu !== null && Math.hypot(j.x - ajo.x, j.y - ajo.y) < ajo.pit + 1.5; };   // pisimmän sivun päästä yltää ruudun verran oven viereen
@@ -1168,13 +1240,15 @@ function poisKyydista() {
   ajo.kyyti = null; if (kohta) Object.assign(ajo.jalka, kohta);
 }
 // kävelijän kuva: hahmo kävelee itse tai istuu toisen autossa (silloin kuljetaMatkustajat asettaa sen)
+// hotellin askelten välissä hahmo on hetken perillä: kävely jatkuu silti samana
+const kavelyssa = (h, j, nyt) => j.liikkuu || (!!j.hotelli && nyt - ajo.hotelliSiirsi < HOTELLIN_ASKEL && hotellinAsento(h) === 'mv');
 function jalan(h, dt, nyt) {
   const j = ajo.jalka, m = ajo.kyyti ? autot.get(ajo.kyyti) : null;
   if (ajo.kyyti && !m) poisKyydista();
   if (m) Object.assign(j, { x: m.nx, y: m.ny, d: puoli(m.d), liikkuu: false });
   else {
     for (let q = dt; q > 0; q -= 1 / 60) kavele(Math.min(q, 1 / 60));
-    asento(h, j.liikkuu ? 'mv' : 'std'); siirra(h, j.x, j.y, 0, j.d); seuraa(j.x, j.y, 0, dt, 0);
+    asento(h, kavelyssa(h, j, nyt) ? 'mv' : 'std'); siirra(h, j.x, j.y, 0, j.d); seuraa(j.x, j.y, 0, dt, 0);
   }
   ajo.x = j.x; ajo.y = j.y;
   if (nyt - lahetetty >= A.lahetysMs && omaId) { lahetetty = nyt; laheta({ t: 'tila', x: j.x, y: j.y, vx: 0, vy: 0, d: j.d, k: ajo.k, jx: j.x, jy: j.y, jd: j.d }); }
@@ -1211,14 +1285,17 @@ function tarkistaPaikka(nyt) {
   // huoneen lattialla ilman autoa kävelevä, jonka hotelli siirtää, jatkaa hotellin omaa kävelyä; oma auto pysyy, missä se on
   if (kilpailussa() || (j && !autoa && siirtyi && !samaKavely && huoneessa(j.x, j.y))) { if (siirtyi) siirretyt.delete(h); lopeta(nousi ? 'nousit autosta' : 'siirryit pois autolta'); }
   else if (!j && (nousi || !samaKavely)) nouse();   // auton valinta kesken kävelyn: hotellin loput askeleet eivät nosta autosta
+  // auto huoneessa ja hahmo sen ulkopuolella: hahmo kävelee sinne, minne hotelli sitä vie
+  const k = ajo.jalka, x = Math.round(p.x), y = Math.round(p.y);
+  if (autoa && siirtyi && k && !ajo.kyyti && !napit.size && huoneessa(k.x, k.y) && (!k.hotelli || k.hotelli.x !== x || k.hotelli.y !== y)) { k.hotelli = { x, y }; k.reitti = reitti(k, k.hotelli); }
 }
 function kavele(dt) {
   const j = ajo.jalka, S = napit.suora ? Ajo.SUORAT : Ajo.SUUNNAT; let kx = 0, ky = 0;
   if (!(osumat && osumat.kaatunut(omaIndeksi()))) for (const n of napit) if (S[n]) { kx += S[n][0]; ky += S[n][1]; }
-  if (kx || ky) j.reitti = null;   // näppäimet menevät klikatun reitin edelle
+  if (kx || ky) j.reitti = j.hotelli = null;   // näppäimet menevät klikatun reitin edelle
   const kohde = j.reitti && j.reitti[0]; if (kohde) { kx = kohde.x - j.x; ky = kohde.y - j.y; }
   const pit = Math.max(Math.abs(kx), Math.abs(ky)); j.liikkuu = pit > 0; j.lahella = autonLuona(); j.kyytiin = !j.lahella && !!kyytiAuto(); if (!pit) return;
-  const vauhti = KAVELY * (napit.has('shift') ? A.boosti : 1) * dt, m = (kohde ? Math.min(vauhti, pit) : vauhti) / pit;
+  const vauhti = (kohde && j.hotelli ? KAVELY : PELIKAVELY) * (napit.has('shift') ? A.boosti : 1) * dt, m = (kohde ? Math.min(vauhti, pit) : vauhti) / pit;
   const jumissa = maasto.este(j.x, j.y, JALKA);   // hotelli päästää esim. veteen: sieltä pääsee aina pois
   const xAuki = jumissa || !maasto.este(j.x + kx * m, j.y, JALKA); if (xAuki) j.x += kx * m;
   const yAuki = jumissa || !maasto.este(j.x, j.y + ky * m, JALKA); if (yAuki) j.y += ky * m;
@@ -1279,7 +1356,7 @@ function kavelePaikkaan(cx, cy) {
   const q = klikattuRuutu(cx, cy); if (!q || (!ajo && huoneessa(q.x, q.y))) return false;
   if (!ajo) kavelemaan();
   if (!ajo || !ajo.jalka) return false;
-  ajo.jalka.reitti = reitti(ajo.jalka, q); return true;
+  ajo.jalka.hotelli = null; ajo.jalka.reitti = reitti(ajo.jalka, q); return true;
 }
 // huoneen oma vesi on este autolle ja kävelijälle, laituri sen päällä ei; esineet luetaan uudelleen VESI_VALI:n välein
 const VESI = ['bw_water_2', 'jungle_c16_watertile'], LAITURI = ['qt_sum11_platfrm'], VESI_VALI = 2000;   // ms
@@ -1576,7 +1653,7 @@ function ruutu() {
       const z = ajo.z + (ajo.h || 0);
       asetaAuto(kalu, ajo.lib, ajo.pohja, ajo.x, ajo.y, z, ajo.d, !!ajo.jalka);
       const d = puoli(ajo.d), jk = ajo.jalka;
-      if (jk) { asento(h, jk.liikkuu ? 'mv' : 'std'); siirra(h, jk.x, jk.y, 0, jk.d); seuraa(jk.x, jk.y, 0, dt, 0); }
+      if (jk) { asento(h, kavelyssa(h, jk, nyt) ? 'mv' : 'std'); siirra(h, jk.x, jk.y, 0, jk.d); seuraa(jk.x, jk.y, 0, dt, 0); }
       else {
         asento(h, 'sit'); siirra(h, ajo.x + 0.5, ajo.y + 0.5, z, d);
         puekuski(h, (kayttaja(omaIndeksi()) || {}).figure, ajo.lib, ajo.d);

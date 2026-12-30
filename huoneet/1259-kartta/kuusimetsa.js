@@ -8,10 +8,8 @@
     tie: [
       R(-4, 0, {}),
       R(16, 0, { r: 16 }),
-      R(16, 3, { l: 6, r: 10 }),
-      R(17.6, 4.5, { l: 6, r: 10 }),
-      R(16, 6, { l: 6, r: 10 }),
-      R(16, 8, { l: 5, r: 5 }),
+      R(17.6, 4, { l: 6, r: 16 }),
+      R(17.6, 8, { l: 5, r: 12 }),
     ],
     loppu: R(19.5, 8, { l: 6 }),
     asfaltti: [[-7, 0, 15, 0]],
@@ -46,7 +44,7 @@
       { lib: 'dino_c15_tree2', x: 87, y: 39, suunta: 0, koko: [1, 1] },
       { lib: 'dino_c15_tree2', x: 93, y: 75, suunta: 0, koko: [1, 1] },
       { lib: 'pino_h17_exterior', x: 115, y: 65, suunta: 0, koko: [2, 2] },
-      { lib: 'env_tree1', x: 110, y: 62, suunta: 0, koko: [1, 1] },
+      { lib: 'env_tree1', x: 112, y: 62, suunta: 0, koko: [1, 1] },
     ],
     hajonta: [
       { lib: 'AC_city_sapin', tila: 0, suunta: 2, koko: [1, 1], osuus: 0.022, vali: 6, kuva: [-57, -207, 55, 10] },

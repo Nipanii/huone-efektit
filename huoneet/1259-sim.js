@@ -331,23 +331,36 @@
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
   };
 
-  // radan keskiviiva: asfaltti ruudukkoa pitkin suorin kulmin, sora kaarteissa säteellä r. -> [{x, y, l, a}] noin ruudun välein
-  function keskiviiva(rata = RATA) {
+  // EHDOTUS (30.12.2026): mutkien loivuus ruutuina. Sorakaarre alkaa vähintään näin kaukaa kulmasta, jos suora riittää.
+  const MUTKA = 12;
+  // asfalttikaaren säde: kaari alkaa 6 x 6 -solun reunasta, joten vaihtoehdot ovat puolitoista ja kaksi ja puoli solua
+  const KAARET = [15, 9];
+  // radan keskiviiva: asfaltti ruudukkoa pitkin, kulmat ympyränkaarina; sora kaarteissa säteellä r. -> [{x, y, l, a}] noin ruudun välein
+  function keskiviiva(rata = RATA, asfalttikaaret = []) {
     const p = [], n = rata.length - 1;   // viimeinen piste on sama kuin ensimmäinen
     const pituus = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+    // suoralla olevan pisteen yli kaari ei mene, mutta sinne asti saa koko välin; kaksi mutkaa jakavat välinsä puoliksi
+    const suoralla = i => { const a = rata[(i + n - 1) % n], q = rata[i % n], b = rata[(i + 1) % n]; return Math.abs((q.x - a.x) * (b.y - q.y) - (q.y - a.y) * (b.x - q.x)) < 0.01 * pituus(a, q) * pituus(q, b); };
     const kaaret = rata.slice(0, n).map((q, i) => {
       const ennen = rata[(i + n - 1) % n], jalkeen = rata[(i + 1) % n];
       const u = { x: (ennen.x - q.x) / pituus(ennen, q), y: (ennen.y - q.y) / pituus(ennen, q) }, w = { x: (jalkeen.x - q.x) / pituus(jalkeen, q), y: (jalkeen.y - q.y) / pituus(jalkeen, q) };
       const kulma = Math.acos(Math.max(-1, Math.min(1, u.x * w.x + u.y * w.y)));   // viivojen välinen kulma
-      const r = q.a || !q.r || kulma < 0.01 || Math.PI - kulma < 0.01 ? 0 : q.r;
-      const t = r ? Math.min(r / Math.tan(kulma / 2), pituus(ennen, q) / 2, pituus(jalkeen, q) / 2) : 0;
+      const suora = kulma < 0.01 || Math.PI - kulma < 0.01, vara = Math.min(pituus(ennen, q) / (suoralla(i + n - 1) ? 1 : 2), pituus(jalkeen, q) / (suoralla(i + 1) ? 1 : 2));
+      const R = !suora && q.a && jalkeen.a ? KAARET.find(v => v <= vara) : 0;   // asfaltti kulman molemmin puolin
+      if (R) {
+        const k = { x: q.x + (u.x + w.x) * R, y: q.y + (u.y + w.y) * R, r: R, q, u, w }; asfalttikaaret.push(k);
+        return { q, kaari: k, alku: { x: q.x + u.x * R, y: q.y + u.y * R }, loppu: { x: q.x + w.x * R, y: q.y + w.y * R } };
+      }
+      const r = suora ? 0 : Math.max(q.r || 0, MUTKA);
+      const t = r ? Math.min(r / Math.tan(kulma / 2), vara) : 0;
       return { q, alku: { x: q.x + u.x * t, y: q.y + u.y * t }, loppu: { x: q.x + w.x * t, y: q.y + w.y * t } };
     });
     for (let i = 0; i < n; i++) {
       const k = kaaret[i], s = kaaret[(i + 1) % n], seur = rata[(i + 1) % n];
       const m = Math.max(1, Math.round(pituus(k.alku, k.loppu) * 1.2));
+      if (k.kaari) { const { x, y, r, u, w } = k.kaari; for (let j = 0; j < m; j++) { const v = j / m * Math.PI / 2, c = Math.cos(v), s = Math.sin(v); p.push({ x: x - r * (w.x * c + u.x * s), y: y - r * (w.y * c + u.y * s), l: 6, a: true }); } } else
       // neliöllinen Bézier kulman kautta
-      for (let j = 0; j < m && pituus(k.alku, k.loppu) > 0; j++) { const t = j / m, a = (1 - t) ** 2, b = 2 * t * (1 - t), c = t * t; p.push({ x: a * k.alku.x + b * k.q.x + c * k.loppu.x, y: a * k.alku.y + b * k.q.y + c * k.loppu.y, l: k.q.l || 6, a: !!(k.q.a) }); }
+      for (let j = 0; j < m && pituus(k.alku, k.loppu) > 0; j++) { const t = j / m, a = (1 - t) ** 2, b = 2 * t * (1 - t), c = t * t; p.push({ x: a * k.alku.x + b * k.q.x + c * k.loppu.x, y: a * k.alku.y + b * k.q.y + c * k.loppu.y, l: k.q.l || 6, a: !!(k.q.a && s.q.a) }); }
       const d = pituus(k.loppu, s.alku), L = Math.max(1, Math.round(d));
       for (let j = 0; j < L && d > 0; j++) { const t = j / L; p.push({ x: k.loppu.x + (s.alku.x - k.loppu.x) * t, y: k.loppu.y + (s.alku.y - k.loppu.y) * t, l: seur.l || 6, a: !!seur.a }); }
     }
@@ -358,7 +371,7 @@
     const h = lista.huone, maa = lista.maa, T = lista.tie, M = ASETUS.sivuMaasto, KAUAS = M + 14;
     const huoneessa = (x, y) => x >= h.x0 && x < h.x1 && y >= h.y0 && y < h.y1;
     const avain = (x, y) => x * 4096 + y;
-    const viiva = keskiviiva();
+    const kaaret = [], viiva = keskiviiva(RATA, kaaret);
     // asfaltti: 6 x 6 -ruudut ruudukossa (huoneen palojen tahdissa); sora: ruudut keskiviivan leveydellä
     const asfaltti = new Map(), tie = new Map();   // asfaltti: 'cx,cy' -> Set(yhteydet 'ita','lansi','etela','pohjoinen')
     const merkitse = (cx, cy, s) => { const k = cx + ',' + cy; if (!asfaltti.has(k)) asfaltti.set(k, new Set()); if (s) asfaltti.get(k).add(s); };
@@ -377,6 +390,9 @@
       viivaa(solu(a), solu(b));
     }
     for (const a of KARTTA) for (const [x0, y0, x1, y1] of a.asfaltti || []) viivaa([x0, y0], [x1, y1]);
+    // kaaren solut pois ruudukosta: tie kulkee niissä kaarta pitkin
+    for (const { q, u, w, r } of kaaret) for (const s of [u, w]) for (let n = 0; n < r; n += 6) asfaltti.delete(Math.round((q.x + s.x * n - 3.5) / 6) + ',' + Math.round((q.y + s.y * n - 23.5) / 6));
+    const kaarella = (x, y) => !asfaltti.has(Math.floor((x - 1) / 6) + ',' + Math.floor((y - 21) / 6));   // asfalttiruutu ilman tiepalaa
     for (const [k] of asfaltti) { const [cx, cy] = k.split(',').map(Number); for (let j = 0; j < 6; j++) for (let i = 0; i < 6; i++) tie.set(avain(6 * cx + 1 + i, 6 * cy + 21 + j), AINE.TIE); }
     for (const q of viiva) {
       const s = q.l / 2;
@@ -584,7 +600,7 @@
         a[i + j * N] = t;
         if (huoneessa(x, y)) continue;
         const m0 = maastoKohta(x, y), pala = t === AINE.SORA ? maa.hiekka : t === AINE.VESI ? maa.vesi : m0 === 'vesi' ? maa[(alueKohta(x, y) || SEKA).pohja] || maa.nurmi : maa[m0] || maa.nurmi;
-        if (t !== AINE.TIE) { ruudut.push({ lib: pala.lib, tila: pala.ruohoinen !== undefined && ruohoinen(x, y) ? pala.ruohoinen : pala.tila, savy: pala.savy, x, y }); if (t !== AINE.SORA) rajaRakeet(x, y, maaAvain(x, y), rajat); }
+        if (t !== AINE.TIE || kaarella(x, y)) { ruudut.push({ lib: pala.lib, tila: pala.ruohoinen !== undefined && ruohoinen(x, y) ? pala.ruohoinen : pala.tila, savy: pala.savy, x, y }); if (t !== AINE.SORA && t !== AINE.TIE) rajaRakeet(x, y, maaAvain(x, y), rajat); }
         else {   // asfaltin pää: soraa sitä tiheämmin, mitä lähempänä soratie alkaa
           let lahin = 9; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let n = 1; n <= 6 && n < lahin; n++) { const b = aine(x + n * dx, y + n * dy); if (b === AINE.SORA) lahin = n; else if (b !== AINE.TIE) break; }
           if (lahin <= 6) siirtymat.push({ lib: maa.hiekka.lib, tila: maa.hiekka.tila, x, y, maara: 1 - lahin / 7 });
@@ -619,7 +635,7 @@
       }
       return { cx, cy, W: N, H: N, Z: 1, aine: a, ruudut, palat: tiepalat, esineet, reunat, litteat, siirtymat, rajat };
     }
-    return { aine, lohko, este, raja, merkki: (x, y) => merkit.get(x + ',' + y), viiva, matka };
+    return { kaaret, aine, lohko, este, raja, merkki: (x, y) => merkit.get(x + ',' + y), viiva, matka };
   }
 
   const A1259 = { ASETUS, OSAT, HINNAT, PALKKIO, VAURIO, kolhu, korjausHinta, ONGINTA, viritetty, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, YKSI_ISTUIN, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, LENTAVAT, lentaa, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, SUORAT, AINE, mod, kuvaSuunta, aja, paikka, lahtoPiste, kierrosTila, eteneKierros, kierrosKohta, luoMaailma };

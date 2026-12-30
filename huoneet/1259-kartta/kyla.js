@@ -92,7 +92,7 @@
       { lib: 'easter_c19_meadow', x: 165, y: 86, suunta: 0, koko: [2, 2] },
 
       // 4) Keskustori pääkadun itäpuolella (matalia lähellä katua, isommat kauempana ettei peitä)
-      { lib: 'easter_c17_fence', x: 182, y: 55, suunta: 2, koko: [1, 2] },
+      { lib: 'easter_c17_fence', x: 183, y: 56, suunta: 2, koko: [1, 2] },
       { lib: 'easter_c17_fence', x: 182, y: 60, suunta: 2, koko: [1, 2] },
       { lib: 'easter_c17_fence', x: 182, y: 73, suunta: 2, koko: [1, 2] },
       { lib: 'easter_c17_fence', x: 182, y: 78, suunta: 2, koko: [1, 2] },
@@ -148,7 +148,7 @@
     merkit: [
       M('vauhti', 32, 4, 6),
       M('vauhti', 29, 7, 4),
-      M('vauhti', 32, 11, 2),
+      M('vauhti', 31.5, 11, 2),
     ],
   };
 })(globalThis);
