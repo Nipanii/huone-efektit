@@ -452,13 +452,13 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   kello.advance(VAKIOT.LASKENTA_MS);
   ydin.tikki();
 
-  // c1 ylittää maalin -> jää maaliin, sitten astuu seinän ovelle [5,8] -> squid-lounge lähtee
+  // c1 ylittää maalin -> jää maaliin, sitten astuu seinän ovelle [6,5] -> squid-lounge lähtee
   c1.omaHahmo.move(10, 8);
   c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.length, 0);
   assert.equal(c1.haeViestirivi().textContent, 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.');
 
-  c1.omaHahmo.move(5, 8);
+  c1.omaHahmo.move(6, 5);
   c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.length, 1);
   assert.equal(c1.chatLahetetyt[0].teksti, 'squid-lounge');

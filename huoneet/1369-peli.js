@@ -27,7 +27,7 @@ const OLETUS_PALVELIMET = [
 const LAHTO = { xMin: 5, xMax: 23, yMin: 38, yMax: 40 };
 const KENTTA = { xMin: 5, xMax: 23, yMin: 10, yMax: 37 };
 const MAALI = { xMin: 5, xMax: 23, yMin: 8, yMax: 9 };
-const OVI = [[5, 8]]; // seinän teleporter-ovi maalialueella (ovi seinässä 4,8; pidettävä samana kuin palvelimen OVI)
+const OVI = [[6, 5]]; // takaseinän teleporter-ovi (ovi seinässä 6,4; pidettävä samana kuin palvelimen OVI)
 const PUDOTUS_RIVI = 43;
 const AMPUJA_ALUEET = [
   [0, 0, 25, 1],
@@ -144,6 +144,8 @@ const laskeSuunta8 = (ax, ay, bx, by) => {
 
 const MAALI_VIESTI = 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.';
 const LOUNGE_VIHJE = 'Pukukopista saat vartijan asun ja sniperin paikan.';
+const LAHTO_VIESTI = 'Olet turvassa viivan takana. Pääset mukaan ylittämällä viivan vihreällä.';
+const ETULAHTO_VIESTI = 'Olit viivan edessä, sinut siirrettiin lähtöön.';
 
 const luoViestiTila = () => ({
   seis: true,
@@ -175,8 +177,10 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
     const seisNyt = vaihe === 0;
     if (t.edVaihe === null && !seisNyt && alue !== null && alue !== 'maali' && alue !== 'lounge' && alue !== 'parveke') {
       asetaViesti(t, 'Olet mukana.', nyt);
-    } else if (t.edVaihe !== null && t.edVaihe !== 0 && seisNyt && t.kello === 0 && (alue === 'kentta' || alue === 'lahto')) {
+    } else if (t.edVaihe !== null && t.edVaihe !== 0 && seisNyt && t.kello === 0 && alue === 'kentta') {
       asetaViesti(t, 'Aika loppui.', nyt);
+    } else if (t.edVaihe !== null && t.edVaihe !== 0 && seisNyt && t.kello === 0 && alue === 'lahto') {
+      asetaViesti(t, 'Aika loppui. Olet turvassa viivan takana.', nyt);
     } else if (t.edVaihe === 0 && !seisNyt) {
       t.viesti = '';
       t.viestiAsti = 0;
@@ -208,6 +212,7 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
   if (t.viesti && nyt < t.viestiAsti) return t.viesti;
   if (t.loungeVihje && alue === 'lounge' && voittaja) return LOUNGE_VIHJE;
   if (t.maaliVihje && !t.seis) return MAALI_VIESTI;
+  if (!t.seis && alue === 'lahto') return LAHTO_VIESTI;
   if (!t.seis || alue === null || kello === null) return '';
 
   const n = Math.ceil(kello);
@@ -1374,6 +1379,13 @@ const kasittelePalvelinViesti = (m) => {
 
   if (m.t === 'siirry') {
     suoritaSiirry(m.kohde);
+    return;
+  }
+
+  if (m.t === 'etulahto') {
+    asetaViesti(viestiTila, ETULAHTO_VIESTI, nyt);
+    paivitaUi(nyt);
+    loki.push({ etulahto: true });
     return;
   }
 

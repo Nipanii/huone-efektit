@@ -397,10 +397,11 @@ test('palvelinydin lahettaa kohdeX/kohdeY tahtayksen alkaessa ja lukitsee ne', {
     return { saadut, y, laheta: (o) => y.vastaanota(JSON.stringify(o)) };
   };
   const a = luoP('A', 14, 38);
-  const b = luoP('B', 10, 20);
+  const b = luoP('B', 10, 38);
   const etene = (ms) => { nyt += ms; ydin.tikki(); };
 
   etene(VAKIOT.LASKENTA_MS);
+  b.laheta({ t: 'sijainti', x: 10, y: 20, d: 0 });
   etene(VAKIOT.VIHREA_MIN_MS);
   etene(VAKIOT.ARMO_MS);
   b.laheta({ t: 'sijainti', x: 11, y: 21, d: 0 });
