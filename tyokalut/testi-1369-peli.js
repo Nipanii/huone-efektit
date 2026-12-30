@@ -464,10 +464,12 @@ test('viestirivi: lähtöohje, laskenta, maali vain kentältä ja aika loppui', 
   assert.deepEqual(aja([[0, 10, 'kentta'], [1, 10, 'maali']]), [OHJE, OHJE]);
   // maalialueella valmiiksi seisova ei saa maaliviestiä
   assert.deepEqual(aja([[0, 50, 'maali'], [1, 49, 'maali']]), ['', '']);
-  // aika loppuu: vain kentällä olevalle
+  // aika loppuu: kentällä olevalle
   assert.deepEqual(aja([[0, 2, 'lahto'], [1, 120, 'kentta'], [119, 2, 'kentta'], [120, 1, 'kentta'], [121, 0, 'kentta'], [123, 0, 'muu'], [127, 10, 'muu']]).slice(3),
     ['', 'Aika loppui.', 'Aika loppui.', OHJE]);
   assert.deepEqual(aja([[0, 120, 'muu'], [118, 1, 'muu'], [119, 0, 'muu']]), ['', '', '']);
+  // lähtöalueelle koko pelin ajaksi jäänyt putoaa myös, joten hän näkee syyn
+  assert.deepEqual(aja([[0, 120, 'lahto'], [119, 1, 'lahto'], [120, 0, 'lahto']]), ['', '', 'Aika loppui.']);
   // peli päättyy kohdassa 11 -> 10: kello seisoo
   assert.deepEqual(aja([[0, 120, 'muu'], [109, 11, 'muu'], [110, 10, 'muu'], [113, 10, 'muu']]), ['', '', '', OHJE]);
 });

@@ -97,7 +97,7 @@ const paivitaViesti = (t, { kello, alue, nyt }) => {
         t.seis = false;
       } else if (!t.seis && t.kello !== null) {
         const aikaLoppu = kello === 0 || (t.kello <= 1 && kello === 10);
-        if (aikaLoppu && t.kello > 0 && alue === 'kentta') { t.viesti = 'Aika loppui.'; t.viestiAsti = nyt + VIESTI_MS; }
+        if (aikaLoppu && t.kello > 0 && (alue === 'kentta' || alue === 'lahto')) { t.viesti = 'Aika loppui.'; t.viestiAsti = nyt + VIESTI_MS; }
         if (kello <= 10 && (kello > t.kello || (kello === 10 && t.kello > 12))) t.seis = true;
       }
       t.kello = kello;
