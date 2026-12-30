@@ -191,7 +191,8 @@
       try { if (solmu.gain && solmu.gain.disconnect) solmu.gain.disconnect(); } catch (err) {}
     }
 
-    function soitaTootti(voima, lib) {
+    // pitka = soi, kunnes lopetaTootti; muuten AANI_S
+    function soitaTootti(voima, lib, pitka) {
       if (purettu || mykka || audioEstetty || voima <= 0) return;
       const AC = glob.AudioContext || glob.webkitAudioContext;
       if (!AC) return;
@@ -208,8 +209,10 @@
         if (gain.gain) {
           gain.gain.setValueAtTime(0.0001, t);
           gain.gain.linearRampToValueAtTime(taso, t + 0.015);
-          gain.gain.setValueAtTime(taso, t + AANI_S - 0.07);
-          gain.gain.exponentialRampToValueAtTime(0.0001, t + AANI_S);
+          if (!pitka) {
+            gain.gain.setValueAtTime(taso, t + AANI_S - 0.07);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + AANI_S);
+          }
         }
         if (typeof gain.connect === 'function') gain.connect(ac.destination);
 
@@ -222,17 +225,28 @@
         if (typeof osc1.connect === 'function') osc1.connect(gain);
         if (typeof osc2.connect === 'function') osc2.connect(gain);
 
-        const solmu = { osc1, osc2, gain };
+        const solmu = { osc1, osc2, gain, voima, alku: t };
         aanet.add(solmu);
         osc1.onended = () => sammutaSolmu(solmu);
 
         if (typeof osc1.start === 'function') osc1.start(t);
         if (typeof osc2.start === 'function') osc2.start(t);
-        if (typeof osc1.stop === 'function') osc1.stop(t + AANI_S);
-        if (typeof osc2.stop === 'function') osc2.stop(t + AANI_S);
+        if (!pitka) {
+          if (typeof osc1.stop === 'function') osc1.stop(t + AANI_S);
+          if (typeof osc2.stop === 'function') osc2.stop(t + AANI_S);
+        }
+        return solmu;
       } catch (err) {
         if (!ac) audioEstetty = true;
       }
+    }
+
+    // lyhytkin painallus soi AANI_S:n ajan
+    function lopetaTootti(solmu) {
+      if (!solmu || !aanet.has(solmu) || !ac) return;
+      const loppu = Math.max(ac.currentTime + 0.07, solmu.alku + AANI_S);
+      solmu.gain.gain.setTargetAtTime(0.0001, loppu - 0.07, 0.015);
+      solmu.osc1.stop(loppu); solmu.osc2.stop(loppu);
     }
 
     function luoKupla() {
@@ -278,7 +292,20 @@
       else if (el.parentNode && typeof el.parentNode.removeChild === 'function') el.parentNode.removeChild(el);
     }
 
+    const pohjassa = new Map();   // kuka -> { solmu, ef }: töötti, jota pidetään pohjassa
+
     const api = {
+      // joka ruudunpäivityksellä, kun kuka pitää tööttiä pohjassa: tila = { x, y, voima, lib }, null = päästi irti
+      pida(kuka, tila) {
+        if (purettu) return;
+        let q = pohjassa.get(kuka);
+        if (!tila) { if (q) { pohjassa.delete(kuka); lopetaTootti(q.solmu); } return; }
+        if (!q) { pohjassa.set(kuka, q = { solmu: soitaTootti(tila.voima, tila.lib, true), ef: vapaat.length ? vapaat.pop() : luoKupla() }); aktiiviset.push(q.ef); }
+        q.ef.x = Math.round(tila.x); q.ef.y = Math.round(tila.y); q.ef.alku = null;   // kupla haihtuu vasta irti päästäessä
+        const s = q.solmu;
+        if (s && aanet.has(s) && Math.abs(s.voima - tila.voima) > 0.02 && ac.currentTime > s.alku + 0.015) { s.voima = tila.voima; s.gain.gain.setTargetAtTime(0.12 * tila.voima, ac.currentTime, 0.05); }
+      },
+
       toot({ x = 0, y = 0, voima = 1, lib = '' } = {}) {
         if (purettu) return;
         const v = Math.max(0, Math.min(1, Number.isFinite(voima) ? voima : 1));

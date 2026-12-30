@@ -1032,7 +1032,8 @@ function yhdista(i) {
     let m; try { m = JSON.parse(ev.data); } catch (err) { return; }
     if (m.t === 'sinut') { omaId = m.id; if (kierros) kierros.oma(omaId); }
     else if (m.t === 'lahto' || m.t === 'siirto') { if (!ajo) return; siirraAuto(m); if (kierros) kierros.viesti(m); }
-    else if (m.t === 'toot') { const q = autot.get(m.id); if (q) toottaa(q); }
+    else if (m.t === 'toot') { const q = autot.get(m.id); if (q) { if (m.pitka) q.tootti = true; else toottaa(q); } }
+    else if (m.t === 'tootPois') { const q = autot.get(m.id); if (q) q.tootti = false; }
     else if (['maali', 'tulokset', 'ennatykset', 'kutsu', 'kierrosPois'].includes(m.t)) { if (kierros) kierros.viesti(m); }
     else if (m.t === 'onki' || m.t === 'saalis') { if (kalastus) kalastus.viesti(m); }
     else if (m.t === 'talli') { viritys = Ajo.viritetty(m.osat, m.vaurio); vaurio = m.vaurio || 0; if (talli) talli.viesti(m); }
@@ -1584,7 +1585,7 @@ function paivitaNaytot(nyt) {
   if (!talli && w.A1259Talli) talli = w.A1259Talli.luo({ juuri, Ajo, laheta });
   if (!kalastus && w.A1259Kalastus) kalastus = w.A1259Kalastus.luo({ juuri, Ajo, laheta, vesi: (x, y) => maasto.aine(x, y) === Ajo.AINE.VESI });
   if (kalastus) kalastus.paivita(nyt, omaId && ajo && ajo.jalka && !ajo.kyyti ? ajo.jalka : null);
-  if (!kierros && w.A1259Kierros) kierros = w.A1259Kierros.luo({ juuri, Ajo, laheta, toottaa: () => toottaa(), nouse, kavelemaan, huoneeseen: () => lopeta(), valikko: () => { if (talli) talli.vaihda(false); if (valikko) valikko.vaihda(); }, talli: () => { if (valikko) valikko.sulje(); if (talli) talli.vaihda(); },
+  if (!kierros && w.A1259Kierros) kierros = w.A1259Kierros.luo({ juuri, Ajo, laheta, toottaa: pohjassa => { if (pohjassa) { napit.add('tootti'); omaTootti(); } else napit.delete('tootti'); }, nouse, kavelemaan, huoneeseen: () => lopeta(), valikko: () => { if (talli) talli.vaihda(false); if (valikko) valikko.vaihda(); }, talli: () => { if (valikko) valikko.sulje(); if (talli) talli.vaihda(); },
     alkuun: teko => { const q = ajo || omaKyyti ? null : istuttuAuto(); if ((ajo && ajo.kalu !== null && !Ajo.lentaa(ajo)) || (q && aloita(q))) teko(); else if (valikko) valikko.avaa(teko); } });
   if (!valikko && w.A1259Autot) valikko = w.A1259Autot.luo({ juuri, Ajo, kuva: lib => (heli && Ajo.lentaa({ lib }) ? heli.nayte(lib) : hae(lib, 2, 0)), valitse: valitseAuto });
   if (valikko) valikko.paivita(ajo && ajo.lib);
@@ -1594,18 +1595,33 @@ function paivitaNaytot(nyt) {
     if (ajo) pisteet.push({ id: 'oma', x: ajo.x, y: ajo.y, oma: true });
     naytto.paivita({ autot: pisteet, boosti: ajo && ajo.boosti !== undefined ? ajo.boosti : 1, boostaa: !!(ajo && ajo.boostaa), nopeus: ajo ? Math.hypot(ajo.vx, ajo.vy) : 0, vaurio: ajo && ajo.kalu !== null && !Ajo.lentaa(ajo) ? vaurio : 0 });
   }
-  if (tehosteet) tehosteet.paivita(nyt);
+  tootit(); if (tehosteet) tehosteet.paivita(nyt);
   if (kierros) kierros.paivita(nyt, { auto: ajo, muut: [...autot.values()], yhteys: !!ws && ws.readyState === 1 });
 }
-// oma töötti ilman parametria; toisen kuskin (q) töötti vaimenee matkan mukaan
+// töötti soi niin kauan kuin H tai nappi on pohjassa; toisen kuskin (q) töötti vaimenee matkan mukaan
 const TOOTTI_KUULUU = 15;   // ruutua, pelin omistajan pyytämä enimmäiskuuluvuus
-function toottaa(q) {
-  if (!q && (!ajo || ajo.jalka)) return;
-  const x = q ? q.nx : ajo.x, y = q ? q.ny : ajo.y, p = tehosteet && ruutuKohta(x, y, q ? 0 : ajo.z); if (!p) return;
+function tootinTila(q) {
+  if (q ? q.jalka || q.kalu === null : !ajo || ajo.jalka) return null;
+  const x = q ? q.nx : ajo.x, y = q ? q.ny : ajo.y, p = tehosteet && ruutuKohta(x, y, q ? 0 : ajo.z); if (!p) return null;
   let voima = 1;
-  if (q) { const o = ajo ? ajo.jalka || ajo : paikkaNyt(hahmoOlio(omaIndeksi())); voima = o ? 1 - Math.hypot(o.x - x, o.y - y) / TOOTTI_KUULUU : 0; if (voima <= 0) return; } else laheta({ t: 'toot' });
+  if (q) { const o = ajo ? ajo.jalka || ajo : paikkaNyt(hahmoOlio(omaIndeksi())); voima = o ? 1 - Math.hypot(o.x - x, o.y - y) / TOOTTI_KUULUU : 0; if (!(voima > 0)) return null; }
   const sk = p.kangas.scale || 1, g = (e.getRoomInstanceRenderingCanvasScale(HUONE, 1) || sk) / sk;   // clientin CSS-kutistus, kuten nimilapuissa
-  tehosteet.toot({ x: p.x * g, y: (p.y - 110 * sk) * g, voima, lib: q ? q.auto : ajo.lib });
+  return { x: p.x * g, y: (p.y - 110 * sk) * g, voima, lib: q ? q.auto : ajo.lib };
+}
+function toottaa(q) { const t = tootinTila(q); if (t) tehosteet.toot(t); }   // lyhyt töötti
+const TOOTIN_VALI = 350;   // ms, sama kuin palvelimella (kupla-ajopeli.js)
+let tootti = { soi: false, muille: false, lahetetty: -Infinity }, soivat = new Set();
+function omaTootti() {
+  const t = napit.has('h') || napit.has('tootti') ? tootinTila() : null, nyt = performance.now();
+  if (t || tootti.soi) tehosteet.pida('oma', t);
+  tootti.soi = !!t;
+  if (t && !tootti.muille && nyt - tootti.lahetetty >= TOOTIN_VALI) { tootti.muille = true; tootti.lahetetty = nyt; laheta({ t: 'toot', pitka: true }); }
+  else if (!t && tootti.muille) { tootti.muille = false; laheta({ t: 'tootPois' }); }
+}
+function tootit() {
+  if (!tehosteet) return;
+  omaTootti();
+  for (const id of new Set([...soivat, ...autot.keys()])) { const q = autot.get(id), t = q && q.tootti ? tootinTila(q) : null; if (t) soivat.add(id); else if (!soivat.delete(id)) continue; tehosteet.pida(id, t); }
 }
 // liekki auton perän taakse omana valeolionaan, joten auto peittää sen oikein; kuva vaihtuu, joten koukku ajetaan joka kerta
 const LIEKIN_VAIHE = 70;   // ms
@@ -1665,7 +1681,7 @@ const alas = ev => {
   if (k === 'escape') { if (valikko && valikko.auki) valikko.sulje(); else if (!ajo) return; else if (!ev.repeat) { if (ajo.jalka || kilpailussa()) lopeta(); else nouse(); } }   // ensin ulos autosta, kävellessä takaisin huoneeseen
   else if (k === 'r') { if (!ajo || ajo.kalu === null || kirjoittaa()) return; if (!ev.repeat) laheta({ t: 'reset' }); }
   else if (k === 'f') { if (!ajo || !ajo.jalka || !kalastus || kirjoittaa()) return; if (!ev.repeat) kalastus.teko(); }
-  else if (k === ' ' || k === 'e' || k === 'h') { if (!ajo || kirjoittaa()) return; if (!ev.repeat) { if (k === 'h') toottaa(); else nouse(); } }
+  else if (k === ' ' || k === 'e' || k === 'h') { if (!ajo || kirjoittaa()) return; if (!ev.repeat) { if (k === 'h') { napit.add('h'); omaTootti(); } else nouse(); } }
   else {
     if (!Ajo.SUUNNAT[k] || kirjoittaa()) return;
     if (!ajo) { if (omaKyyti) { ilmoitus = 'auto on varattu'; return; } const a = istuttuAuto(); if (!a || !aloita(a)) return; }

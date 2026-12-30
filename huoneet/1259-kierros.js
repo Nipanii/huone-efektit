@@ -11,7 +11,7 @@
 
   const aika = ms => { const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0'); };
 
-  // laheta(o) = viesti palvelimelle, alkuun(teko) = ajaa teon, kun pelaaja on ratissa (tarvittaessa autovalikon kautta), toottaa(),
+  // toottaa(pohjassa) = töötin nappi alas tai ylös, laheta(o) = viesti palvelimelle, alkuun(teko) = ajaa teon, kun pelaaja on ratissa (tarvittaessa autovalikon kautta), toottaa(),
   // valikko() = autovalikko auki tai kiinni, nouse() = ulos autosta, takaisin tai toisen kyytiin, kavelemaan() = kävely ilman autoa, talli() = talli auki tai kiinni, huoneeseen() = ajo loppuu
   function luo({ juuri, Ajo, laheta, alkuun, toottaa, valikko, talli, nouse, kavelemaan, huoneeseen }) {
     const doc = w.document, viiva = Ajo.keskiviiva(), n = viiva.length, i0 = Ajo.lahtoPiste(viiva);
@@ -35,7 +35,9 @@
     const kuskina = teko => () => alkuun(teko);
     const bKierros = nappi('Aloita kierros', 'Siirry lähtöviivalle ja aja kierros aikaa vastaan', kuskina(() => laheta({ t: ajo ? 'keskeyta' : 'kierros' })));
     const bReset = nappi('Takaisin tielle', 'Palauta auto radalle (R)', () => laheta({ t: 'reset' }));
-    const bTootti = nappi('Töötti', 'Tööttää (H)', toottaa);
+    const bTootti = nappi('Töötti', 'Tööttää niin kauan kuin pidät pohjassa (H)', () => {});
+    bTootti.addEventListener('pointerdown', ev => { bTootti.setPointerCapture(ev.pointerId); toottaa(true); });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) bTootti.addEventListener(t, () => toottaa(false));
     const bDuo = nappi('1v1', 'Kutsu yksi kuski kisaan', kuskina(() => laheta({ t: 'kutsu', laji: 'duo' })));
     const bRalli = nappi('Ralli', 'Kutsu kaikki kuskit ralliin', kuskina(() => laheta({ t: 'kutsu', laji: 'ralli' })));
     const bLista = nappi('Ennätykset', 'Nopeimmat kierrokset', () => { listaAuki = !listaAuki; });
