@@ -373,7 +373,7 @@ test('eleiden tulkinta kattaa kaikki speksatut eleet ja asennonmuutokset', () =>
   const m = peli.luoEleMuisti();
   assert.deepEqual(peli.tulkkaaEle({ unitId: 1, danceId: 1 }, m), [{ unitId: 1, ele: 'tanssi' }]);
   assert.deepEqual(peli.tulkkaaEle({ unitId: 1, danceId: 1 }, m), []);
-  assert.deepEqual(peli.tulkkaaEle({ unitId: 1, danceId: 0 }, m), []);
+  assert.deepEqual(peli.tulkkaaEle({ unitId: 1, danceId: 0 }, m), [{ unitId: 1, ele: 'tanssi_loppu' }]);
   assert.deepEqual(peli.tulkkaaEle({ unitId: 2, expression: 1 }, m), [{ unitId: 2, ele: 'heilutus' }]);
   assert.deepEqual(peli.tulkkaaEle({ unitId: 2, expression: 2 }, m), [{ unitId: 2, ele: 'suukko' }]);
   assert.deepEqual(peli.tulkkaaEle({ unitId: 2, expression: 3 }, m), [{ unitId: 2, ele: 'nauru' }]);

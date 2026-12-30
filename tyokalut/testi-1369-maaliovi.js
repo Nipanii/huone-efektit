@@ -359,7 +359,7 @@ test('yksi pelaaja maaliin: jää maaliin, on turvassa, näkee viestin ja kierro
   assert.equal(ydin.tila().vaihe, 2, 'kierros jatkuu seuraavaan vihreään');
 
   // Viimeinen aika kuluu loppuun -> siirtyy loungeen ja kierros päättyy
-  eteneKello(ydin, kello, ydin.tila().aikaMs);
+  for (let i = 0; i < 2000 && ydin.tila().vaihe !== 0; i++) eteneKello(ydin, kello, 100);
   assert.equal(ydin.tila().vaihe, 0);
   assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 1);
 
@@ -418,7 +418,7 @@ test('voittaja + kentällä oleva ajan loppuessa: voittaja loungeen, kentällä 
   c2.omaHahmo.move(12, 25); c2.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.length, 0, 'voittaja odottaa maalissa ennen ajan loppua');
 
-  eteneKello(ydin, kello, ydin.tila().aikaMs);
+  for (let i = 0; i < 2000 && ydin.tila().aikaMs > 0 && ydin.tila().vaihe !== 1; i++) eteneKello(ydin, kello, 100);
   assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 1, 'voittaja siirtyy loungeen ajan loppuessa');
   assert.equal(ydin.tila().vaihe, 1, 'kentällä olevaa ammutaan');
 

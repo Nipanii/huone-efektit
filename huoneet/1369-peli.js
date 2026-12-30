@@ -69,12 +69,13 @@ const LAUKAUS_AANI_URL = 'https://nipanii.github.io/huone-efektit/kuvat/1369/lau
 const LAUKAUS_S = 0.24;             // laukausäänen kesto s
 const KAANNOS_S = 0.14;             // oman kääntymisäänen kesto s
 
-// Elekoodit: AvatarAction.ts:16,54 (1 wave, 2 blow, 3 laugh, 4 cry, 7 respect, 67 six-seven)
+// Elekoodit: AvatarAction.ts:16,54 (1 wave, 2 blow, 3 laugh, 4 cry, 6 jump, 7 respect, 67 six-seven)
 const ELE_NIMET = {
   1: 'heilutus',
   2: 'suukko',
   3: 'nauru',
   4: 'itku',
+  6: 'hyppy',
   7: 'kunnioitus',
   67: '67',
 };
@@ -244,6 +245,8 @@ const tulkkaaEle = (parser, muisti) => {
     muisti.tanssi.set(parser.unitId, parser.danceId);
     if (parser.danceId > 0 && parser.danceId !== ed) {
       tulokset.push({ unitId: parser.unitId, ele: 'tanssi' });
+    } else if (parser.danceId === 0 && ed > 0) {
+      tulokset.push({ unitId: parser.unitId, ele: 'tanssi_loppu' });
     }
     return tulokset;
   }
@@ -311,6 +314,17 @@ const onkoOmaPiiloKaiku = (parser, omaIdx) => {
   return msg === PIILO_KOMENTO || msg === PIILO_LOUNGE || msg === PIILO_PALUU || msg === PIILO_KAADU || msg === PIILO_NOUSE;
 };
 
+// Palvelimen onnistuneen :push/:pull/:spull -komennon kaiku (finnish-command-texts-20261127.sql ja rollback).
+const onkoTyonnosKaiku = (teksti) => {
+  if (typeof teksti !== 'string') return null;
+  const t = teksti.trim();
+  if (/^\*\s*työntää\s+pelaajaa\s+.+\s+kauemmas\s*\*$/i.test(t)) return 'tyonto';
+  if (/^\*\s*vetää\s+pelaajan\s+.+\s+viereensä\s*\*$/i.test(t)) return 'veto';
+  if (/^\*\s*pushes\s+.+\s+away from\s+.+\s*\*$/i.test(t)) return 'tyonto';
+  if (/^\*\s*pulls\s+.+\s+towards\s+.+\s*\*$/i.test(t)) return 'veto';
+  return null;
+};
+
 // Node-testien vienti (selaimessa module ei ole määritelty)
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
@@ -357,6 +371,7 @@ if (typeof module !== 'undefined' && module.exports) {
     paivitaViesti,
     onkoLopetaKomento,
     onkoOmaPiiloKaiku,
+    onkoTyonnosKaiku,
     luoEleMuisti,
     tulkkaaEle,
   };
@@ -1508,6 +1523,13 @@ const asennaKoukku = () => {
             loki.push({ piilo: 'kaiku nielty' });
             return false;
           }
+          const tyonnos = omaIdx != null && p.roomIndex === omaIdx ? onkoTyonnosKaiku(p.message) : null;
+          if (tyonnos && yhteysAuki && heiLahetetty) {
+            const viesti = { t: 'ele', ele: tyonnos };
+            if (palvelinTila && palvelinTila.vaihe === 3) viesti.punaisella = true;
+            lahetaPalvelimelle(viesti);
+            loki.push({ ele: tyonnos, unitId: p.roomIndex });
+          }
           const vaiheNyt = palvelinTila ? palvelinTila.vaihe : null;
           if (onkoLopetaKomento(p.message, haeKayttajaId(p.roomIndex), vaiheNyt)) {
             lahetaPalvelimelle({ t: 'lopeta' });
@@ -1910,6 +1932,14 @@ const aloitaNukkeAani = () => {
       }
     }
     nukkeAani.loop = false;
+    const kerroinRaaka = palvelinTila && Number(palvelinTila.nopeusKerroin);
+    const kerroin = Number.isFinite(kerroinRaaka) && kerroinRaaka > 0 ? kerroinRaaka : 1;
+    try {
+      nukkeAani.playbackRate = kerroin;
+      nukkeAani.preservesPitch = true;
+      nukkeAani.mozPreservesPitch = true;
+      nukkeAani.webkitPreservesPitch = true;
+    } catch (err) {}
     window.__squid1369NukkeAani = nukkeAani;
     try { nukkeAani.currentTime = 0; } catch (err) {}
     nukkeSoi = true;

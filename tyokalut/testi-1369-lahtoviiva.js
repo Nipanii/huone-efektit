@@ -204,7 +204,9 @@ test('aika loppuu: lahtoalueella seisovaa ei merkitä eikä ammuta, kentalla ole
   cKentta.ajaIntervalit();
   cLahto.ajaIntervalit();
 
-  eteneKello(ydin, kello, VAKIOT.KESTO_MS);
+  for (let i = 0; i < 2000 && ydin.tila().aikaMs > 0 && ydin.tila().vaihe !== 0; i++) {
+    eteneKello(ydin, kello, 100);
+  }
   for (let i = 0; i < 120 && ydin.tila().vaihe !== 0; i++) {
     eteneKello(ydin, kello, 100);
   }
@@ -321,7 +323,9 @@ test('edellisen kierroksen voittaja maalissa siirtyy loungeen, ei lähtöön', (
   assert.equal([...ydin.pelaajat.values()].find((p) => p.nimi === 'Voittaja').voittaja, true);
 
   // Kierros päättyy ajan loppuun, mutta simuloidaan ettei Voittajan lounge-siirto ole vielä toteutunut.
-  eteneKello(ydin, kello, VAKIOT.KESTO_MS);
+  for (let i = 0; i < 2000 && ydin.tila().aikaMs > 0 && ydin.tila().vaihe !== 0; i++) {
+    eteneKello(ydin, kello, 100);
+  }
   eteneKello(ydin, kello, VAKIOT.TAHTAYS_MAX_MS + 1000);
   assert.equal(ydin.tila().vaihe, 0);
 
@@ -394,7 +398,7 @@ test('aika loppuu: takarivillä (rivi 43) seisovaa ei ammuta', () => {
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   assert.equal(ydin.tila().vaihe, 2);
   kentta.laheta({ t: 'sijainti', x: 12, y: 20, d: 0 });
-  eteneKello(ydin, kello, VAKIOT.KESTO_MS);
+  for (let i = 0; i < 2000 && ydin.tila().aikaMs > 0 && ydin.tila().vaihe !== 0; i++) eteneKello(ydin, kello, 100);
   for (let i = 0; i < 120 && ydin.tila().vaihe !== 0; i++) eteneKello(ydin, kello, 100);
   const idt = new Map([...ydin.pelaajat.values()].map((p) => [p.nimi, p.id]));
   const ammutut = taka.kaikkien('laukaus').map((m) => m.kohdeId);

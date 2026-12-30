@@ -263,7 +263,7 @@ test('vanha client ilman punaisella-tietoa sailyttaa 1 s armon', () => {
 
   etene(200);
   laheta({ t: 'sijainti', x: 14, y: 25, d: 2 }); // ei punaisella-kenttaa
-  laheta({ t: 'ele', ele: 'heilutus' });        // ei punaisella-kenttaa
+  laheta({ t: 'ele', ele: 'hyppy' });           // lyhyt ele (700 ms) loppuu ennen armon loppua, ei punaisella-kenttaa
   etene(VAKIOT.PUNAINEN_MIN_MS - 200);
   assert.equal(ydin.tila().vaihe, 2, 'vanha client sailyttaa armon');
 });
