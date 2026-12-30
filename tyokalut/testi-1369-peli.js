@@ -456,8 +456,8 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   c3.omaHahmo.move(14, 20);
   for (const c of [c1, c2, c3]) c.ajaIntervalit();
 
-  // Vihreä -> punainen (arpa = 0 => VIHREA_MIN_MS = 2000 ms)
-  kello.advance(2000);
+  // Vihreä -> punainen (arpa = 0 => VIHREA_MIN_MS = LAULU_KESTO_MS + VIHREA_VIIVE_MIN_MS = 5083 ms)
+  kello.advance(ydin.tila().jaljellaMs);
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 3);
   assert.equal(c1.furnit.get(peli.NUKKE_ID).getState(), 1);
@@ -476,33 +476,33 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   const tahtaavat = peli.SNIPERIT.filter((id) => c1.furnit.get(id).getState() === peli.SNIPERI_AMP);
   assert.equal(tahtaavat.length, 1);
 
-  // Tähtäys ohi (TAHTAYS_MIN_MS = 1500 ms) -> laukaus + veri + Mikolle piilotettu 'squid-43'
+  // Tähtäys ohi (TAHTAYS_MIN_MS = 1500 ms) -> laukaus + veri + Mikko jää makaamaan ('squid-kaadu')
   kello.advance(1500);
   ydin.tikki();
   assert.equal(c2.chatLahetetyt.length, 1);
-  assert.equal(c2.chatLahetetyt[0].teksti, 'squid-43');
+  assert.equal(c2.chatLahetetyt[0].teksti, 'squid-kaadu');
   assert.equal(c1.floorAdded.size, 4, 'c1 piirsi 4 verilätäkköä laukaus-viestistä');
   assert.equal(c2.floorAdded.size, 4, 'c2 piirsi 4 verilätäkköä laukaus-viestistä');
   assert.equal(c1.window.squid1369Peli.vaihe(), 2, 'Peli palasi vihreälle');
 
-  // Mikko saapuu pudotusriville 43
-  c2.omaHahmo.move(12, 43);
-  c2.ajaIntervalit();
-
-  // Aino ja Sara maaliin (ON_LOUNGE = false => eivät saa 'squid-43', jäävät maaliin)
+  // Aino ja Sara maaliin (ON_LOUNGE = true => molemmat saavat 'squid-lounge')
   c1.omaHahmo.move(10, 8);
   c1.ajaIntervalit();
   assert.equal(c1.haeViestirivi().textContent, 'Pääsit maaliin.');
-  assert.equal(c1.chatLahetetyt.length, 0, 'Voittajalle ei lähetetä squid-43 kun loungea ei ole');
+  assert.equal(c1.chatLahetetyt.length, 1, 'Voittajalle lähetetään squid-lounge');
+  assert.equal(c1.chatLahetetyt[0].teksti, 'squid-lounge');
 
   c3.omaHahmo.move(14, 8);
   c3.ajaIntervalit();
   assert.equal(c3.haeViestirivi().textContent, 'Pääsit maaliin.');
-  assert.equal(c3.chatLahetetyt.length, 0);
+  assert.equal(c3.chatLahetetyt.length, 1);
+  assert.equal(c3.chatLahetetyt[0].teksti, 'squid-lounge');
 
-  // Kierros päättyy kun kukaan ei ole enää mukana
+  // Kierros päättyy kun kukaan ei ole enää mukana -> Mikko nousee ja siirtyy riville 43
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 0);
+  assert.equal(c2.chatLahetetyt.some((m) => m.teksti === 'squid-nouse'), true);
+  assert.equal(c2.chatLahetetyt.some((m) => m.teksti === 'squid-43'), true);
 
   // Uusi kierros alkaa -> veret tyhjenevät
   c1.omaHahmo.move(10, 39);
@@ -563,7 +563,7 @@ test('integrointi: yhteyden katko ja paluu (teksti, nukke lepotilaan, kukaan ei 
   // Peli käyntiin ja punaiselle
   kello.advance(30000);
   ydin.tikki();
-  kello.advance(2000);
+  kello.advance(ydin.tila().jaljellaMs);
   ydin.tikki();
   assert.equal(c1.furnit.get(peli.NUKKE_ID).getState(), 1);
   assert.equal(c2.furnit.get(peli.NUKKE_ID).getState(), 1);
