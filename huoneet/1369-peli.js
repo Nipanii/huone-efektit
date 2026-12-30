@@ -1925,19 +1925,28 @@ const putkiSeinat = (nakyvissa, kohdeKierto = putkiKierto) => {
     v._visiblePlaneSpriteNumbers = [];
   } catch (err) {}
 };
+// Ampujan oman muurin palat ja patsaat ovat kameran ja kentän välissä: ne piilotetaan kaukoputken ajaksi.
+const PUTKI_PEITTAVAT = /^(SG_Hohenheim_MurBle|SG_Yvess5_Figurine1|bc_block_1)$/;
+const peittaaPutken = (o) => {
+  if (!PUTKI_PEITTAVAT.test(String(o.type || '')) || typeof o.getLocation !== 'function') return false;
+  const l = o.getLocation();
+  return Boolean(l) && (putkiSeina === 'vasen' ? l.x <= 4 : l.y <= 4);
+};
 const putkiSeinaEsineet = (piiloon, kohdeKierto = putkiKierto) => {
   if (!kohdeKierto) return;
   try {
     const ri = haeHuoneInstanssi();
     if (!ri || typeof ri.getRoomObjectsForCategory !== 'function') return;
-    for (const o of ri.getRoomObjectsForCategory(20) || []) {
+    const lattia = ri.getRoomObjectsForCategory(10) || [];
+    for (const o of [...(ri.getRoomObjectsForCategory(20) || []), ...lattia]) {
       const m = o && o.model;
       if (!m || typeof m.getValue !== 'function' || typeof m.setValue !== 'function') continue;
       if (piiloon) {
-        if (!kohdeKierto.alpha.has(o.id)) kohdeKierto.alpha.set(o.id, m.getValue('furniture_alpha_multiplier'));
+        if (lattia.includes(o) && !peittaaPutken(o)) continue;
+        if (!kohdeKierto.alpha.has(o)) kohdeKierto.alpha.set(o, m.getValue('furniture_alpha_multiplier'));
         if (m.getValue('furniture_alpha_multiplier') !== 0) m.setValue('furniture_alpha_multiplier', 0);
-      } else if (kohdeKierto.alpha.has(o.id)) {
-        const a = kohdeKierto.alpha.get(o.id);
+      } else if (kohdeKierto.alpha.has(o)) {
+        const a = kohdeKierto.alpha.get(o);
         m.setValue('furniture_alpha_multiplier', a == null ? 1 : a);
       }
     }

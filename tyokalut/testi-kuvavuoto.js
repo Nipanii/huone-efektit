@@ -69,6 +69,7 @@ function peli(huone, ilmanGl) {
     appendChild(e) { this.append(e); return e; }
     prepend(...e) { this.append(...e); }
     before(...e) { if (this.parentNode) this.parentNode.append(...e); }
+    removeChild(e) { if (e.parentNode !== this) throw new Error("ei lapsi"); e.remove(); return e; }
     remove() { const p = this.parentNode; if (!p) return; p.children.splice(p.children.indexOf(this), 1); this.parentNode = null; }
     replaceChildren(...e) { for (const q of [...this.children]) q.remove(); this.append(...e); }
     setAttribute() {}
