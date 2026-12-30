@@ -40,15 +40,16 @@
     laskentaS: 3,       // lähtölaskenta
     siemen: 443,
     sivuMaasto: 12,     // näin monta ruutua tien sivulle pääsee ajamaan; kauempana on tiheä metsä, kallio tai järvi
-    lentoRako: 3,       // reunametsän raot, joiden leveys on enintään kaksi kertaa tämä, kuuluvat kopterille maailmaan (ruutua)
     soraPito: 0.35,     // soralla sivuttaisliike vaimenee näin paljon heikommin (luisto)
     soraKiihtyvyys: 0.85,
     boosti: 1.35,       // vauhtilaatta ja shift-boosti nostavat huippunopeuden näin moninkertaiseksi
     boostiVeto: 1.8,    // shift-boostin kiihtyvyyden kerroin
     boostiS: 2.5,       // täysi mittari kestää boostia näin monta sekuntia
     boostiTaytto: 14,   // ja täyttyy tyhjästä näin monessa sekunnissa
-    hyppy: 0.15,        // hyppyrin nousunopeus = vauhti * tämä (ruutua/s korkeutta)
-    painovoima: 9,
+    // EHDOTUS (Klankku 30.12.2026), kp saa muuttaa: hyppy kasvaa vauhdin mukana. Huippuvauhdilla noin 17 ruutua ja selvästi toisen auton yli, boostilla noin 30, hiljaa vain pomppu.
+    hyppy: 0.36,        // hyppyrin nousunopeus = vauhti * tämä (ruutua/s korkeutta)
+    painovoima: 21,
+    ramppi: 0.56,       // hyppyrin huulen korkeus (ruutua), pituus RAMPIN_PITUUS
   };
   // EHDOTUS (Klankku 30.12.2026), kp saa muuttaa osien vaikutuksia. Osan taso 0..HINNAT.length muuttaa ajoasetuksia. Peli ajaa niillä ja palvelin tarkistaa niillä nopeuden.
   const OSAT = {
@@ -87,7 +88,7 @@
     // maa 2x2 paloista, joista leikataan ruudut
     // savy: väri, jolla 2x2-kalusteen kuva kerrotaan (valkoinen = ennallaan)
     maa: {
-      nurmi: { lib: 'country_grass', tila: 0 }, hiekka: { lib: 'dino_c15_floor', tila: 1 }, vesi: { lib: 'bw_water_2', tila: 0 },
+      nurmi: { lib: 'country_grass', tila: 0 }, hiekka: { lib: 'dino_c15_floor', tila: 1, ruohoinen: 0 }, vesi: { lib: 'bw_water_2', tila: 0 },
       metsa: { lib: 'country_grass', tila: 0, savy: '#8fae86' }, sammal: { lib: 'lt_patch', tila: 0, savy: '#b9cbb0' }, niitty: { lib: 'country_grass', tila: 0, savy: '#eaffb4' },
       ranta: { lib: 'dino_c15_floor', tila: 1, savy: '#fff3d6' }, multa: { lib: 'country_soil', tila: 0 }, vilja: { lib: 'country_grass', tila: 0, savy: '#ffd977' },
       jalkakaytava: { lib: 'es_sidewalk', tila: 0 }, tori: { lib: 'paris_c15_pavement', tila: 0 }, kivi: { lib: 'xmas12_floortile', tila: 0 }, kallio: { lib: 'dino_c15_floor', tila: 1, savy: '#a9a5a8' },
@@ -134,12 +135,14 @@
     bw_van_g: { etu: { x: 0, y: -108 }, taka: { x: -30, y: -106, ikkuna: OVI(-20) } },
     bw_van_p: { etu: { x: 0, y: -108 }, taka: { x: -30, y: -106, ikkuna: OVI(-20) } },
     ads_ontrackgp_f1car: { etu: { x: 0, y: -87, ikkuna: [[-20, -110], [20, -110], [20, -12], [8, -10], [0, -17], [-14, -25], [-20, -28]] }, taka: { x: -29, y: -102, ikkuna: [[-60, -130], [-11, -130], [-11, -72], [-19, -60], [-20, -44], [-24, -41], [-34, -45], [-44, -52], [-60, -60]] } },
-    army15_ltdhumvee: { etu: { x: 0, y: -108, ikkuna: OVI(-33) }, taka: { x: 0, y: -108, ikkuna: OVI(-34) } },
+    army15_ltdhumvee: { etu: { x: 0, y: -108, ikkuna: OVI(-33) }, taka: { x: -33, y: -128, ikkuna: [[-10, -110], [-62, -110], [-62, -62], [-39, -64], [-36, -70], [-18, -75], [-10, -72]] } },
     val_c22_punkvan: { etu: { x: 34, y: -92, ikkuna: [[16, -60], [38, -56], [50, -30], [50, -21], [16, -37]] } },
     val_c22_beachvan: { etu: { x: 33, y: -92, ikkuna: [[16, -61], [36, -51], [48, -24], [48, -20], [16, -35]] } },
     hween_c25_retrocar1: { etu: { x: -12, y: -93, ikkuna: [[-25, -59], [-8, -50], [1, -35], [2, -24], [-25, -35]] } },
+    hween_c15_car: { etu: { x: 7, y: -85, ikkuna: [[-12, -26], [22, -50], [36, -38], [0, -16]] }, taka: { x: -30, y: -79, ikkuna: [[-15, -27], [-39, -37], [-41, -30], [-17, -14]] } },
     hween_c25_ambulance: { etu: { x: 32, y: -90, ikkuna: [[22, -57], [36, -45], [40, -30], [41, -21], [22, -27]] } },
   };
+  for (let n = 1; n <= 9; n++) KUSKI['hbx_r19_car_' + n] = { etu: { x: 10, y: -81, ikkuna: [[1, -27], [27, -46], [33, -33], [6, -14]] }, taka: { x: -25, y: -81, ikkuna: [[-12, -26], [-32, -35], [-34, -28], [-14, -18]] } };   // kaikki värit samaa mallia
   // -> { x, y, ikkuna } valmiiksi peilattuna suunnalle d, tai null = kuski piilossa. Muilla autoilla hahmo auton päällä.
   function kuskiPaikka(lib, d) {
     const k = KUSKI[lib]; if (k && d % 2) return ((A1259.VINOKUSKI || {})[lib] || {})[d] || null;   // 1259-vinot.js; puuttuu = kuski ei näy
@@ -187,37 +190,53 @@
   }
   // omalle lähtöpaikalle pääsee aina: kotipaikoilla jo oleva päällekkäisyys sallitaan
   const kotona = o => ({ ...o, x: o.kotiX, y: o.kotiY, d: o.kotiD === undefined ? o.d : o.kotiD });
+  const YLI = 1;   // näin paljon korkeammalla (ruutua) hyppäävä auto menee toisen yli osumatta
   function osuma(auto, muu, sivu) {
-    if (lentaa(auto) || lentaa(muu)) return null;
+    if (lentaa(auto) || lentaa(muu) || Math.abs((auto.h || 0) - (muu.h || 0)) >= YLI) return null;
     const l = limitys(auto, muu, sivu); if (!l) return null;
     if (auto.kotiX !== undefined && muu.kotiX !== undefined) { const k = limitys(kotona(auto), kotona(muu)); if (k) l.s -= k.s; }
     return l.s > 1e-6 ? l : null;
   }
 
+  // hyppyrin kiila auton kohdalla: { u, a } (u = nousun suunta, a = -1.5..0.5 kiilaa pitkin) tai null
+  const RAMPIN_PITUUS = 2, NOUSU = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+  function ramppi(maasto, x, y) {
+    if (!maasto.merkki) return null;
+    const rx = Math.round(x), ry = Math.round(y);
+    for (let n = 0; n < RAMPIN_PITUUS; n++) for (let i = 0; i < 4; i++) {
+      const u = NOUSU[i], mx = rx + n * u[0], my = ry + n * u[1], m = maasto.merkki(mx, my);
+      if (m && m.tyyppi === 'hyppy' && m.suunta === i * 2) return { u, a: (x - mx) * u[0] + (y - my) * u[1] };
+    }
+    return null;
+  }
   // auto = {x, y, vx, vy, d}; napit = Set('w','a','s','d'); maasto = { aine(x,y), este(x,y,sade) }
   function aja(auto, napit, dt, maasto, A = ASETUS) {
     let kx = 0, ky = 0;
     const S = napit.suora ? SUORAT : SUUNNAT;
     for (const n of napit) if (S[n]) { kx += S[n][0]; ky += S[n][1]; }
     const pit = Math.hypot(kx, ky), ilmassa = lentaa(auto); if (ilmassa) A = { ...A, ...LENTAVAT[auto.auto || auto.lib] };
+    // hyppyrin kiila nostaa autoa ajosuuntaan ajettaessa ja huulelta lähdetään lentoon vauhdin mukaan. Lennossa ei ohjata, jarruteta eikä kuluteta boostia.
+    if (!ilmassa && !(auto.lento)) {
+      const r = ramppi(maasto, auto.x, auto.y), q = r || auto.rampilla, pitkin = q ? auto.vx * q.u[0] + auto.vy * q.u[1] : 0, sivulle = q ? Math.abs(auto.vx * q.u[1]) + Math.abs(auto.vy * q.u[0]) : 0;
+      if (r && (auto.rampilla ? pitkin > -1 : pitkin > sivulle && pitkin > 0)) { auto.rampilla = r; auto.h = A.ramppi * Math.min(1, (r.a + RAMPIN_PITUUS - .5) / RAMPIN_PITUUS); auto.vh = 0; }
+      else if (auto.rampilla) { if (!r && pitkin > 1) { auto.vh = pitkin * A.hyppy; auto.lento = true; } else auto.h = 0; auto.rampilla = null; }
+    }
+    const lennossa = !ilmassa && !!auto.lento;
     const rx = Math.round(auto.x), ry = Math.round(auto.y), pinta = ilmassa ? AINE.TIE : maasto.aine(rx, ry), sora = pinta === AINE.SORA;
     // shift-boosti kuluttaa mittaria; tyhjennyttyään se lähtee vasta, kun näppäin on käynyt ylhäällä
     const shift = !!(napit.has && napit.has('shift')); if (auto.boosti === undefined) auto.boosti = 1;
     if (!shift) auto.boostiTyhja = false;
-    auto.boostaa = shift && pit > 0 && !auto.boostiTyhja && auto.boosti > 0;
-    auto.boosti = auto.boostaa ? Math.max(0, auto.boosti - dt / A.boostiS) : Math.min(1, auto.boosti + dt / A.boostiTaytto);
+    auto.boostaa = shift && pit > 0 && !auto.boostiTyhja && auto.boosti > 0 && !lennossa;
+    if (!lennossa) auto.boosti = auto.boostaa ? Math.max(0, auto.boosti - dt / A.boostiS) : Math.min(1, auto.boosti + dt / A.boostiTaytto);
     if (auto.boostaa && auto.boosti === 0) auto.boostiTyhja = true;
     const kerroin = auto.boostaa ? A.boosti : 1, huippu = A.huippu * kerroin * (pinta === AINE.NURMI ? A.nurmiKerroin : 1);
     const pito = A.pito * (sora ? A.soraPito : 1), veto = A.kiihtyvyys * (auto.boostaa ? A.boostiVeto : 1) * (sora ? A.soraKiihtyvyys : 1);
-    // vauhtilaatta antaa sysäyksen kerran per ylitys, hyppyri nostaa ilmaan
+    // vauhtilaatta antaa sysäyksen kerran per ylitys
     const merkki = maasto.merkki && !ilmassa ? maasto.merkki(rx, ry) : null, v0 = Math.hypot(auto.vx, auto.vy);
-    if (merkki && !auto.merkilla && v0 > 1 && !(auto.h > 0)) {
-      if (merkki.tyyppi === 'vauhti') { const k = Math.max(1, A.huippu * A.boosti / v0); auto.vx *= k; auto.vy *= k; }
-      else auto.vh = v0 * A.hyppy;
-    }
+    if (merkki && merkki.tyyppi === 'vauhti' && !auto.merkilla && v0 > 1 && !lennossa) { const k = Math.max(1, A.huippu * A.boosti / v0); auto.vx *= k; auto.vy *= k; }
     auto.merkilla = !!merkki;
-    if (auto.h > 0 || auto.vh > 0) { auto.h = (auto.h || 0) + auto.vh * dt; auto.vh -= A.painovoima * dt; if (auto.h <= 0) { auto.h = 0; auto.vh = 0; } }
-    if (pit) {
+    if (lennossa) { auto.h = (auto.h || 0) + auto.vh * dt; auto.vh -= A.painovoima * dt; if (auto.h <= 0) { auto.h = 0; auto.vh = 0; auto.lento = false; } }
+    else if (pit) {
       // näppäimen suuntaan kiihdytetään (hiipuen), sivuttaisliike vaimenee pidolla, vastasuuntaan jarrutetaan
       const ux = kx / pit, uy = ky / pit;
       let pitkin = auto.vx * ux + auto.vy * uy, sx = auto.vx - pitkin * ux, sy = auto.vy - pitkin * uy;
@@ -482,33 +501,17 @@
       const oma = omatRuudut.get(avain(x, y)); if (oma) return oma.este !== false;
       return isonAlla(x, y) || !!esineKohta(x, y);
     };
-    // maailman ulkoreuna lentäville: ulkopuolta on tiheä metsä, johon pääsee kartan laidalta kulkematta tien ympäristön tai veden kautta.
-    // Reuna on sama kuin autoilla, mutta järvet ja radan sisäosa ovat sisäpuolta (kp 30.12.2026 16:59).
-    const LAITA = 70;   // laskettavan alueen vara tien ääripäistä, järvet mahtuvat siihen
-    let ulko = null;
-    const laskeUlko = () => {
-      const X = viiva.map(q => q.x), Y = viiva.map(q => q.y), x0 = Math.floor(Math.min(...X)) - LAITA, y0 = Math.floor(Math.min(...Y)) - LAITA;
-      const W = Math.ceil(Math.max(...X)) + LAITA - x0 + 1, H = Math.ceil(Math.max(...Y)) + LAITA - y0 + 1, pois = new Uint8Array(W * H), jono = [];
-      const lisaa = (x, y) => { const i = y * W + x; if (x < 0 || y < 0 || x >= W || y >= H || pois[i] || huoneessa(x + x0, y + y0) || matka(x + x0, y + y0) <= M || vesi(x + x0, y + y0)) return; pois[i] = 1; jono.push(x, y); };
-      for (let x = 0; x < W; x++) { lisaa(x, 0); lisaa(x, H - 1); }
-      for (let y = 0; y < H; y++) { lisaa(0, y); lisaa(W - 1, y); }
-      while (jono.length) { const y = jono.pop(), x = jono.pop(); lisaa(x + 1, y); lisaa(x - 1, y); lisaa(x, y + 1); lisaa(x, y - 1); }
-      // kapeat raot umpeen: sisäpuoli kasvaa ja kutistuu yhtä paljon
-      const levita = arvo => {
-        const R = ASETUS.lentoRako;
-        for (const [dx, dy] of [[1, 0], [0, 1]]) {
-          const v = pois.slice();
-          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (v[y * W + x] === arvo) for (let r = -R; r <= R; r++) { const a = x + r * dx, b = y + r * dy; if (a >= 0 && b >= 0 && a < W && b < H) pois[b * W + a] = arvo; }
-        }
-      };
-      levita(0); levita(1);
-      return (x, y) => x < x0 || y < y0 || x >= x0 + W || y >= y0 + H || pois[(y - y0) * W + x - x0] === 1;
+    // maailman ulkoreuna lentäville: suorakaide tien ääripäiden ympärillä. Puut, talot ja vedet eivät pysäytä, niiden yli noustaan (kp 30.12.2026 19:34)
+    const LAITA = 70;   // vara tien ääripäistä, ruutua
+    let reunat4 = null;
+    const raja = (x, y) => {
+      if (!reunat4) { const X = viiva.map(q => q.x), Y = viiva.map(q => q.y); reunat4 = [Math.min(...X) - LAITA, Math.min(...Y) - LAITA, Math.max(...X) + LAITA, Math.max(...Y) + LAITA]; }
+      return x < reunat4[0] || y < reunat4[1] || x > reunat4[2] || y > reunat4[3];
     };
-    const raja = (x, y) => (ulko = ulko || laskeUlko())(Math.round(x), Math.round(y));
     const merkit = new Map();   // 'x,y' -> { tyyppi, suunta }
     for (const a of KARTTA) for (const { tyyppi, x, y, suunta: d } of a.merkit || []) {
-      // poikkisuunta ajosuuntaan nähden
-      for (let j = -3; j <= 4; j++) { const [mx, my] = d % 4 === 2 ? [x, y + j] : [x + j, y]; if (tienKohta(mx, my) !== undefined && (tyyppi === 'hyppy' || j === -2 || j === -1 || j === 2 || j === 3)) merkit.set(mx + ',' + my, { tyyppi, suunta: d }); }
+      // poikkisuunta ajosuuntaan nähden; hyppyri vie tiestä puolet, joten sen voi valita tai kiertää
+      for (let j = -3; j <= 4; j++) { const [mx, my] = d % 4 === 2 ? [x, y + j] : [x + j, y]; if (tienKohta(mx, my) !== undefined && (tyyppi === 'hyppy' ? j <= 0 : j === -2 || j === -1 || j === 2 || j === 3)) merkit.set(mx + ',' + my, { tyyppi, suunta: d }); }
     }
     // 'x,y' -> asfalttipalan tyyppi ja suunta (vasen yläruutu 3 x 3 -palasta)
     function asfalttipala(x, y) {
@@ -562,6 +565,18 @@
       for (const [m, maara] of parhaat) ulos.push({ lib: maa[m].lib, tila: maa[m].tila, savy: maa[m].savy, x, y, maara });
     }
     // aine[x + y*W + z*W*H]; nyt Z = 1, palikkamaailmassa sama taulu jatkuu ylöspäin
+    // hiekan toinen tila, jossa on ruohotupsuja: 2x2-pala kerrallaan, nurmen vieressä usein ja keskellä hiekkaa harvoin
+    const RUOHOA = { reuna: 0.6, keski: 0.15 };
+    const ruohopalat = new Map();
+    function ruohoinen(x, y) {
+      const i = Math.floor(x / 2), j = Math.floor(y / 2), k = i + ',' + j; let q = ruohopalat.get(k);
+      if (q === undefined) {
+        let reuna = false;
+        for (let b = -1; b <= 2 && !reuna; b++) for (let a = -1; a <= 2; a++) { const X = i * 2 + a, Y = j * 2 + b, t = aine(X, Y); if (t !== AINE.SORA && t !== AINE.TIE && !huoneessa(X, Y) && maa[maastoKohta(X, Y)] !== maa.hiekka) { reuna = true; break; } }
+        ruohopalat.set(k, q = arpa(i, j, siemen + 23) < (reuna ? RUOHOA.reuna : RUOHOA.keski));
+      }
+      return q;
+    }
     function lohko(cx, cy) {
       const a = new Uint8Array(N * N), esineet = [], ruudut = [], tiepalat = [], reunat = [], litteat = [], siirtymat = [], rajat = [];
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
@@ -569,7 +584,7 @@
         a[i + j * N] = t;
         if (huoneessa(x, y)) continue;
         const m0 = maastoKohta(x, y), pala = t === AINE.SORA ? maa.hiekka : t === AINE.VESI ? maa.vesi : m0 === 'vesi' ? maa[(alueKohta(x, y) || SEKA).pohja] || maa.nurmi : maa[m0] || maa.nurmi;
-        if (t !== AINE.TIE) { ruudut.push({ lib: pala.lib, tila: pala.tila, savy: pala.savy, x, y }); if (t !== AINE.SORA) rajaRakeet(x, y, maaAvain(x, y), rajat); }
+        if (t !== AINE.TIE) { ruudut.push({ lib: pala.lib, tila: pala.ruohoinen !== undefined && ruohoinen(x, y) ? pala.ruohoinen : pala.tila, savy: pala.savy, x, y }); if (t !== AINE.SORA) rajaRakeet(x, y, maaAvain(x, y), rajat); }
         else {   // asfaltin pää: soraa sitä tiheämmin, mitä lähempänä soratie alkaa
           let lahin = 9; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let n = 1; n <= 6 && n < lahin; n++) { const b = aine(x + n * dx, y + n * dy); if (b === AINE.SORA) lahin = n; else if (b !== AINE.TIE) break; }
           if (lahin <= 6) siirtymat.push({ lib: maa.hiekka.lib, tila: maa.hiekka.tila, x, y, maara: 1 - lahin / 7 });

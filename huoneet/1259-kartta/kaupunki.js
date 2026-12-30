@@ -232,8 +232,9 @@
     reuna: [],
     merkit: [
       M('vauhti', 37, 16, 2),
-      M('hyppy', 41, 20, 4),
+      M('hyppy', 41, 17.5, 4),
       M('vauhti', 37, 24, 6),
+      M('hyppy', 30, 20, 6),
       M('vauhti', 27, 20, 6),
     ],
   };

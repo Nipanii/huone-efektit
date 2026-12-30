@@ -11,7 +11,7 @@
 
   const aika = ms => { const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0'); };
 
-  // laheta(o) = viesti palvelimelle, alkuun(teko) = ajaa teon, kun pelaaja on ratissa (tarvittaessa autovalikon kautta), toottaa(),
+  // toottaa(pohjassa) = töötin nappi alas tai ylös, laheta(o) = viesti palvelimelle, alkuun(teko) = ajaa teon, kun pelaaja on ratissa (tarvittaessa autovalikon kautta), toottaa(),
   // valikko() = autovalikko auki tai kiinni, nouse() = ulos autosta, takaisin tai toisen kyytiin, kavelemaan() = kävely ilman autoa, talli() = talli auki tai kiinni, huoneeseen() = ajo loppuu
   function luo({ juuri, Ajo, laheta, alkuun, toottaa, valikko, talli, nouse, kavelemaan, huoneeseen }) {
     const doc = w.document, viiva = Ajo.keskiviiva(), n = viiva.length, i0 = Ajo.lahtoPiste(viiva);
@@ -35,24 +35,26 @@
     const kuskina = teko => () => alkuun(teko);
     const bKierros = nappi('Aloita kierros', 'Siirry lähtöviivalle ja aja kierros aikaa vastaan', kuskina(() => laheta({ t: ajo ? 'keskeyta' : 'kierros' })));
     const bReset = nappi('Takaisin tielle', 'Palauta auto radalle (R)', () => laheta({ t: 'reset' }));
-    const bTootti = nappi('Töötti', 'Tööttää (H)', toottaa);
+    const bTootti = nappi('Töötti', 'Tööttää niin kauan kuin pidät pohjassa (H)', () => {});
+    bTootti.addEventListener('pointerdown', ev => { bTootti.setPointerCapture(ev.pointerId); toottaa(true); });
+    for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) bTootti.addEventListener(t, () => toottaa(false));
     const bDuo = nappi('1v1', 'Kutsu yksi kuski kisaan', kuskina(() => laheta({ t: 'kutsu', laji: 'duo' })));
     const bRalli = nappi('Ralli', 'Kutsu kaikki kuskit ralliin', kuskina(() => laheta({ t: 'kutsu', laji: 'ralli' })));
     const bLista = nappi('Ennätykset', 'Nopeimmat kierrokset', () => { listaAuki = !listaAuki; });
-    const bAuto = nappi('Valitse auto', 'Aja millä tahansa pelin autolla', valikko), bNouse = nappi('Ulos autosta', 'Kävele autosta pois tai nouse takaisin (E tai välilyönti)', nouse), bHuone = nappi('Lopeta ajo', 'Takaisin huoneeseen (Esc)', huoneeseen), bKavele = nappi('Kävele', 'Kävele minne vain ilman autoa (WASD)', kavelemaan);
+    const bAuto = nappi('Valitse auto', 'Aja millä tahansa pelin autolla', valikko), bNouse = nappi('Ulos autosta', 'Kävele autosta pois tai nouse takaisin (E tai välilyönti)', nouse), bHuone = nappi('Lopeta ajo', 'Takaisin huoneeseen (Esc)', huoneeseen), bKavele = nappi('Kävele', 'Kävele minne vain ilman autoa (WASD tai klikkaa karttaa)', kavelemaan);
     const bTalli = nappi('Talli', 'Osta autoon parempia osia kierroksista saaduilla rahoilla', talli);
     const ajajalle = rivi(), kisat = rivi(), kaikille = rivi();
     ajajalle.append(bKierros, bReset, bTootti, bNouse, bHuone); kisat.append(bDuo, bRalli); kaikille.append(bAuto, bKavele, bTalli, bLista);
 
-    const kello = el('kello', 'kello', LAATIKKO), kelloAika = el('aika', 'aika', 'font-size:22px;font-weight:bold;font-variant-numeric:tabular-nums;'), kelloAla = el('alla', 'alla', 'opacity:.85;');
+    const kello = el('kello', 'kello', LAATIKKO + 'position:absolute;left:50%;top:64px;transform:translateX(-50%);pointer-events:none;text-align:center;white-space:nowrap;color:#fff;font:13px Ubuntu,sans-serif;'), kelloAika = el('aika', 'aika', 'font-size:32px;font-weight:bold;font-variant-numeric:tabular-nums;'), kelloAla = el('alla', 'alla', 'opacity:.85;');
     kello.append(kelloAika, kelloAla);
     const kutsuL = el('kutsu', 'kutsu', LAATIKKO), kutsuT = el('kutsuteksti', 'kutsuteksti', 'margin-bottom:5px;overflow-wrap:anywhere;'), kutsuR = rivi();
     const bLiity = nappi('Liity', 'Tule mukaan', kuskina(() => laheta({ t: 'liity' }))), bAja = nappi('Lähtö!', 'Aloita ralli', () => laheta({ t: 'aja' })), bPeru = nappi('Peru', 'Pois kutsusta', () => laheta({ t: 'keskeyta' }));
     kutsuR.append(bLiity, bAja, bPeru); kutsuL.append(kutsuT, kutsuR);
     const tulosL = el('tulokset', 'tulokset', LAATIKKO + 'white-space:pre-wrap;overflow-wrap:anywhere;'), listaL = el('ennatykset', 'ennatykset', LAATIKKO + 'white-space:pre-wrap;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;');
-    paneeli.append(ajajalle, kisat, kaikille, kello, kutsuL, tulosL, listaL);
+    paneeli.append(ajajalle, kisat, kaikille, kutsuL, tulosL, listaL);
     const iso = el('laskuri', 'laskuri', 'position:absolute;left:50%;top:22%;transform:translateX(-50%);pointer-events:none;color:#fff;font:bold 96px Ubuntu,sans-serif;text-shadow:0 0 6px #000,4px 4px 0 #000;white-space:nowrap;display:none;');
-    juuri.append(paneeli, iso);
+    juuri.append(paneeli, kello, iso);   // kello on ylhäällä keskellä, jotta sen näkee ajaessa
 
     const sijat = rivit => rivit.map((q, i) => (i + 1) + '. ' + aika(q.ms) + '  ' + q.nimi).join('\n');
     return {
@@ -75,8 +77,8 @@
       // auto = oma ajo tai null (auto.jalka = kuski kävelee), muut = muiden kuskien tilat palvelimelta
       paivita(nyt, { auto, muut, yhteys }) {
         if (purettu) return;
-        nayta(ajajalle, yhteys, 'flex'); nayta(kisat, yhteys && !kutsu && !ajo, 'flex'); nayta(kaikille, true, 'flex');
-        const autossa = !!auto && auto.kalu !== null; nayta(bReset, autossa); nayta(bKavele, !auto && yhteys); nayta(bTalli, !!auto && yhteys); kirjoita(bHuone, autossa || !auto ? 'Lopeta ajo' : 'Takaisin huoneeseen'); nayta(bTootti, !!auto && !auto.jalka); nayta(bHuone, !!auto);
+        nayta(ajajalle, yhteys, 'flex'); nayta(kisat, yhteys && !kutsu && !ajo && !!auto && !auto.jalka, 'flex'); nayta(kaikille, true, 'flex');
+        const autossa = !!auto && auto.kalu !== null; nayta(bReset, autossa); nayta(bKavele, !auto && yhteys); nayta(bTalli, !!auto && yhteys); kirjoita(bHuone, autossa || !auto ? 'Lopeta ajo' : 'Takaisin huoneeseen'); nayta(bTootti, !!auto && !auto.jalka); nayta(bKierros, !!ajo || (!!auto && !auto.jalka)); nayta(bHuone, !!auto);
         nayta(bNouse, !!auto && (!auto.jalka || !!auto.kyyti || auto.jalka.lahella || !!auto.jalka.kyytiin)); kirjoita(bNouse, !auto || !auto.jalka || auto.kyyti ? 'Ulos autosta' : auto.jalka.lahella ? 'Autoon' : 'Kyytiin');
         kirjoita(bKierros, ajo ? 'Keskeytä' : 'Aloita kierros');
         // kello
@@ -109,7 +111,7 @@
         if (tulokset) kirjoita(tulosL, LAJIT[tulokset.laji] + ', maalissa ' + tulokset.tulokset.length + '/' + tulokset.ajajat.length + '\n' + sijat(tulokset.tulokset));
         nayta(listaL, listaAuki); if (listaAuki) kirjoita(listaL, ennatykset.length ? 'Nopeimmat kierrokset\n' + sijat(ennatykset) : 'Ei vielä ajettuja kierroksia');
       },
-      pura() { purettu = true; paneeli.remove(); iso.remove(); },
+      pura() { purettu = true; paneeli.remove(); kello.remove(); iso.remove(); },
     };
   }
   w.A1259Kierros = { luo, aika };

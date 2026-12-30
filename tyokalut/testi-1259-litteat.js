@@ -96,6 +96,7 @@ function luoDoc() {
       el.ownerDocument = doc;
       return el;
     },
+    addEventListener() {}, removeEventListener() {},
     querySelector(sel) {
       return doc.body ? doc.body.querySelector(sel) : null;
     },
@@ -316,7 +317,8 @@ tarkista('(c) mykistysnappi on paneelissa, vaihtaa tekstin ja mykistää', () =>
     this.currentTime = 0;
     this.destination = {};
     this.createGain = () => ({ gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, disconnect() {} });
-    this.createOscillator = () => ({ type: '', frequency: { setValueAtTime() {} }, connect() {}, disconnect() {}, start() {}, stop() {} });
+    this.createBuffer = (k, n) => { const d = new Float32Array(n); return { getChannelData: () => d }; };
+    this.createBufferSource = () => ({ playbackRate: {}, connect() {}, disconnect() {}, start() {}, stop() {} });
     this.close = () => {};
   }
 

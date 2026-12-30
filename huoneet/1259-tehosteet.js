@@ -1,5 +1,5 @@
 // Huone 1259 ajopeli: töötti (pikselikupla + WebAudio) ja boostin liekit (valmiiksi piirretyt kanvakset).
-//   Ei riippuvuuksia eikä tiedostoja. Kaikki DOM-elementit, kuuntelijat ja äänisolmut vapautetaan purussa.
+//   Ei riippuvuuksia. Töötin äänitteet ovat kuvat/1259/tootti_1-4.wav. Kaikki DOM-elementit, kuuntelijat ja äänisolmut vapautetaan purussa.
 (function (juuri, tehdas) {
   if (typeof module === 'object' && module.exports) module.exports = tehdas();
   juuri.A1259Tehosteet = tehdas();
@@ -8,7 +8,20 @@
 
   const AVAIN = 'a1259.mykka';
   const TOOTTI_MS = 800;     // visuaalisen efektin kesto ms
-  const AANI_S = 0.35;       // töötin äänen kesto s
+  // töötin ääni: alku - toistuva keskiosa - loppu samasta äänestä. Silmukan kohdat ovat sekunteja, saman jakson kohdassa.
+  // Äänitteet (CC0, bigsoundbank.com s0258, s0260, s3506, s2721): kuvat/1259/tootti_<numero>.wav, tehty tiedostoilla tee-tootit.py ja tee-rekka.py
+  const TOOTIT = {
+    1: { alku: 0.220125, loppu: 0.912687 },
+    2: { alku: 0.088969, loppu: 0.177969 },
+    3: { alku: 0.111875, loppu: 0.627938 },
+    4: { alku: 0.18, loppu: 1.18 },   // rekan torvi
+  };
+  // EHDOTUS (30.12.2026): pakettiautot ja isot 4, muut 1. 2 ja 3 ovat valittavissa: lisää auto tähän, esim. hween_c15_car: 3
+  const AUTON_TOOTTI = { hween_c25_ambulance: 4 }, PIENI = 1, ISO = 4;
+  const TESTIAANI = { alku: 0.12, loppu: 1.12 };   // soi vain, jos äänitettä ei saatu ladattua
+  const TASO = 0.6, TESTITASO = 0.3;
+  const LYHIN_S = 0.2;       // lyhytkin painallus soi näin kauan
+  const VAIHTO_S = 0.012;    // silmukasta loppuun siirrytään näin nopealla ristihäivytyksellä
   const NOUSU_PX = 28;       // paljonko puhekupla nousee
   const P = 2;               // liekin pikseliruudun koko px
   const KULKU = [
@@ -30,11 +43,33 @@
   const ISO_PAKUT = /van|truck|humvee/i;
   const mod = (a, n) => ((a % n) + n) % n;
 
-  function tootSavel(lib) {
+  function tootinNumero(lib) {
+    const nimi = String(lib || '').split('*')[0];
+    return AUTON_TOOTTI[nimi] || (ISO_PAKUT.test(nimi) ? ISO : PIENI);
+  }
+
+  // testiäänen nopeus: isot autot matalammalta, ambulanssi korkeammalta
+  function tootNopeus(lib) {
     const nimi = String(lib || '');
-    if (nimi === 'hween_c25_ambulance') return [466, 622];
-    if (ISO_PAKUT.test(nimi)) return [220, 277];
-    return [392, 494];
+    if (nimi === 'hween_c25_ambulance') return 1.12;
+    return ISO_PAKUT.test(nimi) ? 0.8 : 1;
+  }
+
+  // oma testiääni, jos äänite puuttuu: kaksi torvea (taajuudet kokonaisia hertsejä, joten sekunnin silmukka on saumaton)
+  function piirraTootti(ac) {
+    const { alku: A, loppu: B } = TESTIAANI, HANTA = 0.1, sr = 32000, n = Math.ceil((B + HANTA) * sr);
+    const puskuri = ac.createBuffer(1, n, sr), d = puskuri.getChannelData(0);
+    let huippu = 0;
+    for (const f of [405, 507]) for (let k = 1; k <= 14; k++) {
+      const hz = f * k, voima = (1 / k + 1.1 * Math.exp(-(((hz - 2400) / 900) ** 2))) * (k % 2 ? 1 : 0.7);   // torven kellon korostama alue 2,4 kHz
+      for (let i = 0; i < n; i++) {
+        const t = i / sr, nousu = Math.min(1, t / (0.012 + 0.004 * k)), lasku = t > B ? Math.max(0, 1 - (t - B) / HANTA) ** (1 + k * 0.3) : 1;   // yläsävelet syttyvät viimeisinä ja sammuvat ensin
+        d[i] += voima * nousu * lasku * Math.sin(2 * Math.PI * hz * (t - A) + k * k);   // vaiheet hajalleen: ei terävää piikkiä joka jaksossa
+      }
+    }
+    for (let i = 0; i < n; i++) { d[i] = Math.tanh(d[i] * 0.3); huippu = Math.max(huippu, Math.abs(d[i])); }
+    for (let i = 0; i < n; i++) d[i] /= huippu;
+    return puskuri;
   }
 
   // Liekin yksikkösuunta ruudulla (vastakkaiseen suuntaan kuin auton ajosuunta d).
@@ -130,7 +165,9 @@
     let mykka = lueMykka(glob);
     let ac = null;
     let audioEstetty = false;
-    const aanet = new Set();       // aktiiviset { osc1, osc2, gain }
+    const aanet = new Set();       // soivat { lahteet, gain, voima, alku }
+    const aanitteet = new Map();   // töötin numero -> ladattu ääni
+    let testiaani = null;
     const liekkiKuvat = new Map(); // 'vaihe:d' -> { c, ox, oy }
     const aktiiviset = [];         // näkyvät tööttiefektit
     const vapaat = [];             // kierrätyksessä olevat elementtioliot
@@ -184,56 +221,62 @@
 
     function sammutaSolmu(solmu) {
       aanet.delete(solmu);
-      try { if (solmu.osc1 && solmu.osc1.stop) solmu.osc1.stop(); } catch (err) {}
-      try { if (solmu.osc2 && solmu.osc2.stop) solmu.osc2.stop(); } catch (err) {}
-      try { if (solmu.osc1 && solmu.osc1.disconnect) solmu.osc1.disconnect(); } catch (err) {}
-      try { if (solmu.osc2 && solmu.osc2.disconnect) solmu.osc2.disconnect(); } catch (err) {}
-      try { if (solmu.gain && solmu.gain.disconnect) solmu.gain.disconnect(); } catch (err) {}
+      for (const q of solmu.lahteet) { try { q.stop(); } catch (err) {} try { q.disconnect(); } catch (err) {} }
+      try { solmu.gain.disconnect(); } catch (err) {}
     }
 
+    // äänitteet valmiiksi ennen ensimmäistä tööttiä
+    function lataaAanet() {
+      const AC = glob.OfflineAudioContext, kansio = glob.A1259_AANET || 'https://nipanii.github.io/huone-efektit/kuvat/1259/';   // osoite tai { numero: äänen osoite }
+      if (!AC || typeof glob.fetch !== 'function') return;
+      for (const n of new Set([PIENI, ISO, ...Object.values(AUTON_TOOTTI)])) glob.fetch(typeof kansio === 'string' ? kansio + 'tootti_' + n + '.wav' : kansio[n]).then(r => { if (!r.ok) throw new Error('töötti ' + r.status); return r.arrayBuffer(); }).then(b => new AC(1, 1, 32000).decodeAudioData(b)).then(b => { aanitteet.set(n, b); }).catch(() => {});   // testiääni jää käyttöön
+    }
+    lataaAanet();
+
+    function tootinAani(lib) {
+      const n = tootinNumero(lib), puskuri = aanitteet.get(n);
+      return puskuri ? { puskuri, ...TOOTIT[n], nopeus: 1, taso: TASO } : { puskuri: testiaani || (testiaani = piirraTootti(ac)), ...TESTIAANI, nopeus: tootNopeus(lib), taso: TESTITASO };
+    }
+
+    // äänen osa omalla häivytyksellään: kohta = mistä alkaa, silmukka = toistuuko keskiosa
+    function osa(solmu, t, kohta, silmukka) {
+      const q = ac.createBufferSource(), g = ac.createGain();
+      q.buffer = solmu.aani.puskuri; q.playbackRate.value = solmu.aani.nopeus;
+      q.loop = silmukka; q.loopStart = solmu.aani.alku; q.loopEnd = solmu.aani.loppu;
+      q.connect(g); g.connect(solmu.gain); q.start(t, kohta); solmu.lahteet.push(q);
+      return { q, g: g.gain };
+    }
+
+    // soi, kunnes lopetaTootti
     function soitaTootti(voima, lib) {
-      if (purettu || mykka || audioEstetty || voima <= 0) return;
+      if (purettu || mykka || audioEstetty || voima <= 0 || doc.hidden) return;
       const AC = glob.AudioContext || glob.webkitAudioContext;
       if (!AC) return;
       try {
         if (!ac) ac = new AC();
-        if (ac.state === 'suspended' && typeof ac.resume === 'function') {
-          const p = ac.resume();
-          if (p && typeof p.catch === 'function') p.catch(() => {});
-        }
-        const t = Number(ac.currentTime) || 0;
-        const [f1, f2] = tootSavel(lib);
-        const taso = 0.12 * voima;
-        const gain = ac.createGain();
-        if (gain.gain) {
-          gain.gain.setValueAtTime(0.0001, t);
-          gain.gain.linearRampToValueAtTime(taso, t + 0.015);
-          gain.gain.setValueAtTime(taso, t + AANI_S - 0.07);
-          gain.gain.exponentialRampToValueAtTime(0.0001, t + AANI_S);
-        }
-        if (typeof gain.connect === 'function') gain.connect(ac.destination);
-
-        const osc1 = ac.createOscillator();
-        const osc2 = ac.createOscillator();
-        osc1.type = 'sawtooth';
-        osc2.type = 'triangle';
-        if (osc1.frequency && osc1.frequency.setValueAtTime) osc1.frequency.setValueAtTime(f1, t);
-        if (osc2.frequency && osc2.frequency.setValueAtTime) osc2.frequency.setValueAtTime(f2, t);
-        if (typeof osc1.connect === 'function') osc1.connect(gain);
-        if (typeof osc2.connect === 'function') osc2.connect(gain);
-
-        const solmu = { osc1, osc2, gain };
-        aanet.add(solmu);
-        osc1.onended = () => sammutaSolmu(solmu);
-
-        if (typeof osc1.start === 'function') osc1.start(t);
-        if (typeof osc2.start === 'function') osc2.start(t);
-        if (typeof osc1.stop === 'function') osc1.stop(t + AANI_S);
-        if (typeof osc2.stop === 'function') osc2.stop(t + AANI_S);
+        if (ac.state === 'suspended') ac.resume().catch(() => {});
+        const t = ac.currentTime, solmu = { lahteet: [], gain: ac.createGain(), aani: tootinAani(lib), voima, alku: t };
+        solmu.gain.gain.value = solmu.aani.taso * voima; solmu.gain.connect(ac.destination);
+        solmu.soi = osa(solmu, t, 0, true); aanet.add(solmu);
+        return solmu;
       } catch (err) {
         if (!ac) audioEstetty = true;
       }
     }
+
+    // keskiosasta suoraan äänen omaan loppuun
+    function lopetaTootti(solmu) {
+      if (!solmu || !aanet.has(solmu) || solmu.loppuu || !ac) return;
+      solmu.loppuu = true;
+      const t = Math.max(ac.currentTime, solmu.alku + LYHIN_S), { q, g } = solmu.soi, loppu = osa(solmu, t, solmu.aani.loppu, false);
+      g.setValueAtTime(1, t); g.linearRampToValueAtTime(0, t + VAIHTO_S); q.stop(t + VAIHTO_S);
+      loppu.g.setValueAtTime(0, t); loppu.g.linearRampToValueAtTime(1, t + VAIHTO_S);
+      loppu.q.onended = () => sammutaSolmu(solmu);
+    }
+
+    // piilossa olevan välilehden peli ei päivity, joten se ei huomaisi töötin loppuvan
+    const piiloon = () => { if (doc.hidden) { for (const q of [...aanet]) sammutaSolmu(q); pohjassa.clear(); } };
+    if (doc.addEventListener) doc.addEventListener('visibilitychange', piiloon);
 
     function luoKupla() {
       const el = doc.createElement('div');
@@ -278,11 +321,24 @@
       else if (el.parentNode && typeof el.parentNode.removeChild === 'function') el.parentNode.removeChild(el);
     }
 
+    const pohjassa = new Map();   // kuka -> { solmu, ef }: töötti, jota pidetään pohjassa
+
     const api = {
+      // joka ruudunpäivityksellä, kun kuka pitää tööttiä pohjassa: tila = { x, y, voima, lib }, null = päästi irti
+      pida(kuka, tila) {
+        if (purettu) return;
+        let q = pohjassa.get(kuka);
+        if (!tila) { if (q) { pohjassa.delete(kuka); lopetaTootti(q.solmu); } return; }
+        if (!q) { pohjassa.set(kuka, q = { solmu: soitaTootti(tila.voima, tila.lib), ef: vapaat.length ? vapaat.pop() : luoKupla() }); aktiiviset.push(q.ef); }
+        q.ef.x = Math.round(tila.x); q.ef.y = Math.round(tila.y); q.ef.alku = null;   // kupla haihtuu vasta irti päästäessä
+        const s = q.solmu;
+        if (s && aanet.has(s) && Math.abs(s.voima - tila.voima) > 0.02 && !s.loppuu) { s.voima = tila.voima; s.gain.gain.setTargetAtTime(s.aani.taso * tila.voima, ac.currentTime, 0.05); }
+      },
+
       toot({ x = 0, y = 0, voima = 1, lib = '' } = {}) {
         if (purettu) return;
         const v = Math.max(0, Math.min(1, Number.isFinite(voima) ? voima : 1));
-        soitaTootti(v, lib);
+        lopetaTootti(soitaTootti(v, lib));
 
         const ef = vapaat.length ? vapaat.pop() : luoKupla();
         ef.x = Math.round(x);
@@ -342,6 +398,7 @@
       pura() {
         if (purettu) return;
         purettu = true;
+        if (doc.removeEventListener) doc.removeEventListener('visibilitychange', piiloon);
         for (const solmu of [...aanet]) sammutaSolmu(solmu);
         if (ac) {
           try { if (typeof ac.close === 'function') ac.close(); } catch (err) {}
