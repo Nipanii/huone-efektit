@@ -61,7 +61,7 @@ const SNIPERI_AMP = 8;
 const UI_VALI_MS = 200;
 const UUSINTA_MS = 1500;            // mitattu: wired-siirto riville 54 kestää noin 1,5 s
 const VIESTI_MS = 5000;             // maali- ja aikaviestin näyttöaika
-const LASKENTA_S = 10;              // lähtölaskennan pituus sekunteina (omistaja 30.12.2026)
+const LASKENTA_S = 15;              // lähtölaskennan pituus sekunteina (omistaja 30.12.2026)
 const KATSOJA_AVAIN = 'squid1369Katsoja'; // localStorage = '1' -> lähetetään hei-viestissä katsoja: true
 
 // Yhteysteksti
@@ -1292,7 +1292,7 @@ const kasitteleSniperKlikkaus = (ev) => {
   const kl = kohdeObj && typeof kohdeObj.getLocation === 'function' ? kohdeObj.getLocation() : null;
   if (kl) {
     const kAlue = luoPelaajanAlue(kl.x, kl.y);
-    if (kAlue === 'maali' || kAlue === 'lounge' || kAlue === 'parveke') return;
+    if (kAlue === 'lounge' || kAlue === 'parveke') return;   // viivan yli ehtinyttä rikkojaa saa ampua
   }
 
   pysaytaKlikkaus(ev);

@@ -214,9 +214,9 @@ function luoClient({ userId = 1, nimi = 'P1', x = 4, y = 66, d = 0, ydin = null,
   };
 }
 
-test('yksi pelaaja ovella 4,66 kaynnistaa 10 s laskennan ja on heti mukana', () => {
-  assert.equal(VAKIOT.LASKENTA_MS, 10000);
-  assert.equal(peli.LASKENTA_S, 10);
+test('yksi pelaaja ovella 4,66 kaynnistaa 15 s laskennan ja on heti mukana', () => {
+  assert.equal(VAKIOT.LASKENTA_MS, 15000);
+  assert.equal(peli.LASKENTA_S, 15);
 
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
@@ -225,12 +225,12 @@ test('yksi pelaaja ovella 4,66 kaynnistaa 10 s laskennan ja on heti mukana', () 
 
   assert.equal(ydin.tila().vaihe, 0);
   assert.equal(ydin.tila().laskentaKaynnissa, true, 'ovella oleva kaynnistaa laskennan');
-  assert.equal(ydin.tila().jaljellaMs, 10000);
+  assert.equal(ydin.tila().jaljellaMs, 15000);
 
-  eteneKello(ydin, kello, 9900);
+  eteneKello(ydin, kello, 14900);
   assert.equal(ydin.tila().vaihe, 0);
   eteneKello(ydin, kello, 100);
-  assert.equal(ydin.tila().vaihe, 2, 'peli alkaa 10 s kohdalla');
+  assert.equal(ydin.tila().vaihe, 2, 'peli alkaa 15 s kohdalla');
   assert.equal(ydin.pelaajat.get('Ovi').mukana, true, 'ovella oleva on heti mukana');
 });
 
@@ -381,6 +381,7 @@ test('kierros toistuu automaattisesti 15 s valilla ja ammuttu heraa vasta seuraa
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
   const a = luoRaakaYhteys(ydin, 'A', 4, 66);
   a.hei();
+  luoRaakaYhteys(ydin, 'B', 6, 66).hei(); // kaksi pelaajaa: yksin kuollut saisi uuden pelin jo 5 s päästä
 
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   assert.equal(ydin.tila().vaihe, 2);
@@ -403,7 +404,7 @@ test('kierros toistuu automaattisesti 15 s valilla ja ammuttu heraa vasta seuraa
   assert.equal(ydin.pelaajat.get('A').makaa, false);
   eteneKello(ydin, kello, VAKIOT.HERAA_ENNEN_MS);
   assert.equal(ydin.tila().vaihe, 2, 'toinen kierros alkaa 15 s kuluttua');
-  assert.equal(nousut(), ennen + 1, 'ei toista nousua pelin alkaessa');
+  assert.equal(nousut(), ennen + 2, 'kävelyn vapautus varmistetaan pelin alkaessa');
   assert.equal(ydin.pelaajat.get('A').makaa, false);
   assert.equal(ydin.pelaajat.get('A').mukana, true, 'viivan takana herannyt on heti mukana');
 });
