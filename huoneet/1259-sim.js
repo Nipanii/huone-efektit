@@ -41,6 +41,28 @@
   // Vaihdettava lista tien ja maiseman esineistä (lib = classname, tila = kalusteen state). Samat esineet kuin huoneessa 1259.
   const LISTA = {
     // huoneen tie x-akselin suuntaan: kaistat y0 .. y0+leveys-1, asfalttipalat samassa tahdissa kuin huoneen omat (x = 1, 4, 7 ...)
+    // kerrostalojen kuvat kuvat/1259/<avain>.png: kuvan vasen ylänurkka ankkuriruudun keskeltä ja koko pikseleinä
+    talot: {
+      'talo-tiili': { x0: -205, y0: -327, lev: 411, kork: 504 },
+      'talo-kerma': { x0: -141, y0: -281, lev: 347, kork: 426 },
+      'talo-lasi': { x0: -205, y0: -600, lev: 411, kork: 777 },
+      'talo-sininen': { x0: -205, y0: -281, lev: 347, kork: 426 },
+      'talo-korkea': { x0: -205, y0: -519, lev: 411, kork: 696 },
+      'talo-hotelli': { x0: -205, y0: -409, lev: 475, kork: 618 },
+      'talo-mata1': { x0: -141, y0: -185, lev: 347, kork: 330 },
+      'talo-mata2': { x0: -205, y0: -217, lev: 347, kork: 362 },
+      'talo-teatteri': { x0: -221, y0: -249, lev: 491, kork: 458 },
+      'talo-halli': { x0: -205, y0: -185, lev: 411, kork: 362 },
+      'talo-diner': { x0: -141, y0: -122, lev: 347, kork: 267 },
+      'talo-kahvila': { x0: -141, y0: -122, lev: 347, kork: 267 },
+      'talo-pizza': { x0: -141, y0: -122, lev: 347, kork: 267 },
+      'talo-levyt': { x0: -141, y0: -122, lev: 347, kork: 267 },
+      'talo-kello': { x0: -132, y0: -510, lev: 265, kork: 623 },
+      'talo-parkki': { x0: -195, y0: -315, lev: 455, kork: 524 },
+      'talo-kulma': { x0: -269, y0: -409, lev: 539, kork: 650 },
+      'talo-maamerkki': { x0: -269, y0: -799, lev: 539, kork: 1040 },
+      'talo-hotelli2': { x0: -230, y0: -473, lev: 436, kork: 650 },
+    },
     tie: { y0: 21, leveys: 6, x0: 1, palakoko: 3, pala: { lib: 'Yvess5_MKart_Rue_Droit_1', tila: 1 }, lahtoX: 28, kisaVali: 72, ovi: { x: 0, y: 25 },   // oviruutu: huoneen lattiamaali näkyy siinä, joten tie piirretään sen päälle
       kaarre: { lib: 'Yvess5_MKart_Rue_Turne_2', tila: 0 }, sisakaarre: { lib: 'Yvess5_MKart_Rue_Turne_1', tila: 0 } },
     // maa 2x2 paloista, joista leikataan ruudut

@@ -64,7 +64,10 @@ function hae(lib, suunta, tila = 0) {
   const k = lib + ':' + suunta + ':' + tila;
   if (!kuvat.has(k)) {
     kuvat.set(k, null); latauksia++;
-    paketti(lib).then(({ json, kuva }) => {
+    const talo = Ajo.LISTA.talot[lib];
+    (talo ? lataaKuva(typeof KUVAT === 'string' ? KUVAT + lib + '.png' : KUVAT[lib]).then(i => {
+      const c = uusi(i.width, i.height); c.getContext('2d').drawImage(i, 0, 0); kuvat.set(k, { c, pinta: c, x0: talo.x0, y0: talo.y0 });
+    }) : paketti(lib).then(({ json, kuva }) => {
       const s = Piirto.suunnitelma(json, { suunta, vari: 0, tila });
       if (!s.rajat) throw new Error('ei kuvaa');
       const c = uusi(1, 1); Piirto.piirra(c, kuva, s);
@@ -72,7 +75,7 @@ function hae(lib, suunta, tila = 0) {
       let pinta = c;
       if (s.kerrokset.length > 1) { pinta = uusi(1, 1); Piirto.piirra(pinta, kuva, { rajat: s.rajat, kerrokset: s.kerrokset.slice(1) }); }
       kuvat.set(k, { c, pinta, x0: s.rajat.x0, y0: s.rajat.y0 });
-    }).catch(err => { viat.add(k); virhe(k, err); }).finally(() => { latauksia--; });
+    })).catch(err => { viat.add(k); virhe(k, err); }).finally(() => { latauksia--; });
   }
   return kuvat.get(k);
 }
@@ -94,6 +97,7 @@ const latausjono = (() => {
   }
   return l;
 })();
+const TALOT = Ajo.KARTTA.flatMap(a => (a.esineet || []).filter(q => Ajo.LISTA.talot[q.lib]).map(q => ({ q, nimi: 'puu:' + q.x + ',' + q.y, m: Ajo.LISTA.talot[q.lib], syvyys: -(q.koko[0] + q.koko[1] - 2) / 2 * Math.SQRT1_2 / 2 })));   // syvyys jalanjäljen keskeltä: talon edessä oleva auto eteen, takana oleva taakse
 function esilataa() { while (latausjono.length && latauksia < LATAUKSIA) hae(...latausjono.shift()); }
 // auton omat kuvasuunnat (clientin kalusteella vain ne)
 function libSuunnat(lib) {
@@ -714,12 +718,19 @@ function paivitaMaailma() {
     if (r && !(valeet.get(avain) || {}).vis) puuttuu++;
     for (let cy = Math.floor(ay / N); cy <= Math.floor((ay + L - 1) / N); cy++) for (let cx = Math.floor(ax / N); cx <= Math.floor((ax + L - 1) / N); cx++) {
       for (const q of lohko(cx, cy).esineet) {
-        if (q.x < ax || q.x >= ax + L || q.y < ay || q.y >= ay + L || huoneessa(q.x, q.y)) continue;
+        if (q.x < ax || q.x >= ax + L || q.y < ay || q.y >= ay + L || huoneessa(q.x, q.y) || Ajo.LISTA.talot[q.lib]) continue;
         const s = maisema(q.lib, q.suunta, q.tila); if (!s) { kesken = true; continue; }
         const nimi = 'puu:' + q.x + ',' + q.y;
         nakyy.add(nimi); if (mahtuu(nimi)) vale(nimi, q.x, q.y, s.puu || (s.puu = { c: s.c, ox: s.x0, oy: s.y0 })); else kesken = true;
       }
     }
+  }
+  // talot kuvan koon mukaan: korkean talon katto näkyy, vaikka sen ruudut ovat vielä ruudun alapuolella
+  for (const { q, nimi, m, syvyys } of TALOT) {
+    const [sx, sy] = ruudulla(q.x, q.y), f = k * sk;
+    if (sx + (m.x0 + m.lev) * f < -marg || sx + m.x0 * f > W + marg || sy + (m.y0 + m.kork) * f < -marg || sy + m.y0 * f > H + marg) continue;
+    const s = maisema(q.lib, 0, 0); if (!s) { kesken = true; continue; }
+    nakyy.add(nimi); if (mahtuu(nimi)) vale(nimi, q.x, q.y, s.puu || (s.puu = { c: s.c, ox: s.x0, oy: s.y0 }), syvyys); else kesken = true;
   }
   const ovi = oviPala();
   // -0.005: lattiamaalin edessä, mutta hahmojen (-0.01) takana
