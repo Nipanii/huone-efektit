@@ -1927,6 +1927,191 @@ const putkiSeinat = (nakyvissa, kohdeKierto = putkiKierto) => {
 };
 // Ampujan oman muurin palat ja patsaat ovat kameran ja kentän välissä: ne piilotetaan kaukoputken ajaksi.
 const PUTKI_PEITTAVAT = /^(SG_Hohenheim_MurBle|SG_Yvess5_Figurine1|bc_block_1)$/;
+const PUTKI_HIEKKA_TYYPPI = /^xmas14_sand\b/;
+const haeHiekkaKuva = (ri) => {
+  try {
+    const lattia = ri && typeof ri.getRoomObjectsForCategory === 'function' ? ri.getRoomObjectsForCategory(10) || [] : [];
+    for (const o of lattia) {
+      if (!o || !PUTKI_HIEKKA_TYYPPI.test(String(o.type || ''))) continue;
+      const vis = o.visualization;
+      if (!vis || typeof vis.getSprite !== 'function') continue;
+      const maara = Math.max(1, Number(vis.totalSprites) || 4);
+      for (let i = 0; i < maara; i++) {
+        const sp = vis.getSprite(i);
+        if (!sp || sp.visible === false || !sp.texture) continue;
+        const tex = sp.texture;
+        const TexCtor = tex.constructor;
+        if (typeof TexCtor !== 'function' || typeof TexCtor.from !== 'function') continue;
+        const resource = (tex.source && tex.source.resource) || (tex.baseTexture && tex.baseTexture.resource && tex.baseTexture.resource.source) || null;
+        if (!resource) continue;
+        const fr = tex.frame || { x: 0, y: 0, width: tex.width, height: tex.height };
+        const w = Number(fr.width) || 0;
+        const h = Number(fr.height) || 0;
+        if (w < 16 || h < 16) continue;
+        return { tex, TexCtor, resource, x: Number(fr.x) || 0, y: Number(fr.y) || 0, w, h };
+      }
+    }
+  } catch (err) {}
+  return null;
+};
+const luoHiekkaLaatta = (hiekka) => {
+  if (!hiekka || typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+  let canvas = null;
+  try {
+    // Vinoneliön suurin sisälle mahtuva suorakulmio (marginaali reunoista -> ei läpinäkyviä kulmia).
+    const cw = Math.max(8, Math.floor(hiekka.w * 0.4));
+    const ch = Math.max(8, Math.floor(hiekka.h * 0.4));
+    const cx = Math.floor(hiekka.x + (hiekka.w - cw) / 2);
+    const cy = Math.floor(hiekka.y + (hiekka.h - ch) / 2);
+    canvas = document.createElement('canvas');
+    canvas.width = cw * 2;
+    canvas.height = ch * 2;
+    const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+    if (!ctx || typeof ctx.drawImage !== 'function') {
+      try { canvas.width = 0; canvas.height = 0; } catch (err) {}
+      return null;
+    }
+    // 2x2 peilattu laatta toistuu saumattomasti molempiin suuntiin.
+    ctx.drawImage(hiekka.resource, cx, cy, cw, ch, 0, 0, cw, ch);
+    ctx.save();
+    ctx.translate(cw * 2, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(hiekka.resource, cx, cy, cw, ch, 0, 0, cw, ch);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(0, ch * 2);
+    ctx.scale(1, -1);
+    ctx.drawImage(hiekka.resource, cx, cy, cw, ch, 0, 0, cw, ch);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(cw * 2, ch * 2);
+    ctx.scale(-1, -1);
+    ctx.drawImage(hiekka.resource, cx, cy, cw, ch, 0, 0, cw, ch);
+    ctx.restore();
+    return canvas;
+  } catch (err) {
+    if (canvas) { try { canvas.width = 0; canvas.height = 0; } catch (e2) {} }
+    return null;
+  }
+};
+const luoHiekkaLattiaTekstuuri = (TexCtor, laatta, w, h) => {
+  if (!TexCtor || typeof TexCtor.from !== 'function' || !laatta || w <= 0 || h <= 0) return null;
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
+  let canvas = null;
+  try {
+    canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
+    if (!ctx || typeof ctx.createPattern !== 'function') {
+      try { canvas.width = 0; canvas.height = 0; } catch (err) {}
+      return null;
+    }
+    const pat = ctx.createPattern(laatta, 'repeat');
+    if (!pat) {
+      try { canvas.width = 0; canvas.height = 0; } catch (err) {}
+      return null;
+    }
+    ctx.fillStyle = pat;
+    ctx.fillRect(0, 0, w, h);
+    const tex = TexCtor.from(canvas);
+    if (!tex) {
+      try { canvas.width = 0; canvas.height = 0; } catch (err) {}
+      return null;
+    }
+    return { canvas, tex, w, h };
+  } catch (err) {
+    if (canvas) { try { canvas.width = 0; canvas.height = 0; } catch (e2) {} }
+    return null;
+  }
+};
+const vapautaHiekkaTekstuuri = (m) => {
+  if (!m) return;
+  if (m.tex && typeof m.tex.destroy === 'function') {
+    try { m.tex.destroy(true); } catch (err) {
+      try { m.tex.destroy(); } catch (e2) {}
+    }
+  }
+  m.tex = null;
+  if (m.canvas) {
+    try { m.canvas.width = 0; m.canvas.height = 0; } catch (err) {}
+    m.canvas = null;
+  }
+};
+const putkiHiekkaTaytto = (paalle, kohdeKierto = putkiKierto) => {
+  if (!kohdeKierto) return;
+  if (!paalle) {
+    const tila = kohdeKierto.hiekka;
+    if (!tila) return;
+    kohdeKierto.hiekka = null;
+    for (const entry of tila.tasot) {
+      const p = entry.p;
+      try {
+        if (entry.omaDesc) Object.defineProperty(p, 'planeTexture', entry.omaDesc);
+        else delete p.planeTexture;
+      } catch (err) {}
+      try { p._geometryUpdateId = -1; } catch (err) {}
+      if (entry.cached) {
+        vapautaHiekkaTekstuuri(entry.cached);
+        entry.cached = null;
+      }
+    }
+    if (tila.laatta) {
+      try { tila.laatta.width = 0; tila.laatta.height = 0; } catch (err) {}
+      tila.laatta = null;
+    }
+    try {
+      if (tila.v) {
+        tila.v._visiblePlanes = [];
+        tila.v._visiblePlaneSpriteNumbers = [];
+      }
+    } catch (err) {}
+    return;
+  }
+  if (kohdeKierto.hiekka) return;
+  try {
+    const ri = haeHuoneInstanssi();
+    if (!ri || typeof ri.getRoomObjectsForCategory !== 'function') return;
+    const ro = (ri.getRoomObjectsForCategory(0) || [])[0];
+    const v = ro && ro.visualization;
+    if (!v || !Array.isArray(v._planes)) return;
+    const lattiaTasot = v._planes.filter((p) => p && p.type === 2);
+    if (!lattiaTasot.length) return;
+    const hiekka = haeHiekkaKuva(ri);
+    if (!hiekka) return;
+    const laatta = luoHiekkaLaatta(hiekka);
+    if (!laatta) return;
+    const tila = { v, laatta, tasot: [] };
+    kohdeKierto.hiekka = tila;
+    for (const p of lattiaTasot) {
+      const omaDesc = Object.getOwnPropertyDescriptor(p, 'planeTexture') || null;
+      const entry = { p, omaDesc, cached: null };
+      Object.defineProperty(p, 'planeTexture', {
+        configurable: true,
+        enumerable: true,
+        get() {
+          const orig = omaDesc && typeof omaDesc.get === 'function' ? omaDesc.get.call(p) : p._planeTexture;
+          const w = Math.max(0, Math.round(p._width || (orig && orig.width) || 0));
+          const h = Math.max(0, Math.round(p._height || (orig && orig.height) || 0));
+          if (w <= 0 || h <= 0) return orig;
+          if (entry.cached && entry.cached.w === w && entry.cached.h === h) return entry.cached.tex;
+          if (entry.cached) {
+            vapautaHiekkaTekstuuri(entry.cached);
+            entry.cached = null;
+          }
+          entry.cached = luoHiekkaLattiaTekstuuri(hiekka.TexCtor, tila.laatta, w, h);
+          return entry.cached ? entry.cached.tex : orig;
+        },
+      });
+      p._geometryUpdateId = -1;
+      tila.tasot.push(entry);
+    }
+    v._visiblePlanes = [];
+    v._visiblePlaneSpriteNumbers = [];
+  } catch (err) {
+    putkiHiekkaTaytto(false, kohdeKierto);
+  }
+};
 const peittaaPutken = (o) => {
   if (!PUTKI_PEITTAVAT.test(String(o.type || '')) || typeof o.getLocation !== 'function') return false;
   const l = o.getLocation();
@@ -2091,6 +2276,7 @@ const alustaPutkiKierto = (omaLoc, fokus) => {
     s0,
     of0: { x: of0.x, y: of0.y, ctor: of0.constructor },
     seinat: null,
+    hiekka: null,
     alpha: new Map(),
     siirrot: new Map(),
     fokus: fokus || KAUKOPUTKI_OLETUS_KOHDE,
@@ -2099,6 +2285,7 @@ const alustaPutkiKierto = (omaLoc, fokus) => {
   asetaPutkiKulma(omaLoc, putkiKierto.fokus);
   putkiSeinat(false);
   putkiSeinaEsineet(true);
+  putkiHiekkaTaytto(true);
   if (typeof e.setRoomInstanceRenderingCanvasScale === 'function') {
     e.setRoomInstanceRenderingCanvasScale(huone, 1, KAUKOPUTKI_ZOOM, null, null, false, true);
   }
@@ -2121,6 +2308,7 @@ const palautaPutkiKierto = () => {
     if (k.cv) k.cv._effectDirection = k.e0 || new V(k.d0.x, k.d0.y, k.d0.z);
   } catch (err) {}
   putkiSiirrot(true, k);
+  putkiHiekkaTaytto(false, k);
   putkiSeinat(true, k);
   putkiSeinaEsineet(false, k);
   try {
