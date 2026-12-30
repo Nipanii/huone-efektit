@@ -455,7 +455,7 @@ function maaKuva(px, py) {
     for (const q of l.ruudut) if (oma(q, 0)) maat.push({ q, c: solu(q) });
     for (const q of l.siirtymat) if (oma(q, 3)) sorat.push({ q, c: rae(q) });
     for (const q of l.palat) if (oma(q, 3)) tiet.push({ q, s: hae(q.lib, q.suunta, q.tila) });
-    for (const q of l.litteat) if (oma(q, 1)) litteat.push({ q, s: hae(q.lib, q.suunta, q.tila) });
+    for (const q of l.litteat) if (oma(q, 3)) litteat.push({ q, s: hae(q.lib, q.suunta, q.tila) });
     for (const q of l.reunat) if (oma(q, 0)) puut.push({ q, s: hae(q.lib, 0, q.tila) });
   }
   if ([...maat, ...sorat].some(p => !p.c) || [...tiet, ...litteat, ...puut].some(p => !p.s)) return null;
