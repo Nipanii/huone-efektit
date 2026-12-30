@@ -27,6 +27,7 @@ const OLETUS_PALVELIMET = [
 const LAHTO = { xMin: 5, xMax: 23, yMin: 38, yMax: 40 };
 const KENTTA = { xMin: 5, xMax: 23, yMin: 10, yMax: 37 };
 const MAALI = { xMin: 5, xMax: 23, yMin: 8, yMax: 9 };
+const OVI = [[5, 9]]; // alustava seinän teleporter-ovi (pidettävä samana kuin palvelimen OVI)
 const PUDOTUS_RIVI = 43;
 const AMPUJA_ALUEET = [
   [0, 0, 25, 1],
@@ -94,6 +95,12 @@ const luoPelaajanAlue = (x, y) => {
   return 'muu';
 };
 
+const onkoOvi = (x, y) => {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  return OVI.some(([ox, oy]) => ox === rx && oy === ry);
+};
+
 const onkoPukukoppi = (x, y) => {
   const rx = Math.round(x);
   const ry = Math.round(y);
@@ -106,6 +113,9 @@ const onkoPaluu = (x, y) => {
   return rx >= PALUU.xMin && rx <= PALUU.xMax && ry >= PALUU.yMin && ry <= PALUU.yMax;
 };
 
+const MAALI_VIESTI = 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.';
+const LOUNGE_VIHJE = 'Pukukopista saat vartijan asun ja sniperin paikan.';
+
 const luoViestiTila = () => ({
   seis: true,
   kello: null,
@@ -113,6 +123,8 @@ const luoViestiTila = () => ({
   viesti: '',
   viestiAsti: 0,
   edVaihe: null,
+  maaliVihje: false,
+  loungeVihje: false,
 });
 
 const asetaViesti = (t, teksti, nyt) => {
@@ -120,13 +132,16 @@ const asetaViesti = (t, teksti, nyt) => {
   t.viestiAsti = nyt + VIESTI_MS;
 };
 
-const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true, sniperIkkuna = false, ikkunaMs = 0, vartija = false }) => {
+const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true, sniperIkkuna = false, ikkunaMs = 0, vartija = false, voittaja = false, kopissa = false }) => {
   if (!yhteysAuki) {
     t.seis = true;
     t.alue = alue;
+    t.maaliVihje = false;
+    t.loungeVihje = false;
     return YHTEYS_KATKESI;
   }
 
+  const edAlue = t.alue;
   if (vaihe !== null) {
     const seisNyt = vaihe === 0;
     if (t.edVaihe === null && !seisNyt && alue !== null && alue !== 'maali' && alue !== 'lounge' && alue !== 'parveke') {
@@ -137,8 +152,21 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
       t.viesti = '';
       t.viestiAsti = 0;
     }
+    if (seisNyt) {
+      t.maaliVihje = false;
+    }
     t.seis = seisNyt;
     t.edVaihe = vaihe;
+  }
+
+  if (alue === 'lounge' || alue === 'parveke') {
+    t.maaliVihje = false;
+  }
+  if (alue === 'lounge' && edAlue !== 'lounge' && edAlue !== 'parveke' && voittaja) {
+    t.loungeVihje = true;
+  }
+  if (alue !== 'lounge' || kopissa || !voittaja) {
+    t.loungeVihje = false;
   }
 
   t.kello = kello;
@@ -149,6 +177,8 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
     return `Klikkaa hävinnyttä (${s} s)`;
   }
   if (t.viesti && nyt < t.viestiAsti) return t.viesti;
+  if (t.loungeVihje && alue === 'lounge' && voittaja) return LOUNGE_VIHJE;
+  if (t.maaliVihje && !t.seis) return MAALI_VIESTI;
   if (!t.seis || alue === null || kello === null) return '';
 
   const n = Math.ceil(kello);
@@ -266,6 +296,7 @@ if (typeof module !== 'undefined' && module.exports) {
     LAHTO,
     KENTTA,
     MAALI,
+    OVI,
     PUDOTUS_RIVI,
     AMPUJA_ALUEET,
     LOUNGE_ALUEET,
@@ -282,6 +313,7 @@ if (typeof module !== 'undefined' && module.exports) {
     LAUKAUS_AANI_URL,
     ELE_NIMET,
     luoPelaajanAlue,
+    onkoOvi,
     onkoPukukoppi,
     onkoPaluu,
     luoViestiTila,
@@ -1057,7 +1089,9 @@ const kasittelePalvelinViesti = (m) => {
 
   if (m.t === 'maali') {
     if (m.id === omaPalvelinId) {
-      asetaViesti(viestiTila, 'Pääsit maaliin.', nyt);
+      viestiTila.viesti = '';
+      viestiTila.viestiAsti = 0;
+      viestiTila.maaliVihje = true;
       paivitaUi(nyt);
     }
     loki.push({ maali: m.id, nimi: m.nimi });
@@ -1108,6 +1142,8 @@ const yhteysKatkesi = () => {
   palautaKaikkiAsut();
   palautaKaikkiMakaavat();
   piilotaKoppiUi();
+  viestiTila.maaliVihje = false;
+  viestiTila.loungeVihje = false;
   asetaNukkeJaKello(0, null);
   asetaSniperit([]);
   nukkeAaniEdellinen = null;
@@ -1244,6 +1280,8 @@ const paivitaUi = (nyt = Date.now()) => {
     sniperIkkuna: palvelinTila ? Boolean(palvelinTila.sniperIkkuna) : false,
     ikkunaMs: palvelinTila ? (Number(palvelinTila.ikkunaMs) || 0) : 0,
     vartija: Boolean(omaT && omaT.vartija),
+    voittaja: Boolean(omaT && omaT.voittaja),
+    kopissa: Boolean(l && onkoPukukoppi(l.x, l.y)),
   });
   paivitaAanet();
   asetaNaytettyViesti(teksti);
@@ -1614,10 +1652,12 @@ const paivitaAanet = () => {
   if (!paalla) return;
   const nukkeTila = palvelinTila ? Number(palvelinTila.nukke) : lueEsineTila(e.getRoomObject(huone, NUKKE_ID, KAT_LATTIA));
   if (nukkeTila !== null && Number.isFinite(nukkeTila)) {
-    // Laulu alkaa vain vihreän alusta: kesken alkanut laulu katkeaisi kääntymiseen, ja loppunut ei saa alkaa uudelleen viiveen aikana.
+    // Laulu alkaa vain vihreän alusta, ei uutta vanhan päälle, ja soi loppuun myös kierroksen päättyessä (nukke 0).
+    // Ajan loppuminen katkaisee laulun vain, kun kentällä on ammuttavia (palvelin kääntää nuken punaiseksi).
     const vihrea = yhteysAuki && !!palvelinTila && Number(palvelinTila.vaihe) === 2 && nukkeTila === 0 && !viestiTila.seis;
-    if (vihrea && viimVihrea === false && !mykka) aloitaNukkeAani();
-    else if ((!vihrea || mykka) && nukkeSoi) lopetaNukkeAani();
+    const katkaise = !yhteysAuki || mykka || nukkeTila !== 0;
+    if (vihrea && viimVihrea === false && !mykka && !nukkeSoi) aloitaNukkeAani();
+    else if (katkaise && nukkeSoi) lopetaNukkeAani();
     if (palvelinTila) viimVihrea = vihrea;
     if (nukkeAaniEdellinen === 0 && nukkeTila === 1) soitaKaannos();
     nukkeAaniEdellinen = nukkeTila;

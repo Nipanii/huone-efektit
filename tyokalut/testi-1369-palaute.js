@@ -470,8 +470,11 @@ test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, j
   c3.avaaUusin();
   assert.equal(c3.asennot.some((a) => a.objectId === 1 && a.posture === 'lay'), true);
 
-  // Kierros päättyy (P2 maaliin) -> P1 nousee, unfreeze ja siirtyy riville 43
+  // Kierros päättyy (P2 maaliin ja ovesta [5,9]) -> P1 nousee, unfreeze ja siirtyy riville 43
   c2.omaHahmo.move(14, 8);
+  c2.tikitaAjastimet();
+  assert.equal(ydin.tila().vaihe, 2);
+  c2.omaHahmo.move(5, 9);
   c2.tikitaAjastimet();
   assert.equal(ydin.tila().vaihe, 0);
   const p1Lopussa = ydin.tila().pelaajat.find((p) => p.nimi === 'P1');

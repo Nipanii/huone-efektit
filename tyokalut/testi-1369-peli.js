@@ -448,7 +448,7 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 2);
   assert.equal(c1.furnit.get(peli.NUKKE_ID).getState(), 0);
-  assert.equal(c1.furnit.get(peli.KELLO_ID).getState(), 120);
+  assert.equal(c1.furnit.get(peli.KELLO_ID).getState(), 60);
 
   // Vihreällä Aino ja Sara liikkuvat kentälle, Mikko jää kentälle
   c1.omaHahmo.move(10, 20);
@@ -485,20 +485,29 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   assert.equal(c2.floorAdded.size, 4, 'c2 piirsi 4 verilätäkköä laukaus-viestistä');
   assert.equal(c1.window.squid1369Peli.vaihe(), 2, 'Peli palasi vihreälle');
 
-  // Aino ja Sara maaliin (ON_LOUNGE = true => molemmat saavat 'squid-lounge')
+  // Aino ja Sara maaliin -> jäävät maaliin odottamaan (eivät teleporttaa heti loungeen)
   c1.omaHahmo.move(10, 8);
   c1.ajaIntervalit();
-  assert.equal(c1.haeViestirivi().textContent, 'Pääsit maaliin.');
-  assert.equal(c1.chatLahetetyt.length, 1, 'Voittajalle lähetetään squid-lounge');
-  assert.equal(c1.chatLahetetyt[0].teksti, 'squid-lounge');
+  assert.equal(c1.haeViestirivi().textContent, 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.');
+  assert.equal(c1.chatLahetetyt.length, 0, 'Voittaja jää maaliin eikä saa heti squid-loungea');
 
   c3.omaHahmo.move(14, 8);
   c3.ajaIntervalit();
-  assert.equal(c3.haeViestirivi().textContent, 'Pääsit maaliin.');
+  assert.equal(c3.haeViestirivi().textContent, 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.');
+  assert.equal(c3.chatLahetetyt.length, 0);
+
+  // Aino ja Sara menevät seinän ovesta [5,9] -> saavat squid-lounge ja kierros päättyy -> Mikko nousee ja siirtyy riville 43
+  c1.omaHahmo.move(5, 9);
+  c1.ajaIntervalit();
+  assert.equal(c1.chatLahetetyt.length, 1);
+  assert.equal(c1.chatLahetetyt[0].teksti, 'squid-lounge');
+  assert.equal(c1.window.squid1369Peli.vaihe(), 2, 'Kierros jatkuu vielä kun Sara odottaa maalissa');
+
+  c3.omaHahmo.move(5, 9);
+  c3.ajaIntervalit();
   assert.equal(c3.chatLahetetyt.length, 1);
   assert.equal(c3.chatLahetetyt[0].teksti, 'squid-lounge');
 
-  // Kierros päättyy kun kukaan ei ole enää mukana -> Mikko nousee ja siirtyy riville 43
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 0);
   assert.equal(c2.chatLahetetyt.some((m) => m.teksti === 'squid-nouse'), true);
