@@ -508,7 +508,11 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 0);
   const nousut = () => c2.chatLahetetyt.filter((m) => m.teksti === 'squid-nouse').length;
-  const ennenHeraamista = nousut();
+  assert.equal(nousut(), 0, 'nousee vasta lähdössä');
+  c2.omaHahmo.move(10, 54);
+  c2.ajaIntervalit();
+  const heratessa = nousut();
+  assert.ok(heratessa >= 1, 'kesken pelin kuollut herää heti pelin loppuessa');
 
   // Uusi kierros alkaa -> Mikko herää ja siirtyy lähtöön, veret tyhjenevät
   c1.omaHahmo.move(10, 53);
@@ -516,7 +520,7 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   kello.advance(30000);
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 2);
-  assert.equal(nousut(), ennenHeraamista + 1, 'ammuttu herää vasta seuraavan pelin alkaessa');
+  assert.equal(nousut(), heratessa + 1, 'kävelyn vapautus varmistetaan pelin alkaessa');
   assert.equal(c2.chatLahetetyt.some((m) => m.teksti === 'squid-43'), true);
   assert.equal(c1.floorAdded.size, 0, 'Uusi kierros tyhjensi edellisen kierroksen veret');
 
