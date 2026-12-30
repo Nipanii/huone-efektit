@@ -40,7 +40,7 @@
     laskentaS: 3,       // lähtölaskenta
     siemen: 443,
     sivuMaasto: 12,     // näin monta ruutua tien sivulle pääsee ajamaan; kauempana on tiheä metsä, kallio tai järvi
-    lentoVara: 100,     // näin monta ruutua tien ääripäiden ulkopuolelle kopteri lentää; client ei piirrä enää noin 400 ruudun päässä
+    lentoRako: 3,       // reunametsän raot, joiden leveys on enintään kaksi kertaa tämä, kuuluvat kopterille maailmaan (ruutua)
     soraPito: 0.35,     // soralla sivuttaisliike vaimenee näin paljon heikommin (luisto)
     soraKiihtyvyys: 0.85,
     boosti: 1.35,       // vauhtilaatta ja shift-boosti nostavat huippunopeuden näin moninkertaiseksi
@@ -233,7 +233,8 @@
     const ux = auto.x + auto.vx * dt, uy = auto.y + auto.vy * dt;
     // koko auton muoto osuu esteisiin; kääntyessä esteen viereen jäänyt kulma ei jumita autoa, vaan silloin riittää keskikohdan säde
     const sade = Math.min(A.autonSade, auto.lev || A.autonSade);
-    const kiinni = !ilmassa && maasto.este(auto.x, auto.y, sade, auto), osuu = (x, y) => (ilmassa ? !!maasto.raja && maasto.raja(x, y) : maasto.este(x, y, sade, kiinni ? null : auto));   // lentävä kulkee kaikkialla, myös reunametsän ja veden yli (kp 30.12.2026 16:39)
+    const ulkona = ilmassa && (!maasto.raja || maasto.raja(auto.x, auto.y));   // rajan ulkopuolelle jäänyt pääsee lentämään takaisin
+    const kiinni = !ilmassa && maasto.este(auto.x, auto.y, sade, auto), osuu = (x, y) => (ilmassa ? !ulkona && maasto.raja(x, y) : maasto.este(x, y, sade, kiinni ? null : auto));   // lentävä kulkee kaiken yli, vain maailman reuna pysäyttää
     auto.isku = 0;   // esteeseen pysähtynyt nopeus tällä askeleella
     if (!osuu(ux, auto.y)) auto.x = ux; else { auto.isku = Math.abs(auto.vx); auto.vx = 0; }
     if (!osuu(auto.x, uy)) auto.y = uy; else { auto.isku = Math.hypot(auto.isku, auto.vy); auto.vy = 0; }
@@ -481,9 +482,29 @@
       const oma = omatRuudut.get(avain(x, y)); if (oma) return oma.este !== false;
       return isonAlla(x, y) || !!esineKohta(x, y);
     };
-    // koko kartan ulkoreuna lentäville: tien ääripäät + lentoVara joka suuntaan
-    const aari = viiva.reduce((q, { x, y }) => [Math.min(q[0], x), Math.min(q[1], y), Math.max(q[2], x), Math.max(q[3], y)], [Infinity, Infinity, -Infinity, -Infinity]), LV = ASETUS.lentoVara;
-    const raja = (x, y) => x < aari[0] - LV || y < aari[1] - LV || x > aari[2] + LV || y > aari[3] + LV;
+    // maailman ulkoreuna lentäville: ulkopuolta on tiheä metsä, johon pääsee kartan laidalta kulkematta tien ympäristön tai veden kautta.
+    // Reuna on sama kuin autoilla, mutta järvet ja radan sisäosa ovat sisäpuolta (kp 30.12.2026 16:59).
+    const LAITA = 70;   // laskettavan alueen vara tien ääripäistä, järvet mahtuvat siihen
+    let ulko = null;
+    const laskeUlko = () => {
+      const X = viiva.map(q => q.x), Y = viiva.map(q => q.y), x0 = Math.floor(Math.min(...X)) - LAITA, y0 = Math.floor(Math.min(...Y)) - LAITA;
+      const W = Math.ceil(Math.max(...X)) + LAITA - x0 + 1, H = Math.ceil(Math.max(...Y)) + LAITA - y0 + 1, pois = new Uint8Array(W * H), jono = [];
+      const lisaa = (x, y) => { const i = y * W + x; if (x < 0 || y < 0 || x >= W || y >= H || pois[i] || huoneessa(x + x0, y + y0) || matka(x + x0, y + y0) <= M || vesi(x + x0, y + y0)) return; pois[i] = 1; jono.push(x, y); };
+      for (let x = 0; x < W; x++) { lisaa(x, 0); lisaa(x, H - 1); }
+      for (let y = 0; y < H; y++) { lisaa(0, y); lisaa(W - 1, y); }
+      while (jono.length) { const y = jono.pop(), x = jono.pop(); lisaa(x + 1, y); lisaa(x - 1, y); lisaa(x, y + 1); lisaa(x, y - 1); }
+      // kapeat raot umpeen: sisäpuoli kasvaa ja kutistuu yhtä paljon
+      const levita = arvo => {
+        const R = ASETUS.lentoRako;
+        for (const [dx, dy] of [[1, 0], [0, 1]]) {
+          const v = pois.slice();
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (v[y * W + x] === arvo) for (let r = -R; r <= R; r++) { const a = x + r * dx, b = y + r * dy; if (a >= 0 && b >= 0 && a < W && b < H) pois[b * W + a] = arvo; }
+        }
+      };
+      levita(0); levita(1);
+      return (x, y) => x < x0 || y < y0 || x >= x0 + W || y >= y0 + H || pois[(y - y0) * W + x - x0] === 1;
+    };
+    const raja = (x, y) => (ulko = ulko || laskeUlko())(Math.round(x), Math.round(y));
     const merkit = new Map();   // 'x,y' -> { tyyppi, suunta }
     for (const a of KARTTA) for (const { tyyppi, x, y, suunta: d } of a.merkit || []) {
       // poikkisuunta ajosuuntaan nähden
