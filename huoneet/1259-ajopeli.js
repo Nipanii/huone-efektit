@@ -809,7 +809,7 @@ function yhdista(i) {
   let s; try { s = new WebSocket(PALVELIMET[i]); } catch (err) { s = null; }
   let auki = false;
   const seuraava = () => {
-    autot.clear(); omaId = 0; ws = null;
+    autot.clear(); omaId = 0; ws = null; if (kierros) kierros.nollaa(true);
     if (suljettu) return;
     if (!auki && i + 1 < PALVELIMET.length) yhdista(i + 1); else uusinta = setTimeout(() => yhdista(0), A.uudelleenMs);
   };
@@ -819,7 +819,10 @@ function yhdista(i) {
   s.onclose = seuraava;
   s.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch (err) { return; }
-    if (m.t === 'sinut') omaId = m.id;
+    if (m.t === 'sinut') { omaId = m.id; if (kierros) kierros.oma(omaId); }
+    else if (m.t === 'lahto' || m.t === 'siirto') { if (!ajo) return; siirraAuto(m); if (kierros) kierros.viesti(m); }
+    else if (m.t === 'toot') { const q = autot.get(m.id); if (q) toottaa(q); }
+    else if (['maali', 'tulokset', 'ennatykset', 'kutsu', 'kierrosPois'].includes(m.t)) { if (kierros) kierros.viesti(m); }
     else if (m.t === 'pong') { viive = performance.now() - m.t0; pingissa = false; }
     else if (m.t === 'kimpoa') { if (ajo) Ajo.kimpoa(ajo, m); }
     else if (m.t === 'tonaisy') {
@@ -867,6 +870,8 @@ function ohjausNakyviin(nakyy) {
   ohjausnappi.style.left = Math.round(Math.max(puoli2, Math.min(w.innerWidth - puoli2, x))) + 'px';
   ohjausnappi.style.bottom = Math.round(o ? w.innerHeight - o.top + 10 : 78) + 'px';
 }
+// palvelin siirsi oman auton: lähtöruutuun tai takaisin tielle
+function siirraAuto(m) { Object.assign(ajo, { x: m.x, y: m.y, d: m.d, k: m.k, vx: 0, vy: 0, h: 0, lahtenyt: true }); if (kamera) { kamera.tx = kamera.W / 2; kamera.ty = kamera.H / 2; } }   // kamera suoraan uuteen kohtaan
 let ilmoitus = '';
 function aloita(a) {
   if (ajo || suljettu) return false;
@@ -885,6 +890,7 @@ function lopeta(syy = '') {
   if (kalu) palauta(kalu);
   kameraPois();
   if (omaId) { laheta({ t: 'pois' }); omaId = 0; }
+  if (kierros) { kierros.nollaa(false); kierros.oma(0); }
 }
 const maasto = {
   aine: (x, y) => (huoneessa(x, y) ? Ajo.AINE.TIE : maailma.aine(x, y)),
@@ -1058,7 +1064,7 @@ function ruutu() {
     }
     if (ajo) {
       const muut = [...autot.values()].filter(m => m.kalu !== ajo.kalu).map(m => ({ m, muu: ennakoi(m, nyt) }));
-      for (let j = dt; j > 0; j -= 1 / 60) {
+      for (let j = kierros && kierros.lukossa ? 0 : dt; j > 0; j -= 1 / 60) {
         Ajo.aja(ajo, napit, Math.min(j, 1 / 60), maasto);
         for (const k of parkissa) osui(k, Ajo.tormaaParkkiin(ajo, k));
         for (const { m, muu } of muut) { Ajo.tormaaAjajaan(ajo, muu); m.sivu = muu.sivu; }
@@ -1072,7 +1078,7 @@ function ruutu() {
       puekuski(h, (kayttaja(omaIndeksi()) || {}).figure, ajo.lib, ajo.d);
       seuraa(ajo.x, ajo.y, ajo.z, dt, Math.hypot(ajo.vx, ajo.vy));
       if (nyt - lahetetty >= A.lahetysMs && omaId) { lahetetty = nyt; laheta({ t: 'tila', x: ajo.x, y: ajo.y, vx: ajo.vx, vy: ajo.vy, d: ajo.d, auto: ajo.lib, k: ajo.k }); }
-      if (ajo.lahtenyt && !napit.size && ero < A.paikoitusSade && Math.hypot(ajo.vx, ajo.vy) < 0.5) lopeta('parkissa');
+      if (ajo.lahtenyt && !(kierros && kierros.kisassa) && !napit.size && ero < A.paikoitusSade && Math.hypot(ajo.vx, ajo.vy) < 0.5) lopeta('parkissa');
     }
   }
   // muiden ajot
@@ -1106,9 +1112,11 @@ function ruutu() {
 
 // ---- minikartta ja mittarit (1259-naytto.js), töötti ja boostin liekit (1259-tehosteet.js)
 let naytto = null, tehosteet = null;
+var kierros = null;   // var: yhteyden viestit voivat tulla ennen tätä riviä
 function paivitaNaytot(nyt) {
   const juuri = w.document.querySelector('.nitro-room-widgets') || w.document.body;
   if (!naytto && w.A1259Naytto) naytto = w.A1259Naytto.luo({ juuri, Ajo });
+  if (!kierros && w.A1259Kierros) kierros = w.A1259Kierros.luo({ juuri, Ajo, laheta, toottaa: () => toottaa(), alkuun: () => { if (ajo) return true; const q = omaKyyti ? null : istuttuAuto(); return !!q && aloita(q); } });
   if (!tehosteet && w.A1259Tehosteet) tehosteet = w.A1259Tehosteet.luo({ juuri });
   if (naytto) {
     const pisteet = [...autot].filter(([, m]) => !ajo || m.kalu !== ajo.kalu).map(([id, m]) => ({ id, x: m.nx, y: m.ny }));
@@ -1116,11 +1124,17 @@ function paivitaNaytot(nyt) {
     naytto.paivita({ autot: pisteet, boosti: ajo && ajo.boosti !== undefined ? ajo.boosti : 1, boostaa: !!(ajo && ajo.boostaa), nopeus: ajo ? Math.hypot(ajo.vx, ajo.vy) : 0 });
   }
   if (tehosteet) tehosteet.paivita(nyt);
+  if (kierros) kierros.paivita(nyt, { auto: ajo, istuu: !ajo && !omaKyyti && !!istuttuAuto(), muut: [...autot.values()], yhteys: !!ws && ws.readyState === 1 });
 }
-function toottaa() {
-  const p = tehosteet && ruutuKohta(ajo.x, ajo.y, ajo.z); if (!p) return;
+// oma töötti ilman parametria; toisen kuskin (q) töötti vaimenee matkan mukaan
+const TOOTTI_KUULUU = 40;   // ruutua, noin ruudun leveys
+function toottaa(q) {
+  if (!q && !ajo) return;
+  const x = q ? q.nx : ajo.x, y = q ? q.ny : ajo.y, p = tehosteet && ruutuKohta(x, y, q ? 0 : ajo.z); if (!p) return;
+  let voima = 1;
+  if (q) { const o = ajo || paikkaNyt(hahmoOlio(omaIndeksi())); voima = o ? 1 - Math.hypot(o.x - x, o.y - y) / TOOTTI_KUULUU : 0; if (voima <= 0) return; } else laheta({ t: 'toot' });
   const sk = p.kangas.scale || 1, g = (e.getRoomInstanceRenderingCanvasScale(HUONE, 1) || sk) / sk;   // clientin CSS-kutistus, kuten nimilapuissa
-  tehosteet.toot({ x: p.x * g, y: (p.y - 110 * sk) * g, voima: 1, lib: ajo.lib });
+  tehosteet.toot({ x: p.x * g, y: (p.y - 110 * sk) * g, voima, lib: q ? q.auto : ajo.lib });
 }
 // liekki auton perän taakse omana valeolionaan, joten auto peittää sen oikein; kuva vaihtuu, joten koukku ajetaan joka kerta
 const LIEKIN_VAIHE = 70;   // ms
@@ -1139,7 +1153,7 @@ const chatKentta = () => { const a = document.activeElement; return a && a.close
 // tyhjä chat-kenttä, johon client siirsi kohdistuksen itse, on pelin (kuten 1167-kavely.js); klikattu tai kirjoitettu kenttä on kirjoittamista
 const kirjoittaa = () => {
   const a = document.activeElement; if (!a) return false;
-  if (chatKentta()) return chatKlikattu || !/^[wasdh ]*$/i.test(a.value || '');   // pelkät ajonäppäimet klikkaamattomassa kentässä ovat ajamista
+  if (chatKentta()) return chatKlikattu || !/^[wasdhr ]*$/i.test(a.value || '');   // pelkät ajonäppäimet klikkaamattomassa kentässä ovat ajamista
   return ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) || !!a.isContentEditable;
 };
 const osoitin = ev => { chatKlikattu = !!(ev.target && ev.target.closest && ev.target.closest('.nitro-chat-input-control')); };
@@ -1149,6 +1163,7 @@ const alas = ev => {
   if (k === 'enter') { if (chatKentta()) chatKlikattu = false; return; }   // viesti lähti: näppäimet ovat taas pelin
   if (k === 'shift') { if (ajo && !kirjoittaa()) napit.add('shift'); return; }
   if (k === 'escape') { if (!ajo) return; lopeta(); }
+  else if (k === 'r') { if (!ajo || kirjoittaa()) return; if (!ev.repeat) laheta({ t: 'reset' }); }
   else if (k === ' ' || k === 'h') { if (!ajo || kirjoittaa()) return; if (k === ' ') lopeta('hyppäsit ulos'); else if (!ev.repeat) toottaa(); }
   else {
     if (!Ajo.SUUNNAT[k] || kirjoittaa()) return;
@@ -1185,6 +1200,7 @@ const rajapinta = w.a1259 = {
   get valeita() { return valeet.size; },
   get lataus() { return { puuttuu, maakuvia: maakuvat.size, edessa: edessa.length, edessaPuuttuu: edessa.filter(k => !maakuvat.has(k)).length, kuviaJonossa: latausjono.length + latauksia }; },
   istuttu() { const a = istuttuAuto(); return a ? { kalu: a.id, lib: a.lib, x: a.cx, y: a.cy } : null; },
+  get kierros() { return kierros; },
   get tonaistyja() { return tonaistyt.size; },
   get kaatuneita() { return osumat ? osumat.kaatuneita : 0; },
   kuvat: { autonSuunta, hae, kuskiAutossa },   // koontikuvaa ja testiä varten
@@ -1197,7 +1213,7 @@ const rajapinta = w.a1259 = {
     if (kaare && rm.update === kaare.oma) rm.update = kaare.alku;
     for (const a of ajetut.values()) { if (a.h) { riisu(a.h); palauta(a.h); } palauta(a.kalu); }
     ajetut.clear(); siivoaMaailma(); poistaLaput(); ohjausNakyviin(false);
-    if (naytto) naytto.pura(); if (tehosteet) tehosteet.pura(); if (osumat) osumat.pura();
+    if (naytto) naytto.pura(); if (tehosteet) tehosteet.pura(); if (osumat) osumat.pura(); if (kierros) kierros.pura();
     for (const h of kyydissa.keys()) { riisu(h); palauta(h); }
     kyydissa.clear(); if (omaKyyti) kameraPois();
     for (const k of tonaistyt.values()) palauta(k.o);
