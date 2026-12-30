@@ -19,8 +19,9 @@ function luoDeterministinenRnd(arvot) {
   };
 }
 
-function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila = 0, koodi = PELI_KOODI }) {
+function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila = 0, koodi = PELI_KOODI, mobiili, kangas = null, geo = null }) {
   const lahetetyt = [];
+  const offsetKutsut = [];
   const alkuperainenHandle = function () {};
   const yhteys = {
     _cryptoState: {},
@@ -78,6 +79,22 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila =
       if (cat === 100) return lista;
       return [];
     },
+    getRoomInstanceRenderingCanvas: (roomId, canvasId) => (roomId === peli.HUONE && canvasId === 1 ? kangas : null),
+    getRoomInstanceGeometry: (roomId, canvasId) => (roomId === peli.HUONE && canvasId === 1 ? geo : null),
+    getRoomInstanceRenderingCanvasOffset: (roomId, canvasId) => (
+      roomId === peli.HUONE && canvasId === 1 && kangas
+        ? { x: kangas.screenOffsetX, y: kangas.screenOffsetY }
+        : null
+    ),
+    setRoomInstanceRenderingCanvasOffset: (roomId, canvasId, pt) => {
+      if (roomId !== peli.HUONE || canvasId !== 1 || !kangas || !pt) return false;
+      const x = Math.trunc(pt.x);
+      const y = Math.trunc(pt.y);
+      offsetKutsut.push({ roomId, canvasId, x, y });
+      kangas.screenOffsetX = x;
+      kangas.screenOffsetY = y;
+      return true;
+    },
   };
 
   const luoElementti = () => ({
@@ -92,12 +109,23 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila =
   body.appendChild = (el) => { el.parentNode = body; };
 
   const win = { NitroDevTools: { roomEngine } };
-  const kaynnista = () => fn(win, doc, kupla, fakeSetInterval, fakeClearInterval, fakeSetTimeout, fakeClearTimeout);
+  if (typeof mobiili === 'boolean') {
+    win.matchMedia = (q) => ({ matches: q === '(max-width: 768px)' ? mobiili : false, media: q });
+  }
+  const kaynnista = () => fn(win, doc, kupla, fakeSetInterval, fakeClearInterval, fakeSetTimeout, fakeClearTimeout, fakeRaf, fakeCaf);
   const doc = { body, createElement: luoElementti };
   const kupla = { roomId: () => peli.HUONE };
 
   const ajastimet = new Map();
+  const rafit = new Map();
   let seuraavaId = 1;
+  let seuraavaRafId = 1;
+  const fakeRaf = (cb) => {
+    const id = seuraavaRafId++;
+    rafit.set(id, cb);
+    return id;
+  };
+  const fakeCaf = (id) => { rafit.delete(id); };
   const fakeSetInterval = (fn) => {
     const id = seuraavaId++;
     ajastimet.set(id, fn);
@@ -119,6 +147,8 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila =
     'clearInterval',
     'setTimeout',
     'clearTimeout',
+    'requestAnimationFrame',
+    'cancelAnimationFrame',
     koodi
   );
   const pois = kaynnista();
@@ -128,10 +158,17 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 10, nukkeTila =
     yhteys,
     alkuperainenHandle,
     lahetetyt,
+    offsetKutsut,
     pois,
     kaynnista,
     sniperit,
     tikki: () => { for (const f of [...ajastimet.values()]) f(); },
+    raf: () => {
+      const listaRaf = [...rafit.entries()];
+      rafit.clear();
+      for (const [, cb] of listaRaf) cb(0);
+    },
+    rafit,
     asetaNukke: (t) => { nukkeTila = t; },
     asetaKello: (t) => { kelloTila = t; },
     lisaaPelaaja: (p) => {
@@ -862,4 +899,125 @@ test('ohjausvaihto mutaatiot: 6 s odotus nollaan ja tärkeysjärjestys pois kaat
     assert.ok(y2.lahetetyt.length > 0, 'mutaatio 2: molemmat lähettävät');
     y2.pois();
   });
+});
+
+// ---- Mobiilikamera (RoomEngine.ts isMobileViewport: '(max-width: 768px)')
+
+const luoKameraTesti = ({ mobiili, scale = 1, alkuX = 4, alkuY = 42, alkuZ = 0, offsetX = 0, offsetY = 0, width = 393, height = 780 }) => {
+  const sijainti = { x: alkuX, y: alkuY, z: alkuZ };
+  const kangas = {
+    scale,
+    _width: width,
+    _height: height,
+    get width() { return this._width * this.scale; },
+    get height() { return this._height * this.scale; },
+    screenOffsetX: offsetX,
+    screenOffsetY: offsetY,
+  };
+  const geo = {
+    getScreenPosition: (p) => ({
+      x: (p.x - p.y) * 32,
+      y: (p.x + p.y) * 16 - p.z * 32,
+    }),
+  };
+  const ruutuKohta = () => {
+    const sp = geo.getScreenPosition(sijainti);
+    return {
+      x: sp.x * kangas.scale + kangas.width / 2 + kangas.screenOffsetX,
+      y: sp.y * kangas.scale + kangas.height / 2 + kangas.screenOffsetY,
+    };
+  };
+  const oma = { id: 5, type: 'user', name: 'P', webID: 900, getLocation: () => ({ ...sijainti }) };
+  const y = luoSelainYmparisto({ userId: 900, pelaajat: [oma], mobiili, kangas, geo });
+  return {
+    y,
+    kangas,
+    sijainti,
+    ruutuKohta,
+    siirra: (x, yVal, z = 0) => { sijainti.x = x; sijainti.y = yVal; sijainti.z = z; },
+  };
+};
+
+test('mobiilikamera a) keskittyy hahmoon heti huoneeseen tultaessa ja seuraa liikettä sekä siirtoa takaisin', () => {
+  for (const scale of [1, 2]) {
+    const t = luoKameraTesti({ mobiili: true, scale, alkuX: 4, alkuY: 42, offsetX: -100, offsetY: -50 });
+    t.y.raf();
+    const keskX = t.kangas._width / 2;
+    const keskY = t.kangas._height / 2;
+
+    const p1 = t.ruutuKohta();
+    assert.ok(Math.abs(p1.x - keskX) <= 1, `scale ${scale}: tulo x=${p1.x} odotus ${keskX}`);
+    assert.ok(Math.abs(p1.y - keskY) <= 1, `scale ${scale}: tulo y=${p1.y} odotus ${keskY}`);
+
+    // Kävely
+    t.siirra(10, 30, 0);
+    t.y.raf();
+    const p2 = t.ruutuKohta();
+    assert.ok(Math.abs(p2.x - keskX) <= 1, `scale ${scale}: liike x=${p2.x} odotus ${keskX}`);
+    assert.ok(Math.abs(p2.y - keskY) <= 1, `scale ${scale}: liike y=${p2.y} odotus ${keskY}`);
+
+    // Pelin siirto (esim. pudotus takaisin lähtöön)
+    t.siirra(5, 43, 0);
+    t.y.raf();
+    const p3 = t.ruutuKohta();
+    assert.ok(Math.abs(p3.x - keskX) <= 1, `scale ${scale}: siirto x=${p3.x} odotus ${keskX}`);
+    assert.ok(Math.abs(p3.y - keskY) <= 1, `scale ${scale}: siirto y=${p3.y} odotus ${keskY}`);
+
+    t.y.pois();
+  }
+});
+
+test('mobiilikamera b) paikallaan seisottaessa raahaus säilyy ja kamera palaa kun hahmo liikkuu', () => {
+  const t = luoKameraTesti({ mobiili: true, alkuX: 10, alkuY: 30 });
+  t.y.raf();
+  const keskX = t.kangas._width / 2;
+  const keskY = t.kangas._height / 2;
+
+  // Pelaaja raahaa näkymää hahmon seisoessa paikallaan
+  t.kangas.screenOffsetX += 140;
+  t.kangas.screenOffsetY -= 90;
+  const raahattuX = t.kangas.screenOffsetX;
+  const raahattuY = t.kangas.screenOffsetY;
+  const kutsutEnnen = t.y.offsetKutsut.length;
+
+  t.y.raf();
+  t.y.raf();
+  assert.equal(t.y.offsetKutsut.length, kutsutEnnen, 'seisottaessa kameraan ei kosketa');
+  assert.equal(t.kangas.screenOffsetX, raahattuX, 'raahattu x säilyy');
+  assert.equal(t.kangas.screenOffsetY, raahattuY, 'raahattu y säilyy');
+
+  // Hahmo liikkuu -> kamera palaa hahmoon
+  t.siirra(10, 29, 0);
+  t.y.raf();
+  const p = t.ruutuKohta();
+  assert.ok(Math.abs(p.x - keskX) <= 1, `paluu x=${p.x} odotus ${keskX}`);
+  assert.ok(Math.abs(p.y - keskY) <= 1, `paluu y=${p.y} odotus ${keskY}`);
+
+  t.y.pois();
+});
+
+test('mobiilikamera c) tietokoneasettelussa setRoomInstanceRenderingCanvasOffset ei kutsuta kertaakaan', () => {
+  const t = luoKameraTesti({ mobiili: false, width: 1280, height: 720, alkuX: 4, alkuY: 42 });
+  t.y.raf();
+  t.siirra(12, 20, 0);
+  t.y.raf();
+  t.siirra(5, 43, 0);
+  t.y.raf();
+  assert.equal(t.y.offsetKutsut.length, 0, 'tietokoneella kameraan ei kosketa');
+  t.y.pois();
+});
+
+test('mobiilikamera d) siivouksen jälkeen ei kutsuja eikä jääviä rAF-kutsuja', () => {
+  const t = luoKameraTesti({ mobiili: true, alkuX: 4, alkuY: 42 });
+  t.y.raf();
+  const kutsutEnnen = t.y.offsetKutsut.length;
+  assert.ok(kutsutEnnen > 0, 'mobiilissa kamera keskittyi ennen siivousta');
+
+  t.y.pois();
+  assert.equal(t.y.rafit.size, 0, 'pois() peruuttaa rAF:n');
+
+  t.siirra(20, 10, 0);
+  t.y.raf();
+  t.y.tikki();
+  assert.equal(t.y.offsetKutsut.length, kutsutEnnen, 'pois():n jälkeen ei uusia kamerakutsuja');
 });

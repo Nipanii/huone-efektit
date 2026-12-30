@@ -951,6 +951,69 @@ const arvioiOhjaus = () => {
   }
 };
 
+// ---- 2c. Mobiilikamera: RoomEngine.ts isMobileViewport ei seuraa omaa hahmoa mobiiliasettelussa.
+// Sama ehto kuin RoomEngine.ts (isMobileViewport). Paikallaan seistessä pelaaja saa raahata näkymää vapaasti.
+
+const onMobiili = () => (typeof window !== 'undefined')
+  && (typeof window.matchMedia === 'function')
+  && window.matchMedia('(max-width: 768px)').matches;
+
+const kankaanKoko = (kangas) => {
+  const sk = kangas.scale || 1;
+  return [kangas._width || kangas.width / sk, kangas._height || kangas.height / sk];
+};
+
+const ruutuKohta = (pos) => {
+  const kangas = typeof e.getRoomInstanceRenderingCanvas === 'function' ? e.getRoomInstanceRenderingCanvas(huone, 1) : null;
+  const geo = typeof e.getRoomInstanceGeometry === 'function' ? e.getRoomInstanceGeometry(huone, 1) : null;
+  const sp = geo && typeof geo.getScreenPosition === 'function' ? geo.getScreenPosition(pos) : null;
+  if (!kangas || !sp) return null;
+  const sk = kangas.scale || 1;
+  return {
+    x: sp.x * sk + kangas.width / 2 + kangas.screenOffsetX,
+    y: sp.y * sk + kangas.height / 2 + kangas.screenOffsetY,
+    kangas,
+  };
+};
+
+let viimKameraSijainti = null;
+let kameraRaf = 0;
+
+const paivitaKamera = () => {
+  if (!paalla || !onMobiili()) return;
+  if (typeof e.getRoomInstanceRenderingCanvasOffset !== 'function' || typeof e.setRoomInstanceRenderingCanvasOffset !== 'function') return;
+  const oma = omaHahmo();
+  const l = oma && typeof oma.getLocation === 'function' ? oma.getLocation() : null;
+  if (!l) return;
+  const liikkui = !viimKameraSijainti
+    || l.x !== viimKameraSijainti.x
+    || l.y !== viimKameraSijainti.y
+    || l.z !== viimKameraSijainti.z;
+  if (!liikkui) return;
+  const s = ruutuKohta(l);
+  if (!s) return;
+  const [W, H] = kankaanKoko(s.kangas);
+  const o = e.getRoomInstanceRenderingCanvasOffset(huone, 1);
+  if (!o) return;
+  viimKameraSijainti = { x: l.x, y: l.y, z: l.z };
+  const nx = Math.round(o.x + W / 2 - s.x);
+  const ny = Math.round(o.y + H / 2 - s.y);
+  if (nx !== o.x || ny !== o.y) {
+    o.x = nx;
+    o.y = ny;
+    e.setRoomInstanceRenderingCanvasOffset(huone, 1, o);
+  }
+};
+
+const kameraSilmukka = () => {
+  kameraRaf = 0;
+  if (!paalla) return;
+  paivitaKamera();
+  if (paalla && typeof requestAnimationFrame === 'function') {
+    kameraRaf = requestAnimationFrame(kameraSilmukka);
+  }
+};
+
 // ---- Ajastimet
 
 const uiAjastin = setInterval(paivitaUi, UI_VALI_MS);
@@ -972,6 +1035,10 @@ if (voiOhjata) {
 }
 
 paivitaUi();
+paivitaKamera();
+if (typeof requestAnimationFrame === 'function') {
+  kameraRaf = requestAnimationFrame(kameraSilmukka);
+}
 
 const pois = () => {
   if (!paalla) return;
@@ -979,6 +1046,9 @@ const pois = () => {
   clearInterval(uiAjastin);
   if (ohjainAjastin) clearInterval(ohjainAjastin);
   if (vaiheAjastin) clearInterval(vaiheAjastin);
+  if (kameraRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(kameraRaf);
+  kameraRaf = 0;
+  viimKameraSijainti = null;
   for (const id of ajastimet) clearTimeout(id);
   ajastimet.clear();
   if (ui && ui.parentNode) ui.parentNode.removeChild(ui);
