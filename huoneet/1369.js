@@ -174,7 +174,7 @@ const tarkistaKello = () => {
   kelloPuuttuuLogattu = false;
   const tilaNyt = lueKellonTila(kello);
   if (tilaNyt === null) return;
-  if (edellinenKelloTila !== null && tilaNyt > 10 && tilaNyt > edellinenKelloTila) {
+  if (edellinenKelloTila !== null && tilaNyt > 30 && tilaNyt > edellinenKelloTila) {
     const maara = veret.size;
     tyhjennaLatakot();
     loki.push({ kello: 'nollaus', vanha: edellinenKelloTila, uusi: tilaNyt, poistettu: maara });
