@@ -175,6 +175,14 @@
         "huoneet/1259-autot.js",
         "huoneet/1259-ajopeli.js"
       ]
+    },
+    "1369": {
+      "nimi": "Pysähdyspeli testi",
+      "skriptit": [
+        "huoneet/1369-veri.js",
+        "huoneet/1369.js",
+        "huoneet/1369-peli.js"
+      ]
     }
   },
   "kaikki": {
@@ -233,6 +241,9 @@
     "huoneet/1259-sim.js": "ce4073d802bcc726dc0068b2538eefbd74883c63c19bc9d7c4f2335f49712c9e",
     "huoneet/1259-tehosteet.js": "e9a71e6c1f07abfa46214f8b0be0b9b69ac5a4460654ea15915fccb7aceaee7a",
     "huoneet/1259-vinot.js": "7d56cb72306cbb7ac87d71f6e76fa8a6ec80e23b9351ac73c328646c57ae2bf8",
+    "huoneet/1369-peli.js": "1919c6f6c184a67b2e31afb87d3958f0d65bd5de866bc05099bc0ff93f008784",
+    "huoneet/1369-veri.js": "91ed91bb470a94267c2dbf21cb88daeea481537e60bedea584f54835a263eec8",
+    "huoneet/1369.js": "834a195d2a5c05df79171d565621c44deed504603cd69c33e6336fc47f4a5569",
     "huoneet/3d-nappi.js": "46eff4d62ad8130e770d4c28ca71cd0358a8a1adb551a635dc76eb0a652b43fe",
     "huoneet/424-myrsky.js": "524938ae88bf23ed52ed584b750c4625a1838446a1f858a1db12694c3f36dd65",
     "huoneet/424.js": "1ca1a0c46168888ad17911069efb87c1dffa2a9348809ce4af38030afb9e0c43",
