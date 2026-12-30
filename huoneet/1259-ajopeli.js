@@ -833,7 +833,7 @@ function kameraPois() {
 
 // ---- palvelin: muiden autot
 const autot = new Map();   // id -> muiden ajot palvelimelta
-let ws = null, omaId = 0, uusinta = 0, ajo = null, viritys = A;   // viritys = asetukset tallin osilla; kisat ajetaan vakioilla
+let ws = null, omaId = 0, uusinta = 0, ajo = null, viritys = A, vaurio = 0, kolhittu = -Infinity;   // viritys = asetukset tallin osilla ja kolhuilla; kisat ajetaan vakioilla
 const laheta = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 const heiViesti = () => { const u = kayttaja(omaIndeksi()) || {}; return ajo.kalu === null ? { t: 'hei', nimi: String(u.name || ''), hahmo: String(u.figure || ''), jalan: true } : { t: 'hei', nimi: String(u.name || ''), hahmo: String(u.figure || ''), auto: ajo.lib, kalu: ajo.kalu, x: ajo.x, y: ajo.y, d: ajo.d, r: ajo.r, pit: ajo.pit, lev: ajo.lev }; };
 let viive = 0, pingissa = false;   // edestakainen viive palvelimelle (ms), muiden autojen ennakointiin
@@ -858,7 +858,7 @@ function yhdista(i) {
     else if (m.t === 'toot') { const q = autot.get(m.id); if (q) toottaa(q); }
     else if (['maali', 'tulokset', 'ennatykset', 'kutsu', 'kierrosPois'].includes(m.t)) { if (kierros) kierros.viesti(m); }
     else if (m.t === 'onki' || m.t === 'saalis') { if (kalastus) kalastus.viesti(m); }
-    else if (m.t === 'talli') { viritys = Ajo.viritetty(m.osat); if (talli) talli.viesti(m); }
+    else if (m.t === 'talli') { viritys = Ajo.viritetty(m.osat, m.vaurio); vaurio = m.vaurio || 0; if (talli) talli.viesti(m); }
     else if (m.t === 'kyyti') { if (ajo && ajo.kalu === null) { if (m.id) ajo.kyyti = m.id; else poisKyydista(); } }
     else if (m.t === 'pong') { viive = performance.now() - m.t0; pingissa = false; }
     else if (m.t === 'kimpoa') { if (ajo) Ajo.kimpoa(ajo, m); }
@@ -1042,6 +1042,11 @@ function osui(k, nopeus) {
   if (!nopeus) return;
   tonaistyt.set(k.id, k);
   laheta({ t: 'tonaisy', kalu: k.id, vx: k.vx, vy: k.vy });
+}
+// kova törmäys kolhii omaa autoa; palvelin laskee vaurion ja vastaa tallin tilalla
+function kolhi(v) {
+  const nyt = performance.now(); if (!Ajo.kolhu(v) || nyt - kolhittu < Ajo.VAURIO.vali) return;
+  kolhittu = nyt; laheta({ t: 'kolhu', v });
 }
 function liikutaTonaistyt(dt, ajossa) {
   for (const [id, k] of tonaistyt) {
@@ -1255,12 +1260,14 @@ function ruutu() {
     }
     if (ajo && vapaa) jalan(h, dt, nyt);
     else if (ajo) {
+      const kisassa = !!(kierros && kierros.tila && kierros.tila.laji !== 'kierros');   // 1v1 ja ralli: vakioautot, ei vaurioita
       const muut = [...autot.values()].filter(m => m.kalu !== null && m.kalu !== ajo.kalu).map(m => ({ m, muu: ennakoi(m, nyt) }));
       for (let j = kierros && kierros.lukossa ? 0 : dt; j > 0; j -= 1 / 60) {
-        Ajo.aja(ajo, ajo.jalka ? SEIS : napit, Math.min(j, 1 / 60), maasto, kierros && kierros.tila && kierros.tila.laji !== 'kierros' ? A : viritys);
+        Ajo.aja(ajo, ajo.jalka ? SEIS : napit, Math.min(j, 1 / 60), maasto, kisassa ? A : viritys); let isku = ajo.isku;
         if (ajo.jalka) kavele(Math.min(j, 1 / 60));
-        for (const k of parkissa) osui(k, Ajo.tormaaParkkiin(ajo, k));
-        for (const { m, muu } of muut) { Ajo.tormaaAjajaan(ajo, muu); m.sivu = muu.sivu; }
+        for (const k of parkissa) { const v = Ajo.tormaaParkkiin(ajo, k); osui(k, v); isku = Math.max(isku, v); }
+        for (const { m, muu } of muut) { isku = Math.max(isku, Ajo.tormaaAjajaan(ajo, muu)); m.sivu = muu.sivu; }
+        if (!kisassa) kolhi(isku);
       }
       const ero = Math.hypot(ajo.x - ajo.kotiX, ajo.y - ajo.kotiY);
       if (ero > A.paikoitusSade * 2) ajo.lahtenyt = true;
@@ -1334,7 +1341,7 @@ function paivitaNaytot(nyt) {
   if (naytto) {
     const pisteet = [...autot].filter(([, m]) => (m.kalu === null ? !m.kyyti : !ajo || m.kalu !== ajo.kalu)).map(([id, m]) => ({ id, x: m.nx, y: m.ny }));
     if (ajo) pisteet.push({ id: 'oma', x: ajo.x, y: ajo.y, oma: true });
-    naytto.paivita({ autot: pisteet, boosti: ajo && ajo.boosti !== undefined ? ajo.boosti : 1, boostaa: !!(ajo && ajo.boostaa), nopeus: ajo ? Math.hypot(ajo.vx, ajo.vy) : 0 });
+    naytto.paivita({ autot: pisteet, boosti: ajo && ajo.boosti !== undefined ? ajo.boosti : 1, boostaa: !!(ajo && ajo.boostaa), nopeus: ajo ? Math.hypot(ajo.vx, ajo.vy) : 0, vaurio: ajo && ajo.kalu !== null && !Ajo.lentaa(ajo) ? vaurio : 0 });
   }
   if (tehosteet) tehosteet.paivita(nyt);
   if (kierros) kierros.paivita(nyt, { auto: ajo, muut: [...autot.values()], yhteys: !!ws && ws.readyState === 1 });

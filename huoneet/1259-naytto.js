@@ -244,6 +244,10 @@
     palkkiRivi.appendChild(mittariTausta);
     palkkiRivi.appendChild(nopeusTeksti);
     kehys.appendChild(palkkiRivi);
+    const kuntoTeksti = doc.createElement('div');   // näkyy vain kolhitulla autolla
+    kuntoTeksti.className = 'a1259-kunto';
+    kuntoTeksti.style.cssText = 'display:none;margin-top:4px;font-size:11px;font-weight:700;color:#ffd23a;';
+    kehys.appendChild(kuntoTeksti);
 
     if (juuri) juuri.appendChild(kehys);
 
@@ -253,6 +257,7 @@
     let viimeVari = VARI_BOOSTI;
     let viimeNopeus = '0 km/h';
     let viimeAutot = '';
+    let viimeVaurio = 0;
 
     function piirraPiste(ctx, x, y, sade, vari, reunus, reunusLeveys) {
       ctx.beginPath();
@@ -292,6 +297,13 @@
           viimeNopeus = teksti;
           nopeusTeksti.textContent = teksti;
         }
+      }
+
+      const vaurio = (onOma && tila.vaurio) || 0;
+      if (vaurio !== viimeVaurio) {
+        viimeVaurio = vaurio;
+        kuntoTeksti.style.display = vaurio ? 'block' : 'none';
+        kuntoTeksti.textContent = 'Kunto ' + (100 - vaurio) + ' %, korjaa tallissa';
       }
 
       // Lasketaan autojen karttapisteet ja piirretään vain, kun jokin muuttui.

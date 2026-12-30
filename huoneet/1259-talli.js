@@ -1,4 +1,4 @@
-// Huone 1259 ajopeli: talli. Näyttää rallirahat (vain tämän pelin sisäistä rahaa, ei hotellin kolikoita) ja auton osat; ostot ja rahat päättää palvelin (kupla-ajopeli.js), hinnat ja vaikutukset ovat 1259-sim.js:ssä (OSAT).
+// Huone 1259 ajopeli: talli. Näyttää rallirahat (vain tämän pelin sisäistä rahaa, ei hotellin kolikoita), auton osat ja korjaamon; ostot, vauriot ja rahat päättää palvelin (kupla-ajopeli.js), hinnat ja vaikutukset ovat 1259-sim.js:ssä (OSAT).
 'use strict';
 (function () {
   const w = typeof window !== 'undefined' ? window : globalThis;
@@ -6,7 +6,7 @@
   // laheta(o) = viesti palvelimelle
   function luo({ juuri, Ajo, laheta }) {
     const doc = w.document;
-    let auki = false, tila = null;   // tila = palvelimen { rahat, osat }
+    let auki = false, tila = null;   // tila = palvelimen { rahat, osat, vaurio }
     const el = (tagi, luokka, tyyli, teksti) => { const q = doc.createElement(tagi); q.className = 'a1259-' + luokka; q.style.cssText = tyyli; if (teksti) q.textContent = teksti; return q; };
     const kirjoita = (q, t) => { if (q.textContent !== t) q.textContent = t; };
     const nappi = (teksti, teko) => {
@@ -24,6 +24,10 @@
       nimi.append(taso); t.append(nimi, el('div', 'talli-kuvaus', 'opacity:.85;', o.kuvaus)); r.append(t, b); laatikko.append(r);
       return { osa, taso, b };
     });
+    const korjaamo = el('div', 'talli-korjaamo', 'display:flex;align-items:center;gap:8px;padding:7px 0;border-top:1px solid #444;'), kt = el('div', 'talli-teksti', 'flex:1;min-width:0;');
+    const kunto = el('span', 'talli-kunto', 'margin-left:6px;'), kn = el('div', 'talli-nimi', 'font-weight:bold;', 'Korjaamo'), kb = nappi('', () => laheta({ t: 'korjaa' }));
+    kn.append(kunto); kt.append(kn, el('div', 'talli-kuvaus', 'opacity:.85;', `Kolarit kolhivat autoa ja hidastavat sitä enintään ${Math.round(Ajo.VAURIO.hidastus * 100)} %. 1v1:ssä ja rallissa ei tule vaurioita.`)); korjaamo.append(kt, kb); laatikko.append(korjaamo);
+    const kaytossa = (b, on) => { b.disabled = !on; b.style.opacity = on ? '1' : '.5'; b.style.cursor = on ? 'pointer' : 'default'; };
     laatikko.append(el('div', 'talli-ohje', 'border-top:1px solid #444;padding-top:7px;opacity:.85;', `Kierros maaliin tuo ${Ajo.PALKKIO.kierros}, oma ennätys ${Ajo.PALKKIO.ennatys} lisää, ja kisassa jokainen voitettu kuski ${Ajo.PALKKIO.voitettu}. 1v1 ja ralli ajetaan vakioautoilla. Rallirahaa on vain tässä pelissä, eikä sillä ole mitään tekemistä kolikoiden kanssa.`));
     juuri.append(laatikko);
     function vaihda(on = !auki) { auki = on; laatikko.style.display = on ? 'block' : 'none'; }
@@ -35,8 +39,11 @@
           const n = m.osat[osa] || 0, hinta = Ajo.HINNAT[n];
           kirjoita(taso, '■'.repeat(n) + '□'.repeat(Ajo.HINNAT.length - n));
           kirjoita(b, hinta === undefined ? 'Täysi' : 'Osta ' + hinta);
-          b.disabled = hinta === undefined || m.rahat < hinta; b.style.opacity = b.disabled ? '.5' : '1'; b.style.cursor = b.disabled ? 'default' : 'pointer';
+          kaytossa(b, hinta !== undefined && m.rahat >= hinta);
         }
+        const v = m.vaurio || 0, h = Ajo.korjausHinta(v);
+        kirjoita(kunto, 'kunto ' + (100 - v) + ' %'); kunto.style.color = v > 50 ? '#ff6b5e' : v ? '#ffd23a' : '#7dff9a';
+        kirjoita(kb, !v ? 'Kunnossa' : m.rahat >= h || !m.rahat ? 'Korjaa ' + h : 'Korjaa osa ' + m.rahat); kaytossa(kb, v > 0 && m.rahat > 0);
       },
       nollaa() { tila = null; vaihda(false); },
       pura() { laatikko.remove(); },

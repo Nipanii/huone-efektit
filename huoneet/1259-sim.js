@@ -6,6 +6,11 @@
   // EHDOTUS (Klankku 30.12.2026), kp saa muuttaa: tallin luvut rallirahana. Rallirahaa on vain tässä pelissä, sitä ei voi vaihtaa hotellin kolikoihin eikä toisinpäin.
   const HINNAT = [100, 200, 400];   // osan hinta tasolle 1, 2 ja 3
   const PALKKIO = { kierros: 100, ennatys: 50, voitettu: 50 };   // maaliin ajettu kierros, oma ennätys lisää, jokainen kisassa voitettu kuski
+  // EHDOTUS (Klankku 30.12.2026), kp saa muuttaa: kolhut ja korjaamo. raja = törmäysnopeus (ruutua/s), jota hiljempaa ei tule vauriota, kerroin = vaurioprosenttia jokaisesta rajan ylittävästä ruudusta sekunnissa,
+  // hidastus = huippunopeudesta lähtevä osa, kun vaurio on 100 % (romukin siis ajaa), hinta = rallirahaa vaurioprosentilta, vali = ms, jonka sisällä uusi osuma on samaa kolaria. 1v1 ja ralli ajetaan ilman vaurioita.
+  const VAURIO = { raja: 8, kerroin: 0.5, hidastus: 0.15, hinta: 0.3, vali: 500 };
+  const kolhu = v => Math.max(0, Math.round((v - VAURIO.raja) * VAURIO.kerroin));   // törmäysnopeus -> vaurioprosentteja
+  const korjausHinta = vaurio => Math.ceil(vaurio * VAURIO.hinta);
   // EHDOTUS (Klankku 30.12.2026), kp saa muuttaa. siima = ruutuja kävelijästä kohoon, odotus = nykäisyyn kuluva aika (ms, vähin ja suurin), aika = ms, jonka aikana pitää vetää, osuus = kalan yleisyys
   const ONGINTA = { siima: 3, odotus: [3000, 9000], aika: 1500, kalat: [
     { nimi: 'Särki', osuus: 40, raha: 2 }, { nimi: 'Ahven', osuus: 30, raha: 4 }, { nimi: 'Hauki', osuus: 14, raha: 10 }, { nimi: 'Kuha', osuus: 6, raha: 20 }, { nimi: 'Vanha saapas', osuus: 10, raha: 0 },
@@ -50,7 +55,7 @@
     turbo: { nimi: 'Turbo', kuvaus: 'Boosti kestää pidempään ja latautuu nopeammin', vaikuta: (A, n) => { A.boostiS += .5 * n; A.boostiTaytto -= 2 * n; } },
     renkaat: { nimi: 'Renkaat', kuvaus: 'Pitävät soralla ja nurmella', vaikuta: (A, n) => { A.soraPito += .15 * n; A.soraKiihtyvyys += .05 * n; A.nurmiKerroin += .06 * n; } },
   };
-  const viritetty = (osat = {}) => { const A = { ...ASETUS }; for (const [k, o] of Object.entries(OSAT)) o.vaikuta(A, osat[k] || 0); return A; };
+  const viritetty = (osat = {}, vaurio = 0) => { const A = { ...ASETUS }; for (const [k, o] of Object.entries(OSAT)) o.vaikuta(A, osat[k] || 0); A.huippu *= 1 - VAURIO.hidastus * vaurio / 100; return A; };
   // Vaihdettava lista tien ja maiseman esineistä (lib = classname, tila = kalusteen state). Samat esineet kuin huoneessa 1259.
   const LISTA = {
     // huoneen tie x-akselin suuntaan: kaistat y0 .. y0+leveys-1, asfalttipalat samassa tahdissa kuin huoneen omat (x = 1, 4, 7 ...)
@@ -228,8 +233,9 @@
     // koko auton muoto osuu esteisiin; kääntyessä esteen viereen jäänyt kulma ei jumita autoa, vaan silloin riittää keskikohdan säde
     const sade = Math.min(A.autonSade, auto.lev || A.autonSade);
     const kiinni = !ilmassa && maasto.este(auto.x, auto.y, sade, auto), osuu = (x, y) => (ilmassa ? !!maasto.raja && maasto.raja(Math.round(x), Math.round(y)) : maasto.este(x, y, sade, kiinni ? null : auto));
-    if (!osuu(ux, auto.y)) auto.x = ux; else auto.vx = 0;
-    if (!osuu(auto.x, uy)) auto.y = uy; else auto.vy = 0;
+    auto.isku = 0;   // esteeseen pysähtynyt nopeus tällä askeleella
+    if (!osuu(ux, auto.y)) auto.x = ux; else { auto.isku = Math.abs(auto.vx); auto.vx = 0; }
+    if (!osuu(auto.x, uy)) auto.y = uy; else { auto.isku = Math.hypot(auto.isku, auto.vy); auto.vy = 0; }
     auto.d = kuvaSuunta(auto.vx, auto.vy, auto.d);
     return auto;
   }
@@ -501,7 +507,7 @@
     return { aine, lohko, este, raja, merkki: (x, y) => merkit.get(x + ',' + y), viiva, matka };
   }
 
-  const A1259 = { ASETUS, OSAT, HINNAT, PALKKIO, ONGINTA, viritetty, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, YKSI_ISTUIN, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, LENTAVAT, lentaa, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, SUORAT, AINE, mod, kuvaSuunta, aja, paikka, lahtoPiste, kierrosTila, eteneKierros, kierrosKohta, luoMaailma };
+  const A1259 = { ASETUS, OSAT, HINNAT, PALKKIO, VAURIO, kolhu, korjausHinta, ONGINTA, viritetty, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, YKSI_ISTUIN, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, LENTAVAT, lentaa, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, SUORAT, AINE, mod, kuvaSuunta, aja, paikka, lahtoPiste, kierrosTila, eteneKierros, kierrosKohta, luoMaailma };
   juuri.A1259 = A1259;
   if (typeof module !== 'undefined' && module.exports) module.exports = A1259;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
