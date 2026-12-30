@@ -18,7 +18,7 @@ const SNIPERI_PAIKAT = [
   { id: 1031896, x: 24, y: 1, alkup: 90 },
   { id: 1031897, x: 28, y: 1, alkup: 90 },
   { id: 1031901, x: 32, y: 1, alkup: 90 },
-  { id: 1031902, x: 1, y: 41, alkup: 180 },
+  { id: 1031902, x: 1, y: 40, alkup: 180 },
   { id: 1031904, x: 1, y: 48, alkup: 180 },
   { id: 1031905, x: 1, y: 55, alkup: 180 },
   { id: 1031921, x: 20, y: 1, alkup: 90 },
