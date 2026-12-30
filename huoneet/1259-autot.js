@@ -8,7 +8,7 @@
     const doc = w.document;
     let auki = false, teko = null, kesken = false;
     const el = (tagi, luokka, tyyli) => { const q = doc.createElement(tagi); q.className = 'a1259-' + luokka; q.style.cssText = tyyli; return q; };
-    const laatikko = el('div', 'autot', 'position:absolute;left:218px;top:220px;width:min(560px,calc(100% - 236px));max-height:calc(100% - 330px);overflow-y:auto;display:none;box-sizing:border-box;padding:8px;background:rgba(24,26,28,.94);border:1px solid #555;border-radius:6px;color:#fff;font:13px Ubuntu,sans-serif;pointer-events:auto;');
+    const laatikko = el('div', 'autot', 'position:absolute;z-index:71;left:218px;top:220px;width:min(560px,calc(100% - 236px));max-height:calc(100% - 330px);overflow-y:auto;display:none;box-sizing:border-box;padding:8px;background:rgba(24,26,28,.94);border:1px solid #555;border-radius:6px;color:#fff;font:13px Ubuntu,sans-serif;pointer-events:auto;');
     const otsikko = el('div', 'autot-otsikko', 'display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-weight:bold;');
     otsikko.append('Valitse auto');
     const tapit = b => { for (const t of ['pointerdown', 'mousedown', 'mouseup']) b.addEventListener(t, ev => { ev.preventDefault(); ev.stopPropagation(); }); };   // kohdistus ei siirry napille

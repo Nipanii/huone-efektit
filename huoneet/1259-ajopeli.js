@@ -824,7 +824,7 @@ function kameraPois() {
 
 // ---- palvelin: muiden autot
 const autot = new Map();   // id -> muiden ajot palvelimelta
-let ws = null, omaId = 0, uusinta = 0, ajo = null;
+let ws = null, omaId = 0, uusinta = 0, ajo = null, viritys = A;   // viritys = asetukset tallin osilla; kisat ajetaan vakioilla
 const laheta = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 const heiViesti = () => { const u = kayttaja(omaIndeksi()) || {}; return ajo.kalu === null ? { t: 'hei', nimi: String(u.name || ''), hahmo: String(u.figure || ''), jalan: true } : { t: 'hei', nimi: String(u.name || ''), hahmo: String(u.figure || ''), auto: ajo.lib, kalu: ajo.kalu, x: ajo.x, y: ajo.y, d: ajo.d, r: ajo.r, pit: ajo.pit, lev: ajo.lev }; };
 let viive = 0, pingissa = false;   // edestakainen viive palvelimelle (ms), muiden autojen ennakointiin
@@ -848,6 +848,7 @@ function yhdista(i) {
     else if (m.t === 'lahto' || m.t === 'siirto') { if (!ajo) return; siirraAuto(m); if (kierros) kierros.viesti(m); }
     else if (m.t === 'toot') { const q = autot.get(m.id); if (q) toottaa(q); }
     else if (['maali', 'tulokset', 'ennatykset', 'kutsu', 'kierrosPois'].includes(m.t)) { if (kierros) kierros.viesti(m); }
+    else if (m.t === 'talli') { viritys = Ajo.viritetty(m.osat); if (talli) talli.viesti(m); }
     else if (m.t === 'kyyti') { if (ajo && ajo.kalu === null) { if (m.id) ajo.kyyti = m.id; else poisKyydista(); } }
     else if (m.t === 'pong') { viive = performance.now() - m.t0; pingissa = false; }
     else if (m.t === 'kimpoa') { if (ajo) Ajo.kimpoa(ajo, m); }
@@ -916,7 +917,7 @@ function lopeta(syy = '', autonVaihto = false) {
   palautaKalu(id, kaluOlio(id));
   if (!autonVaihto) kameraPois();   // autoa vaihtaessa kamera jatkaa samasta kohdasta
   if (omaId) { laheta({ t: 'pois' }); omaId = 0; }
-  if (kierros) { kierros.nollaa(false); kierros.oma(0); }
+  if (kierros) { kierros.nollaa(false); kierros.oma(0); } if (talli) talli.vaihda(false);
 }
 // lähin tien kohta, jossa ei ole toista autoa
 function vapaaTie(p, muoto) {
@@ -1225,7 +1226,7 @@ function ruutu() {
     else if (ajo) {
       const muut = [...autot.values()].filter(m => m.kalu !== null && m.kalu !== ajo.kalu).map(m => ({ m, muu: ennakoi(m, nyt) }));
       for (let j = kierros && kierros.lukossa ? 0 : dt; j > 0; j -= 1 / 60) {
-        Ajo.aja(ajo, ajo.jalka ? SEIS : napit, Math.min(j, 1 / 60), maasto);
+        Ajo.aja(ajo, ajo.jalka ? SEIS : napit, Math.min(j, 1 / 60), maasto, kierros && kierros.tila && kierros.tila.laji !== 'kierros' ? A : viritys);
         if (ajo.jalka) kavele(Math.min(j, 1 / 60));
         for (const k of parkissa) osui(k, Ajo.tormaaParkkiin(ajo, k));
         for (const { m, muu } of muut) { Ajo.tormaaAjajaan(ajo, muu); m.sivu = muu.sivu; }
@@ -1285,11 +1286,13 @@ function ruutu() {
 // ---- minikartta ja mittarit (1259-naytto.js), töötti ja boostin liekit (1259-tehosteet.js)
 let naytto = null, tehosteet = null;
 let valikko = null;
+var talli = null;
 var kierros = null;   // var: yhteyden viestit voivat tulla ennen tätä riviä
 function paivitaNaytot(nyt) {
   const juuri = w.document.querySelector('.nitro-room-widgets') || w.document.body;
   if (!naytto && w.A1259Naytto) naytto = w.A1259Naytto.luo({ juuri, Ajo });
-  if (!kierros && w.A1259Kierros) kierros = w.A1259Kierros.luo({ juuri, Ajo, laheta, toottaa: () => toottaa(), nouse, kavelemaan, huoneeseen: () => lopeta(), valikko: () => valikko && valikko.vaihda(),
+  if (!talli && w.A1259Talli) talli = w.A1259Talli.luo({ juuri, Ajo, laheta });
+  if (!kierros && w.A1259Kierros) kierros = w.A1259Kierros.luo({ juuri, Ajo, laheta, toottaa: () => toottaa(), nouse, kavelemaan, huoneeseen: () => lopeta(), valikko: () => { if (talli) talli.vaihda(false); if (valikko) valikko.vaihda(); }, talli: () => { if (valikko) valikko.sulje(); if (talli) talli.vaihda(); },
     alkuun: teko => { const q = ajo || omaKyyti ? null : istuttuAuto(); if ((ajo && ajo.kalu !== null) || (q && aloita(q))) teko(); else if (valikko) valikko.avaa(teko); } });
   if (!valikko && w.A1259Autot) valikko = w.A1259Autot.luo({ juuri, Ajo, kuva: lib => hae(lib, 2, 0), valitse: valitseAuto });
   if (valikko) valikko.paivita(ajo && ajo.lib);
@@ -1390,7 +1393,7 @@ const rajapinta = w.a1259 = {
     if (kaare && rm.update === kaare.oma) rm.update = kaare.alku;
     for (const a of ajetut.values()) { if (a.h) { riisu(a.h); palauta(a.h); } palautaKalu(a.id, a.kalu); }
     for (const id of [...valikkoautot.keys()]) palautaKalu(id);
-    if (valikko) valikko.pura();
+    if (valikko) valikko.pura(); if (talli) talli.pura();
     ajetut.clear(); siivoaMaailma(); poistaLaput(); ohjausNakyviin(false);
     if (naytto) naytto.pura(); if (tehosteet) tehosteet.pura(); if (osumat) osumat.pura(); if (kierros) kierros.pura();
     for (const h of kyydissa.keys()) { riisu(h); palauta(h); }

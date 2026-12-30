@@ -3,6 +3,9 @@
 // Koordinaatit ovat huoneen ruutuja: pääsuora on y 21-26, ajosuunta +x, ja maailma jatkuu huoneen ulkopuolelle samoilla luvuilla.
 'use strict';
 (function (juuri) {
+  // EHDOTUS (Klankku 30.12.2026), kp saa muuttaa: tallin luvut rallirahana. Rallirahaa on vain tässä pelissä, sitä ei voi vaihtaa hotellin kolikoihin eikä toisinpäin.
+  const HINNAT = [100, 200, 400];   // osan hinta tasolle 1, 2 ja 3
+  const PALKKIO = { kierros: 100, ennatys: 50, voitettu: 50 };   // maaliin ajettu kierros, oma ennätys lisää, jokainen kisassa voitettu kuski
   // Koearvot: näitä ei ole vielä päätetty.
   const ASETUS = {
     huippu: 22,         // ruutua sekunnissa tiellä
@@ -37,6 +40,13 @@
     hyppy: 0.15,        // hyppyrin nousunopeus = vauhti * tämä (ruutua/s korkeutta)
     painovoima: 9,
   };
+  // EHDOTUS (Klankku 30.12.2026), kp saa muuttaa osien vaikutuksia. Osan taso 0..HINNAT.length muuttaa ajoasetuksia. Peli ajaa niillä ja palvelin tarkistaa niillä nopeuden.
+  const OSAT = {
+    moottori: { nimi: 'Moottori', kuvaus: 'Lisää huippunopeutta ja kiihdytystä', vaikuta: (A, n) => { A.huippu *= 1 + .04 * n; A.kiihtyvyys *= 1 + .08 * n; } },
+    turbo: { nimi: 'Turbo', kuvaus: 'Boosti kestää pidempään ja latautuu nopeammin', vaikuta: (A, n) => { A.boostiS += .5 * n; A.boostiTaytto -= 2 * n; } },
+    renkaat: { nimi: 'Renkaat', kuvaus: 'Pitävät soralla ja nurmella', vaikuta: (A, n) => { A.soraPito += .15 * n; A.soraKiihtyvyys += .05 * n; A.nurmiKerroin += .06 * n; } },
+  };
+  const viritetty = (osat = {}) => { const A = { ...ASETUS }; for (const [k, o] of Object.entries(OSAT)) o.vaikuta(A, osat[k] || 0); return A; };
   // Vaihdettava lista tien ja maiseman esineistä (lib = classname, tila = kalusteen state). Samat esineet kuin huoneessa 1259.
   const LISTA = {
     // huoneen tie x-akselin suuntaan: kaistat y0 .. y0+leveys-1, asfalttipalat samassa tahdissa kuin huoneen omat (x = 1, 4, 7 ...)
@@ -479,7 +489,7 @@
     return { aine, lohko, este, merkki: (x, y) => merkit.get(x + ',' + y), viiva, matka };
   }
 
-  const A1259 = { ASETUS, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, SUORAT, AINE, mod, kuvaSuunta, aja, paikka, lahtoPiste, kierrosTila, eteneKierros, kierrosKohta, luoMaailma };
+  const A1259 = { ASETUS, OSAT, HINNAT, PALKKIO, viritetty, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, SUORAT, AINE, mod, kuvaSuunta, aja, paikka, lahtoPiste, kierrosTila, eteneKierros, kierrosKohta, luoMaailma };
   juuri.A1259 = A1259;
   if (typeof module !== 'undefined' && module.exports) module.exports = A1259;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

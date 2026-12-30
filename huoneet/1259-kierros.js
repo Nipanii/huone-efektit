@@ -12,8 +12,8 @@
   const aika = ms => { const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0'); };
 
   // laheta(o) = viesti palvelimelle, alkuun(teko) = ajaa teon, kun pelaaja on ratissa (tarvittaessa autovalikon kautta), toottaa(),
-  // valikko() = autovalikko auki tai kiinni, nouse() = ulos autosta, takaisin tai toisen kyytiin, kavelemaan() = kävely ilman autoa, huoneeseen() = ajo loppuu
-  function luo({ juuri, Ajo, laheta, alkuun, toottaa, valikko, nouse, kavelemaan, huoneeseen }) {
+  // valikko() = autovalikko auki tai kiinni, nouse() = ulos autosta, takaisin tai toisen kyytiin, kavelemaan() = kävely ilman autoa, talli() = talli auki tai kiinni, huoneeseen() = ajo loppuu
+  function luo({ juuri, Ajo, laheta, alkuun, toottaa, valikko, talli, nouse, kavelemaan, huoneeseen }) {
     const doc = w.document, viiva = Ajo.keskiviiva(), n = viiva.length, i0 = Ajo.lahtoPiste(viiva);
     let ajo = null;          // { alku, loppu, laji, kisa, ajajat, tila, huippu }: oma käynnissä oleva kierros
     let maali = null, tulokset = null, kutsu = null, ennatykset = [], omaId = 0, syy = '', syyLoppuu = 0, listaAuki = false, purettu = false;
@@ -40,8 +40,9 @@
     const bRalli = nappi('Ralli', 'Kutsu kaikki kuskit ralliin', kuskina(() => laheta({ t: 'kutsu', laji: 'ralli' })));
     const bLista = nappi('Ennätykset', 'Nopeimmat kierrokset', () => { listaAuki = !listaAuki; });
     const bAuto = nappi('Valitse auto', 'Aja millä tahansa pelin autolla', valikko), bNouse = nappi('Ulos autosta', 'Kävele autosta pois tai nouse takaisin (E tai välilyönti)', nouse), bHuone = nappi('Lopeta ajo', 'Takaisin huoneeseen (Esc)', huoneeseen), bKavele = nappi('Kävele', 'Kävele minne vain ilman autoa (WASD)', kavelemaan);
+    const bTalli = nappi('Talli', 'Osta autoon parempia osia kierroksista saaduilla rahoilla', talli);
     const ajajalle = rivi(), kisat = rivi(), kaikille = rivi();
-    ajajalle.append(bKierros, bReset, bTootti, bNouse, bHuone); kisat.append(bDuo, bRalli); kaikille.append(bAuto, bKavele, bLista);
+    ajajalle.append(bKierros, bReset, bTootti, bNouse, bHuone); kisat.append(bDuo, bRalli); kaikille.append(bAuto, bKavele, bTalli, bLista);
 
     const kello = el('kello', 'kello', LAATIKKO), kelloAika = el('aika', 'aika', 'font-size:22px;font-weight:bold;font-variant-numeric:tabular-nums;'), kelloAla = el('alla', 'alla', 'opacity:.85;');
     kello.append(kelloAika, kelloAla);
@@ -75,7 +76,7 @@
       paivita(nyt, { auto, muut, yhteys }) {
         if (purettu) return;
         nayta(ajajalle, yhteys, 'flex'); nayta(kisat, yhteys && !kutsu && !ajo, 'flex'); nayta(kaikille, true, 'flex');
-        const autossa = !!auto && auto.kalu !== null; nayta(bReset, autossa); nayta(bKavele, !auto && yhteys); kirjoita(bHuone, autossa || !auto ? 'Lopeta ajo' : 'Takaisin huoneeseen'); nayta(bTootti, !!auto && !auto.jalka); nayta(bHuone, !!auto);
+        const autossa = !!auto && auto.kalu !== null; nayta(bReset, autossa); nayta(bKavele, !auto && yhteys); nayta(bTalli, !!auto && yhteys); kirjoita(bHuone, autossa || !auto ? 'Lopeta ajo' : 'Takaisin huoneeseen'); nayta(bTootti, !!auto && !auto.jalka); nayta(bHuone, !!auto);
         nayta(bNouse, !!auto && (!auto.jalka || !!auto.kyyti || auto.jalka.lahella || !!auto.jalka.kyytiin)); kirjoita(bNouse, !auto || !auto.jalka || auto.kyyti ? 'Ulos autosta' : auto.jalka.lahella ? 'Autoon' : 'Kyytiin');
         kirjoita(bKierros, ajo ? 'Keskeytä' : 'Aloita kierros');
         // kello
@@ -93,7 +94,7 @@
           kirjoita(kelloAla, LAJIT[ajo.laji] + ', ' + Math.max(0, Math.min(99, Math.floor(ajo.tila.matka / n * 100))) + ' %' + (ajo.ajajat.length > 1 ? ', sija ' + (edella + 1) + '/' + ajo.ajajat.length : ''));
         } else if (maali && nyt < maali.loppu) {
           kirjoita(kelloAika, aika(maali.ms));
-          kirjoita(kelloAla, (maali.ajajia > 1 ? 'Sija ' + maali.sija + '/' + maali.ajajia + '. ' : '') + (maali.uusi ? 'Uusi oma ennätys!' : maali.paras ? 'Oma ennätys ' + aika(maali.paras) : ''));
+          kirjoita(kelloAla, (maali.ajajia > 1 ? 'Sija ' + maali.sija + '/' + maali.ajajia + '. ' : '') + (maali.uusi ? 'Uusi oma ennätys!' : maali.paras ? 'Oma ennätys ' + aika(maali.paras) : '') + (maali.rahaa ? ' +' + maali.rahaa + ' rallirahaa' : ''));
         } else if (syy && nyt < syyLoppuu) { kirjoita(kelloAika, ''); kirjoita(kelloAla, syy); }
         nayta(kello, !!(ajo && auto) || !!(maali && nyt < maali.loppu) || !!(syy && nyt < syyLoppuu));
         nayta(iso, !!laskuri); if (laskuri) { kirjoita(iso, laskuri); const koko = laskuri.length > 5 ? '48px' : '96px'; if (iso.style.fontSize !== koko) iso.style.fontSize = koko; }
