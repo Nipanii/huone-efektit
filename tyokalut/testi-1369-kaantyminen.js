@@ -202,7 +202,7 @@ function eteneKello(ydin, kello, ms, askel = 100) {
 
 function valmistelePunainen(kello) {
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const a = luoClient({ userId: 1, nimi: 'A', x: 14, y: 63, d: 0, ydin, kelloObj: kello });
+  const a = luoClient({ userId: 1, nimi: 'A', x: 14, y: 53, d: 0, ydin, kelloObj: kello });
   a.socketit[0].open();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   a.omaHahmo.move(14, 25);
@@ -255,7 +255,7 @@ test('vanha client ilman punaisella-tietoa sailyttaa 1 s armon', () => {
   const laheta = (o) => y.vastaanota(JSON.stringify(o));
   const etene = (ms) => { nyt += ms; ydin.tikki(); };
 
-  laheta({ t: 'hei', nimi: 'V', x: 14, y: 63, d: 0 });
+  laheta({ t: 'hei', nimi: 'V', x: 14, y: 53, d: 0 });
   etene(VAKIOT.LASKENTA_MS);
   laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });
   etene(VAKIOT.VIHREA_MIN_MS);

@@ -67,7 +67,7 @@ test('vihrealla aloitettu vilkutus joka jatkuu punaisen armon yli on rike', () =
   const kello = luoKello();
   // arpa=0 => vihrea = 4783 + 300 = 5083 ms; jos vilkutus alkaa juuri ennen punaista, se jatkuu 5000 ms
   const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
-  const p = yhdistaPelaaja(ydin, 'P1', 14, 63);
+  const p = yhdistaPelaaja(ydin, 'P1', 14, 53);
   aloitaVihrea(ydin, kello, [p]);
   p.laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });
   // etene 4800 ms vihrealla, aloita vilkutus (kesto 5000 ms => kestaa ~4700 ms punaisella)
@@ -93,7 +93,7 @@ function etenePunaiseenLoppu(ydin, kello, maxMs = 20000) {
 test('eleen loppuminen punaisella (tanssi_loppu) ei ole rike', () => {
   const kello = luoKello();
   const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
-  const p = yhdistaPelaaja(ydin, 'P1', 14, 63);
+  const p = yhdistaPelaaja(ydin, 'P1', 14, 53);
   aloitaVihrea(ydin, kello, [p]);
   p.laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });
   p.laheta({ t: 'ele', ele: 'tanssi' });
@@ -109,8 +109,8 @@ test('eleen loppuminen punaisella (tanssi_loppu) ei ole rike', () => {
 test('paikallaan istuminen ja makaaminen ennen punaista ei ole rike', () => {
   const kello = luoKello();
   const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
-  const p1 = yhdistaPelaaja(ydin, 'P1', 14, 63);
-  const p2 = yhdistaPelaaja(ydin, 'P2', 15, 63);
+  const p1 = yhdistaPelaaja(ydin, 'P1', 14, 53);
+  const p2 = yhdistaPelaaja(ydin, 'P2', 15, 53);
   aloitaVihrea(ydin, kello, [p1, p2]);
   p1.laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });
   p2.laheta({ t: 'sijainti', x: 15, y: 25, d: 0 });
@@ -125,7 +125,7 @@ test('paikallaan istuminen ja makaaminen ennen punaista ei ole rike', () => {
 test('kello pysahtyy punaisella ja ampumisen aikana ja jatkaa vihrealla', () => {
   const kello = luoKello();
   const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
-  const p = yhdistaPelaaja(ydin, 'P1', 14, 63);
+  const p = yhdistaPelaaja(ydin, 'P1', 14, 53);
   aloitaVihrea(ydin, kello, [p]);
   p.laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });
   etenePunaiseen(ydin, kello);
@@ -142,7 +142,7 @@ test('nuken tahti kiihtyy suoraviivaisesti 1.0 -> 1.6 ja laulu ei katkea millaan
 
   const kello = luoKello();
   const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
-  const p = yhdistaPelaaja(ydin, 'P1', 14, 63);
+  const p = yhdistaPelaaja(ydin, 'P1', 14, 53);
   aloitaVihrea(ydin, kello, [p]);
   p.laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });
 
@@ -186,7 +186,7 @@ test('tyonto- ja vetokomennon kaiku tunnistetaan ja TYONTAJA_RIKE-vakio ohjaa ri
 
   const kello = luoKello();
   const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
-  const p = yhdistaPelaaja(ydin, 'P1', 14, 63);
+  const p = yhdistaPelaaja(ydin, 'P1', 14, 53);
   aloitaVihrea(ydin, kello, [p]);
   p.laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });
   etenePunaiseen(ydin, kello);
@@ -196,7 +196,7 @@ test('tyonto- ja vetokomennon kaiku tunnistetaan ja TYONTAJA_RIKE-vakio ohjaa ri
 });
 
 test('100 kierroksen simulaatio: montako % tarkoista pelaajista ehtii maaliin (reagointi 0,3 s ja 0,8 s)', () => {
-  // Kentan pituus: y=62 -> y=9 = 53 ruutua, habbo kavely ~0,5 s/ruutu (2 ruutua/s)
+  // Kentan pituus: y=53 -> y=9 = 53 ruutua, habbo kavely ~0,5 s/ruutu (2 ruutua/s)
   const MATKA_S = 53 * 0.5;
   function simuloi(reagointiS) {
     let maaliin = 0;

@@ -430,8 +430,8 @@ function etene(kello, ydin, ms, askel = 100) {
 test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, ja myöhään tullut näkee makaavan', () => {
   const kello = luoKello();
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const c1 = luoClient({ userId: 1, nimi: 'P1', x: 12, y: 63, ydin, kelloObj: kello, muutHahmot: [{ id: 2, nimi: 'P2', x: 14, y: 39 }] });
-  const c2 = luoClient({ userId: 2, nimi: 'P2', x: 14, y: 63, ydin, kelloObj: kello, muutHahmot: [{ id: 1, nimi: 'P1', x: 12, y: 39 }] });
+  const c1 = luoClient({ userId: 1, nimi: 'P1', x: 12, y: 53, ydin, kelloObj: kello, muutHahmot: [{ id: 2, nimi: 'P2', x: 14, y: 39 }] });
+  const c2 = luoClient({ userId: 2, nimi: 'P2', x: 14, y: 53, ydin, kelloObj: kello, muutHahmot: [{ id: 1, nimi: 'P1', x: 12, y: 39 }] });
   c1.avaaUusin();
   c2.avaaUusin();
 
@@ -474,7 +474,7 @@ test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, j
   c2.omaHahmo.move(14, 8);
   c2.tikitaAjastimet();
   assert.equal(ydin.tila().vaihe, 2);
-  c2.omaHahmo.move(6, 6);
+  c2.omaHahmo.move(28, 6);
   c2.tikitaAjastimet();
   assert.equal(ydin.tila().vaihe, 0);
   assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'P1').makaa, true, 'ammuttu makaa tauon ajan');
@@ -491,7 +491,7 @@ test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, j
   const ennenPerille = nouseita();
   c1.tikitaAjastimet();
   assert.equal(nouseita(), ennenPerille);
-  c1.omaHahmo.move(12, 67);
+  c1.omaHahmo.move(12, 54);
   c1.tikitaAjastimet();
   assert.equal(nouseita(), ennenPerille + 1);
   c1.omaHahmo.move(12, 66);
@@ -512,8 +512,8 @@ test('WS-katko säilyttää makaamisen, mutta huoneeseen uudelleentulo nollaa se
     ownRoomIndex: 1,
     userDataManager: { getUserDataByIndex: (idx) => (idx === 1 ? { name: 'P1', webID: 1 } : null) },
   };
-  const c1 = luoClient({ userId: 1, nimi: 'P1', x: 12, y: 63, ydin, kelloObj: kello, sessionRef: sessio1, muutHahmot: [{ id: 2, nimi: 'P2', x: 14, y: 39 }] });
-  const c2 = luoClient({ userId: 2, nimi: 'P2', x: 14, y: 63, ydin, kelloObj: kello });
+  const c1 = luoClient({ userId: 1, nimi: 'P1', x: 12, y: 53, ydin, kelloObj: kello, sessionRef: sessio1, muutHahmot: [{ id: 2, nimi: 'P2', x: 14, y: 39 }] });
+  const c2 = luoClient({ userId: 2, nimi: 'P2', x: 14, y: 53, ydin, kelloObj: kello });
   c1.avaaUusin();
   c2.avaaUusin();
 
@@ -545,7 +545,7 @@ test('WS-katko säilyttää makaamisen, mutta huoneeseen uudelleentulo nollaa se
   assert.equal(c1.asennot.some((a) => a.objectId === 1 && a.posture === 'std'), true);
 
   // Uusi huonekäynti (uusi session-olio) -> P1 ei makaa ja pääsee mukaan uudelleen
-  const c1Uusi = luoClient({ userId: 1, nimi: 'P1', x: 12, y: 63, ydin, kelloObj: kello });
+  const c1Uusi = luoClient({ userId: 1, nimi: 'P1', x: 12, y: 53, ydin, kelloObj: kello });
   c1Uusi.avaaUusin();
   const p1Uusi = ydin.tila().pelaajat.find((p) => p.nimi === 'P1');
   assert.equal(p1Uusi.makaa, false);
@@ -576,7 +576,7 @@ test('100 arvottua kierrosta: vihreä kestää aina vähintään laulu + alaraja
     const kello = luoKello(100000 + i * 1000000);
     const ydin = luoYdin({ kello: () => kello.now(), arpa });
     const y = ydin.yhdista(() => {});
-    y.vastaanota(JSON.stringify({ t: 'hei', nimi: 'A', x: 14, y: 63, d: 0 }));
+    y.vastaanota(JSON.stringify({ t: 'hei', nimi: 'A', x: 14, y: 53, d: 0 }));
     etene(kello, ydin, VAKIOT.LASKENTA_MS);
     assert.equal(ydin.tila().vaihe, 2);
     const vihreaMs = ydin.tila().jaljellaMs;
@@ -600,7 +600,7 @@ test('loppunut laulu ei ala uudelleen satunnaisen viiveen aikana, ja seuraava vi
   const kello = luoKello();
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 1 });
   const audiot = [];
-  const c = luoClient({ userId: 1, nimi: 'P1', x: 14, y: 63, ydin, kelloObj: kello, AudioCtor: luoFakeAudioLuokka(audiot) });
+  const c = luoClient({ userId: 1, nimi: 'P1', x: 14, y: 53, ydin, kelloObj: kello, AudioCtor: luoFakeAudioLuokka(audiot) });
   c.avaaUusin();
   c.tikitaAjastimet();
   const laulut = () => audiot.filter((a) => a.url.includes('nukke.mp3')).reduce((n, a) => n + a.playCount, 0);
@@ -628,8 +628,8 @@ test('yksi laulu kerrallaan (ei silmukkaa), katkeaa katkolla/mykistyksellä/puru
     ownRoomIndex: 1,
     userDataManager: { getUserDataByIndex: (idx) => (idx === 1 ? { name: 'P1', webID: 1 } : null) },
   };
-  const c = luoClient({ userId: 1, nimi: 'P1', x: 14, y: 63, ydin, kelloObj: kello, AudioCtor, windowJaettu: winJaettu, sessionRef: sessio });
-  const c2 = luoClient({ userId: 2, nimi: 'P2', x: 16, y: 63, ydin, kelloObj: kello });
+  const c = luoClient({ userId: 1, nimi: 'P1', x: 14, y: 53, ydin, kelloObj: kello, AudioCtor, windowJaettu: winJaettu, sessionRef: sessio });
+  const c2 = luoClient({ userId: 2, nimi: 'P2', x: 16, y: 53, ydin, kelloObj: kello });
   c.avaaUusin();
   c2.avaaUusin();
 
@@ -656,7 +656,7 @@ test('yksi laulu kerrallaan (ei silmukkaa), katkeaa katkolla/mykistyksellä/puru
   assert.equal(nukkeAudiot().filter((a) => !a.paused).length, 1);
 
   // Skriptin uudelleenlataus pysäyttää edellisen soittimen ennen uuden käynnistystä
-  const cUusi = luoClient({ userId: 1, nimi: 'P1', x: 14, y: 63, ydin, kelloObj: kello, AudioCtor, windowJaettu: winJaettu, sessionRef: sessio });
+  const cUusi = luoClient({ userId: 1, nimi: 'P1', x: 14, y: 53, ydin, kelloObj: kello, AudioCtor, windowJaettu: winJaettu, sessionRef: sessio });
   cUusi.avaaUusin();
   seuraavaVihrea();
   assert.equal(nukkeAudiot().filter((a) => !a.paused).length, 1);
@@ -675,7 +675,7 @@ test('soitaLaukaus soittaa laukaustiedostoa päällekkäin ja putoaa varasyntees
     userId: 1,
     nimi: 'P1',
     x: 14,
-    y: 63,
+    y: 53,
     ydin,
     kelloObj: kello,
     AudioCtor: luoFakeAudioLuokka(audiot1, { failLaukaus: false }),
@@ -699,7 +699,7 @@ test('soitaLaukaus soittaa laukaustiedostoa päällekkäin ja putoaa varasyntees
     userId: 2,
     nimi: 'P2',
     x: 14,
-    y: 63,
+    y: 53,
     ydin,
     kelloObj: kello,
     AudioCtor: luoFakeAudioLuokka(audiot2, { failLaukaus: true }),

@@ -33,7 +33,7 @@ function luoClient({
   userId = 1,
   nimi = 'P1',
   x = 12,
-  y = 63,
+  y = 53,
   d = 0,
   ydin = null,
   kelloObj = null,
@@ -318,12 +318,17 @@ function teeFakeAudioLuokka() {
   return { FakeAudio, soitetut };
 }
 
-test('OVI-vakio täsmää clientissä ja palvelimessa ja kierrosaika on 60 s', () => {
+test('OVI-vakio täsmää clientissä ja palvelimessa ja kierrosaika on 45 s', () => {
   assert.ok(Array.isArray(peli.OVI) && peli.OVI.length > 0, 'clientin OVI puuttuu');
   assert.ok(Array.isArray(ydinMod.OVI) && ydinMod.OVI.length > 0, 'palvelimen OVI puuttuu');
   assert.deepEqual(peli.OVI, ydinMod.OVI);
-  assert.deepEqual(peli.OVI, [[6, 5], [6, 6]]);
-  assert.equal(VAKIOT.KESTO_MS, 60 * 1000);
+  assert.deepEqual(peli.OVI, [[28, 5], [28, 6]]);
+  assert.equal(VAKIOT.KESTO_MS, 45 * 1000);
+  // Portin mitat ja piilokomennot täsmäävät
+  assert.deepEqual([peli.PORTTI.xMin, peli.PORTTI.y, peli.PORTTI.xMax - peli.PORTTI.xMin + 1, 1], ydinMod.ALUEET.portti);
+  assert.equal(peli.onkoOmaPiiloKaiku({ message: 'squid-auki', roomIndex: 1 }, 1), true);
+  assert.equal(peli.onkoOmaPiiloKaiku({ message: 'squid-kiinni', roomIndex: 1 }, 1), true);
+  assert.equal(peli.onkoOmaPiiloKaiku({ message: 'squid-auki', roomIndex: 2 }, 1), false);
 });
 
 test('asiakkaan ja palvelimen alueet täsmäävät (lähtö, kenttä, maali, ovi, lounge, paluu, parveke, pudotusrivi)', () => {
@@ -366,7 +371,7 @@ test('asiakkaan ja palvelimen alueet täsmäävät (lähtö, kenttä, maali, ovi
 test('yksi pelaaja maaliin: jää maaliin, on turvassa, näkee viestin ja kierros jatkuu kellon loppuun', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 63, ydin, kelloObj: kello });
+  const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 53, ydin, kelloObj: kello });
   c1.socketit[0].open();
 
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
@@ -404,8 +409,8 @@ test('yksi pelaaja maaliin: jää maaliin, on turvassa, näkee viestin ja kierro
 test('kaksi voittajaa: ovi laukeaa kerran per käynti ja kierros päättyy vasta viimeisen lähdettyä', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 63, ydin, kelloObj: kello });
-  const c2 = luoClient({ userId: 11, nimi: 'B', x: 12, y: 63, ydin, kelloObj: kello });
+  const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 53, ydin, kelloObj: kello });
+  const c2 = luoClient({ userId: 11, nimi: 'B', x: 12, y: 53, ydin, kelloObj: kello });
   c1.socketit[0].open();
   c2.socketit[0].open();
 
@@ -413,11 +418,11 @@ test('kaksi voittajaa: ovi laukeaa kerran per käynti ja kierros päättyy vasta
   c1.omaHahmo.move(10, 9); c1.ajaIntervalit();
   c2.omaHahmo.move(12, 9); c2.ajaIntervalit();
   assert.equal(ydin.tila().vaihe, 2);
-  assert.equal(c1.chatLahetetyt.length, 0);
-  assert.equal(c2.chatLahetetyt.length, 0);
+  assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 0);
+  assert.equal(c2.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 0);
 
   // c1 astuu ovelle [6,6] -> lähtee kerran, kääntyminen ei laukaise uudelleen
-  c1.omaHahmo.move(6, 6); c1.ajaIntervalit();
+  c1.omaHahmo.move(28, 6); c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 1);
   c1.omaHahmo.turn(2); c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 1, 'ei uudelleen samalla käynnillä');
@@ -428,11 +433,11 @@ test('kaksi voittajaa: ovi laukeaa kerran per käynti ja kierros päättyy vasta
   // Poistuminen ja paluu ovelle ennen siirtoa -> laukeaa uudelleen (yli 1500 ms myöhemmin)
   kello.advance(2000);
   c1.omaHahmo.move(6, 8); c1.ajaIntervalit();
-  c1.omaHahmo.move(6, 6); c1.ajaIntervalit();
+  c1.omaHahmo.move(28, 6); c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 2, 'uusi käynti laukaisee uudelleen');
 
   // c2 astuu ovelle -> ei ketään maalissa eikä kentällä -> kierros päättyy
-  c2.omaHahmo.move(6, 6); c2.ajaIntervalit();
+  c2.omaHahmo.move(28, 6); c2.ajaIntervalit();
   assert.equal(c2.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 1);
   assert.equal(ydin.tila().vaihe, 0);
 
@@ -443,15 +448,15 @@ test('kaksi voittajaa: ovi laukeaa kerran per käynti ja kierros päättyy vasta
 test('voittaja + kentällä oleva ajan loppuessa: voittaja loungeen, kentällä oleva ammutaan', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const c1 = luoClient({ userId: 10, nimi: 'V', x: 10, y: 63, ydin, kelloObj: kello });
-  const c2 = luoClient({ userId: 11, nimi: 'K', x: 12, y: 63, ydin, kelloObj: kello });
+  const c1 = luoClient({ userId: 10, nimi: 'V', x: 10, y: 53, ydin, kelloObj: kello });
+  const c2 = luoClient({ userId: 11, nimi: 'K', x: 12, y: 53, ydin, kelloObj: kello });
   c1.socketit[0].open();
   c2.socketit[0].open();
 
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   c1.omaHahmo.move(10, 9); c1.ajaIntervalit();
   c2.omaHahmo.move(12, 25); c2.ajaIntervalit();
-  assert.equal(c1.chatLahetetyt.length, 0, 'voittaja odottaa maalissa ennen ajan loppua');
+  assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 0, 'voittaja odottaa maalissa ennen ajan loppua');
 
   for (let i = 0; i < 2000 && ydin.tila().aikaMs > 0 && ydin.tila().vaihe !== 1; i++) eteneKello(ydin, kello, 100);
   assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 1, 'voittaja siirtyy loungeen ajan loppuessa');
@@ -471,7 +476,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
     const { FakeAudio, soitetut } = teeFakeAudioLuokka();
     const kello = luoKello(10000);
     const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-    const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 63, ydin, kelloObj: kello, AudioCtor: FakeAudio });
+    const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 53, ydin, kelloObj: kello, AudioCtor: FakeAudio });
     c1.socketit[0].open();
 
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
@@ -479,12 +484,12 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
     assert.ok(a && a.playCount === 1 && a.paused === false, 'laulu alkoi');
 
     c1.omaHahmo.move(10, 9); c1.ajaIntervalit();
-    c1.omaHahmo.move(6, 6); c1.ajaIntervalit();
+    c1.omaHahmo.move(28, 6); c1.ajaIntervalit();
     assert.equal(ydin.tila().vaihe, 0);
     assert.equal(a.paused, false, 'laulu EI katkea viimeisen lähtiessä ovesta');
 
     // Uusi kierros alkaa laulun vielä soidessa -> uusi ei ala päälle
-    c1.omaHahmo.move(10, 63); c1.ajaIntervalit();
+    c1.omaHahmo.move(10, 53); c1.ajaIntervalit();
     eteneKello(ydin, kello, VAKIOT.VALI_MS);
     assert.equal(ydin.tila().vaihe, 2);
     assert.equal(a.playCount, 1, 'uusi laulu ei ala vanhan päälle');
@@ -498,7 +503,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
     const { FakeAudio, soitetut } = teeFakeAudioLuokka();
     const kello = luoKello(10000);
     const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0.5 });
-    const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 63, ydin, kelloObj: kello, AudioCtor: FakeAudio });
+    const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 53, ydin, kelloObj: kello, AudioCtor: FakeAudio });
     c1.socketit[0].open();
 
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
@@ -520,7 +525,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
     const { FakeAudio, soitetut } = teeFakeAudioLuokka();
     const kello = luoKello(10000);
     const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0.5 });
-    const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 63, ydin, kelloObj: kello, AudioCtor: FakeAudio });
+    const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 53, ydin, kelloObj: kello, AudioCtor: FakeAudio });
     c1.socketit[0].open();
 
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
@@ -541,22 +546,22 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
 test('ei-voittaja ovella ei siirry; maaliviivan ylitys suoraan oviruudulle jättää maaliin', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const c1 = luoClient({ userId: 10, nimi: 'E', x: 10, y: 63, ydin, kelloObj: kello });
+  const c1 = luoClient({ userId: 10, nimi: 'E', x: 10, y: 53, ydin, kelloObj: kello });
   c1.socketit[0].open();
 
   // Ennen kierrosta ei-voittaja käy ovella -> ei mitään
-  c1.omaHahmo.move(6, 6); c1.ajaIntervalit();
-  assert.equal(c1.chatLahetetyt.length, 0);
+  c1.omaHahmo.move(28, 6); c1.ajaIntervalit();
+  assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 0);
 
   // Kierros käyntiin, pelaaja maaliin -> jää maaliin
-  c1.omaHahmo.move(10, 63); c1.ajaIntervalit();
+  c1.omaHahmo.move(10, 53); c1.ajaIntervalit();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   c1.omaHahmo.move(8, 8); c1.ajaIntervalit();
   assert.equal(ydin.tila().pelaajat[0].voittaja, true);
-  assert.equal(c1.chatLahetetyt.length, 0, 'maaliviivan ylitys jättää maaliin');
+  assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 0, 'maaliviivan ylitys jättää maaliin');
 
   // Astuu maalista ovelle [6,6] -> nyt siirtyy
-  c1.omaHahmo.move(6, 6); c1.ajaIntervalit();
+  c1.omaHahmo.move(28, 6); c1.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 1);
 
   c1.cleanup();
@@ -565,14 +570,14 @@ test('ei-voittaja ovella ei siirry; maaliviivan ylitys suoraan oviruudulle jätt
 test('asun löytäminen loungessa: näkyy voittajalle kunnes menee koppiin tai lähtee loungesta, ei ajatusviivoja', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const c1 = luoClient({ userId: 10, nimi: 'V', x: 10, y: 63, ydin, kelloObj: kello });
-  const c2 = luoClient({ userId: 11, nimi: 'E', x: 12, y: 63, ydin, kelloObj: kello });
+  const c1 = luoClient({ userId: 10, nimi: 'V', x: 10, y: 53, ydin, kelloObj: kello });
+  const c2 = luoClient({ userId: 11, nimi: 'E', x: 12, y: 53, ydin, kelloObj: kello });
   c1.socketit[0].open();
   c2.socketit[0].open();
 
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   c1.omaHahmo.move(10, 9); c1.ajaIntervalit();
-  c1.omaHahmo.move(6, 6); c1.ajaIntervalit();
+  c1.omaHahmo.move(28, 6); c1.ajaIntervalit();
 
   // Voittaja saapuu loungeen -> vihje näkyy ja pysyy
   c1.omaHahmo.move(46, 7); c1.ajaIntervalit();
@@ -600,10 +605,10 @@ test('asun löytäminen loungessa: näkyy voittajalle kunnes menee koppiin tai l
   assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false);
 
   // Voittaja palaa pelialueelta uudelleen loungeen -> näkyy taas kunnes lähtee loungesta
-  c1.omaHahmo.move(10, 67); c1.ajaIntervalit();
+  c1.omaHahmo.move(10, 54); c1.ajaIntervalit();
   c1.omaHahmo.move(46, 7); c1.ajaIntervalit();
   assert.match(c1.haeViestirivi().textContent, /pukukop/i);
-  c1.omaHahmo.move(10, 67); c1.ajaIntervalit();
+  c1.omaHahmo.move(10, 54); c1.ajaIntervalit();
   assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false);
 
   c1.cleanup();

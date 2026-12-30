@@ -9,11 +9,13 @@ const HUONE = 1369;
 const KAT_LATTIA = 10;
 const KAT_HAHMOT = 100;
 const LOPETA_SALLITUT = new Set([245, 282]);    // userId:t, joiden !lopeta päättää pelin
-const PIILO_KOMENTO = 'squid-43';               // pienen wired-laatikon laukaisin (rivi 67)
+const PIILO_KOMENTO = 'squid-43';               // pienen wired-laatikon laukaisin (rivi 54)
 const PIILO_LOUNGE = 'squid-lounge';            // loungeen (46,7)
 const PIILO_PALUU = 'squid-paluu';              // paluulaatalta (49-50,11-12) odotusriville
 const PIILO_KAADU = 'squid-kaadu';              // lukitsee pelaajan paikalleen (wf_act_freeze)
 const PIILO_NOUSE = 'squid-nouse';              // vapauttaa pelaajan kävelyn (wf_act_unfreeze)
+const PIILO_PORTTI_AUKI = 'squid-auki';         // avaa kaikki 32 lasiporttia (tila 1)
+const PIILO_PORTTI_KIINNI = 'squid-kiinni';     // sulkee kaikki 32 lasiporttia (tila 0)
 const ON_LOUNGE = true;                         // voittajien lounge ja pelaajasniperi käytössä
 const VARTIJA_ASU = 'hd-180-1.ch-6589-1856-1408.lg-270-1856.sh-290-1408.ha-910000053-1856.fa-61156507';
 const UUDELLEEN_MS = 5000;                      // sama kuin huoneet/1259-sim.js:34
@@ -24,11 +26,13 @@ const OLETUS_PALVELIMET = [
 ];
 
 // Alueet ja esineet
-const LAHTO = { xMin: 5, xMax: 35, yMin: 62, yMax: 64 };
-const KENTTA = { xMin: 5, xMax: 35, yMin: 10, yMax: 61 };
+const LAHTO = { xMin: 5, xMax: 35, yMin: 53, yMax: 54 };
+const PORTTI = { xMin: 4, xMax: 35, y: 52 };
+const PORTTI_TYPE_ID = 3699;
+const KENTTA = { xMin: 5, xMax: 35, yMin: 10, yMax: 51 };
 const MAALI = { xMin: 5, xMax: 35, yMin: 8, yMax: 9 };
-const OVI = [[6, 5], [6, 6]]; // takaseinän ovi (kaluste 6,4); rivi 5 on nyt kuljettava; sama kuin palvelimen OVI
-const PUDOTUS_RIVI = 67;
+const OVI = [[28, 5], [28, 6]]; // takaseinän ovi (kaluste 28,4); rivi 5 on nyt kuljettava; sama kuin palvelimen OVI
+const PUDOTUS_RIVI = 54;
 const AMPUJA_ALUEET = [
   [0, 0, 37, 1],
   [0, 0, 1, 58],
@@ -47,15 +51,15 @@ const PALUU = { xMin: 49, xMax: 50, yMin: 11, yMax: 12 };
 const NUKKE_ID = 1031889;     // ruutu 19,5 (tila 0 vihreä/lepo, 1 punainen)
 const KELLO_ID = 1031920;
 const KELLO_TYPE_ID = 3645;
-const KELLO_X = 5;
-const KELLO_Y = 4;
+const KELLO_X = 4;
+const KELLO_Y = 28;
 const SNIPERIT = [1031897, 1031900, 1031901, 1031902, 1031904, 1031905, 1031921, 1031922, 1031896, 1033457, 1033462, 1033461, 1033460, 1033459];
 const SNIPERI_LEPO = 6;
 const SNIPERI_AMP = 8;
 
 // Ajoitus
 const UI_VALI_MS = 200;
-const UUSINTA_MS = 1500;            // mitattu: wired-siirto riville 67 kestää noin 1,5 s
+const UUSINTA_MS = 1500;            // mitattu: wired-siirto riville 54 kestää noin 1,5 s
 const VIESTI_MS = 5000;             // maali- ja aikaviestin näyttöaika
 const LASKENTA_S = 10;              // lähtölaskennan pituus sekunteina (omistaja 30.12.2026)
 const KATSOJA_AVAIN = 'squid1369Katsoja'; // localStorage = '1' -> lähetetään hei-viestissä katsoja: true
@@ -91,6 +95,7 @@ const luoPelaajanAlue = (x, y) => {
   const rx = Math.round(x);
   const ry = Math.round(y);
   if (rx >= LAHTO.xMin && rx <= LAHTO.xMax && ry >= LAHTO.yMin && ry <= LAHTO.yMax) return 'lahto';
+  if (rx >= PORTTI.xMin && rx <= PORTTI.xMax && ry === PORTTI.y) return 'portti';
   if (rx >= KENTTA.xMin && rx <= KENTTA.xMax && ry >= KENTTA.yMin && ry <= KENTTA.yMax) return 'kentta';
   if (rx >= MAALI.xMin && rx <= MAALI.xMax && ry >= MAALI.yMin && ry <= MAALI.yMax) return 'maali';
   if (alueissa(rx, ry, AMPUJA_ALUEET)) return 'parveke';
@@ -148,7 +153,7 @@ const MAALI_VIESTI = 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän
 const PALUU_RADALLE_VIESTI = 'Palasit radalle. Olet taas pelissä ja sinuun voidaan osua.';
 const LOUNGE_VIHJE = 'Pukukopista saat vartijan asun ja sniperin paikan.';
 const LAHTO_VIESTI = 'Pääse maaliin ennen kuin aika loppuu. Älä liiku, kun nukke katsoo.';
-const ETULAHTO_VIESTI = 'Olit viivan edessä, sinut siirrettiin lähtöön.';
+const ETULAHTO_VIESTI = 'Olit kentän puolella, sinut siirrettiin lähtöön.';
 
 const luoViestiTila = () => ({
   seis: true,
@@ -313,7 +318,7 @@ const onkoOmaPiiloKaiku = (parser, omaIdx) => {
   if (!parser || typeof parser.message !== 'string' || typeof parser.roomIndex !== 'number') return false;
   if (omaIdx == null || parser.roomIndex !== omaIdx) return false;
   const msg = parser.message.trim().toLowerCase();
-  return msg === PIILO_KOMENTO || msg === PIILO_LOUNGE || msg === PIILO_PALUU || msg === PIILO_KAADU || msg === PIILO_NOUSE;
+  return msg === PIILO_KOMENTO || msg === PIILO_LOUNGE || msg === PIILO_PALUU || msg === PIILO_KAADU || msg === PIILO_NOUSE || msg === PIILO_PORTTI_AUKI || msg === PIILO_PORTTI_KIINNI;
 };
 
 // Palvelimen onnistuneen :push/:pull/:spull -komennon kaiku (finnish-command-texts-20261127.sql ja rollback).
@@ -336,6 +341,8 @@ if (typeof module !== 'undefined' && module.exports) {
     PIILO_PALUU,
     PIILO_KAADU,
     PIILO_NOUSE,
+    PIILO_PORTTI_AUKI,
+    PIILO_PORTTI_KIINNI,
     ON_LOUNGE,
     VARTIJA_ASU,
     UUDELLEEN_MS,
@@ -344,6 +351,8 @@ if (typeof module !== 'undefined' && module.exports) {
     OLETUS_PALVELIMET,
     LOPETA_SALLITUT,
     LAHTO,
+    PORTTI,
+    PORTTI_TYPE_ID,
     KENTTA,
     MAALI,
     OVI,
@@ -499,6 +508,26 @@ const etsiKello = () => {
     if (l && Math.round(l.x) === KELLO_X && Math.round(l.y) === KELLO_Y) return o;
   }
   return null;
+};
+const luePorttiTila = () => {
+  const esineet = e.getRoomObjects(huone, KAT_LATTIA) || [];
+  let auki = 0;
+  let kiinni = 0;
+  let yhteensa = 0;
+  for (const o of esineet) {
+    if (!o || !o.model || typeof o.model.getValue !== 'function') continue;
+    if (Number(o.model.getValue('furniture_type_id')) !== PORTTI_TYPE_ID) continue;
+    const l = typeof o.getLocation === 'function' ? o.getLocation() : null;
+    if (!l || Math.round(l.y) !== PORTTI.y) continue;
+    const rx = Math.round(l.x);
+    if (rx < PORTTI.xMin || rx > PORTTI.xMax) continue;
+    yhteensa++;
+    const tila = lueEsineTila(o);
+    if (tila === 1) auki++;
+    else if (tila === 0) kiinni++;
+  }
+  const tila = yhteensa === 0 ? null : auki === yhteensa ? 1 : kiinni === yhteensa ? 0 : 'seka';
+  return { tila, auki, kiinni, yhteensa };
 };
 
 let paalla = true;
@@ -673,6 +702,17 @@ let viimSuuntaPunaisella = false;
 let palvelinTila = null;
 let aktiivisetSniperit = new Set();
 let edellinenSiirry = { kohde: null, at: 0 };
+let viimPorttiRaportti = '';
+
+const raportoiPorttiJosMuuttui = (pakota = false) => {
+  if (!yhteysAuki || !heiLahetetty) return;
+  const pt = luePorttiTila();
+  if (pt.yhteensa === 0) return;
+  const avain = `${pt.tila}:${pt.auki}:${pt.kiinni}:${pt.yhteensa}`;
+  if (!pakota && avain === viimPorttiRaportti) return;
+  viimPorttiRaportti = avain;
+  lahetaPalvelimelle({ t: 'portti', tila: pt.tila, auki: pt.auki, kiinni: pt.kiinni, yhteensa: pt.yhteensa });
+};
 
 const lahetaPalvelimelle = (o) => {
   if (!ws || ws.readyState !== 1) return false;
@@ -719,6 +759,8 @@ const lahetaHeiJosValmis = () => {
     heiLahetetty = true;
     viimSijainti = s;
     viimSuuntaPunaisella = Boolean(palvelinTila && palvelinTila.vaihe === 3);
+    viimPorttiRaportti = '';
+    raportoiPorttiJosMuuttui(true);
     return true;
   }
   return false;
@@ -1418,6 +1460,15 @@ const kasittelePalvelinViesti = (m) => {
     return;
   }
 
+  if (m.t === 'portti_komento') {
+    const komento = m.tila === 1 ? PIILO_PORTTI_AUKI : m.tila === 0 ? PIILO_PORTTI_KIINNI : (typeof m.komento === 'string' ? m.komento : '');
+    if (komento === PIILO_PORTTI_AUKI || komento === PIILO_PORTTI_KIINNI) {
+      lahetaPiiloKomento(komento);
+      loki.push({ porttiKomento: komento, tila: m.tila });
+    }
+    return;
+  }
+
   if (m.t === 'etulahto') {
     asetaViesti(viestiTila, ETULAHTO_VIESTI, nyt);
     paivitaUi(nyt);
@@ -1434,6 +1485,7 @@ const yhteysKatkesi = () => {
   yhteysAuki = false;
   heiLahetetty = false;
   viimSuuntaPunaisella = false;
+  viimPorttiRaportti = '';
   omaPalvelinId = 0;
   palvelinTila = null;
   aktiivisetSniperit.clear();
@@ -1997,6 +2049,48 @@ const paivitaAanet = () => {
   }
 };
 
+// ---- Piirtojärjestys: reunaportti vehnäseinän eteen, kello säleikön eteen (vain oma näkymä)
+const ETUALA_PORTTI = 0.01;         // seinäpala samassa ruudussa: syvyydet 0 … -0.002
+const ETUALA_KELLO = 5;             // säleikkö ulottuu kellosta 3 ruutua eteenpäin
+const etualat = new Map();          // visualization -> { alku, oma }
+const nostaEteen = (o, maara) => {
+  const vis = o && o.visualization;
+  if (!vis || typeof vis.update !== 'function' || etualat.has(vis)) return;
+  const asetetut = new Map();       // sprite -> meidän asettamamme syvyys
+  const nosta = () => {
+    let muuttui = false;
+    for (const q of vis.sprites || []) {
+      if (!q || asetetut.get(q) === q.relativeDepth) continue;
+      q.relativeDepth -= maara;
+      asetetut.set(q, q.relativeDepth);
+      muuttui = true;
+    }
+    if (muuttui && typeof vis.updateSpriteCounter === 'number') vis.updateSpriteCounter++;
+  };
+  const k = { alku: vis.update, asetetut, maara };
+  k.oma = function (...a) { const r = k.alku.apply(this, a); nosta(); return r; };
+  vis.update = k.oma;
+  etualat.set(vis, k);
+  nosta();
+};
+const paivitaEtualat = () => {
+  for (const o of e.getRoomObjects(huone, KAT_LATTIA) || []) {
+    if (!o || !o.model || typeof o.model.getValue !== 'function' || typeof o.getLocation !== 'function') continue;
+    if (Number(o.model.getValue('furniture_type_id')) !== PORTTI_TYPE_ID) continue;
+    const l = o.getLocation();
+    if (l && Math.round(l.x) === PORTTI.xMin && Math.round(l.y) === PORTTI.y) nostaEteen(o, ETUALA_PORTTI);
+  }
+  nostaEteen(etsiKello(), ETUALA_KELLO);
+};
+const palautaEtualat = () => {
+  for (const [vis, k] of etualat) {
+    if (vis.update === k.oma) vis.update = k.alku;
+    for (const [q, d] of k.asetetut) if (q.relativeDepth === d) q.relativeDepth += k.maara;
+    if (typeof vis.updateSpriteCounter === 'number') vis.updateSpriteCounter++;
+  }
+  etualat.clear();
+};
+
 // ---- Käynnistys
 
 asennaKoukku();
@@ -2007,11 +2101,14 @@ const uiAjastin = setInterval(() => {
   asennaKoukku();
   asennaSniperKuuntelija();
   tarkistaOmaSijainti();
+  raportoiPorttiJosMuuttui();
+  paivitaEtualat();
   paivitaVartijaAsut();
   paivitaMakaavat();
   paivitaUi();
 }, UI_VALI_MS);
 
+paivitaEtualat();
 paivitaUi();
 paivitaKamera();
 if (typeof requestAnimationFrame === 'function') {
@@ -2052,6 +2149,7 @@ const pois = () => {
   poistaKoukku();
   palautaKaikkiEsineSuunnat();
   palautaEsineTilat();
+  palautaEtualat();
   if (window.squid1369Peli === tila) delete window.squid1369Peli;
 };
 

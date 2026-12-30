@@ -6,8 +6,8 @@ const HUONE = 1369;
 const KAT_LATTIA = 10;
 const KAT_HAHMOT = 100;
 const VERI = 'hp_blood';
-// Kenttä [5,10,19,28] (x 5-23, y 10-37) + lähtö [5,38,19,3] (x 5-23, y 38-40).
-const ALUE = { xMin: 5, xMax: 35, yMin: 10, yMax: 64 };
+// Kenttä [5,10,31,42] (x 5-35, y 10-51) + portti y 52 + lähtö [5,53,31,2] (x 5-35, y 53-54).
+const ALUE = { xMin: 5, xMax: 35, yMin: 10, yMax: 54 };
 
 const e = window.NitroDevTools && window.NitroDevTools.roomEngine;
 const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && kupla.roomId()) || (e && e.activeRoomId) || 0);
@@ -95,7 +95,7 @@ const veriLatakko = (x, y, z) => {
   }
 };
 
-// Kuten huoneet/656.js:32 (1 pää + 3 hajalle), hajalle menevät rajattuna alueelle x 5-23, y 10-40.
+// Kuten huoneet/656.js:32 (1 pää + 3 hajalle), hajalle menevät rajattuna alueelle x 5-35, y 10-54.
 const veriLatakot = (x, y, z) => {
   veriLatakko(x, y, z);
   for (let i = 0; i < 3; i++) {

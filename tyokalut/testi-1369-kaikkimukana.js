@@ -250,13 +250,13 @@ test('kesken kierroksen tuleva on heti mukana (myos ovella 4,66)', () => {
 test('aika loppuu viivan takana -> ammutaan, ja AIKA_AMPUU_LAHDOSSA=false sammuttaa sen', () => {
   assert.equal(VAKIOT.AIKA_AMPUU_LAHDOSSA, true);
 
-  // Oletus: AIKA_AMPUU_LAHDOSSA = true -> viivan takana (ja ovella 4,66 / rivilla 67) ammutaan
+  // Oletus: AIKA_AMPUU_LAHDOSSA = true -> viivan takana (ja ovella 4,66 / rivilla 54) ammutaan
   {
     const kello = luoKello(10000);
     const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-    const lahto = luoRaakaYhteys(ydin, 'Lahto', 10, 63);
+    const lahto = luoRaakaYhteys(ydin, 'Lahto', 10, 53);
     const ovi = luoRaakaYhteys(ydin, 'Ovi', 4, 66);
-    const taka = luoRaakaYhteys(ydin, 'Taka', 12, 67);
+    const taka = luoRaakaYhteys(ydin, 'Taka', 12, 54);
     lahto.hei(); ovi.hei(); taka.hei();
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
     assert.equal(ydin.tila().vaihe, 2);
@@ -275,8 +275,8 @@ test('aika loppuu viivan takana -> ammutaan, ja AIKA_AMPUU_LAHDOSSA=false sammut
   try {
     const kello = luoKello(10000);
     const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-    const lahto = luoRaakaYhteys(ydin, 'Lahto', 10, 63);
-    const kentta = luoRaakaYhteys(ydin, 'Kentta', 12, 63);
+    const lahto = luoRaakaYhteys(ydin, 'Lahto', 10, 53);
+    const kentta = luoRaakaYhteys(ydin, 'Kentta', 12, 53);
     lahto.hei(); kentta.hei();
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
     kentta.laheta({ t: 'sijainti', x: 12, y: 20, d: 0 });
@@ -293,17 +293,17 @@ test('aika loppuu viivan takana -> ammutaan, ja AIKA_AMPUU_LAHDOSSA=false sammut
 test('ei suojarajaa: liike viivan takana punaisella on rike, paikallaan seisova ei', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
-  const a = luoRaakaYhteys(ydin, 'A', 10, 63);
-  const b = luoRaakaYhteys(ydin, 'B', 12, 62);
+  const a = luoRaakaYhteys(ydin, 'A', 10, 53);
+  const b = luoRaakaYhteys(ydin, 'B', 12, 53);
   a.hei(); b.hei();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   odotaVaihe(ydin, kello, 3);
   eteneKello(ydin, kello, VAKIOT.ARMO_MS + 100);
 
-  a.laheta({ t: 'sijainti', x: 11, y: 63, d: 2, punaisella: true });
-  const taka = luoRaakaYhteys(ydin, 'Taka', 14, 67);
+  a.laheta({ t: 'sijainti', x: 11, y: 53, d: 2, punaisella: true });
+  const taka = luoRaakaYhteys(ydin, 'Taka', 14, 54);
   taka.hei();
-  b.laheta({ t: 'sijainti', x: 12, y: 61, d: 0 }); // ylitys kentalle -> rike
+  b.laheta({ t: 'sijainti', x: 12, y: 51, d: 0 }); // ylitys kentalle -> rike
 
   assert.equal(ydin.pelaajat.get('A').merkitty, true, 'viivan takana liike on rike');
   assert.equal(ydin.pelaajat.get('Taka').merkitty, false, 'kesken punaisen tullut, paikallaan seisova ei ole rikkonut');
