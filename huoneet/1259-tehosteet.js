@@ -123,7 +123,7 @@
     } catch (err) {}
   }
 
-  function luo({ juuri } = {}) {
+  function luo({ juuri, paneeli } = {}) {
     const glob = typeof window !== 'undefined' ? window : globalThis;
     const doc = (juuri && juuri.ownerDocument) || glob.document;
     let purettu = false;
@@ -142,31 +142,45 @@
     kerros.style.cssText = 'position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;overflow:visible;';
     if (juuri && typeof juuri.appendChild === 'function') juuri.appendChild(kerros);
 
-    // Ainoa klikattava elementti: pieni kaiutinnappi.
+    // Mykistysnappi rallin paneeliin muiden nappien tyyliin ja leveyteen.
+    const kohdePaneeli = paneeli || (juuri && typeof juuri.querySelector === 'function' ? juuri.querySelector('.a1259-kierros') : null);
     const nappi = doc.createElement('button');
     nappi.type = 'button';
     nappi.className = 'a1259-mykka';
-    nappi.style.cssText = 'position:absolute;top:180px;left:10px;pointer-events:auto;width:30px;height:30px;padding:0;border:2px solid #1b1b1b;background:#fff4cc;color:#1b1b1b;font:bold 15px/1 monospace;cursor:pointer;box-shadow:2px 2px 0 #1b1b1b;';
+    nappi.style.cssText = 'pointer-events:auto;width:100%;box-sizing:border-box;padding:5px 8px;border:1px solid #555;border-radius:6px;background:rgba(24,26,28,.88);color:#fff;font:13px Ubuntu,sans-serif;white-space:nowrap;cursor:pointer;';
     let nappiMykka = null;
     function paivitaNappi() {
       if (nappiMykka === mykka) return;
       nappiMykka = mykka;
-      nappi.textContent = mykka ? '🔇' : '🔊';
+      nappi.textContent = mykka ? 'Töötti: pois' : 'Töötti: päällä';
       const teksti = mykka ? 'Töötti mykistetty, ota ääni käyttöön' : 'Mykistä töötti';
       nappi.title = teksti;
       if (typeof nappi.setAttribute === 'function') {
         nappi.setAttribute('aria-label', teksti);
         nappi.setAttribute('aria-pressed', mykka ? 'true' : 'false');
       }
-      if (nappi.style) nappi.style.opacity = mykka ? '0.7' : '1';
+      if (nappi.style) nappi.style.opacity = mykka ? '0.75' : '1';
     }
+    const estaaKohdistus = ev => {
+      if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+      if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+    };
     const vaihdaMykka = ev => {
       if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
       api.mykista(!mykka);
     };
-    if (typeof nappi.addEventListener === 'function') nappi.addEventListener('click', vaihdaMykka);
+    if (typeof nappi.addEventListener === 'function') {
+      for (const t of ['pointerdown', 'mousedown', 'mouseup']) nappi.addEventListener(t, estaaKohdistus);
+      nappi.addEventListener('click', vaihdaMykka);
+    }
     paivitaNappi();
-    if (kerros && typeof kerros.appendChild === 'function') kerros.appendChild(nappi);
+    if (kohdePaneeli) {
+      const kello = typeof kohdePaneeli.querySelector === 'function' ? kohdePaneeli.querySelector('.a1259-kello') : null;
+      if (kello && typeof kohdePaneeli.insertBefore === 'function') kohdePaneeli.insertBefore(nappi, kello);
+      else if (typeof kohdePaneeli.appendChild === 'function') kohdePaneeli.appendChild(nappi);
+    } else if (kerros && typeof kerros.appendChild === 'function') {
+      kerros.appendChild(nappi);
+    }
 
     function sammutaSolmu(solmu) {
       aanet.delete(solmu);
@@ -333,7 +347,10 @@
           try { if (typeof ac.close === 'function') ac.close(); } catch (err) {}
           ac = null;
         }
-        if (typeof nappi.removeEventListener === 'function') nappi.removeEventListener('click', vaihdaMykka);
+        if (typeof nappi.removeEventListener === 'function') {
+          for (const t of ['pointerdown', 'mousedown', 'mouseup']) nappi.removeEventListener(t, estaaKohdistus);
+          nappi.removeEventListener('click', vaihdaMykka);
+        }
         poistaElementti(nappi);
         for (const ef of aktiiviset) poistaElementti(ef.el);
         for (const ef of vapaat) poistaElementti(ef.el);

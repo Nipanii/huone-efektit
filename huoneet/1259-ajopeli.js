@@ -672,13 +672,32 @@ function siistiKuva(s, kynnys = 40) {
   }
   return s.siisti;
 }
+const LITTEA_SZ = 0.05; // maan tasaisten kalusteiden furniture_size_z-raja: country_grass & tie 0.01, lätäkkö/hiekka/vesi 0; matalin pysty campfire 0.6 (mitattu 30.12.2026)
+const LITTEA_Z = 0.05;  // maantason sijoituskorkeus: litteät 0..0.05; mäkinurmi alkaa 2.2, vesiputouksen yläosa 3.3 (huone-tilat/1259 30.12.2026)
+function litteaKorkeusOk(o, p) {
+  const szRaw = arvo(o, 'furniture_size_z');
+  if (szRaw === undefined || szRaw === null || szRaw === '') return false;
+  const sz = Number(szRaw);
+  return Number.isFinite(sz) && sz >= 0 && sz <= LITTEA_SZ && p.z <= LITTEA_Z;
+}
+function litteaKuvaOk(v, scale, fx, fy) {
+  const ladatut = v.sprites.filter(q => q && q.texture && q.visible !== false);
+  if (!ladatut.length) return false;
+  const rajaY = (fx + fy) * 16 * ((scale || 64) / 64);
+  return ladatut.every(q => (Number.isFinite(q.offsetY) ? -q.offsetY <= rajaY : true));
+}
+// kerrosten keskinäinen järjestys säilyy: hiekan pinta (5) peittää yhä oman ääriviivansa (9); vain liian lähellä olevat siirtyvät auton taakse
+const alkuSyvyys = d => (d >= TIE_ALLA ? d : TIE_ALLA + (d || 0) * 0.01);
 function siistiReunat() {
   const tie = Ajo.LISTA.tie.pala, hiekka = Ajo.LISTA.maa.hiekka.lib, nurmi = Ajo.LISTA.maa.nurmi.lib;
   for (const o of e.getRoomObjects(HUONE, 10) || []) {
+    if (reunapalat.has(o) || !o.visualization) continue;
     const lib = String(o.type || '').split('*')[0];
     const onTie = lib === tie.lib || /_MKart_Rue_/.test(lib);
-    if ((!onTie && lib !== hiekka && lib !== nurmi) || reunapalat.has(o) || !o.visualization) continue;
+    const onMaa = lib === hiekka || lib === nurmi;
     const p = paikkaNyt(o), [fx, fy] = koko([Number(arvo(o, 'furniture_size_x')) || 1, Number(arvo(o, 'furniture_size_y')) || 1], p.d);
+    const onLittea = !onTie && litteaKorkeusOk(o, p);
+    if (!onTie && !onMaa && !onLittea) continue;
     const reuna = p.x + fx >= H.x1 || p.y + fy >= H.y1;
     if (onTie && (!reuna || lib !== tie.lib)) {   // keskellä huonetta kuva jää ennalleen, pala vain autojen taakse
       const alku = new Map(); reunapalat.set(o, alku);
@@ -688,7 +707,17 @@ function siistiReunat() {
       });
       continue;
     }
-    if (!reuna) continue;
+    if (!onTie && (!onMaa || !reuna)) {   // maan tasaiset kalusteet (lammikot, sisäpuolen maa- ja vesipalat): syvyys autojen alle
+      if (!onLittea) continue;
+      const alku = new Map(); reunapalat.set(o, alku);
+      koukuta(o.visualization, (v, scale) => {
+        if (!v.sprites.some(q => q && q.texture)) return false;
+        if (!litteaKuvaOk(v, scale, fx, fy)) return true;   // korkea kuva (esim. bensapumppu, grilli): ei kosketa
+        for (const q of v.sprites) if (q) { if (!alku.has(q)) alku.set(q, { relativeDepth: q.relativeDepth }); const d = alkuSyvyys(alku.get(q).relativeDepth); if (q.relativeDepth !== d) { q.relativeDepth = d; paivitetty(v, q); } }
+        return true;
+      });
+      continue;
+    }
     const s = lib === tie.lib ? hae(lib, p.d, tie.tila) : lib === nurmi ? hae(lib, p.d, o.getState ? o.getState(0) : (Ajo.LISTA.maa.nurmi.tila || 0)) : null;
     if ((lib === tie.lib || lib === nurmi) && !s) continue;
     // country_grass (layerCount: 1): alareunan ääriviiva on (37, 41, 12) = max 41, tummin ruohopikseli (61, 67, 21) = max 67; ei piiloteta kerrosta
