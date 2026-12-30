@@ -349,9 +349,11 @@
     const SILMA = 14, pehmea = t => t * t * (3 - 2 * t);
     const kohina = (x, y) => { const i = Math.floor(x / SILMA), j = Math.floor(y / SILMA), u = pehmea(x / SILMA - i), w = pehmea(y / SILMA - j), q = (a, b) => arpa(a, b, siemen + 3); return (q(i, j) * (1 - u) + q(i + 1, j) * u) * (1 - w) + (q(i, j + 1) * (1 - u) + q(i + 1, j + 1) * u) * w; };
     const tiheys = (x, y, a) => { const k = a.vaihtelu || 0; return k ? 1 - k + k * Math.max(0, Math.min(2, (kohina(x, y) - 0.35) * 5)) : 1; };
+    // rajan lähellä ruutu lainaa kasvinsa satunnaisesti naapurialueelta: lajit ja tiheys liukuvat, eikä rajalle synny viivaa
+    const LIUKU = 14, kasviAlue = (x, y) => { const h = n => (arpa(x, y, siemen + n) + arpa(x, y, siemen + n + 1) - 1) * LIUKU; return alueKohta(x + h(20), y + h(22)) || alueKohta(x, y) || SEKA; };
     const valitse = (x, y, iso) => {
       let a = arpa(x, y, siemen + (iso ? 2 : 0));
-      const alue = alueKohta(x, y) || SEKA, t = tiheys(x, y, alue);
+      const alue = kasviAlue(x, y), t = tiheys(x, y, alue);
       for (const m of alue.hajonta || []) {
         const [w, k] = m.koko || YKSI; if ((w * k > 1) !== iso) continue;
         const osuus = m.osuus * t * (iso ? SOLU * SOLU : 1);
@@ -393,15 +395,38 @@
       }
       return { ...T.pala, suunta: itaLansi ? 2 : 0 };
     }
+    // ruudun maa: avain LISTA.maa-taulusta, 'huone' tai null (asfaltti)
+    const maaAvain = (x, y) => {
+      if (huoneessa(x, y)) return 'huone';
+      const t = tienKohta(x, y); if (t === AINE.TIE) return null; if (t === AINE.SORA) return 'hiekka';
+      if (vesi(x, y)) return 'vesi';
+      const m = maastoKohta(x, y), p = (alueKohta(x, y) || SEKA).pohja || 'nurmi';
+      return m === 'vesi' ? p : maa[m] ? m : 'nurmi';
+    };
+    // kaksi maata sekoittuu rakeina rajan molemmin puolin; rakennetut reunat ja vesiraja jäävät teräviksi
+    const TERAVA = new Set(['jalkakaytava', 'tori', 'vesi']);
+    function rajaRakeet(x, y, oma, ulos) {
+      if (TERAVA.has(oma)) return;
+      const parhaat = new Map();
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let n = 1; n <= 7; n++) {
+        const a = x + dx * n, b = y + dy * n, m = maaAvain(a, b); if (m === oma) continue;
+        if (!m || TERAVA.has(m)) break;
+        const tie = tienKohta(a, b) !== undefined, leveys = m === 'huone' ? 5 : tie ? 1 : alueKohta(a, b) !== alueKohta(x, y) ? 7 : 2;
+        const nimi = m === 'huone' ? 'hiekka' : m;
+        if (n <= leveys && nimi !== oma) parhaat.set(nimi, Math.max(parhaat.get(nimi) || 0, m === 'huone' ? 1 - n / 6 : tie ? 0.35 : 0.5 * (1 - (n - 1) / leveys)));
+        break;
+      }
+      for (const [m, maara] of parhaat) ulos.push({ lib: maa[m].lib, tila: maa[m].tila, savy: maa[m].savy, x, y, maara });
+    }
     // aine[x + y*W + z*W*H]; nyt Z = 1, palikkamaailmassa sama taulu jatkuu ylöspäin
     function lohko(cx, cy) {
-      const a = new Uint8Array(N * N), esineet = [], ruudut = [], tiepalat = [], reunat = [], litteat = [], siirtymat = [];
+      const a = new Uint8Array(N * N), esineet = [], ruudut = [], tiepalat = [], reunat = [], litteat = [], siirtymat = [], rajat = [];
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
         const x = cx * N + i, y = cy * N + j, t = aine(x, y);
         a[i + j * N] = t;
         if (huoneessa(x, y)) continue;
         const m0 = maastoKohta(x, y), pala = t === AINE.SORA ? maa.hiekka : t === AINE.VESI ? maa.vesi : m0 === 'vesi' ? maa[(alueKohta(x, y) || SEKA).pohja] || maa.nurmi : maa[m0] || maa.nurmi;
-        if (t !== AINE.TIE) ruudut.push({ lib: pala.lib, tila: pala.tila, savy: pala.savy, x, y });
+        if (t !== AINE.TIE) { ruudut.push({ lib: pala.lib, tila: pala.tila, savy: pala.savy, x, y }); if (t !== AINE.SORA) rajaRakeet(x, y, maaAvain(x, y), rajat); }
         else {   // asfaltin pää: soraa sitä tiheämmin, mitä lähempänä soratie alkaa
           let lahin = 9; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let n = 1; n <= 6 && n < lahin; n++) { const b = aine(x + n * dx, y + n * dy); if (b === AINE.SORA) lahin = n; else if (b !== AINE.TIE) break; }
           if (lahin <= 6) siirtymat.push({ lib: maa.hiekka.lib, tila: maa.hiekka.tila, x, y, maara: 1 - lahin / 7 });
@@ -414,17 +439,17 @@
         // tiheä reuna maan kuvaan
         const d = matka(x, y);
         if (d > M && t !== AINE.VESI) {
-          const r = (alueKohta(x, y) || SEKA).reuna || SEKA.reuna;
+          const r = kasviAlue(x, y).reuna || SEKA.reuna;
           let a = rauha.has(avain(x, y)) ? 1 : arpa(x, y, siemen + 1);
           for (const q of Array.isArray(r) ? r : [r]) { if (a < q.osuus) { reunat.push({ lib: q.lib, tila: q.tila || 0, x, y }); break; } a -= q.osuus; }
         }
       }
-      return { cx, cy, W: N, H: N, Z: 1, aine: a, ruudut, palat: tiepalat, esineet, reunat, litteat, siirtymat };
+      return { cx, cy, W: N, H: N, Z: 1, aine: a, ruudut, palat: tiepalat, esineet, reunat, litteat, siirtymat, rajat };
     }
     return { aine, lohko, este, merkki: (x, y) => merkit.get(x + ',' + y), viiva, matka };
   }
 
-  const A1259 = { ASETUS, LISTA, RATA, KARTTA, alueKohta, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
+  const A1259 = { ASETUS, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, AINE, mod, kuvaSuunta, aja, paikka, reitti, eteneKisassa, luoMaailma };
   juuri.A1259 = A1259;
   if (typeof module !== 'undefined' && module.exports) module.exports = A1259;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

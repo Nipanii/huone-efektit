@@ -83,7 +83,7 @@ function libSuunnat(lib) {
 }
 // -> { d: kalusteelle annettava suunta, oma: oma kuva { c, x0, y0 } tai null }. Vinosuunta ilman omaa kuvaa = lähin suora suunta
 function autonSuunta(lib, d) {
-  if (d % 2) { const v = vinoKuva(lib, d); if (v) return { d: 2, oma: v }; d = (d + 7) % 8; }
+  if (d % 2) { const v = vinoKuva(lib, d); if (v) return { d: 2, oma: v, vino: true }; d = (d + 7) % 8; }
   const s = libSuunnat(lib);
   if (!s || !s.length || s.includes(d)) return { d, oma: null };
   return { d: (d + 4) % 8, oma: takaKuva(lib, d) };   // ilman omaa kuvaa auto näyttää peruuttavan
@@ -432,7 +432,7 @@ function solu(q) {
 // soraruutu, josta on jäljellä vain osa rakeista: neljä pikseliä leveä rae jää, jos sen arpa on alle määrän
 const rakeet = new Map();
 function rae(q) {
-  const i = Ajo.mod(q.x, 2), j = Ajo.mod(q.y, 2), k = i + ':' + j + ':' + q.maara.toFixed(2);
+  const i = Ajo.mod(q.x, 4), j = Ajo.mod(q.y, 4), k = q.lib + ':' + q.tila + ':' + (q.savy || '') + ':' + i + ':' + j + ':' + q.maara.toFixed(2);
   if (!rakeet.has(k)) {
     const m = solu(q); if (!m) return null;
     const c = uusi(68, 36), g = c.getContext('2d'); g.drawImage(m, 0, 0);
@@ -447,25 +447,26 @@ function maaKuva(px, py) {
   const vanha = maakuvat.get(k);
   if (vanha !== undefined) { maakuvat.delete(k); maakuvat.set(k, vanha); return vanha; }   // viimeksi käytetty viimeiseksi
   const x0 = px * LOHKO, y0 = py * LOHKO, T = Ajo.LISTA.tie.palakoko;
-  const maat = [], tiet = [], litteat = [], puut = [], sorat = [];
+  const maat = [], tiet = [], litteat = [], puut = [], sorat = [], rajat = [];
   const oma = (q, m) => q.x >= x0 - m && q.x < x0 + LOHKO + m && q.y >= y0 - m && q.y < y0 + LOHKO + m;
   // tiepalat ja maalaukset myös naapurialueilta: muuten viereisen kuvan maa peittää tien reunan
   for (let cy = Math.floor((y0 - 3) / N); cy <= Math.floor((y0 + LOHKO + 2) / N); cy++) for (let cx = Math.floor((x0 - 3) / N); cx <= Math.floor((x0 + LOHKO + 2) / N); cx++) {
     const l = lohko(cx, cy);
     for (const q of l.ruudut) if (oma(q, 0)) maat.push({ q, c: solu(q) });
+    for (const q of l.rajat) if (oma(q, 0)) rajat.push({ q, c: rae(q) });
     for (const q of l.siirtymat) if (oma(q, 3)) sorat.push({ q, c: rae(q) });
     for (const q of l.palat) if (oma(q, 3)) tiet.push({ q, s: hae(q.lib, q.suunta, q.tila) });
     for (const q of l.litteat) if (oma(q, 3)) litteat.push({ q, s: hae(q.lib, q.suunta, q.tila) });
     for (const q of l.reunat) if (oma(q, 0)) puut.push({ q, s: hae(q.lib, 0, q.tila) });
   }
-  if ([...maat, ...sorat].some(p => !p.c) || [...tiet, ...litteat, ...puut].some(p => !p.s)) return null;
+  if ([...maat, ...rajat, ...sorat].some(p => !p.c) || [...tiet, ...litteat, ...puut].some(p => !p.s)) return null;
   const jarjesta = l => l.sort((a, b) => a.q.x + a.q.y - b.q.x - b.q.y); jarjesta(tiet); jarjesta(litteat); jarjesta(puut);
   const c = uusi(LOHKO * 64 + 2 * REUNA, LOHKO * 32 + YLA + REUNA), g = c.getContext('2d', { willReadFrequently: true });   // piirto keskusmuistissa: ei toista kopiota näytönohjaimelle
   const origo = [LOHKO * 32 + REUNA, 16 + YLA];   // palan ruudun (x0, y0) keskipiste kuvassa
   const kohta = q => { const [dx, dy] = iso(q.x - x0, q.y - y0); return [origo[0] + dx, origo[1] + dy]; };
   const piirra = l => { for (const { q, s } of l) { const [sx, sy] = kohta(q); g.drawImage(s.pinta, sx + s.x0, sy + s.y0); } };
   g.imageSmoothingEnabled = false;
-  for (const { q, c: m } of maat) { const [sx, sy] = kohta(q); g.drawImage(m, sx - 34, sy - 18); }
+  for (const { q, c: m } of [...maat, ...rajat]) { const [sx, sy] = kohta(q); g.drawImage(m, sx - 34, sy - 18); }
   // tiepalojen pohjat ennen spritejä, ettei pohja peitä naapurin reunaa
   for (const { q, s } of tiet) {
     const [sx, sy] = kohta(q);
@@ -775,10 +776,17 @@ function ennakoi(m, nyt) {
 // ---- joka kuva ennen piirtoa
 let ennen = performance.now(), lahetetty = 0, siistitty = -Infinity;
 const ajetut = new Map();   // ajajan id -> { kalu-olio, hahmo-olio }
+// vinokuvan paikka on jalanjäljen keskipisteestä, kalusteen kuva piirretään sen alkuruudusta
+const keskitetyt = new Map();   // vinokuva -> siirretty kopio
+function keskelle(oma, fx, fy) {
+  let k = keskitetyt.get(oma);
+  if (!k) keskitetyt.set(oma, k = { c: oma.c, x0: oma.x0 + (fx - fy) * 16, y0: oma.y0 + (fx + fy - 2) * 8 });
+  return k;
+}
 function asetaAuto(kalu, lib, pohja, x, y, z, d) {
   const nakyva = autonSuunta(lib, d), [fx, fy] = koko(pohja, nakyva.d);
   siirra(kalu, x - (fx - 1) / 2, y - (fy - 1) / 2, z, nakyva.d);
-  const oma = nakyva.oma || hae(lib, nakyva.d, ajoTila(kalu, lib));
+  const oma = (nakyva.vino ? keskelle(nakyva.oma, fx, fy) : nakyva.oma) || hae(lib, nakyva.d, ajoTila(kalu, lib));
   if (oma) pueAuto(kalu, oma); else riisuAuto(kalu);
 }
 const puoli = d => (d % 2 ? (d + 7) % 8 : d);
