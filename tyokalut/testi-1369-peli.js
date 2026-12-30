@@ -489,16 +489,18 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   c2.omaHahmo.move(12, 43);
   c2.ajaIntervalit();
 
-  // Aino ja Sara maaliin (ON_LOUNGE = false => eivät saa 'squid-43', jäävät maaliin)
+  // Aino ja Sara maaliin (ON_LOUNGE = true => molemmat saavat 'squid-lounge')
   c1.omaHahmo.move(10, 8);
   c1.ajaIntervalit();
   assert.equal(c1.haeViestirivi().textContent, 'Pääsit maaliin.');
-  assert.equal(c1.chatLahetetyt.length, 0, 'Voittajalle ei lähetetä squid-43 kun loungea ei ole');
+  assert.equal(c1.chatLahetetyt.length, 1, 'Voittajalle lähetetään squid-lounge');
+  assert.equal(c1.chatLahetetyt[0].teksti, 'squid-lounge');
 
   c3.omaHahmo.move(14, 8);
   c3.ajaIntervalit();
   assert.equal(c3.haeViestirivi().textContent, 'Pääsit maaliin.');
-  assert.equal(c3.chatLahetetyt.length, 0);
+  assert.equal(c3.chatLahetetyt.length, 1);
+  assert.equal(c3.chatLahetetyt[0].teksti, 'squid-lounge');
 
   // Kierros päättyy kun kukaan ei ole enää mukana
   ydin.tikki();
