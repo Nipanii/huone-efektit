@@ -222,18 +222,18 @@ function luoSimulaattori(skripti) {
   };
 }
 
-test('a & d) laskenta alkaa 30 s:stä (60 tikkiä) ja peli alkaa vasta kun lähtöalueella on pelaaja', () => {
+test('a & d) laskenta alkaa 30 s:stä (60 tikkiä) ja peli alkaa vasta kun lähtöalueella on käyty', () => {
   const s = luoSimulaattori(SKRIPTI);
-  const p = s.lisaa(1, 10, 20); // kentällä, ei lähtöalueella
+  // Tyhjässä huoneessa jaljella palautuu 30 s:iin (60 tikkiä) eikä peli ala
   s.roomVars.jaljella = 1;
-  s.tikki(); // tyhja_lahto palauttaa jaljella-arvon laskennan alkuun
-  assert.equal(s.roomVars.jaljella, 60, 'tyhja_lahto palauttaa 30 s (60 tikkiä)');
+  s.tikki();
+  assert.equal(s.roomVars.jaljella, 60, 'tyhjä huone palauttaa 30 s (60 tikkiä)');
 
   s.roomVars.jaljella = 0;
   s.tikki();
-  assert.equal(s.roomVars.vaihe, 0, 'ei ala jos kukaan ei ole lähtöalueella');
+  assert.equal(s.roomVars.vaihe, 0, 'ei ala jos huone on tyhjä');
 
-  s.liiku(p.id, 10, 39); // lähtöalueella
+  const p = s.lisaa(1, 10, 39); // lähtöalueella
   s.roomVars.jaljella = 60;
   s.tikki();
   assert.equal(s.roomVars.vaihe, 0);
@@ -411,4 +411,81 @@ test('f) täysi kulku kolmella pelaajalla: yksi maaliin, yksi putoaa, yksi ovell
     const v = ajaKolmenPelaajanPeli(VERTAILU);
     assert.deepEqual(t, v, `lopputulos eroaa vertailuskriptistä (${vertailuPolku})`);
   }
+});
+
+test('g) käynti lähdöllä ja kävely kentälle -> peli alkaa ajallaan, kentällä ollut riville 43, mukana ja maaliin', () => {
+  const s = luoSimulaattori(SKRIPTI);
+  const p = s.lisaa(1, 10, 39); // lähtöalueella
+  s.tikki();
+  assert.equal(s.roomVars.jaljella, 59, 'laskenta käynnistyi lähdöllä');
+
+  // Pelaaja kävelee heti kentälle (maalin ja lähtöviivan väliin)
+  s.liiku(p.id, 10, 20);
+  for (let i = 0; i < 59; i++) s.tikki();
+
+  assert.equal(s.roomVars.vaihe, 2, 'peli alkoi ajallaan vaikka pelaaja poistui lähtöalueelta');
+  assert.equal(p.y, 43, 'kentällä ollut siirrettiin riville 43');
+  assert.equal(s.onVar(p.id, 'mukana'), true, 'kentällä ollut on pelissä mukana');
+  assert.equal(s.onVar(p.id, 'merkitty'), false, 'siirrettyä ei merkitä pudonneeksi');
+  assert.equal(s.onVar(p.id, 'ohi'), false, 'siirrettyä ei merkitä ohi');
+  assert.equal(s.viestit.filter((v) => v.id === p.id).length, 0, 'siirretystä ei lähetetä pudotusviestiä');
+
+  // Saa pelata loppuun (vihreällä maaliin)
+  s.liiku(p.id, 10, 8);
+  s.tikki();
+  assert.equal(s.onVar(p.id, 'ohi'), true, 'pääsi maaliin');
+  assert.equal(s.onVar(p.id, 'mukana'), false, 'maalin jälkeen ei enää mukana');
+});
+
+test('h) tyhjä huone ja maalissa yksin seisova nollaavat laskennan', () => {
+  const s = luoSimulaattori(SKRIPTI);
+  const p = s.lisaa(1, 10, 39);
+  s.tikki();
+  assert.equal(s.roomVars.jaljella, 59);
+
+  // Huone tyhjenee
+  s.users.delete(p.id);
+  s.tikki();
+  assert.equal(s.roomVars.jaljella, 60, 'tyhjä huone nollaa laskennan');
+  assert.equal(s.kello(), 60, 'kello palautuu 30 s:iin');
+
+  // Uusi laskenta käyntiin, sitten pelaaja seisoo yksin maalissa
+  const p2 = s.lisaa(2, 10, 39);
+  s.tikki();
+  assert.equal(s.roomVars.jaljella, 59);
+  s.liiku(p2.id, 10, 8); // maalialueella
+  s.tikki();
+  assert.equal(s.roomVars.jaljella, 60, 'maalissa yksin seisova ei pidä laskentaa käynnissä');
+  assert.equal(s.kello(), 60, 'kello palautuu 30 s:iin');
+});
+
+test('i) kierroksen jälkeen kello seisoo 30:ssä eikä peli ala ilman lähtöalueelle astumista', () => {
+  const s = luoSimulaattori(SKRIPTI);
+  const p = s.lisaa(1, 10, 39);
+  for (let i = 0; i < 60; i++) s.tikki();
+  assert.equal(s.roomVars.vaihe, 2, 'ensimmäinen kierros alkoi');
+
+  // Pelaaja maaliin -> kierros päättyy
+  s.liiku(p.id, 10, 8);
+  s.tikki();
+  assert.equal(s.roomVars.vaihe, 0, 'kierros päättyi vaiheeseen 0');
+  assert.equal(s.roomVars.jaljella, 60, 'jaljella palasi 60:een');
+  assert.equal(s.kello(), 60, 'kello palasi 30 s:iin');
+
+  // Pelaaja käy ovella / kentällä, ei lähtöalueella -> kello pysyy 30 s:ssä
+  s.liiku(p.id, 4, 42);
+  for (let i = 0; i < 70; i++) s.tikki();
+  assert.equal(s.roomVars.vaihe, 0, 'peli ei ala itsestään ovella');
+  assert.equal(s.roomVars.jaljella, 60, 'kello seisoo 60 tikissä (30 s)');
+  assert.equal(s.kello(), 60);
+
+  s.liiku(p.id, 10, 20);
+  for (let i = 0; i < 70; i++) s.tikki();
+  assert.equal(s.roomVars.vaihe, 0, 'peli ei ala itsestään kentällä');
+  assert.equal(s.roomVars.jaljella, 60, 'kello seisoo edelleen 60 tikissä (30 s)');
+
+  // Vasta kun pelaaja astuu lähtöalueelle, laskenta alkaa
+  s.liiku(p.id, 10, 39);
+  s.tikki();
+  assert.equal(s.roomVars.jaljella, 59, 'laskenta alkaa lähtöalueelta');
 });

@@ -539,10 +539,10 @@ test('viestirivi: kello 30 -> 120 -> 0 -> 30, laskenta koko huoneelle, maali vai
     return rivit.map(([nyt, kello, alue]) => peli.paivitaViesti(t, { kello, alue, nyt: nyt * 1000 }));
   };
   assert.equal(peli.LASKENTA_S, 30);
-  // Laskenta näkyy koko huoneelle (muu ja lahto)
+  // Laskenta näkyy koko huoneelle; lähtöalueen ulkopuolella (muu, kentta) kehotetaan palaamaan
   assert.deepEqual(
-    aja([[0, 30, 'muu'], [1, 30, 'lahto'], [2, 29, 'muu'], [31, 0, 'lahto'], [32, 120, 'lahto'], [33, 119, 'kentta']]),
-    ['Kävele lähtöalueelle, peli alkaa itse', 'Peli alkaa 30 s', 'Peli alkaa 29 s', 'Peli alkaa 0 s', '', '']
+    aja([[0, 30, 'muu'], [1, 30, 'lahto'], [2, 29, 'muu'], [3, 28, 'kentta'], [4, 27, 'maali'], [31, 0, 'lahto'], [32, 120, 'lahto'], [33, 119, 'kentta']]),
+    ['Kävele lähtöalueelle, peli alkaa itse', 'Peli alkaa 30 s', 'Peli alkaa 29 s, palaa lähtöalueelle', 'Peli alkaa 28 s, palaa lähtöalueelle', 'Peli alkaa 27 s', 'Peli alkaa 0 s', '', '']
   );
   // maali kesken pelin, kerran; ohi hyppää 100 -> 30
   assert.deepEqual(
@@ -567,7 +567,7 @@ test('viestirivi: kello 30 -> 120 -> 0 -> 30, laskenta koko huoneelle, maali vai
   // peli päättyy kohdassa 31 -> 30: kello seisoo
   assert.deepEqual(aja([[0, 120, 'muu'], [89, 31, 'muu'], [90, 30, 'muu'], [93, 30, 'muu']]), ['Olet mukana.', '', '', 'Kävele lähtöalueelle, peli alkaa itse']);
   // pelin viimeisen 30 s aikana tullut ei näe väärää laskentaa; uusi laskenta näkyy taas
-  assert.deepEqual(aja([[0, 25, 'muu'], [1, 24, 'muu'], [25, 30, 'lahto'], [26, 29, 'muu']]), ['', '', 'Peli alkaa 30 s', 'Peli alkaa 29 s']);
+  assert.deepEqual(aja([[0, 25, 'muu'], [1, 24, 'muu'], [25, 30, 'lahto'], [26, 29, 'muu']]), ['', '', 'Peli alkaa 30 s', 'Peli alkaa 29 s, palaa lähtöalueelle']);
 });
 
 test('viestirivi: myöhässä tulija (kello > 30) näkee "Olet mukana.", maalialueella ei', () => {

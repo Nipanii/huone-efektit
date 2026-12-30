@@ -138,7 +138,10 @@ const paivitaViesti = (t, { kello, alue, nyt }) => {
   if (t.viesti && nyt < t.viestiAsti) return t.viesti;
   if (!t.seis || alue === null) return '';
   if (t.kello === null || !t.varma || t.kello > LASKENTA_S) return '';
-  return t.kello === LASKENTA_S && alue !== 'lahto' ? 'Kävele lähtöalueelle, peli alkaa itse' : `Peli alkaa ${Math.ceil(t.kello)} s`;
+  const n = Math.ceil(t.kello);
+  if (t.kello === LASKENTA_S) return alue !== 'lahto' ? 'Kävele lähtöalueelle, peli alkaa itse' : `Peli alkaa ${n} s`;
+  if (alue !== 'lahto' && alue !== 'maali') return `Peli alkaa ${n} s, palaa lähtöalueelle`;
+  return `Peli alkaa ${n} s`;
 };
 
 const onkoLopetaKomento = (viesti, puhujaId, vaihe) => {
