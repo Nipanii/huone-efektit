@@ -152,6 +152,18 @@
           "globaali": "__kuplaHidechat"
         }
       ]
+    },
+    {
+      "nimi": "kerta-asu",
+      "kayttajat": [
+        555
+      ],
+      "skriptit": [
+        {
+          "polku": "kayttajat/kerta/kerta-asu.user.js",
+          "globaali": "__kertaAsu"
+        }
+      ]
     }
   ]
 }
