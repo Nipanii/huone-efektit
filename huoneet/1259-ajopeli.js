@@ -1174,6 +1174,7 @@ async function valitseAuto(lib) {
 }
 // ---- kävely: kuski nousee autosta, ja auto jää siihen
 const KAVELY = 2;      // ruutua sekunnissa: hotellin oma kävelyvauhti
+const PELIKAVELY = 4;  // EHDOTUS: näppäimillä ja kartan klikkauksella kaksi kertaa hotellin vauhti (kp 30.12. 20:19)
 const JALKA = 0.35;    // hahmon säde (1259-osumat.js HAHMO_PUOLI)
 const SEIS = new Set();   // auto rullaa ilman kuskia
 const autonLuona = () => { const j = ajo.jalka; return ajo.kalu !== null && Math.hypot(j.x - ajo.x, j.y - ajo.y) < ajo.pit + 1.5; };   // pisimmän sivun päästä yltää ruudun verran oven viereen
@@ -1258,7 +1259,7 @@ function kavele(dt) {
   if (kx || ky) j.reitti = j.hotelli = null;   // näppäimet menevät klikatun reitin edelle
   const kohde = j.reitti && j.reitti[0]; if (kohde) { kx = kohde.x - j.x; ky = kohde.y - j.y; }
   const pit = Math.max(Math.abs(kx), Math.abs(ky)); j.liikkuu = pit > 0; j.lahella = autonLuona(); j.kyytiin = !j.lahella && !!kyytiAuto(); if (!pit) return;
-  const vauhti = KAVELY * (napit.has('shift') ? A.boosti : 1) * dt, m = (kohde ? Math.min(vauhti, pit) : vauhti) / pit;
+  const vauhti = (kohde && j.hotelli ? KAVELY : PELIKAVELY) * (napit.has('shift') ? A.boosti : 1) * dt, m = (kohde ? Math.min(vauhti, pit) : vauhti) / pit;
   const jumissa = maasto.este(j.x, j.y, JALKA);   // hotelli päästää esim. veteen: sieltä pääsee aina pois
   const xAuki = jumissa || !maasto.este(j.x + kx * m, j.y, JALKA); if (xAuki) j.x += kx * m;
   const yAuki = jumissa || !maasto.este(j.x, j.y + ky * m, JALKA); if (yAuki) j.y += ky * m;
@@ -1319,7 +1320,7 @@ function kavelePaikkaan(cx, cy) {
   const q = klikattuRuutu(cx, cy); if (!q || (!ajo && huoneessa(q.x, q.y))) return false;
   if (!ajo) kavelemaan();
   if (!ajo || !ajo.jalka) return false;
-  ajo.jalka.reitti = reitti(ajo.jalka, q); return true;
+  ajo.jalka.hotelli = null; ajo.jalka.reitti = reitti(ajo.jalka, q); return true;
 }
 // huoneen oma vesi on este autolle ja kävelijälle, laituri sen päällä ei; esineet luetaan uudelleen VESI_VALI:n välein
 const VESI = ['bw_water_2', 'jungle_c16_watertile'], LAITURI = ['qt_sum11_platfrm'], VESI_VALI = 2000;   // ms
