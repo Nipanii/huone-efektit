@@ -318,12 +318,12 @@ function teeFakeAudioLuokka() {
   return { FakeAudio, soitetut };
 }
 
-test('OVI-vakio täsmää clientissä ja palvelimessa ja kierrosaika on 30 s', () => {
+test('OVI-vakio täsmää clientissä ja palvelimessa ja kierrosaika on 45 s', () => {
   assert.ok(Array.isArray(peli.OVI) && peli.OVI.length > 0, 'clientin OVI puuttuu');
   assert.ok(Array.isArray(ydinMod.OVI) && ydinMod.OVI.length > 0, 'palvelimen OVI puuttuu');
   assert.deepEqual(peli.OVI, ydinMod.OVI);
   assert.deepEqual(peli.OVI, [[6, 6]]);
-  assert.equal(VAKIOT.KESTO_MS, 30 * 1000);
+  assert.equal(VAKIOT.KESTO_MS, 45 * 1000);
 });
 
 test('yksi pelaaja maaliin: jää maaliin, on turvassa, näkee viestin ja kierros jatkuu kellon loppuun', () => {
