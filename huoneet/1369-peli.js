@@ -2212,8 +2212,15 @@ const putkiSeinat = (nakyvissa, kohdeKierto = putkiKierto) => {
   } catch (err) {}
 };
 // Ampujan oman muurin palat ja patsaat ovat kameran ja kentän välissä: ne piilotetaan kaukoputken ajaksi.
-const PUTKI_PEITTAVAT = /^(SG_Hohenheim_MurBle|SG_Yvess5_Figurine1|bc_block_1)$/;
+const PUTKI_PEITTAVAT = /^(SG_Hohenheim_MurBle|SG_Yvess5_Figurine1|bc_block_1|habbox_store_linette|bb_counter)$/;
 const PUTKI_HIEKKA_TYYPPI = /^xmas14_sand\b/;
+const lueTekstuuriKankaaksi = (tex) => {
+  try {
+    const kuuntelijat = tex && tex.source && tex.source._events && tex.source._events.update;
+    const r = [].concat(kuuntelijat || []).map((q) => q && q.context && q.context._renderer).find((q) => q && q.extract && typeof q.extract.canvas === 'function');
+    return r ? r.extract.canvas(tex) || null : null;
+  } catch (err) { return null; }
+};
 const haeHiekkaKuva = (ri) => {
   try {
     const lattia = ri && typeof ri.getRoomObjectsForCategory === 'function' ? ri.getRoomObjectsForCategory(10) || [] : [];
@@ -2222,19 +2229,26 @@ const haeHiekkaKuva = (ri) => {
       const vis = o.visualization;
       if (!vis || typeof vis.getSprite !== 'function') continue;
       const maara = Math.max(1, Number(vis.totalSprites) || 4);
-      for (let i = 0; i < maara; i++) {
+      // Alin kerros on pelkkä valkoinen pohja, hiekka on päällimmäisessä: käydään kerrokset ylhäältä alas.
+      for (let i = maara - 1; i >= 0; i--) {
         const sp = vis.getSprite(i);
         if (!sp || sp.visible === false || !sp.texture) continue;
         const tex = sp.texture;
         const TexCtor = tex.constructor;
         if (typeof TexCtor !== 'function' || typeof TexCtor.from !== 'function') continue;
-        const resource = (tex.source && tex.source.resource) || (tex.baseTexture && tex.baseTexture.resource && tex.baseTexture.resource.source) || null;
-        if (!resource) continue;
-        const fr = tex.frame || { x: 0, y: 0, width: tex.width, height: tex.height };
+        let resource = (tex.source && tex.source.resource) || (tex.baseTexture && tex.baseTexture.resource && tex.baseTexture.resource.source) || null;
+        let fr = tex.frame || { x: 0, y: 0, width: tex.width, height: tex.height };
+        let luettu = null;
+        if (!resource) {
+          // Peli vapauttaa kuvan muistista näytönohjaimelle viennin jälkeen: luetaan pikselit takaisin renderöijältä.
+          resource = luettu = lueTekstuuriKankaaksi(tex);
+          if (!resource) continue;
+          fr = { x: 0, y: 0, width: resource.width, height: resource.height };
+        }
         const w = Number(fr.width) || 0;
         const h = Number(fr.height) || 0;
         if (w < 16 || h < 16) continue;
-        return { tex, TexCtor, resource, x: Number(fr.x) || 0, y: Number(fr.y) || 0, w, h };
+        return { tex, TexCtor, resource, luettu, x: Number(fr.x) || 0, y: Number(fr.y) || 0, w, h };
       }
     }
   } catch (err) {}
@@ -2366,6 +2380,7 @@ const putkiHiekkaTaytto = (paalle, kohdeKierto = putkiKierto) => {
     const hiekka = haeHiekkaKuva(ri);
     if (!hiekka) return;
     const laatta = luoHiekkaLaatta(hiekka);
+    if (hiekka.luettu) { try { hiekka.luettu.width = 0; hiekka.luettu.height = 0; } catch (err) {} }
     if (!laatta) return;
     const tila = { v, laatta, tasot: [] };
     kohdeKierto.hiekka = tila;
@@ -2399,6 +2414,8 @@ const putkiHiekkaTaytto = (paalle, kohdeKierto = putkiKierto) => {
   }
 };
 const peittaaPutken = (o) => {
+  // Lattia on jo täytetty hiekalla: hiekkaesineet jättäisivät siihen vain reunaviivansa ja varjonsa.
+  if (putkiKierto && putkiKierto.hiekka && PUTKI_HIEKKA_TYYPPI.test(String(o.type || ''))) return true;
   if (!PUTKI_PEITTAVAT.test(String(o.type || '')) || typeof o.getLocation !== 'function') return false;
   const l = o.getLocation();
   return Boolean(l) && (putkiSeina === 'vasen' ? l.x <= 4 : l.y <= 4);
@@ -2570,8 +2587,8 @@ const alustaPutkiKierto = (omaLoc, fokus) => {
   };
   asetaPutkiKulma(omaLoc, putkiKierto.fokus);
   putkiSeinat(false);
-  putkiSeinaEsineet(true);
   putkiHiekkaTaytto(true);
+  putkiSeinaEsineet(true);
   if (typeof e.setRoomInstanceRenderingCanvasScale === 'function') {
     e.setRoomInstanceRenderingCanvasScale(huone, 1, KAUKOPUTKI_ZOOM, null, null, false, true);
   }

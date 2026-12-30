@@ -1247,15 +1247,24 @@ test('15. kaukoputken hiekkatäyttö: molemmat seinät, päällä putken ajan, t
       },
     };
     const jaettuSandTex = new FakeTex({ width: 129, height: 70 }, () => { jaettuSandTuhottu = true; });
-    jaettuSandTex.source = { resource: { tagName: 'IMG', width: 129, height: 70 } };
+    // Kuten oikeassa pelissä: kuva on vapautettu muistista (resource null), pikselit saa vain renderöijältä,
+    // ja alin kerros on pelkkä valkoinen pohja.
+    const pohjaTex = new FakeTex({ width: 129, height: 70 });
+    const luetut = [];
+    const renderoija = { extract: { canvas: (t) => { const c = { tagName: 'CANVAS', width: 129, height: 70, lahde: t }; luetut.push(c); return c; } } };
+    const lahde = { resource: null, _events: { update: [{ context: {} }, { context: { _renderer: renderoija } }] } };
+    jaettuSandTex.source = lahde;
+    pohjaTex.source = lahde;
+    pohjaTex.frame = { x: 0, y: 0, width: 129, height: 70 };
     jaettuSandTex.frame = { x: 0, y: 0, width: 129, height: 70 };
     const sandObj = {
       id: 9001,
       type: 'xmas14_sand',
       getLocation: () => ({ x: 10, y: 10, z: 0 }),
+      model: { arvot: { furniture_alpha_multiplier: 1 }, getValue(k) { return this.arvot[k]; }, setValue(k, v) { this.arvot[k] = v; } },
       visualization: {
-        totalSprites: 1,
-        getSprite: () => ({ visible: true, texture: jaettuSandTex }),
+        totalSprites: 3,
+        getSprite: (i) => [{ visible: true, texture: pohjaTex }, { visible: true, texture: jaettuSandTex }, { visible: true, texture: null }][i],
       },
     };
     ymp.engine.getRoomInstance = () => ({
@@ -1301,6 +1310,10 @@ test('15. kaukoputken hiekkatäyttö: molemmat seinät, päällä putken ajan, t
       const texB = lattiaTaso.planeTexture;
       assert.notStrictEqual(texA, alkupLattiaTex, `${nimi} kierros ${k}: hiekkatäyttö päällä`);
       assert.strictEqual(texA, texB, `${nimi} kierros ${k}: sama välimuistitekstuuri palautetaan`);
+      assert.strictEqual(luetut.length, k, `${nimi} kierros ${k}: pikselit luettiin renderöijältä`);
+      assert.strictEqual(luetut[k - 1].lahde, jaettuSandTex, `${nimi} kierros ${k}: kuva on hiekkakerros eikä valkoinen pohja`);
+      assert.strictEqual(luetut[k - 1].width, 0, `${nimi} kierros ${k}: luettu kangas vapautettu`);
+      assert.strictEqual(sandObj.model.arvot.furniture_alpha_multiplier, 0, `${nimi} kierros ${k}: hiekkaesineen reunaviivat piilossa`);
       assert.strictEqual(texA.width, 640);
       assert.strictEqual(texA.height, 480);
       assert.strictEqual(seinaTaso.planeTexture, alkupSeinaTex, `${nimi} kierros ${k}: seinätaso koskematon`);
@@ -1309,6 +1322,7 @@ test('15. kaukoputken hiekkatäyttö: molemmat seinät, päällä putken ajan, t
       ymp.document.dispatchEvent('keydown', { key: 'Escape', preventDefault: () => {} });
       assert.strictEqual(lattiaTaso.planeTexture, alkupLattiaTex, `${nimi} kierros ${k}: lattia palautui alkuperäiseksi`);
       assert.strictEqual(Object.prototype.hasOwnProperty.call(lattiaTaso, 'planeTexture'), false, `${nimi} kierros ${k}: oma getter poistettu`);
+      assert.strictEqual(sandObj.model.arvot.furniture_alpha_multiplier, 1, `${nimi} kierros ${k}: hiekkaesine palautui näkyviin`);
       assert.strictEqual(texA.destroyed, true, `${nimi} kierros ${k}: luotu tekstuuri tuhottu`);
       assert.strictEqual(jaettuSandTuhottu, false, `${nimi} kierros ${k}: jaettua hiekkatekstuuria ei tuhottu`);
       assert.strictEqual(luodutTekstuurit.length - tuhotutTekstuurit.length, 0, `${nimi} kierros ${k}: ei elossa olevaa tekstuurivuotoa`);
