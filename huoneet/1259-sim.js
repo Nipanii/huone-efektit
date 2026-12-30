@@ -40,6 +40,7 @@
     laskentaS: 3,       // lähtölaskenta
     siemen: 443,
     sivuMaasto: 12,     // näin monta ruutua tien sivulle pääsee ajamaan; kauempana on tiheä metsä, kallio tai järvi
+    lentoVara: 100,     // näin monta ruutua tien ääripäiden ulkopuolelle kopteri lentää; client ei piirrä enää noin 400 ruudun päässä
     soraPito: 0.35,     // soralla sivuttaisliike vaimenee näin paljon heikommin (luisto)
     soraKiihtyvyys: 0.85,
     boosti: 1.35,       // vauhtilaatta ja shift-boosti nostavat huippunopeuden näin moninkertaiseksi
@@ -232,10 +233,11 @@
     const ux = auto.x + auto.vx * dt, uy = auto.y + auto.vy * dt;
     // koko auton muoto osuu esteisiin; kääntyessä esteen viereen jäänyt kulma ei jumita autoa, vaan silloin riittää keskikohdan säde
     const sade = Math.min(A.autonSade, auto.lev || A.autonSade);
-    const kiinni = !ilmassa && maasto.este(auto.x, auto.y, sade, auto), osuu = (x, y) => (ilmassa ? !!maasto.raja && maasto.raja(Math.round(x), Math.round(y)) : maasto.este(x, y, sade, kiinni ? null : auto));
+    const kiinni = !ilmassa && maasto.este(auto.x, auto.y, sade, auto), osuu = (x, y) => (ilmassa ? !!maasto.raja && maasto.raja(x, y) : maasto.este(x, y, sade, kiinni ? null : auto));   // lentävä kulkee kaikkialla, myös reunametsän ja veden yli (kp 30.12.2026 16:39)
     auto.isku = 0;   // esteeseen pysähtynyt nopeus tällä askeleella
     if (!osuu(ux, auto.y)) auto.x = ux; else { auto.isku = Math.abs(auto.vx); auto.vx = 0; }
     if (!osuu(auto.x, uy)) auto.y = uy; else { auto.isku = Math.hypot(auto.isku, auto.vy); auto.vy = 0; }
+    if (ilmassa) auto.isku = 0;   // lentoraja pysäyttää pehmeästi, ei kolhi
     auto.d = kuvaSuunta(auto.vx, auto.vy, auto.d);
     return auto;
   }
@@ -479,7 +481,9 @@
       const oma = omatRuudut.get(avain(x, y)); if (oma) return oma.este !== false;
       return isonAlla(x, y) || !!esineKohta(x, y);
     };
-    const raja = (x, y) => !huoneessa(x, y) && matka(x, y) > M;   // kartan ulkoreuna, pysäyttää myös lentävät
+    // koko kartan ulkoreuna lentäville: tien ääripäät + lentoVara joka suuntaan
+    const aari = viiva.reduce((q, { x, y }) => [Math.min(q[0], x), Math.min(q[1], y), Math.max(q[2], x), Math.max(q[3], y)], [Infinity, Infinity, -Infinity, -Infinity]), LV = ASETUS.lentoVara;
+    const raja = (x, y) => x < aari[0] - LV || y < aari[1] - LV || x > aari[2] + LV || y > aari[3] + LV;
     const merkit = new Map();   // 'x,y' -> { tyyppi, suunta }
     for (const a of KARTTA) for (const { tyyppi, x, y, suunta: d } of a.merkit || []) {
       // poikkisuunta ajosuuntaan nähden

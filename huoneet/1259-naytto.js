@@ -312,7 +312,9 @@
       let avain = '';
       for (const a of autot) {
         if (!a || !Number.isFinite(a.x) || !Number.isFinite(a.y)) continue;
-        const [px, py] = muunna(a.x, a.y);
+        let [px, py] = muunna(a.x, a.y);
+        px = Math.max(5, Math.min(KARTTA_L - 5, px));   // kopteri voi olla kartan ulkopuolella: merkki jää reunaan
+        py = Math.max(5, Math.min(KARTTA_K - 5, py));
         const rx = Math.round(px * 2) / 2;
         const ry = Math.round(py * 2) / 2;
         avain += (a.id === undefined ? '' : a.id) + ':' + rx + ':' + ry + ':' + (a.oma ? 1 : 0) + '|';
