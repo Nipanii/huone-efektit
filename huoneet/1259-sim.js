@@ -414,7 +414,8 @@
         const a = x + dx * n, b = y + dy * n, m = maaAvain(a, b); if (m === oma) continue;
         if (!m || TERAVA.has(m)) break;
         const tie = tienKohta(a, b) !== undefined, leveys = m === 'huone' ? 5 : tie ? 1 : alueKohta(a, b) !== alueKohta(x, y) ? 7 : 2;
-        const nimi = m === 'huone' ? 'hiekka' : m;
+        // huoneen ala- ja oikea reuna (x 48, y 48) ovat nurmea, muut reunat hiekkaa
+        const nimi = m === 'huone' ? (dx < 0 || dy < 0 ? 'nurmi' : 'hiekka') : m;
         if (n <= leveys && nimi !== oma) parhaat.set(nimi, Math.max(parhaat.get(nimi) || 0, m === 'huone' ? 1 - n / 6 : tie ? 0.35 : 0.5 * (1 - (n - 1) / leveys)));
         break;
       }
