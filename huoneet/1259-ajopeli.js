@@ -1388,12 +1388,18 @@ const kirjoittaa = () => {
   if (chatKentta()) return chatKlikattu || !/^[wasdhref ]*$/i.test(a.value || '');   // pelkät ajonäppäimet klikkaamattomassa kentässä ovat ajamista
   return ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) || !!a.isContentEditable;
 };
-const osoitin = ev => { chatKlikattu = !!(ev.target && ev.target.closest && ev.target.closest('.nitro-chat-input-control')); };
+const osoitin = ev => { chatKlikattu = !!(ev.target && ev.target.closest && ev.target.closest('.nitro-chat-input-control')); if (ajo && !chatKlikattu && chatKentta()) chatKentta().blur(); };
 const alas = ev => {
   if (ev.ctrlKey || ev.altKey || ev.metaKey || ev.isComposing) return;
   const k = String(ev.key).toLowerCase();
   if (k === 'enter') { if (chatKentta()) chatKlikattu = false; return; }   // viesti lähti: näppäimet ovat taas pelin
   if (k === 'shift') { if (ajo && !kirjoittaa()) napit.add('shift'); return; }
+  // client siirtää kohdistuksen chattiin mistä tahansa kirjaimesta: ohilyönti ajonäppäin pohjassa tai wasd:n vierestä auton liikkuessa ei aloita viestiä, ja pohjassa pidetty ajonäppäin on ajamista
+  if (ajo && k.length === 1) {
+    const ohjaa = !!Ajo.SUUNNAT[k];
+    if (ohjaa && ev.repeat && !chatKlikattu && chatKentta()) chatKentta().blur();
+    if (!ohjaa && !' erhf'.includes(k) && !kirjoittaa() && ([...napit].some(n => Ajo.SUUNNAT[n]) || ('qzxc'.includes(k) && !ajo.jalka && Math.hypot(ajo.vx || 0, ajo.vy || 0) > 1))) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
+  }
   if (k === 'escape') { if (valikko && valikko.auki) valikko.sulje(); else if (ajo) lopeta(); else return; }
   else if (k === 'r') { if (!ajo || ajo.kalu === null || kirjoittaa()) return; if (!ev.repeat) laheta({ t: 'reset' }); }
   else if (k === 'f') { if (!ajo || !ajo.jalka || !kalastus || kirjoittaa()) return; if (!ev.repeat) kalastus.teko(); }
