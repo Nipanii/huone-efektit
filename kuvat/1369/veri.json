@@ -1,0 +1,58 @@
+{
+  "lammikot": {
+    "lammikko1": {
+      "w": 110,
+      "h": 70
+    },
+    "lammikko2": {
+      "w": 112,
+      "h": 60
+    },
+    "lammikko3": {
+      "w": 88,
+      "h": 62
+    },
+    "lammikko4": {
+      "w": 104,
+      "h": 62
+    },
+    "lammikko5": {
+      "w": 100,
+      "h": 55
+    },
+    "lammikko6": {
+      "w": 92,
+      "h": 52
+    }
+  },
+  "roiskeet": {
+    "roiske1": {
+      "w": 124,
+      "h": 68,
+      "ox": 34,
+      "oy": 16,
+      "suunta": "alas"
+    },
+    "roiske2": {
+      "w": 148,
+      "h": 84,
+      "ox": 40,
+      "oy": 21,
+      "suunta": "alas"
+    },
+    "roiske3": {
+      "w": 134,
+      "h": 83,
+      "ox": 40,
+      "oy": 57,
+      "suunta": "ylos"
+    },
+    "roiske4": {
+      "w": 116,
+      "h": 76,
+      "ox": 24,
+      "oy": 55,
+      "suunta": "ylos"
+    }
+  }
+}
