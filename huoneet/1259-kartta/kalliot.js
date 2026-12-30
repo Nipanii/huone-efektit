@@ -165,11 +165,8 @@
       { lib: 'Tronc_Custom', tila: 0, osuus: 0.02 },
     ],
     merkit: [
-      M('hyppy', 3, 12, 6),
       M('vauhti', 0, 15, 4),
-      M('hyppy', -2, 18, 6),
       M('vauhti', -10, 19, 0),
-      M('hyppy', -14, 13, 0),
       M('vauhti', -7, 8, 2),
     ],
   };

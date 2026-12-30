@@ -65,7 +65,7 @@
     ],
     reuna: [{ lib: 'AC_city_sapin', tila: 0, osuus: 0.17 }, { lib: 'tree_1', tila: 0, osuus: 0.08 }, { lib: 'easter_c22_tree', tila: 0, osuus: 0.08 }, { lib: 'dino_c15_tree7', tila: 0, osuus: 0.02 }],
     merkit: [
-      M('hyppy', 12, 0, 2),
+      M('hyppy', 8.5, 0, 2),
     ],
   };
 })(globalThis);

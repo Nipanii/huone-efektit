@@ -46,15 +46,15 @@
     const ajajalle = rivi(), kisat = rivi(), kaikille = rivi();
     ajajalle.append(bKierros, bReset, bTootti, bNouse, bHuone); kisat.append(bDuo, bRalli); kaikille.append(bAuto, bKavele, bTalli, bLista);
 
-    const kello = el('kello', 'kello', LAATIKKO), kelloAika = el('aika', 'aika', 'font-size:22px;font-weight:bold;font-variant-numeric:tabular-nums;'), kelloAla = el('alla', 'alla', 'opacity:.85;');
+    const kello = el('kello', 'kello', LAATIKKO + 'position:absolute;left:50%;top:64px;transform:translateX(-50%);pointer-events:none;text-align:center;white-space:nowrap;color:#fff;font:13px Ubuntu,sans-serif;'), kelloAika = el('aika', 'aika', 'font-size:32px;font-weight:bold;font-variant-numeric:tabular-nums;'), kelloAla = el('alla', 'alla', 'opacity:.85;');
     kello.append(kelloAika, kelloAla);
     const kutsuL = el('kutsu', 'kutsu', LAATIKKO), kutsuT = el('kutsuteksti', 'kutsuteksti', 'margin-bottom:5px;overflow-wrap:anywhere;'), kutsuR = rivi();
     const bLiity = nappi('Liity', 'Tule mukaan', kuskina(() => laheta({ t: 'liity' }))), bAja = nappi('Lähtö!', 'Aloita ralli', () => laheta({ t: 'aja' })), bPeru = nappi('Peru', 'Pois kutsusta', () => laheta({ t: 'keskeyta' }));
     kutsuR.append(bLiity, bAja, bPeru); kutsuL.append(kutsuT, kutsuR);
     const tulosL = el('tulokset', 'tulokset', LAATIKKO + 'white-space:pre-wrap;overflow-wrap:anywhere;'), listaL = el('ennatykset', 'ennatykset', LAATIKKO + 'white-space:pre-wrap;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;');
-    paneeli.append(ajajalle, kisat, kaikille, kello, kutsuL, tulosL, listaL);
+    paneeli.append(ajajalle, kisat, kaikille, kutsuL, tulosL, listaL);
     const iso = el('laskuri', 'laskuri', 'position:absolute;left:50%;top:22%;transform:translateX(-50%);pointer-events:none;color:#fff;font:bold 96px Ubuntu,sans-serif;text-shadow:0 0 6px #000,4px 4px 0 #000;white-space:nowrap;display:none;');
-    juuri.append(paneeli, iso);
+    juuri.append(paneeli, kello, iso);   // kello on ylhäällä keskellä, jotta sen näkee ajaessa
 
     const sijat = rivit => rivit.map((q, i) => (i + 1) + '. ' + aika(q.ms) + '  ' + q.nimi).join('\n');
     return {
@@ -77,8 +77,8 @@
       // auto = oma ajo tai null (auto.jalka = kuski kävelee), muut = muiden kuskien tilat palvelimelta
       paivita(nyt, { auto, muut, yhteys }) {
         if (purettu) return;
-        nayta(ajajalle, yhteys, 'flex'); nayta(kisat, yhteys && !kutsu && !ajo, 'flex'); nayta(kaikille, true, 'flex');
-        const autossa = !!auto && auto.kalu !== null; nayta(bReset, autossa); nayta(bKavele, !auto && yhteys); nayta(bTalli, !!auto && yhteys); kirjoita(bHuone, autossa || !auto ? 'Lopeta ajo' : 'Takaisin huoneeseen'); nayta(bTootti, !!auto && !auto.jalka); nayta(bHuone, !!auto);
+        nayta(ajajalle, yhteys, 'flex'); nayta(kisat, yhteys && !kutsu && !ajo && !!auto && !auto.jalka, 'flex'); nayta(kaikille, true, 'flex');
+        const autossa = !!auto && auto.kalu !== null; nayta(bReset, autossa); nayta(bKavele, !auto && yhteys); nayta(bTalli, !!auto && yhteys); kirjoita(bHuone, autossa || !auto ? 'Lopeta ajo' : 'Takaisin huoneeseen'); nayta(bTootti, !!auto && !auto.jalka); nayta(bKierros, !!ajo || (!!auto && !auto.jalka)); nayta(bHuone, !!auto);
         nayta(bNouse, !!auto && (!auto.jalka || !!auto.kyyti || auto.jalka.lahella || !!auto.jalka.kyytiin)); kirjoita(bNouse, !auto || !auto.jalka || auto.kyyti ? 'Ulos autosta' : auto.jalka.lahella ? 'Autoon' : 'Kyytiin');
         kirjoita(bKierros, ajo ? 'Keskeytä' : 'Aloita kierros');
         // kello
@@ -111,7 +111,7 @@
         if (tulokset) kirjoita(tulosL, LAJIT[tulokset.laji] + ', maalissa ' + tulokset.tulokset.length + '/' + tulokset.ajajat.length + '\n' + sijat(tulokset.tulokset));
         nayta(listaL, listaAuki); if (listaAuki) kirjoita(listaL, ennatykset.length ? 'Nopeimmat kierrokset\n' + sijat(ennatykset) : 'Ei vielä ajettuja kierroksia');
       },
-      pura() { purettu = true; paneeli.remove(); iso.remove(); },
+      pura() { purettu = true; paneeli.remove(); kello.remove(); iso.remove(); },
     };
   }
   w.A1259Kierros = { luo, aika };

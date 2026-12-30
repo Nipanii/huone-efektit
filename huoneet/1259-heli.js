@@ -3,8 +3,9 @@
 'use strict';
 (function () {
   const w = typeof window !== 'undefined' ? window : globalThis;
-  const KORKEUS = 130, NOUSU = 110;   // lentokorkeus pikseleinä ja nousu pikseleinä sekunnissa
+  const KORKEUS = 130, YLI = 220, NOUSU = 110;   // lentokorkeus pikseleinä, korkeus puiden ja talojen yllä (EHDOTUS) ja nousu pikseleinä sekunnissa
   const VAIHEITA = 6, VAIHE_MS = 40;  // lapojen eri asennot ja yhden asennon kesto
+  const UUSINTA_MS = 3000;            // epäonnistunut kuva haetaan uudelleen
   const LAPA = 150, PERALAPA = 28;    // lapojen säteet
 
   const HELI = { js_r16_heli: {
@@ -24,7 +25,7 @@
     const uusi = (l, k) => { const c = doc.createElement('canvas'); c.width = l; c.height = k; return c; };
     function runko(lib, d) {
       const k = lib + '_' + d;
-      if (!kuvat.has(k)) { kuvat.set(k, null); const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => kuvat.set(k, im); im.onerror = () => virhe('helikopteri', new Error(k)); im.src = osoite(k); }
+      if (!kuvat.has(k)) { kuvat.set(k, null); const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => kuvat.set(k, im); im.onerror = () => { virhe('helikopteri', new Error(k)); setTimeout(() => kuvat.delete(k), UUSINTA_MS); }; im.src = osoite(k); }
       return kuvat.get(k);
     }
     // läpikuultavat lavat kiekkona: litteä = huoneen vaakataso (leveys kaksi kertaa korkeus)
@@ -53,11 +54,14 @@
     let varjokuva = null;
     return {
       // id = kopterin tunnus, maassa = kuski on ulkona. Korkeus liukuu, ja lavat pysähtyvät, kun kopteri on maassa.
-      kuva(lib, d, id, maassa, nyt) {
+      kuva(lib, d, id, maassa, nyt, korkealle) {
         let q = korkeudet.get(id); if (!q) korkeudet.set(id, q = { h: 0, nyt });
-        const dt = Math.min(.25, Math.max(0, (nyt - q.nyt) / 1000)), kohde = maassa ? 0 : KORKEUS; q.nyt = nyt;
+        const dt = Math.min(.25, Math.max(0, (nyt - q.nyt) / 1000)), kohde = maassa ? 0 : korkealle ? YLI : KORKEUS; q.nyt = nyt;
         q.h += Math.max(-NOUSU * dt, Math.min(NOUSU * dt, kohde - q.h));
-        const k = kuva(lib, d, maassa && q.h === 0 ? null : Math.floor(nyt / VAIHE_MS) % VAIHEITA);
+        const vaihe = maassa && q.h === 0 ? null : Math.floor(nyt / VAIHE_MS) % VAIHEITA;
+        for (let i = 0; i < 8; i++) runko(lib, i);   // kaikki suunnat valmiiksi, ettei kopteri katoa kääntyessä
+        let k = kuva(lib, d, vaihe);
+        if (k) q.d = d; else if (q.d !== undefined) k = kuva(lib, q.d, vaihe);
         return k && { c: k.c, x0: k.x0, y0: k.y0 - Math.round(q.h), ilmassa: q.h > 0 };
       },
       nayte: lib => kuva(lib, 2, null),

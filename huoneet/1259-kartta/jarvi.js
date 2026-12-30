@@ -161,8 +161,8 @@
       { lib: 'dino_c15_tree2', tila: 0, osuus: 0.03 },
     ],
     merkit: [
-      M('vauhti', 22.5, 2, 0),
-      M('hyppy', 22.5, -2, 0),
+      M('vauhti', 22.5, 3.5, 0),
+      M('hyppy', 22.5, 2.5, 0),
       M('vauhti', 29, -10, 2),
     ],
   };
