@@ -709,6 +709,24 @@ function yhdista(i) {
 
 // ---- oma ajo
 const napit = new Set();
+// ohjaustapa: tavallinen (W = tien suuntaan ylös oikealle) tai suora (W = ruudulla suoraan ylös); valinta säilyy selaimessa
+const OHJAUS = 'a1259-ohjaus';
+try { napit.suora = w.localStorage.getItem(OHJAUS) === 'suora'; } catch (x) { napit.suora = false; }
+let ohjausnappi = null;
+function ohjausNakyviin(nakyy) {
+  if (!nakyy) { if (ohjausnappi) { ohjausnappi.remove(); ohjausnappi = null; } return; }
+  if (!ohjausnappi) {
+    const b = ohjausnappi = w.document.createElement('button'); b.type = 'button'; b.className = 'a1259-ohjaus';
+    b.style.cssText = 'position:fixed;left:50%;bottom:78px;transform:translateX(-50%);z-index:60;padding:5px 12px;border:1px solid #555;border-radius:6px;background:rgba(24,26,28,.88);color:#fff;font:14px Ubuntu,sans-serif;white-space:nowrap;cursor:pointer';
+    b.title = 'Vaihda ohjaustapa';
+    // painallus ei saa siirtää kohdistusta: muuten näppäimet menisivät napille
+    for (const t of ['pointerdown', 'mousedown', 'mouseup']) b.addEventListener(t, ev => { ev.preventDefault(); ev.stopPropagation(); });
+    b.addEventListener('click', ev => { ev.stopPropagation(); napit.suora = !napit.suora; try { w.localStorage.setItem(OHJAUS, napit.suora ? 'suora' : 'vino'); } catch (x) {} });
+    w.document.body.appendChild(b);
+  }
+  const teksti = napit.suora ? 'Ohjaus: W suoraan ylös ↑' : 'Ohjaus: W tien suuntaan ↗';
+  if (ohjausnappi.textContent !== teksti) ohjausnappi.textContent = teksti;
+}
 let ilmoitus = '';
 function aloita(a) {
   if (ajo || suljettu) return false;
@@ -932,6 +950,7 @@ function ruutu() {
   kuljetaMatkustajat(dt);
   liikutaTonaistyt(dt, ajossa);
   const istuttu = istuttuAuto();
+  ohjausNakyviin(!!(ajo || istuttu));
   if (istuttu) ajoKuvat(istuttu.o, istuttu.lib);   // valmiiksi ennen lähtöä
   // ulkomaailma näkyy kaikille heti huoneeseen tullessa
   paivitaMaailma();
@@ -1028,7 +1047,7 @@ const rajapinta = w.a1259 = {
     clearTimeout(uusinta); clearInterval(vahti); cancelAnimationFrame(raf);
     if (kaare && rm.update === kaare.oma) rm.update = kaare.alku;
     for (const a of ajetut.values()) { if (a.h) { riisu(a.h); palauta(a.h); } palauta(a.kalu); }
-    ajetut.clear(); siivoaMaailma(); poistaLaput();
+    ajetut.clear(); siivoaMaailma(); poistaLaput(); ohjausNakyviin(false);
     if (naytto) naytto.pura(); if (tehosteet) tehosteet.pura();
     for (const h of kyydissa.keys()) { riisu(h); palauta(h); }
     kyydissa.clear(); if (omaKyyti) kameraPois();
