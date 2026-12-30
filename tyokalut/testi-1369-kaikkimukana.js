@@ -403,7 +403,7 @@ test('kierros toistuu automaattisesti 15 s valilla ja ammuttu heraa vasta seuraa
   assert.equal(ydin.pelaajat.get('A').makaa, false);
   eteneKello(ydin, kello, VAKIOT.HERAA_ENNEN_MS);
   assert.equal(ydin.tila().vaihe, 2, 'toinen kierros alkaa 15 s kuluttua');
-  assert.equal(nousut(), ennen + 1, 'ei toista nousua pelin alkaessa');
+  assert.equal(nousut(), ennen + 2, 'kävelyn vapautus varmistetaan pelin alkaessa');
   assert.equal(ydin.pelaajat.get('A').makaa, false);
   assert.equal(ydin.pelaajat.get('A').mukana, true, 'viivan takana herannyt on heti mukana');
 });
