@@ -486,7 +486,7 @@ test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, j
   c2.omaHahmo.move(28, 6);
   c2.tikitaAjastimet();
   assert.equal(ydin.tila().vaihe, 0);
-  assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'P1').makaa, true, 'ammuttu makaa tauon ajan');
+  assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'P1').makaa, false, 'kesken pelin kuollut herää heti pelin loppuessa');
   for (let i = 0; i < 400 && ydin.tila().vaihe === 0; i++) { kello.advance(100); ydin.tikki(); }
   assert.equal(ydin.tila().vaihe, 2);
   const p1Lopussa = ydin.tila().pelaajat.find((p) => p.nimi === 'P1');
