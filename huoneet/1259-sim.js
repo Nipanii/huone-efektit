@@ -387,6 +387,14 @@
       }
       return false;
     };
+    const peittaaHuone = (x, y, [x0, y0, x1, y1]) => {
+      for (let v = Math.floor(y0 / 16); v <= Math.ceil(y1 / 16); v++) for (let u = Math.floor(x0 / 32); u <= Math.ceil(x1 / 32); u++) {
+        if ((u + v) & 1) continue;
+        const dx = Math.max(x0 - u * 32, 0, u * 32 - x1), dy = Math.max(y0 - v * 16, 0, v * 16 - y1);
+        if (dx / 32 + dy / 16 < 1) { const a = x + (u + v) / 2, b = y + (v - u) / 2; if (huoneessa(a, b)) return true; }
+      }
+      return false;
+    };
     // alueen yksittäiset esineet: vasen yläruutu -> esine, jalanjäljen ruudut, ja ympärys, johon ei synny satunnaista
     const omat = new Map(), omatRuudut = new Map(), rauha = new Set();
     for (const a of KARTTA) for (const q of a.esineet || []) {
@@ -411,9 +419,12 @@
     // tumma tiheä metsä ja alueen oma maa alkavat epätasaisesti pehmeän kohinan mukaan
     const HUONE_RAJA = 18;
     const HUONE_REUNA = [
-      { lib: 'xmas_c15_alpinetree', tila: 0, suunta: 0, koko: YKSI, osuus: 0.052, vali: 5, kuva: [-45, -160, 45, 10] },
+      { lib: 'xmas_c15_alpinetree', tila: 1, suunta: 0, koko: YKSI, osuus: 0.052, vali: 5, kuva: [-45, -160, 45, 10] },
       { lib: 'kasja_g_rock7', tila: 0, suunta: 2, koko: YKSI, osuus: 0.008, vali: 3, kuva: [-25, -29, 23, 11] },
     ];
+    const reunaKuvat = new Map();
+    for (const m of HUONE_REUNA) if (m.kuva) reunaKuvat.set(m.lib, m.kuva);
+    for (const a of [...KARTTA, SEKA]) for (const m of a.hajonta || []) if (m.kuva && !reunaKuvat.has(m.lib)) reunaKuvat.set(m.lib, m.kuva);
     const huoneMatka = (x, y) => {
       const dx = x < h.x0 ? h.x0 - x : x >= h.x1 ? x - (h.x1 - 1) : 0;
       const dy = y < h.y0 ? h.y0 - y : y >= h.y1 ? y - (h.y1 - 1) : 0;
@@ -547,9 +558,23 @@
         const d = matka(x, y);
         if (d > M && t !== AINE.VESI) {
           const hv = huoneVaihe(x, y);
-          const r = hv < 1 && arpa(x, y, siemen + 19) >= hv ? HUONE_REUNA : kasviAlue(x, y).reuna || SEKA.reuna;
+          const onHuoneReuna = hv < 1 && arpa(x, y, siemen + 19) >= hv;
+          const r = onHuoneReuna ? HUONE_REUNA : kasviAlue(x, y).reuna || SEKA.reuna;
           let a = rauha.has(avain(x, y)) ? 1 : arpa(x, y, siemen + 1);
-          for (const q of Array.isArray(r) ? r : [r]) { if (a < q.osuus) { reunat.push({ lib: q.lib, tila: q.tila || 0, x, y }); break; } a -= q.osuus; }
+          for (const q of Array.isArray(r) ? r : [r]) {
+            if (a < q.osuus) {
+              const kuva = q.kuva || reunaKuvat.get(q.lib);
+              if (kuva && peittaaHuone(x, y, kuva)) {
+                if (onHuoneReuna && q.lib === 'xmas_c15_alpinetree') {
+                  esineet.push({ lib: q.lib, tila: q.tila || 0, x, y, suunta: q.suunta || 0, este: true });
+                }
+              } else {
+                reunat.push({ lib: q.lib, tila: q.tila || 0, x, y });
+              }
+              break;
+            }
+            a -= q.osuus;
+          }
         }
       }
       return { cx, cy, W: N, H: N, Z: 1, aine: a, ruudut, palat: tiepalat, esineet, reunat, litteat, siirtymat, rajat };

@@ -23,7 +23,7 @@ const ENNAKKO = 64;    // ruutua: näin pitkältä tietä edestä maa rakennetaa
 const LATAUKSIA = 6;   // näin monta esinekuvaa ladataan taustalla yhtä aikaa
 const BUDJETTI = 3;    // ms: näin kauan yhdessä kuvassa saa luoda tai poistaa maailman paloja
 const REUNA = 96;      // piirtopalan ylimääräinen reuna pikseleinä: 3x3 tiepala yltää näin pitkälle
-const YLA = 224;       // ylhäällä enemmän: reunametsän puut on piirretty maan kuvaan
+const YLA = 500;       // ylhäällä enemmän: reunametsän korkeimmat puut (esim. dino_c15_tree7 -384, arbol2_h17_blas -499) on piirretty maan kuvaan
 const RAJAUS = 84;     // kuljettajan kuvasta jää näkyviin yläosa (pää ja ylävartalo), pikseleitä 130:stä
 const TIE_ALLA = 3;    // huoneen tiepalojen suhteellinen syvyys: 3x3-pala piirtyi enintään 1.414 autoa edempänä (mitattu 30.12.2026)
 const TAUSTA = 1000;    // maan suhteellinen syvyys: palan omien esineiden takana, mutta huoneen lattiatason edessä (muuten lattian reuna näkyy mustana viivana)
@@ -648,11 +648,11 @@ function siistiKuva(s) {
   return s.siisti;
 }
 function siistiReunat() {
-  const tie = Ajo.LISTA.tie.pala, hiekka = Ajo.LISTA.maa.hiekka.lib;
+  const tie = Ajo.LISTA.tie.pala, hiekka = Ajo.LISTA.maa.hiekka.lib, nurmi = Ajo.LISTA.maa.nurmi.lib;
   for (const o of e.getRoomObjects(HUONE, 10) || []) {
     const lib = String(o.type || '').split('*')[0];
     const onTie = lib === tie.lib || /_MKart_Rue_/.test(lib);
-    if ((!onTie && lib !== hiekka) || reunapalat.has(o) || !o.visualization) continue;
+    if ((!onTie && lib !== hiekka && lib !== nurmi) || reunapalat.has(o) || !o.visualization) continue;
     const p = paikkaNyt(o), [fx, fy] = koko([Number(arvo(o, 'furniture_size_x')) || 1, Number(arvo(o, 'furniture_size_y')) || 1], p.d);
     const reuna = p.x + fx >= H.x1 || p.y + fy >= H.y1;
     if (onTie && (!reuna || lib !== tie.lib)) {   // keskellä huonetta kuva jää ennalleen, pala vain autojen taakse
@@ -664,18 +664,21 @@ function siistiReunat() {
       continue;
     }
     if (!reuna) continue;
-    const s = lib === tie.lib ? hae(lib, p.d, tie.tila) : null;
-    if (lib === tie.lib && !s) continue;
+    const s = lib === tie.lib ? hae(lib, p.d, tie.tila) : lib === nurmi ? hae(lib, p.d, Ajo.LISTA.maa.nurmi.tila || 0) : null;
+    if ((lib === tie.lib || lib === nurmi) && !s) continue;
     const alku = new Map(), oma = s && siistiKuva(s);
     reunapalat.set(o, alku);
     koukuta(o.visualization, (v, scale) => {
-      const t = s && tekstuuri(v, oma, scale);
+      const t = lib === tie.lib && oma && tekstuuri(v, oma, scale);
       for (const q of v.sprites) if (q && (!alku.has(q) || (t && q.texture !== t && q.visible))) alku.set(q, { flipH: q.flipH, flipV: q.flipV, texture: q.texture, offsetX: q.offsetX, offsetY: q.offsetY, visible: q.visible, relativeDepth: q.relativeDepth });
-      if (s) return vaihdaKuva(v, scale, oma, s.x0, s.y0, TIE_ALLA);
-      if (v.sprites.length < 2) return false;
-      const uloin = v.sprites.reduce((a, b) => (b && b.relativeDepth > a.relativeDepth ? b : a));
-      if (uloin.visible) { uloin.visible = false; paivitetty(v, uloin); }
-      return true;
+      if (lib === tie.lib) return vaihdaKuva(v, scale, oma, s.x0, s.y0, TIE_ALLA);
+      if (v.sprites.length >= 2) {
+        const uloin = v.sprites.reduce((a, b) => (b && b.relativeDepth > a.relativeDepth ? b : a));
+        if (uloin.visible) { uloin.visible = false; paivitetty(v, uloin); }
+        return true;
+      }
+      if (lib === nurmi && oma) return vaihdaKuva(v, scale, oma, s.x0, s.y0);
+      return false;
     });
   }
 }

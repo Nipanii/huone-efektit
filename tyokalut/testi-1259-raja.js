@@ -1,6 +1,7 @@
 // tyokalut/testi-1259-raja.js — tarkistaa huoneen 1259 ja ympäröivän maailman rajan vaihettumisen kaikilta neljältä reunalta.
 // Käyttö: node tyokalut/testi-1259-raja.js [työpuu]
 'use strict';
+const fs = require('fs');
 const assert = require('assert');
 const path = require('path');
 
@@ -115,8 +116,98 @@ for (const r of REUNAT) {
   });
 }
 
+// (d), (e), (f) — kierros 2: huoneen lattian peitto, kuusten tila ja reunapuiden mahtuminen lohkokuvaan
+const kuvaKartta = new Map([[KIRKAS, [-45, -160, 45, 10]]]);
+for (const a of [...Ajo.KARTTA, Ajo.SEKA]) {
+  for (const h of a.hajonta || []) {
+    if (h.kuva && !kuvaKartta.has(h.lib)) kuvaKartta.set(h.lib, h.kuva);
+  }
+}
+const huoneessa = (x, y) => x >= H.x0 && x < H.x1 && y >= H.y0 && y < H.y1;
+const peittaaHuone = (x, y, [x0, y0, x1, y1]) => {
+  for (let v = Math.floor(y0 / 16); v <= Math.ceil(y1 / 16); v++) {
+    for (let u = Math.floor(x0 / 32); u <= Math.ceil(x1 / 32); u++) {
+      if ((u + v) & 1) continue;
+      const dx = Math.max(x0 - u * 32, 0, u * 32 - x1);
+      const dy = Math.max(y0 - v * 16, 0, v * 16 - y1);
+      if (dx / 32 + dy / 16 < 1) {
+        const a = x + (u + v) / 2, b = y + (v - u) / 2;
+        if (huoneessa(a, b)) return true;
+      }
+    }
+  }
+  return false;
+};
+
+tarkista('(d) yhdenkään reunat-puun kuva ei osu huoneen lattiaan', () => {
+  const osumat = [];
+  for (const q of reunatKartta.values()) {
+    const k = kuvaKartta.get(q.lib);
+    if (k && peittaaHuone(q.x, q.y, k)) osumat.push(`${q.lib}@${q.x},${q.y}`);
+  }
+  assert.strictEqual(osumat.length, 0,
+    `${osumat.length} reunat-puuta osuu huoneen lattiaan: ${osumat.slice(0, 6).join(', ')}${osumat.length > 6 ? ' ...' : ''}`);
+  return `0/${reunatKartta.size} reunat-puuta osuu huoneeseen`;
+});
+
+tarkista('(e) uusien kirkkaiden kuusten (xmas_c15_alpinetree) tila on 1', () => {
+  let kaikki = 0;
+  const vaarat = [];
+  for (const q of [...reunatKartta.values(), ...esineetKartta.values()]) {
+    if (q.lib !== KIRKAS) continue;
+    kaikki++;
+    if (q.tila !== 1) vaarat.push(`${q.x},${q.y} (tila=${q.tila})`);
+  }
+  assert(kaikki > 0, 'yhtään xmas_c15_alpinetree-kuusta ei löytynyt');
+  assert.strictEqual(vaarat.length, 0,
+    `${vaarat.length}/${kaikki} kuusta on väärässä tilassa: ${vaarat.slice(0, 6).join(', ')}${vaarat.length > 6 ? ' ...' : ''}`);
+  return `${kaikki}/${kaikki} kuusta tilassa 1`;
+});
+
+tarkista('(f) jokaisen maan kuvaan piirrettävän puun koko kuva mahtuu lohkokuvaan', () => {
+  const ajopeliSrc = fs.readFileSync(path.join(juuri, 'huoneet/1259-ajopeli.js'), 'utf8');
+  const lueVakio = nimi => {
+    const m = ajopeliSrc.match(new RegExp('const\\s+' + nimi + '\\s*=\\s*(\\d+)'));
+    assert(m, `vakiota ${nimi} ei löytynyt tiedostosta 1259-ajopeli.js`);
+    return Number(m[1]);
+  };
+  const LOHKO = lueVakio('LOHKO');
+  const YLA = lueVakio('YLA');
+  const REUNA = lueVakio('REUNA');
+  const cW = LOHKO * 64 + 2 * REUNA;
+  const cH = LOHKO * 32 + YLA + REUNA;
+  const origoX = LOHKO * 32 + REUNA;
+  const origoY = 16 + YLA;
+
+  const ylitse = [];
+  for (const q of reunatKartta.values()) {
+    const k = kuvaKartta.get(q.lib);
+    if (!k) continue;
+    const x0 = Math.floor(q.x / LOHKO) * LOHKO;
+    const y0 = Math.floor(q.y / LOHKO) * LOHKO;
+    const sx = origoX + (q.x - x0 - (q.y - y0)) * 32;
+    const sy = origoY + (q.x - x0 + (q.y - y0)) * 16;
+    if (sy + k[1] < 0 || sx + k[0] < 0 || sx + k[2] > cW || sy + k[3] > cH) {
+      ylitse.push(`${q.lib}@${q.x},${q.y} (y0=${sy + k[1]}, x0=${sx + k[0]}, x1=${sx + k[2]}, y1=${sy + k[3]})`);
+    }
+  }
+  const korkeimmatY = [];
+  for (const a of [...Ajo.KARTTA, Ajo.SEKA]) {
+    const r = Array.isArray(a.reuna) ? a.reuna : (a.reuna ? [a.reuna] : []);
+    for (const q of r) {
+      const k = kuvaKartta.get(q.lib);
+      if (k && origoY + k[1] < 0) korkeimmatY.push(`${q.lib} (${k[1]} < -${origoY})`);
+    }
+  }
+  assert(ylitse.length === 0 && korkeimmatY.length === 0,
+    `LOHKO=${LOHKO} YLA=${YLA} REUNA=${REUNA}: ${ylitse.length} puuta yltää lohkokuvan yli` +
+    (ylitse.length ? ` (${ylitse.slice(0, 4).join(', ')}${ylitse.length > 4 ? ' ...' : ''})` : '') +
+    (korkeimmatY.length ? `; liian korkeat lajit koko kartalla: ${[...new Set(korkeimmatY)].join(', ')}` : ''));
+  return `LOHKO=${LOHKO} YLA=${YLA} REUNA=${REUNA}, 0/${reunatKartta.size} puuta yli`;
+});
+
 if (vikoja) {
   console.log(`\nEPÄONNISTUI: ${vikoja} kohtaa`);
   process.exit(1);
 }
-console.log('\nKAIKKI 12 TARKISTUSTA LÄPI');
+console.log('\nKAIKKI 15 TARKISTUSTA LÄPI');
