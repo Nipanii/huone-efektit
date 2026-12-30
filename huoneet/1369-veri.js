@@ -10,7 +10,7 @@ const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && k
 if (!e || huone !== HUONE) return () => {};
 if (w.squidVeri && typeof w.squidVeri.pois === 'function') w.squidVeri.pois();
 
-const VERSIO = '1369-veri-3';
+const VERSIO = '1369-veri-4';
 const KUVAPOLKU = (() => {
   const b = w.SQUID_VERIKUVAT || 'https://nipanii.github.io/huone-efektit/kuvat/1369/';
   return b.endsWith('/') ? b : b + '/';
@@ -23,8 +23,10 @@ const KULMAT = Array.from({ length: 24 }, (_, i) => i * 15);
 const LEVITYSKOOT = [0.35, 0.57, 0.78, 1.0];
 const LEVIAMIS_MS = 900;
 const ASKEL_MS = LEVIAMIS_MS / (LEVITYSKOOT.length - 1);
-const SYVYYS_LAMMIKKO = 1000;
-const SYVYYS_ROISKE = 1001;
+// Kenttä on hiekkaesineitä (xmas14_sand), joiden pinnan syvyys on 6.38: 1000 jäi niiden alle eikä verta näkynyt (mitattu).
+// Edessä oleva hiekkapala on enintään noin 2.83 lähempänä, joten 3 riittää hiekan päälle ja jää viivan ja hahmojen (0) taakse.
+const SYVYYS_LAMMIKKO = 3;
+const SYVYYS_ROISKE = 3.02;
 const VANHA_VERI = 'hp_blood';
 
 let suljettu = false;
