@@ -1129,15 +1129,20 @@ const KAVELY = 2;      // ruutua sekunnissa: hotellin oma kävelyvauhti
 const JALKA = 0.35;    // hahmon säde (1259-osumat.js HAHMO_PUOLI)
 const SEIS = new Set();   // auto rullaa ilman kuskia
 const autonLuona = () => { const j = ajo.jalka; return ajo.kalu !== null && Math.hypot(j.x - ajo.x, j.y - ajo.y) < ajo.pit + 1.5; };   // pisimmän sivun päästä yltää ruudun verran oven viereen
-// vapaa kohta auton vieressä: ajosuunnan vasen ja oikea puoli, sitten perä
+// vapaa kohta auton vieressä: ajosuunnan vasen ja oikea puoli, sitten perä. Esteiden välissä lähin kohta, josta pääsee suoraan tielle, ja viimeisenä tie itse
 function autonViereen(a) {
   const [ux, uy] = KULKU[a.d], m = a.lev + 0.6, t = a.pit + 0.6;
-  return [[uy * m, -ux * m], [-uy * m, ux * m], [-ux * t, -uy * t]].map(([x, y]) => ({ x: a.x + x, y: a.y + y })).find(q => !maasto.este(q.x, q.y, JALKA));
+  const vapaa = q => !maasto.este(q.x, q.y, JALKA), kohta = [[uy * m, -ux * m], [-uy * m, ux * m], [-ux * t, -uy * t]].map(([x, y]) => ({ x: a.x + x, y: a.y + y })).find(vapaa);
+  if (kohta) return kohta;
+  const vali = (p, q) => Math.hypot(p.x - q.x, p.y - q.y), tie = maailma.viiva.filter(vapaa).reduce((p, q) => (vali(q, a) < vali(p, a) ? q : p));
+  const auki = q => { const n = Math.ceil(vali(q, tie) / JALKA); for (let i = 0; i <= n; i++) if (!vapaa({ x: q.x + (tie.x - q.x) * i / (n || 1), y: q.y + (tie.y - q.y) * i / (n || 1) })) return false; return true; };
+  for (let R = m; R < vali(a, tie); R += JALKA) for (const [x, y] of KULKU) { const q = { x: a.x + x * R, y: a.y + y * R }; if (auki(q)) return q; }
+  return { x: tie.x, y: tie.y };
 }
-// kävely ilman autoa: omasta paikasta huoneessa tai siitä, missä jo kävellään
+// kävely ilman autoa: omasta paikasta huoneessa, siitä missä jo kävellään tai auton vierestä
 function kavelemaan() {
   const h = hahmoOlio(omaIndeksi()); if (suljettu || !h || (kierros && kierros.lukossa)) return;
-  const { x, y, d } = ajo && ajo.jalka ? ajo.jalka : ajo || paikkaNyt(h);
+  const { x, y, d } = ajo ? ajo.jalka || { ...autonViereen(ajo), d: ajo.d } : paikkaNyt(h);
   lopeta('', true);
   ajo = { kalu: null, lib: null, z: 0, x, y, vx: 0, vy: 0, d: puoli(d), k: 0, istuin: paikkaNyt(h), kyyti: null, jalka: { x, y, d: puoli(d), liikkuu: false, lahella: false } };
   laheta(heiViesti());
@@ -1172,13 +1177,27 @@ function nouse() {
   }
   else if (ajo.jalka) ajo.jalka = null;
   else {
-    const kohta = autonViereen(ajo);
-    if (!kohta) return;   // auto on esteiden välissä
-    ajo.jalka = { ...kohta, d: puoli(ajo.d), liikkuu: false, lahella: true };
+    ajo.jalka = { ...autonViereen(ajo), d: puoli(ajo.d), liikkuu: false, lahella: true };
     const h = hahmoOlio(omaIndeksi()); if (h) riisu(h);
   }
   napit.clear();
   const p = ruutuKohta((ajo.jalka || ajo).x, (ajo.jalka || ajo).y, 0); if (p && kamera) { kamera.tx = p.x; kamera.ty = p.y; }   // kamera liukuu uuteen kohteeseen
+}
+// ralli, 1v1 ja lähtölaskenta: autosta poistuminen lopettaa ajon
+const kilpailussa = () => !!kierros && (kierros.lukossa || !!(kierros.tila && kierros.tila.laji !== 'kierros'));
+const HOTELLIN_ASKEL = 1000;   // ms: hotellin askel kestää 500, joten tätä lyhyempi väli on samaa kävelyä
+// hotelli siirsi omaa hahmoa, nosti sen autosta tai auto katosi: hahmo jää auton viereen kävelemään, ei palaa huoneeseen
+function tarkistaPaikka(nyt) {
+  const h = hahmoOlio(omaIndeksi()), autoa = ajo.kalu !== null; if (!h) return lopeta('nousit autosta');
+  if (autoa && !kaluOlio(ajo.kalu, true)) { if (kilpailussa()) lopeta(); else kavelemaan(); ilmoitus = 'auto poistui huoneesta'; return; }
+  const s = siirretyt.get(h), p = paikkaNyt(h), siirtyi = !!s && muualla(p, s.asetettu) && muualla(p, s.koti), nousi = autoa && ajo.kalu >= 0 && !ajo.noussut && hotellinAsento(h) !== 'sit';
+  if (!siirtyi && !nousi) return;
+  const samaKavely = nyt - ajo.hotelliSiirsi < HOTELLIN_ASKEL, j = ajo.jalka;
+  if (siirtyi) ajo.hotelliSiirsi = nyt;
+  if (nousi) ajo.noussut = true;   // istuin huoneessa on tyhjä, autoon pääsee silti takaisin
+  // huoneen lattialla kävelevä, joka klikkaa lattiaa, jatkaa hotellin omaa kävelyä
+  if (kilpailussa() || (j && siirtyi && !samaKavely && huoneessa(j.x, j.y))) { if (siirtyi) siirretyt.delete(h); lopeta(nousi ? 'nousit autosta' : 'siirryit pois autolta'); }
+  else if (!j) nouse();
 }
 function kavele(dt) {
   const j = ajo.jalka, S = napit.suora ? Ajo.SUORAT : Ajo.SUUNNAT; let kx = 0, ky = 0;
@@ -1427,16 +1446,11 @@ function ruutu() {
   const nyt = performance.now(), dt = Math.min(0.25, Math.max(0, (nyt - ennen) / 1000)); ennen = nyt;
   const ajossa = new Set([...autot.values()].map(m => m.kalu)); if (ajo) ajossa.add(ajo.kalu);
   const parkissa = ajossa.size ? parkkiautot(ajossa) : [];
+  if (ajo) tarkistaPaikka(nyt);
   if (ajo) {
     const vapaa = ajo.kalu === null, kalu = vapaa || kaluOlio(ajo.kalu, true), h = hahmoOlio(omaIndeksi());
-    if (!kalu || !h || (!vapaa && ajo.kalu >= 0 && hotellinAsento(h) !== 'sit')) lopeta(!kalu ? 'auto poistui huoneesta' : 'nousit autosta');
+    if (vapaa) jalan(h, dt, nyt);
     else {
-      // palvelin siirsi omaa hahmoa: pelaaja nousi tai vaihtoi paikkaa
-      const s = siirretyt.get(h), p = paikkaNyt(h);
-      if (s && muualla(p, s.asetettu) && muualla(p, s.koti)) { siirretyt.delete(h); lopeta('siirryit pois autolta'); }
-    }
-    if (ajo && vapaa) jalan(h, dt, nyt);
-    else if (ajo) {
       const kisassa = !!(kierros && kierros.tila && kierros.tila.laji !== 'kierros');   // 1v1 ja ralli: vakioautot, ei vaurioita
       const muut = [...autot.values()].filter(m => m.kalu !== null && m.kalu !== ajo.kalu).map(m => ({ m, muu: ennakoi(m, nyt) }));
       for (let j = kierros && kierros.lukossa ? 0 : dt; j > 0; j -= 1 / 60) {
@@ -1579,7 +1593,7 @@ const alas = ev => {
     if (ohjaa && ev.repeat && !chatKlikattu && chatKentta()) chatKentta().blur();
     if (!ohjaa && !' erhf'.includes(k) && !kirjoittaa() && ([...napit].some(n => Ajo.SUUNNAT[n]) || ('qzxc'.includes(k) && !ajo.jalka && Math.hypot(ajo.vx || 0, ajo.vy || 0) > 1))) { ev.preventDefault(); ev.stopImmediatePropagation(); return; }
   }
-  if (k === 'escape') { if (valikko && valikko.auki) valikko.sulje(); else if (ajo) lopeta(); else return; }
+  if (k === 'escape') { if (valikko && valikko.auki) valikko.sulje(); else if (!ajo) return; else if (!ev.repeat) { if (ajo.jalka || kilpailussa()) lopeta(); else nouse(); } }   // ensin ulos autosta, kävellessä takaisin huoneeseen
   else if (k === 'r') { if (!ajo || ajo.kalu === null || kirjoittaa()) return; if (!ev.repeat) laheta({ t: 'reset' }); }
   else if (k === 'f') { if (!ajo || !ajo.jalka || !kalastus || kirjoittaa()) return; if (!ev.repeat) kalastus.teko(); }
   else if (k === ' ' || k === 'e' || k === 'h') { if (!ajo || kirjoittaa()) return; if (!ev.repeat) { if (k === 'h') toottaa(); else nouse(); } }
