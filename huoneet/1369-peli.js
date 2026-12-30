@@ -1764,6 +1764,7 @@ let putkiTyyli = null;
 let putkiPiirtoRaf = 0;
 let putkiKierto = null;
 let putkiPanAlku = null;
+let putkiEdellinen = null;
 let putkiKameraKohde = null;
 let putkiOliLukittu = false;
 let putkiHiiri = { x: 0, y: 0 };
@@ -1875,10 +1876,14 @@ const pidaKeskella = (cv, V, k) => {
   const h = cv._height || cv.height || 600;
   const [X, Y] = nayttoKierto(cv, V, k.x, k.y, k.z || 0);
   const dx = Math.round(w / 2 - X);
-  const dy = Math.round(h / 2 - Y);
-  if (Number.isFinite(cv._screenOffsetX)) cv._screenOffsetX += dx;
-  if (Number.isFinite(cv._screenOffsetY)) cv._screenOffsetY += dy;
-  if (typeof e.setRoomInstanceRenderingCanvasOffset === 'function' && typeof e.getRoomInstanceRenderingCanvasOffset === 'function') {
+  // Pelaajaan kohdistettaessa keskipiste on kohdekehyksen keskellä, ei jaloissa.
+  const nosto = k.pelaaja ? (KOHDE_KEHYS_K * (cv._scale || cv.scale || 1)) / 2 : 0;
+  const dy = Math.round(h / 2 + nosto - Y);
+  // Moottorin offset on sama kenttä kuin cv._screenOffsetX/Y: siirto lisätään vain kerran (mitattu 31.12.2026).
+  if (Number.isFinite(cv._screenOffsetX) && Number.isFinite(cv._screenOffsetY)) {
+    cv._screenOffsetX += dx;
+    cv._screenOffsetY += dy;
+  } else if (typeof e.setRoomInstanceRenderingCanvasOffset === 'function' && typeof e.getRoomInstanceRenderingCanvasOffset === 'function') {
     const o = e.getRoomInstanceRenderingCanvasOffset(huone, 1);
     if (o && typeof o.constructor === 'function') {
       e.setRoomInstanceRenderingCanvasOffset(huone, 1, new o.constructor(o.x + dx, o.y + dy));
@@ -2019,7 +2024,7 @@ const haeEnsimmainenMerkittySijainti = () => {
     if (u && u.name && nimiJoukkio.has(String(u.name))) {
       const l = o.getLocation();
       if (l && Number.isFinite(l.x) && Number.isFinite(l.y)) {
-        return { x: l.x, y: l.y, z: Number.isFinite(l.z) ? l.z : 0 };
+        return { x: l.x, y: l.y, z: Number.isFinite(l.z) ? l.z : 0, pelaaja: true };
       }
     }
   }
@@ -2130,6 +2135,18 @@ const palautaPutkiKierto = () => {
   putkiPanAlku = null;
   putkiSeina = null;
 };
+// Panoroinnin nollakohta niin, että nykyinen näkymä vastaa hiiren nykyistä paikkaa.
+const asetaPutkiPanAlku = (cv) => {
+  const o = typeof e.getRoomInstanceRenderingCanvasOffset === 'function' ? e.getRoomInstanceRenderingCanvasOffset(huone, 1) : null;
+  const ox = o ? o.x : (cv._screenOffsetX || 0);
+  const oy = o ? o.y : (cv._screenOffsetY || 0);
+  const w = Math.max(1, Number(window.innerWidth) || 800);
+  const h = Math.max(1, Number(window.innerHeight) || 600);
+  putkiPanAlku = {
+    x: ox - (w / 2 - putkiHiiri.x) * KAUKOPUTKI_ZOOM,
+    y: oy - (h / 2 - putkiHiiri.y) * KAUKOPUTKI_ZOOM,
+  };
+};
 const putkiPanoroi = () => {
   if (!putkiCanvas || !putkiPanAlku) return;
   try {
@@ -2179,7 +2196,14 @@ const kasittelePutkiLiike = (ev) => {
       y: Math.max(-h, Math.min(2 * h, putkiHiiri.y + (Number(ev.movementY) || 0))),
     };
   } else if (Number.isFinite(ev.clientX) && Number.isFinite(ev.clientY)) {
-    putkiHiiri = { x: ev.clientX, y: ev.clientY };
+    // Ilman lukitusta liike lasketaan edellisestä kohdasta, ettei näkymä hyppää ensimmäisestä liikkeestä.
+    if (putkiEdellinen) {
+      putkiHiiri = {
+        x: Math.max(-w, Math.min(2 * w, putkiHiiri.x + ev.clientX - putkiEdellinen.x)),
+        y: Math.max(-h, Math.min(2 * h, putkiHiiri.y + ev.clientY - putkiEdellinen.y)),
+      };
+    }
+    putkiEdellinen = { x: ev.clientX, y: ev.clientY };
   }
   putkiPanoroi();
   tallennaTahtaysNayte(Date.now());
@@ -2272,6 +2296,7 @@ const avaaKaukoputki = () => {
   const w = Math.max(1, Number(window.innerWidth) || 800);
   const h = Math.max(1, Number(window.innerHeight) || 600);
   putkiHiiri = { x: w / 2, y: h / 2 };
+  putkiEdellinen = hiiriAlustettu ? { x: hiiriX, y: hiiriY } : null;
 
   putkiKameraSeuranta(true);
   if (!alustaPutkiKierto(omaLoc, fokus)) {
@@ -2470,6 +2495,7 @@ const synkronoiKaukoputki = () => {
         if (ensi) {
           putkiKierto.fokus = ensi;
           pidaKeskella(putkiKierto.cv, putkiKierto.V, ensi);
+          asetaPutkiPanAlku(putkiKierto.cv);
           putkiKeskelleAlustettu = true;
         }
       }
