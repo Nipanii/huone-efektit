@@ -790,6 +790,10 @@ function hiekkarajat() {
     const ulos = lib === nurmi.lib || lib === 'grassElevatorBw' ? ruoho : Number(arvo(o, 'furniture_size_z')) <= LITTEA_SZ ? peitto : null; if (!ulos) continue;
     for (let i = 0; i < fx; i++) for (let j = 0; j < fy; j++) ulos.add((l.x + i) + ',' + (l.y + j));   // litteät esineet jäävät rakeiden päälle
   }
+  // huoneen rajan yli: ulkona on hiekkaa vasemmalla ja ylhäällä, nurmea alhaalla ja oikealla (1259-sim.js rajaRakeet)
+  const L = 2 * Math.ceil(RUOHORAJA / 2), ulkona = (x, y) => !huoneessa(x, y) && maailma.aine(x, y) !== Ajo.AINE.TIE;
+  for (let y = H.y0 - L; y < H.y1; y += 2) for (let x = H.x0 - L; x < H.x1; x += 2) if (ulkona(x, y)) { hiekat.push([x, y]); for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (!ulkona(x + i, y + j)) peitto.add((x + i) + ',' + (y + j)); }
+  for (let n = 0; n < L; n++) for (let q = 0; q < Math.max(H.x1, H.y1); q++) for (const [x, y] of [[H.x1 + n, q], [q, H.y1 + n]]) if (ulkona(x, y)) ruoho.add(x + ',' + y);
   const avain = [hiekat.join(';'), [...ruoho].join(';'), [...peitto].join(';')].join('/'); if (avain === rajaAvain) return rajapalat;
   const vanha = rajapalat, uudet = [], M = Math.ceil(RUOHORAJA);
   for (const [X, Y] of hiekat) {
@@ -853,7 +857,7 @@ function siistiReunat() {
     const p = paikkaNyt(o), [fx, fy] = koko([Number(arvo(o, 'furniture_size_x')) || 1, Number(arvo(o, 'furniture_size_y')) || 1], p.d);
     const onLittea = !onTie && litteaKorkeusOk(o, p);
     if (!onTie && !onMaa && !onLittea) continue;
-    const reuna = p.x + fx >= H.x1 || p.y + fy >= H.y1;
+    const reuna = p.x + fx >= H.x1 || p.y + fy >= H.y1 || (lib === hiekka && (p.x <= H.x0 || p.y <= H.y0));   // hiekan ääriviiva näkyy portaana myös ylä- ja vasemmalla reunalla
     if (onTie && (!reuna || lib !== tie.lib)) {   // keskellä huonetta kuva jää ennalleen, pala vain autojen taakse
       const alku = new Map(); reunapalat.set(o, alku);
       koukuta(o.visualization, v => {
