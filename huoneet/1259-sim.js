@@ -104,7 +104,10 @@
   const AUTOT = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => 'hbx_r19_car_' + n);
   // huoneen kalusteet, joilla voi ajaa
   const ISTUTTAVAT = ['bw_van', 'bw_van_g', 'bw_van_p', 'val_c22_punkvan', 'val_c22_beachvan', 'army15_ltdhumvee', 'hween_c25_ambulance', 'hween_c25_retrocar1',
-    'ads_ontrackgp_f1car', 'hween_c15_car', ...AUTOT];
+    'ads_ontrackgp_f1car', 'hween_c15_car', ...AUTOT, 'js_r16_heli'];
+  // EHDOTUS (Klankku 30.12.2026): lentävät kulkupelit ja niiden ajoasetukset. Ne lentävät esteiden ja autojen yli, eivätkä pääse kierrokselle eikä kisaan.
+  const LENTAVAT = { js_r16_heli: { huippu: 28, kiihtyvyys: 14, pito: 14, kitka: 8, jarru: 18 } };
+  const lentaa = o => Object.hasOwn(LENTAVAT, o.auto || o.lib || '');
   // Törmäyssäde jalanjäljestä (2x2 -> 1, 3x2 -> 1.25). SADE_MAX = suurin auton jalanjälki 2x4.
   const sade = (fx, fy) => (fx + fy) / 4;
   const SADE_MAX = 1.5, PUOLI_MAX = 2;   // PUOLI_MAX = pisimmän auton (4 ruutua) puolikas
@@ -116,6 +119,7 @@
   // x = hahmon keskikohta, y = kuvan yläreuna, ikkuna = alue, jonka sisällä hahmo näkyy (ovi ja kori peittävät muun). Puuttuva = piilossa.
   const OVI = k => [[-60, -140], [60, -140], [60, k + 30], [-60, k - 30]];   // oven tai kyljen yläreunan yläpuoli, kylki laskee oikealle
   const KUSKI = {
+    js_r16_heli: {},   // ohjaamo on suljettu, kuski ei näy
     bw_van: { etu: { x: 0, y: -108 }, taka: { x: -30, y: -106, ikkuna: OVI(-20) } },
     bw_van_g: { etu: { x: 0, y: -108 }, taka: { x: -30, y: -106, ikkuna: OVI(-20) } },
     bw_van_p: { etu: { x: 0, y: -108 }, taka: { x: -30, y: -106, ikkuna: OVI(-20) } },
@@ -174,6 +178,7 @@
   // omalle lähtöpaikalle pääsee aina: kotipaikoilla jo oleva päällekkäisyys sallitaan
   const kotona = o => ({ ...o, x: o.kotiX, y: o.kotiY, d: o.kotiD === undefined ? o.d : o.kotiD });
   function osuma(auto, muu, sivu) {
+    if (lentaa(auto) || lentaa(muu)) return null;
     const l = limitys(auto, muu, sivu); if (!l) return null;
     if (auto.kotiX !== undefined && muu.kotiX !== undefined) { const k = limitys(kotona(auto), kotona(muu)); if (k) l.s -= k.s; }
     return l.s > 1e-6 ? l : null;
@@ -184,8 +189,8 @@
     let kx = 0, ky = 0;
     const S = napit.suora ? SUORAT : SUUNNAT;
     for (const n of napit) if (S[n]) { kx += S[n][0]; ky += S[n][1]; }
-    const pit = Math.hypot(kx, ky);
-    const rx = Math.round(auto.x), ry = Math.round(auto.y), pinta = maasto.aine(rx, ry), sora = pinta === AINE.SORA;
+    const pit = Math.hypot(kx, ky), ilmassa = lentaa(auto); if (ilmassa) A = { ...A, ...LENTAVAT[auto.auto || auto.lib] };
+    const rx = Math.round(auto.x), ry = Math.round(auto.y), pinta = ilmassa ? AINE.TIE : maasto.aine(rx, ry), sora = pinta === AINE.SORA;
     // shift-boosti kuluttaa mittaria; tyhjennyttyään se lähtee vasta, kun näppäin on käynyt ylhäällä
     const shift = !!(napit.has && napit.has('shift')); if (auto.boosti === undefined) auto.boosti = 1;
     if (!shift) auto.boostiTyhja = false;
@@ -195,7 +200,7 @@
     const kerroin = auto.boostaa ? A.boosti : 1, huippu = A.huippu * kerroin * (pinta === AINE.NURMI ? A.nurmiKerroin : 1);
     const pito = A.pito * (sora ? A.soraPito : 1), veto = A.kiihtyvyys * (auto.boostaa ? A.boostiVeto : 1) * (sora ? A.soraKiihtyvyys : 1);
     // vauhtilaatta antaa sysäyksen kerran per ylitys, hyppyri nostaa ilmaan
-    const merkki = maasto.merkki ? maasto.merkki(rx, ry) : null, v0 = Math.hypot(auto.vx, auto.vy);
+    const merkki = maasto.merkki && !ilmassa ? maasto.merkki(rx, ry) : null, v0 = Math.hypot(auto.vx, auto.vy);
     if (merkki && !auto.merkilla && v0 > 1 && !(auto.h > 0)) {
       if (merkki.tyyppi === 'vauhti') { const k = Math.max(1, A.huippu * A.boosti / v0); auto.vx *= k; auto.vy *= k; }
       else auto.vh = v0 * A.hyppy;
@@ -218,7 +223,7 @@
     const ux = auto.x + auto.vx * dt, uy = auto.y + auto.vy * dt;
     // koko auton muoto osuu esteisiin; kääntyessä esteen viereen jäänyt kulma ei jumita autoa, vaan silloin riittää keskikohdan säde
     const sade = Math.min(A.autonSade, auto.lev || A.autonSade);
-    const kiinni = maasto.este(auto.x, auto.y, sade, auto), osuu = (x, y) => maasto.este(x, y, sade, kiinni ? null : auto);
+    const kiinni = !ilmassa && maasto.este(auto.x, auto.y, sade, auto), osuu = (x, y) => (ilmassa ? !!maasto.raja && maasto.raja(Math.round(x), Math.round(y)) : maasto.este(x, y, sade, kiinni ? null : auto));
     if (!osuu(ux, auto.y)) auto.x = ux; else auto.vx = 0;
     if (!osuu(auto.x, uy)) auto.y = uy; else auto.vy = 0;
     auto.d = kuvaSuunta(auto.vx, auto.vy, auto.d);
@@ -417,6 +422,7 @@
       const oma = omatRuudut.get(avain(x, y)); if (oma) return oma.este !== false;
       return isonAlla(x, y) || !!esineKohta(x, y);
     };
+    const raja = (x, y) => !huoneessa(x, y) && matka(x, y) > M;   // kartan ulkoreuna, pysäyttää myös lentävät
     const merkit = new Map();   // 'x,y' -> { tyyppi, suunta }
     for (const a of KARTTA) for (const { tyyppi, x, y, suunta: d } of a.merkit || []) {
       // poikkisuunta ajosuuntaan nähden
@@ -488,10 +494,10 @@
       }
       return { cx, cy, W: N, H: N, Z: 1, aine: a, ruudut, palat: tiepalat, esineet, reunat, litteat, siirtymat, rajat };
     }
-    return { aine, lohko, este, merkki: (x, y) => merkit.get(x + ',' + y), viiva, matka };
+    return { aine, lohko, este, raja, merkki: (x, y) => merkit.get(x + ',' + y), viiva, matka };
   }
 
-  const A1259 = { ASETUS, OSAT, HINNAT, PALKKIO, viritetty, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, YKSI_ISTUIN, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, SUORAT, AINE, mod, kuvaSuunta, aja, paikka, lahtoPiste, kierrosTila, eteneKierros, kierrosKohta, luoMaailma };
+  const A1259 = { ASETUS, OSAT, HINNAT, PALKKIO, viritetty, LISTA, RATA, KARTTA, alueKohta, SEKA, keskiviiva, AUTOT, TAKAKUVAT, OMA_0, YKSI_ISTUIN, KUSKI, kuskiPaikka, ISTUTTAVAT, MUUT_AUTOT, LENTAVAT, lentaa, SADE_MAX, PUOLI_MAX, sade, muoto, limitys, osuma, massa, tormaaParkkiin, tormaaAjajaan, heiluri, kimpoa, SUUNNAT, SUORAT, AINE, mod, kuvaSuunta, aja, paikka, lahtoPiste, kierrosTila, eteneKierros, kierrosKohta, luoMaailma };
   juuri.A1259 = A1259;
   if (typeof module !== 'undefined' && module.exports) module.exports = A1259;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

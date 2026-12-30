@@ -7,7 +7,7 @@
   const TULOS_MS = 12000;    // maalitulos ja kisan tulokset näkyvät näin kauan
   const VAARIN = 12;         // pistettä taaksepäin parhaasta kohdasta: varoitus väärästä suunnasta
   const LAJIT = { kierros: 'Kierros', duo: '1v1', ralli: 'Ralli' };
-  const SYYT = { nopeus: 'Kierros hylättiin: liian nopea', keskeytit: 'Kierros keskeytetty', kisa: 'Kierros vaihtui kisaan' };
+  const SYYT = { nopeus: 'Kierros hylättiin: liian nopea', keskeytit: 'Kierros keskeytetty', kisa: 'Kierros vaihtui kisaan', lentava: 'Helikopterilla ei voi ajaa kierrosta' };
 
   const aika = ms => { const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0'); };
 

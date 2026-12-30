@@ -764,7 +764,7 @@ function paivitaMaailma() {
   // -0.005: lattiamaalin edessä, mutta hahmojen (-0.01) takana
   if (ovi) { nakyy.add('ovi'); vale('ovi', Ajo.LISTA.tie.ovi.x, Ajo.LISTA.tie.ovi.y, ovi, TIE_ALLA); }
   else kesken = true;
-  liekki(nakyy, performance.now());
+  liekki(nakyy, performance.now()); if (heli) kopterienVarjot(nakyy);
   if (!poistaPalat(a => !nakyy.has(a))) kesken = true;
   // valeolion kuva asettuu vasta clientin seuraavassa päivityksessä: silloin tarkistetaan vielä kerran
   if ([...valeet.values()].some(q => !q.vis)) kesken = true;
@@ -933,7 +933,7 @@ async function valitseAuto(lib) {
   let pohja; try { pohja = await haePohja(lib).lupaus; } catch (err) { return false; }
   const i = omaIndeksi(), u = kayttaja(i), h = hahmoOlio(i);
   if (suljettu || !h || !u || !(u.webID > 0)) return false;
-  const { x, y, d } = ajo && !ajo.jalka ? ajo : vapaaTie(ajo ? ajo.jalka : paikkaNyt(h), Ajo.muoto(pohja));
+  const { x, y, d } = ajo && !ajo.jalka && (!Ajo.lentaa(ajo) || Ajo.lentaa({ lib })) ? ajo : vapaaTie(ajo ? ajo.jalka || ajo : paikkaNyt(h), Ajo.muoto(pohja));   // kopteri voi olla metsän tai järven päällä, auto alkaa tieltä
   lopeta('', true);
   ajo = { kalu: -u.webID, lib, pohja, z: 0, x, y, kotiX: x, kotiY: y, vx: 0, vy: 0, d, kotiD: d, istuin: paikkaNyt(h), lahtenyt: true, r: Ajo.sade(...koko(pohja, d)), ...Ajo.muoto(pohja), k: 0, jalka: null };
   ilmoitus = '';
@@ -1016,6 +1016,7 @@ const maasto = {
     return false;
   },
   merkki: (x, y) => (huoneessa(x, y) ? undefined : maailma.merkki(x, y)),
+  raja: (x, y) => maailma.raja(x, y),
 };
 
 // ---- törmäykset autoihin
@@ -1047,7 +1048,7 @@ function liikutaTonaistyt(dt, ajossa) {
 // toisen ajajan auto ennakoituna tähän hetkeen: viestin ikä palvelimella, matka tänne ja edestakainen viive
 function ennakoi(m, nyt) {
   const T = Math.min(A.uudelleenMs, nyt - m.saatu + (m.ika || 0) + viive) / 1000;
-  return { x: m.x + m.vx * T, y: m.y + m.vy * T, vx: m.vx, vy: m.vy, d: m.d, r: m.r, pit: m.pit, lev: m.lev, kotiX: m.kotiX, kotiY: m.kotiY, kotiD: m.kotiD, sivu: m.sivu };
+  return { x: m.x + m.vx * T, y: m.y + m.vy * T, vx: m.vx, vy: m.vy, d: m.d, r: m.r, pit: m.pit, lev: m.lev, kotiX: m.kotiX, kotiY: m.kotiY, kotiD: m.kotiD, sivu: m.sivu, auto: m.auto };
 }
 
 // ---- joka kuva ennen piirtoa
@@ -1099,7 +1100,26 @@ function asento(h, oma) {
   if (arvo(h, 'figure_posture') !== oma) h.model.setValue('figure_posture', oma);
 }
 function palautaAsento(h) { if (!asennot.has(h)) return; const a = hotellinAsento(h); asennot.delete(h); if (arvo(h, 'figure_posture') !== a) h.model.setValue('figure_posture', a); }
-function asetaAuto(kalu, lib, pohja, x, y, z, d) {
+// helikopteri (1259-heli.js): runko ja lavat ilmassa, varjo maassa omana valeolionaan
+const heli = w.A1259Heli ? w.A1259Heli.luo({ osoite: n => (typeof KUVAT === 'string' ? KUVAT + n + '.png' : KUVAT[n]), virhe }) : null;
+const kopterit = new Map();   // kalu-id -> { x, y, oma }
+function asetaKopteri(kalu, lib, pohja, x, y, z, d, maassa) {
+  const [fx, fy] = pohja, k = heli.kuva(lib, d, kalu.id, maassa, performance.now()), vanha = kopterit.get(kalu.id);
+  siirra(kalu, x - (fx - 1) / 2, y - (fy - 1) / 2, z, 2);
+  let oma = TYHJA;
+  if (k) { const x0 = k.x0 + (fx - fy) * 16, y0 = k.y0 + (fx + fy - 2) * 8; oma = vanha && vanha.oma.c === k.c && vanha.oma.x0 === x0 && vanha.oma.y0 === y0 ? vanha.oma : { c: k.c, x0, y0 }; }
+  kopterit.set(kalu.id, { x, y, oma });
+  pueAuto(kalu, oma);
+}
+function kopterienVarjot(nakyy) {
+  for (const [id, q] of kopterit) {
+    if (!e.getRoomObject(HUONE, id, 100)) { kopterit.delete(id); heli.unohda(id); continue; }
+    const nimi = 'kopteri:' + id; nakyy.add(nimi); vale(nimi, q.x, q.y, heli.varjo());
+    const v = valeet.get(nimi), o = v && e.getRoomObject(HUONE, v.g, 100); if (o) o.setLocation(V(q.x, q.y, 0));
+  }
+}
+function asetaAuto(kalu, lib, pohja, x, y, z, d, maassa = false) {
+  if (heli && Ajo.lentaa({ lib })) return asetaKopteri(kalu, lib, pohja, x, y, z, d, maassa);
   const nakyva = autonSuunta(lib, d), [fx, fy] = koko(pohja, nakyva.d);
   siirra(kalu, x - (fx - 1) / 2, y - (fy - 1) / 2, z, nakyva.d);
   const oma = (nakyva.vino ? keskelle(nakyva.oma, fx, fy) : nakyva.oma) || (libSuunnat(lib) && hae(lib, nakyva.d, ajoTila(kalu, lib))) || (kalu.id < 0 ? TYHJA : null);
@@ -1210,7 +1230,7 @@ function kuljetaMatkustajat(dt) {
   omaKyyti = !!oma;
 }
 // ---- auton alle jäävä kävelijä lentää 1-3 ruutua ja jää hetkeksi makaamaan (1259-osumat.js); jokainen client laskee osumat itse
-const liikkuvat = () => { const l = ajo && ajo.kalu !== null ? [{ avain: 'oma', x: ajo.x, y: ajo.y, vx: ajo.vx, vy: ajo.vy, d: ajo.d, pit: ajo.pit, lev: ajo.lev, h: ajo.h || 0 }] : []; for (const [id, m] of autot) if (m.kalu !== null && m.nx !== undefined) l.push({ avain: id, x: m.nx, y: m.ny, vx: m.vx, vy: m.vy, d: m.d, pit: m.pit, lev: m.lev, h: 0 }); return l; };
+const liikkuvat = () => { const l = ajo && ajo.kalu !== null && !Ajo.lentaa(ajo) ? [{ avain: 'oma', x: ajo.x, y: ajo.y, vx: ajo.vx, vy: ajo.vy, d: ajo.d, pit: ajo.pit, lev: ajo.lev, h: ajo.h || 0 }] : []; for (const [id, m] of autot) if (m.kalu !== null && m.nx !== undefined && !Ajo.lentaa(m)) l.push({ avain: id, x: m.nx, y: m.ny, vx: m.vx, vy: m.vy, d: m.d, pit: m.pit, lev: m.lev, h: 0 }); return l; };
 const osumat = w.A1259Osumat ? w.A1259Osumat.luoOsumat({ e, HUONE, Ajo, tila: liikkuvat }) : null;
 function ruutu() {
   if (suljettu || Number(e.activeRoomId) !== HUONE) return;
@@ -1237,7 +1257,7 @@ function ruutu() {
       const ero = Math.hypot(ajo.x - ajo.kotiX, ajo.y - ajo.kotiY);
       if (ero > A.paikoitusSade * 2) ajo.lahtenyt = true;
       const z = ajo.z + (ajo.h || 0);
-      asetaAuto(kalu, ajo.lib, ajo.pohja, ajo.x, ajo.y, z, ajo.d);
+      asetaAuto(kalu, ajo.lib, ajo.pohja, ajo.x, ajo.y, z, ajo.d, !!ajo.jalka);
       const d = puoli(ajo.d), jk = ajo.jalka;
       if (jk) { asento(h, jk.liikkuu ? 'mv' : 'std'); siirra(h, jk.x, jk.y, 0, jk.d); seuraa(jk.x, jk.y, 0, dt, 0); }
       else {
@@ -1269,7 +1289,7 @@ function ruutu() {
     if (!kalu) { m.nx = m.jx; m.ny = m.jy; if (h && !autot.has(m.kyyti)) kavelija(); continue; }   // ilman autoa; kyydissä olevan asettaa kuljetaMatkustajat
     const pohja = vpohja || [Number(arvo(kalu, 'furniture_size_x')) || 1, Number(arvo(kalu, 'furniture_size_y')) || 1];
     const z = m.kalu < 0 ? 0 : (siirretyt.get(kalu) || { koti: paikkaNyt(kalu) }).koti.z, lib = m.kalu < 0 ? m.auto : String(kalu.type).split('*')[0];
-    asetaAuto(kalu, lib, pohja, m.nx, m.ny, z, m.d);
+    asetaAuto(kalu, lib, pohja, m.nx, m.ny, z, m.d, !!jk);
     if (h && jk) kavelija();
     else if (h) { asento(h, 'sit'); const d = puoli(m.d); siirra(h, m.nx + 0.5, m.ny + 0.5, z, d); puekuski(h, (kayttaja(h.id) || {}).figure, lib, m.d); }
   }
@@ -1296,8 +1316,8 @@ function paivitaNaytot(nyt) {
   if (!naytto && w.A1259Naytto) naytto = w.A1259Naytto.luo({ juuri, Ajo });
   if (!talli && w.A1259Talli) talli = w.A1259Talli.luo({ juuri, Ajo, laheta });
   if (!kierros && w.A1259Kierros) kierros = w.A1259Kierros.luo({ juuri, Ajo, laheta, toottaa: () => toottaa(), nouse, kavelemaan, huoneeseen: () => lopeta(), valikko: () => { if (talli) talli.vaihda(false); if (valikko) valikko.vaihda(); }, talli: () => { if (valikko) valikko.sulje(); if (talli) talli.vaihda(); },
-    alkuun: teko => { const q = ajo || omaKyyti ? null : istuttuAuto(); if ((ajo && ajo.kalu !== null) || (q && aloita(q))) teko(); else if (valikko) valikko.avaa(teko); } });
-  if (!valikko && w.A1259Autot) valikko = w.A1259Autot.luo({ juuri, Ajo, kuva: lib => hae(lib, 2, 0), valitse: valitseAuto });
+    alkuun: teko => { const q = ajo || omaKyyti ? null : istuttuAuto(); if ((ajo && ajo.kalu !== null && !Ajo.lentaa(ajo)) || (q && aloita(q))) teko(); else if (valikko) valikko.avaa(teko); } });
+  if (!valikko && w.A1259Autot) valikko = w.A1259Autot.luo({ juuri, Ajo, kuva: lib => (heli && Ajo.lentaa({ lib }) ? heli.nayte(lib) : hae(lib, 2, 0)), valitse: valitseAuto });
   if (valikko) valikko.paivita(ajo && ajo.lib);
   if (!tehosteet && w.A1259Tehosteet) tehosteet = w.A1259Tehosteet.luo({ juuri });
   if (naytto) {
@@ -1321,7 +1341,7 @@ function toottaa(q) {
 // liekki auton perän taakse omana valeolionaan, joten auto peittää sen oikein; kuva vaihtuu, joten koukku ajetaan joka kerta
 const LIEKIN_VAIHE = 70;   // ms
 function liekki(nakyy, nyt) {
-  if (!ajo || !ajo.boostaa || !tehosteet) return;
+  if (!ajo || !ajo.boostaa || !tehosteet || Ajo.lentaa(ajo)) return;
   const [ux, uy] = KULKU[ajo.d], l = ajo.pit + 0.1, x = ajo.x - ux * l, y = ajo.y - uy * l;
   nakyy.add('liekki'); vale('liekki', x, y, tehosteet.liekit(Math.floor(nyt / LIEKIN_VAIHE), ajo.d));
   const q = valeet.get('liekki'), o = q && e.getRoomObject(HUONE, q.g, 100), k = q && q.vis && koukut.get(q.vis);
