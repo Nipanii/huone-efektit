@@ -10,8 +10,9 @@
 const HUONE = 1369;
 const KAT_LATTIA = 10;
 const KAT_HAHMOT = 100;
-const OHJAAJA_ID = 245;                       // userId, jonka client ohjaa peliä
-const LOPETA_SALLITUT = new Set([245, 282]);  // userId:t, joiden !lopeta päättää pelin
+const OHJAAJAT = [245, 282];                  // userId:t tärkeysjärjestyksessä; ensimmäinen huoneessa oleva ohjaa
+const OHJAAJA_ID = OHJAAJAT[0];               // ensisijainen ohjaaja (yhteensopivuus)
+const LOPETA_SALLITUT = new Set(OHJAAJAT);    // userId:t, joiden !lopeta päättää pelin
 
 // Muuttujat (luku 1)
 const VAR_VAIHE = 'room:2100002364';    // 0 seis, 1 odottaa ampumista, 2 vihreä, 3 punainen
@@ -42,6 +43,7 @@ const SNIPERI_AMP = 8;
 // Ajoitus ja isot rikkeet (ehdotukset kp:lle, vakioina alussa)
 const OHJAIN_ARVO = 10;
 const OHJAIN_VALI_MS = 2000;
+const OHJAIN_ODOTUS_MS = 6000;                // ylittää $ohjain-sykkeen 5 s vanhenemisen (varapelaaja odottaa ennen ohjausta)
 const UI_VALI_MS = 200;
 const ARMO_MS = 1000;               // 1 s armo punaisen alusta
 const SIIRTO_Y_VIIVE_MS = 180;
@@ -72,7 +74,15 @@ const ELE_NIMET = {
 
 // ---- Puhdas logiikka (ei sivuvaikutuksia, testattavissa nodella)
 
-const onkoOhjaaja = (userId) => Number(userId) === OHJAAJA_ID;
+const onkoOhjaaja = (userId) => OHJAAJAT.includes(Number(userId));
+
+const valitseOhjaaja = (paikallaUserIdt, ohjaajat = OHJAAJAT) => {
+  const joukko = new Set(Array.from(paikallaUserIdt || [], Number));
+  for (const id of ohjaajat) {
+    if (joukko.has(Number(id))) return Number(id);
+  }
+  return null;
+};
 
 const luoPelaajanAlue = (x, y) => {
   const rx = Math.round(x);
@@ -325,7 +335,9 @@ const lueMuuttuja = (values, id) => {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     HUONE,
+    OHJAAJAT,
     OHJAAJA_ID,
+    OHJAIN_ODOTUS_MS,
     VAR_VAIHE,
     VAR_JALJELLA,
     VAR_AIKA,
@@ -351,6 +363,7 @@ if (typeof module !== 'undefined' && module.exports) {
     LOPETA_AIKA,
     ELE_NIMET,
     onkoOhjaaja,
+    valitseOhjaaja,
     luoPelaajanAlue,
     luoViestiTila,
     paivitaViesti,
@@ -466,7 +479,16 @@ const etsiKello = () => {
   return null;
 };
 
-const onOhjaaja = onkoOhjaaja(omaId());
+const omaUserId = omaId();
+const omaSija = OHJAAJAT.indexOf(omaUserId);
+const voiOhjata = omaSija >= 0;
+const paremmatOhjaajat = voiOhjata ? OHJAAJAT.slice(0, omaSija) : [];
+let onOhjaaja = false;
+let parempiPoissaAlkoiAt = 0;
+let ohjausKerta = 0;
+let odottaaSeuraavaaVaihetta = false;
+let ohitettuVaihe = null;
+const aktiivisetSniperit = new Set();
 let paalla = true;
 const loki = [];
 const ajastimet = new Set();
@@ -538,47 +560,57 @@ let keruu = null;                 // vaihe 1: { alkoi, saatu: Map(roomIndex -> {
 const ammuttu = new Map();        // roomIndex -> montako kertaa ammuttu tässä vaiheessa 1
 let luovutettu = false;           // siirto ei tehoa: laatikko siirtää merkityt itse
 
-const varmista7099 = (c) => {
-  if (!onOhjaaja || capabilitiesLahetetty) return false;
-  if (!c || typeof c.sendRawPacket !== 'function') return false;
-  c.sendRawPacket(7099, [1, 524287, HUONE], 'h1369');
-  capabilitiesLahetetty = true;
-  return true;
-};
-
-const laheta = (header, body) => {
-  if (!onOhjaaja) return false;
+const laheta = (header, body, pakko = false) => {
+  if (!onOhjaaja && !pakko) return false;
   const c = yhteys();
   if (!c || typeof c.sendRawPacket !== 'function') return false;
-  varmista7099(c);
+  if (!capabilitiesLahetetty) {
+    c.sendRawPacket(7099, [1, 524287, HUONE], 'h1369');
+    capabilitiesLahetetty = true;
+  }
   c.sendRawPacket(header, body, 'h1369');
   return true;
 };
 
-// Kirjoitukset lähtevät jonosta KIRJOITUS_VALI_MS välein. Jono tyhjenee loppuun myös pois():n jälkeen.
+// Kirjoitukset lähtevät jonosta KIRJOITUS_VALI_MS välein. Palautukset menevät loppuun myös pois()/luovutuksen jälkeen.
 const kirjoitukset = [];
 let kirjoitusKaynnissa = false;
+let kirjoitusAjastin = 0;
 const pumppaaKirjoitukset = () => {
-  const body = kirjoitukset.shift();
-  kirjoitusKaynnissa = Boolean(body);
-  if (!body) return;
-  if (Number(e.activeRoomId) === HUONE) laheta(7016, body);
-  setTimeout(pumppaaKirjoitukset, KIRJOITUS_VALI_MS);
+  kirjoitusAjastin = 0;
+  const alkio = kirjoitukset.shift();
+  kirjoitusKaynnissa = Boolean(alkio);
+  if (!alkio) return;
+  if (Number(e.activeRoomId) === HUONE && laheta(7016, alkio.body, Boolean(alkio.palautus))) {
+    if (alkio.body[0] === 0 && alkio.body[2] === 'internal:0:@state') {
+      if (alkio.body[3] === SNIPERI_AMP) aktiivisetSniperit.add(alkio.body[1]);
+      else if (alkio.body[3] === SNIPERI_LEPO) aktiivisetSniperit.delete(alkio.body[1]);
+    }
+  }
+  kirjoitusAjastin = setTimeout(pumppaaKirjoitukset, KIRJOITUS_VALI_MS);
 };
 const kirjoitaMuuttuja = (kohde, id, muuttuja, arvo) => {
   if (!onOhjaaja) return;
-  kirjoitukset.push([kohde, id, muuttuja, arvo, 0]);
+  kirjoitukset.push({ body: [kohde, id, muuttuja, arvo, 0], palautus: false });
   if (!kirjoitusKaynnissa) pumppaaKirjoitukset();
 };
 
 const asetaSniperi = (furniId, tila) =>
   kirjoitaMuuttuja(0, furniId, 'internal:0:@state', tila);
 
-// Sniperit, jotka ovat jääneet tähtäämään (esim. sivu suljettiin kesken), palautetaan lepoon.
-const palautaSniperit = () => {
+const keraaPalautettavatSniperit = () => {
+  const palautettavat = new Set(aktiivisetSniperit);
   for (const sid of SNIPERIT) {
     const t = lueEsineTila(e.getRoomObject(huone, sid, KAT_LATTIA));
-    if (t !== null && t !== SNIPERI_LEPO) asetaSniperi(sid, SNIPERI_LEPO);
+    if (t !== null && t !== SNIPERI_LEPO) palautettavat.add(sid);
+  }
+  return [...palautettavat];
+};
+
+// Sniperit, jotka ovat jääneet tähtäämään (esim. sivu suljettiin kesken), palautetaan lepoon.
+const palautaSniperit = () => {
+  for (const sid of keraaPalautettavatSniperit()) {
+    asetaSniperi(sid, SNIPERI_LEPO);
   }
 };
 
@@ -599,7 +631,7 @@ const kasitteleEleet = (parser) => {
   if (!onOhjaaja) return;
   const eleet = tulkkaaEle(parser, eleMuisti);
   if (!eleet.length) return;
-  if (vaihe !== 3) return;
+  if (odottaaSeuraavaaVaihetta || vaihe !== 3) return;
   const nukke = e.getRoomObject(huone, NUKKE_ID, KAT_LATTIA);
   if (lueEsineTila(nukke) !== 1) return;
   if (!punainenAlkoiAt || (Date.now() - punainenAlkoiAt) < ARMO_MS) return;
@@ -615,6 +647,7 @@ const kasitteleEleet = (parser) => {
 
 const kaynnistaAmpumajono = (kohteet) => {
   if (!onOhjaaja || ammuntaKaynnissa || !kohteet.length) return;
+  const kerta = ohjausKerta;
   ammuntaKaynnissa = true;
   ammuntaAika = Date.now();
   loki.push({ vaihe1: 'ampu', maara: kohteet.length });
@@ -625,7 +658,7 @@ const kaynnistaAmpumajono = (kohteet) => {
     siirraPelaajaX: (idx, x) => kirjoitaMuuttuja(1, idx, 'internal:1:@position.x', x),
     siirraPelaajaY: (idx, y) => kirjoitaMuuttuja(1, idx, 'internal:1:@position.y', y),
     onPaikalla,
-    onPeruttu: () => !paalla || vaihe !== 1,
+    onPeruttu: () => !paalla || !onOhjaaja || kerta !== ohjausKerta || vaihe !== 1,
     lueTanssi: (idx) => (eleMuisti.tanssi.get(idx) || 0) > 0,
     pudotusX: (idx) => {
       const varatut = new Set();
@@ -639,10 +672,11 @@ const kaynnistaAmpumajono = (kohteet) => {
       const x = omaX === null ? null : valitsePudotusX(omaX, varatut);
       return x === omaX ? null : x;
     },
-    kirjoituksetMenneet: async () => { while (paalla && kirjoitusKaynnissa) await odota(50); },
+    kirjoituksetMenneet: async () => { while (paalla && onOhjaaja && kerta === ohjausKerta && kirjoitusKaynnissa) await odota(50); },
     alkuEdellinen: edellinenSniperi,
   })
     .then((res) => {
+      if (kerta !== ohjausKerta || !onOhjaaja) return;
       edellinenSniperi = res.edellinen;
       for (const k of kohteet) {
         const n = (ammuttu.get(k.roomIndex) || 0) + 1;
@@ -656,9 +690,11 @@ const kaynnistaAmpumajono = (kohteet) => {
       loki.push({ vaihe1: 'valmis', ammutut: res.ammutut, ohitetut: res.ohitetut });
     })
     .catch((err) => {
+      if (kerta !== ohjausKerta) return;
       loki.push({ vaihe1: 'virhe', err: String(err) });
     })
     .finally(() => {
+      if (kerta !== ohjausKerta) return;
       ammuntaKaynnissa = false;
       keruu = null;   // jos vaihe 1 jatkuu, kysytään uudelleen, jäikö joku merkityksi
       ammuntaLoppui = Date.now();
@@ -667,7 +703,7 @@ const kaynnistaAmpumajono = (kohteet) => {
 
 // Vaihe 1: kysytään kaikilta $merkitty ja $teko, ja kun vastaukset ovat koossa, ammutaan merkityt.
 const hoidaVaihe1 = () => {
-  if (vaihe !== 1 || ammuntaKaynnissa || luovutettu) return;
+  if (odottaaSeuraavaaVaihetta || vaihe !== 1 || ammuntaKaynnissa || luovutettu) return;
   const nyt = Date.now();
   const paikalla = haePelaajat().map((o) => o.id);
   if (!keruu) {
@@ -695,6 +731,26 @@ const hoidaVaihe1 = () => {
 };
 
 const vaihdaVaihe = (uusi) => {
+  if (odottaaSeuraavaaVaihetta) {
+    if (ohitettuVaihe === null) {
+      if (uusi === 0) {
+        odottaaSeuraavaaVaihetta = false;
+      } else {
+        ohitettuVaihe = uusi;
+        vaihe = uusi;
+        loki.push({ vaihe: uusi, ohitettu: true, t: Date.now() });
+        return;
+      }
+    } else {
+      const jatkuvaVanha = (uusi === ohitettuVaihe) || (ohitettuVaihe === 3 && uusi === 1);
+      if (jatkuvaVanha) {
+        vaihe = uusi;
+        return;
+      }
+      odottaaSeuraavaaVaihetta = false;
+      ohitettuVaihe = null;
+    }
+  }
   const ed = vaihe;
   vaihe = uusi;
   if (uusi === ed) return;
@@ -718,7 +774,7 @@ const kasittele7111 = (p) => {
   if (p.type === -10) {
     const v = lueMuuttuja(p.values, VAR_VAIHE);
     if (v !== null) vaihdaVaihe(v);
-  } else if (p.type === 1) {
+  } else if (p.type === 1 && !odottaaSeuraavaaVaihetta) {
     const idx = p.objectId;
     const teko = lueMuuttuja(p.values, VAR_TEKO) || 0;
     if (vaihe === 3 && !tekoAlussa.has(idx)) tekoAlussa.set(idx, teko);
@@ -796,19 +852,118 @@ const lahetaOhjainSyke = () => {
   }
 };
 
+const poistaKoukku = () => {
+  if (koukkuYhteys && koukkuYhteys.handleMessages === koukkuOma) {
+    koukkuYhteys.handleMessages = koukkuAlkup;
+  }
+  koukkuYhteys = null;
+  koukkuOma = null;
+  koukkuAlkup = null;
+};
+
+const onParempiPaikalla = () => {
+  if (!paremmatOhjaajat.length) return false;
+  for (const o of haePelaajat()) {
+    if (paremmatOhjaajat.includes(haeKayttajaId(o.id))) return true;
+  }
+  return false;
+};
+
+const nollaaOhjausMuisti = () => {
+  jono.length = 0;
+  kyselyt.clear();
+  vuoroHuone = true;
+  vaihe = null;
+  nukkeEdellinen = null;
+  punainenAlkoiAt = 0;
+  eleMuisti.tanssi.clear();
+  eleMuisti.asento.clear();
+  odottavatEleet.clear();
+  tekoAlussa.clear();
+  edellinenSniperi = null;
+  ammuntaKaynnissa = false;
+  ammuntaAika = 0;
+  ammuntaLoppui = 0;
+  keruu = null;
+  ammuttu.clear();
+  luovutettu = false;
+};
+
+const otaOhjaus = (vaihdosta) => {
+  if (onOhjaaja) return;
+  ohjausKerta++;
+  nollaaOhjausMuisti();
+  odottaaSeuraavaaVaihetta = Boolean(vaihdosta);
+  ohitettuVaihe = null;
+  onOhjaaja = true;
+  asennaKoukku();
+  lahetaOhjainSyke();
+  lahetaKysely();
+  loki.push({ ohjaus: 'alkoi', userId: omaUserId, vaihdosta: Boolean(vaihdosta) });
+};
+
+const luovutaOhjaus = () => {
+  if (!onOhjaaja) return;
+  ohjausKerta++;
+  // Tyhjennä odottava kirjoitusjono heti lähettämättä.
+  kirjoitukset.length = 0;
+  if (kirjoitusAjastin) {
+    clearTimeout(kirjoitusAjastin);
+    kirjoitusAjastin = 0;
+  }
+  kirjoitusKaynnissa = false;
+
+  // Palauta tähtäävät sniperit lepoon ENNEN luovutusta.
+  const palautettavat = keraaPalautettavatSniperit();
+  aktiivisetSniperit.clear();
+  for (const sid of palautettavat) {
+    kirjoitukset.push({ body: [0, sid, 'internal:0:@state', SNIPERI_LEPO, 0], palautus: true });
+  }
+  if (kirjoitukset.length) pumppaaKirjoitukset();
+
+  onOhjaaja = false;
+  odottaaSeuraavaaVaihetta = false;
+  ohitettuVaihe = null;
+  nollaaOhjausMuisti();
+  poistaKoukku();
+  loki.push({ ohjaus: 'luovutti', userId: omaUserId });
+};
+
+const arvioiOhjaus = () => {
+  if (!paalla || !voiOhjata) return;
+  const nyt = Date.now();
+  if (onParempiPaikalla()) {
+    parempiPoissaAlkoiAt = 0;
+    if (onOhjaaja) luovutaOhjaus();
+    return;
+  }
+  if (onOhjaaja) return;
+  if (!paremmatOhjaajat.length) {
+    otaOhjaus(false);
+    return;
+  }
+  if (!parempiPoissaAlkoiAt) {
+    parempiPoissaAlkoiAt = nyt;
+    return;
+  }
+  if (nyt - parempiPoissaAlkoiAt >= OHJAIN_ODOTUS_MS) {
+    otaOhjaus(true);
+  }
+};
+
 // ---- Ajastimet
 
 const uiAjastin = setInterval(paivitaUi, UI_VALI_MS);
 let ohjainAjastin = 0;
 let vaiheAjastin = 0;
 
-if (onOhjaaja) {
-  asennaKoukku();
-  lahetaOhjainSyke();
-  lahetaKysely();
+if (voiOhjata) {
+  arvioiOhjaus();
   ohjainAjastin = setInterval(lahetaOhjainSyke, OHJAIN_VALI_MS);
   vaiheAjastin = setInterval(() => {
     if (!paalla) return;
+    arvioiOhjaus();
+    if (!onOhjaaja) return;
     paivitaNukke();
     hoidaVaihe1();
     if (!ammuntaKaynnissa && !kirjoitusKaynnissa) palautaSniperit();
@@ -831,14 +986,14 @@ const pois = () => {
 
   if (onOhjaaja) {
     kirjoitukset.length = 0;
+    if (kirjoitusAjastin) {
+      clearTimeout(kirjoitusAjastin);
+      kirjoitusAjastin = 0;
+    }
+    kirjoitusKaynnissa = false;
     kirjoitaMuuttuja(-10, 0, VAR_OHJAIN, 0);
     palautaSniperit();
-    if (koukkuYhteys && koukkuYhteys.handleMessages === koukkuOma) {
-      koukkuYhteys.handleMessages = koukkuAlkup;
-    }
-    koukkuYhteys = null;
-    koukkuOma = null;
-    koukkuAlkup = null;
+    poistaKoukku();
   }
 
   if (window.squid1369Peli === tila) delete window.squid1369Peli;
@@ -846,7 +1001,7 @@ const pois = () => {
 
 const tila = window.squid1369Peli = {
   versio: 'huone-1369-peli',
-  onOhjaaja,
+  get onOhjaaja() { return onOhjaaja; },
   vaihe: () => vaihe,
   ammuntaKaynnissa: () => ammuntaKaynnissa,
   ammuntaAika: () => ammuntaAika,
