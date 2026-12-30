@@ -19,7 +19,7 @@ function luoDeterministinenRnd(arvot) {
   };
 }
 
-function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 30, nukkeTila = 0, koodi = PELI_KOODI, mobiili, kangas = null, geo = null, moveBlocked = false, areaSelectionManager = null }) {
+function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 30, nukkeTila = 0, koodi = PELI_KOODI, mobiili, kangas = null, geo = null, moveBlocked = false, areaSelectionManager = null, localStorage = null, AudioContext = null, Audio = null, console: cons = null, alkuSniperit = null }) {
   const lahetetyt = [];
   const offsetKutsut = [];
   const alkuperainenHandle = function () {};
@@ -57,7 +57,7 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 30, nukkeTila =
     getState: () => nukkeTila,
   });
 
-  const sniperit = new Map(peli.SNIPERIT.map((id) => [id, peli.SNIPERI_LEPO]));
+  const sniperit = new Map(peli.SNIPERIT.map((id) => [id, alkuSniperit && alkuSniperit.has(id) ? alkuSniperit.get(id) : peli.SNIPERI_LEPO]));
   for (const id of peli.SNIPERIT) furnit.set(id, { id, getState: () => sniperit.get(id) });
 
   const roomEngine = {
@@ -99,22 +99,54 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 30, nukkeTila =
     },
   };
 
-  const luoElementti = () => ({
-    textContent: '',
-    style: { cssText: '', display: 'none' },
-    parentNode: null,
-    setAttribute() {},
-    removeChild(child) { child.parentNode = null; },
-  });
+  const luoElementti = (tag = 'div') => {
+    const attrs = {};
+    const listeners = {};
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      className: '',
+      type: '',
+      title: '',
+      textContent: '',
+      style: { cssText: '', display: 'none' },
+      parentNode: null,
+      children: [],
+      attributes: attrs,
+      listeners,
+      setAttribute(k, v) { attrs[k] = String(v); },
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+      addEventListener(t, fn) { (listeners[t] = listeners[t] || []).push(fn); },
+      removeEventListener(t, fn) {
+        if (!listeners[t]) return;
+        const i = listeners[t].indexOf(fn);
+        if (i >= 0) listeners[t].splice(i, 1);
+      },
+      appendChild(child) {
+        child.parentNode = el;
+        el.children.push(child);
+      },
+      removeChild(child) {
+        child.parentNode = null;
+        const i = el.children.indexOf(child);
+        if (i >= 0) el.children.splice(i, 1);
+      },
+      remove() {
+        if (el.parentNode) el.parentNode.removeChild(el);
+      },
+    };
+    return el;
+  };
 
-  const body = luoElementti();
-  body.appendChild = (el) => { el.parentNode = body; };
+  const body = luoElementti('body');
 
   const win = { NitroDevTools: { roomEngine } };
+  if (localStorage) win.localStorage = localStorage;
+  if (AudioContext) win.AudioContext = AudioContext;
+  if (Audio) win.Audio = Audio;
   if (typeof mobiili === 'boolean') {
     win.matchMedia = (q) => ({ matches: q === '(max-width: 768px)' ? mobiili : false, media: q });
   }
-  const kaynnista = () => fn(win, doc, kupla, fakeSetInterval, fakeClearInterval, fakeSetTimeout, fakeClearTimeout, fakeRaf, fakeCaf);
+  const kaynnista = () => fn(win, doc, kupla, fakeSetInterval, fakeClearInterval, fakeSetTimeout, fakeClearTimeout, fakeRaf, fakeCaf, cons || globalThis.console);
   const doc = { body, createElement: luoElementti };
   const kupla = { roomId: () => peli.HUONE };
 
@@ -151,6 +183,7 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 30, nukkeTila =
     'clearTimeout',
     'requestAnimationFrame',
     'cancelAnimationFrame',
+    'console',
     koodi
   );
   const pois = kaynnista();
@@ -158,6 +191,7 @@ function luoSelainYmparisto({ userId, pelaajat = [], kelloTila = 30, nukkeTila =
   return {
     roomEngine,
     win,
+    body,
     yhteys,
     alkuperainenHandle,
     lahetetyt,
@@ -1066,4 +1100,423 @@ test('mobiilikamera d) siivouksen jälkeen ei kutsuja eikä jääviä rAF-kutsuj
   t.y.raf();
   t.y.tikki();
   assert.equal(t.y.offsetKutsut.length, kutsutEnnen, 'pois():n jälkeen ei uusia kamerakutsuja');
+});
+
+// ---- Äänet ja mykistysnappi (huone 1369)
+
+const luoFakeStorage = (alku = {}) => {
+  const data = new Map(Object.entries(alku));
+  return {
+    data,
+    getItem: (k) => (data.has(k) ? data.get(k) : null),
+    setItem: (k, v) => { data.set(k, String(v)); },
+  };
+};
+
+const luoFakeAudioContext = () => {
+  const stats = {
+    luotu: 0,
+    suljettu: 0,
+    resumeKutsut: 0,
+    osc: [],
+    bufferSources: [],
+    gains: [],
+    filters: [],
+    biquads: 0,
+  };
+  const luoParam = () => ({
+    value: 0,
+    setValueAtTime() {},
+    linearRampToValueAtTime() {},
+    exponentialRampToValueAtTime() {},
+  });
+  class FakeAudioContext {
+    constructor() {
+      stats.luotu++;
+      this.state = 'suspended';
+      this.currentTime = 0;
+      this.sampleRate = 22050;
+      this.destination = { id: 'dest' };
+    }
+    resume() {
+      stats.resumeKutsut++;
+      this.state = 'running';
+      return Promise.resolve();
+    }
+    close() {
+      stats.suljettu++;
+      this.state = 'closed';
+      return Promise.resolve();
+    }
+    createGain() {
+      const g = { gain: luoParam(), connected: true, connect() {}, disconnect() { g.connected = false; } };
+      stats.gains.push(g);
+      return g;
+    }
+    createOscillator() {
+      const o = {
+        type: 'sine',
+        frequency: luoParam(),
+        onended: null,
+        started: 0,
+        stopped: 0,
+        connected: true,
+        connect() {},
+        disconnect() { o.connected = false; },
+        start() { o.started++; },
+        stop() { o.stopped++; },
+      };
+      stats.osc.push(o);
+      return o;
+    }
+    createBiquadFilter() {
+      stats.biquads++;
+      const f = { type: 'bandpass', frequency: luoParam(), Q: luoParam(), connected: true, connect() {}, disconnect() { f.connected = false; } };
+      stats.filters.push(f);
+      return f;
+    }
+    createBuffer(channels, length, sampleRate) {
+      const ch = new Float32Array(length);
+      return { channels, length, sampleRate, getChannelData: () => ch };
+    }
+    createBufferSource() {
+      const s = {
+        buffer: null,
+        onended: null,
+        started: 0,
+        stopped: 0,
+        connected: true,
+        connect() {},
+        disconnect() { s.connected = false; },
+        start() { s.started++; },
+        stop() { s.stopped++; },
+      };
+      stats.bufferSources.push(s);
+      return s;
+    }
+  }
+  return { FakeAudioContext, stats };
+};
+
+const luoFakeAudio = ({ epaonnistuu = false } = {}) => {
+  const instanssit = [];
+  class FakeAudio {
+    constructor(src) {
+      this.src = src;
+      this.loop = false;
+      this.preload = '';
+      this.currentTime = 0;
+      this.volume = 1;
+      this.playKutsut = 0;
+      this.pauseKutsut = 0;
+      this.onerror = null;
+      instanssit.push(this);
+    }
+    play() {
+      this.playKutsut++;
+      if (epaonnistuu) {
+        if (typeof this.onerror === 'function') this.onerror(new Error('404'));
+        return Promise.reject(new Error('404'));
+      }
+      return Promise.resolve();
+    }
+    pause() {
+      this.pauseKutsut++;
+    }
+  }
+  return { FakeAudio, instanssit };
+};
+
+const etsiMykistysNappi = (body) => body.children.find((el) => el.tagName === 'BUTTON' && el.className === 's1369-mykka');
+const klikkaa = (el) => {
+  for (const fn of el.listeners.click || []) fn({ stopPropagation() {}, preventDefault() {} });
+};
+const koodiNukkeUrlilla = (url) => {
+  const uusi = PELI_KOODI.replace(/const NUKKE_AANI_URL = '[^']*';/, `const NUKKE_AANI_URL = '${url}';`);
+  assert.notEqual(uusi, PELI_KOODI, 'NUKKE_AANI_URL-vakio pitää löytyä huoneet/1369-peli.js:stä');
+  return uusi;
+};
+
+test('äänet: mykistysnappi "Äänet: päällä/pois", tallennus selaimeen ja kaikkien äänien mykistys', () => {
+  const storage = luoFakeStorage();
+  const { FakeAudioContext, stats } = luoFakeAudioContext();
+  const { FakeAudio, instanssit } = luoFakeAudio();
+  const koodi = koodiNukkeUrlilla('https://example.invalid/nukke.mp3');
+
+  const y = luoSelainYmparisto({
+    kelloTila: 100,
+    userId: 900,
+    pelaajat: [PELAAJA_900()],
+    nukkeTila: 1,
+    koodi,
+    localStorage: storage,
+    AudioContext: FakeAudioContext,
+    Audio: FakeAudio,
+  });
+
+  const nappi = etsiMykistysNappi(y.body);
+  assert.ok(nappi, 'mykistysnappi on luotu DOMiin');
+  assert.equal(nappi.textContent, 'Äänet: päällä');
+  assert.equal(nappi.getAttribute('aria-pressed'), 'false');
+
+  // Nappi pois päältä -> tallentuu selaimeen
+  klikkaa(nappi);
+  assert.equal(nappi.textContent, 'Äänet: pois');
+  assert.equal(nappi.getAttribute('aria-pressed'), 'true');
+  assert.equal(storage.getItem(peli.AANI_AVAIN), '1');
+
+  // Mykistettynä ei soi laukaus, ei nuken ääni eikä kääntymisääni
+  y.sniperit.set(peli.SNIPERIT[0], peli.SNIPERI_AMP);
+  y.tikki();
+  y.asetaNukke(0);
+  y.tikki();
+  y.asetaNukke(1);
+  y.tikki();
+  assert.equal(stats.bufferSources.length, 0, 'mykistettynä ei laukausta');
+  assert.equal(stats.osc.length, 0, 'mykistettynä ei oskillaattoria');
+  assert.equal(instanssit.length, 0, 'mykistettynä ei nuken äänitiedostoa');
+
+  // Äänet päälle -> muistaa valinnan
+  klikkaa(nappi);
+  assert.equal(nappi.textContent, 'Äänet: päällä');
+  assert.equal(storage.getItem(peli.AANI_AVAIN), '0');
+
+  // Käynnistä nuken ääni ja laukaus, sitten mykistä kesken -> katkeavat heti
+  y.asetaNukke(0);
+  y.tikki();
+  assert.equal(instanssit.length, 1);
+  assert.equal(instanssit[0].playKutsut, 1);
+  y.sniperit.set(peli.SNIPERIT[1], peli.SNIPERI_AMP);
+  y.tikki();
+  assert.ok(stats.bufferSources.length > 0 || stats.osc.length > 0);
+
+  klikkaa(nappi);
+  assert.equal(instanssit[0].pauseKutsut, 1, 'mykistys katkaisee nuken äänen heti');
+  assert.ok(stats.osc.every((o) => o.stopped >= 1 && !o.connected), 'mykistys sammuttaa aktiiviset oskillaattorit');
+  assert.ok(stats.bufferSources.every((s) => s.stopped >= 1 && !s.connected), 'mykistys sammuttaa aktiiviset kohinapurskeet');
+  assert.equal(y.lahetetyt.length, 0, 'tavallinen pelaaja ei lähetä paketteja');
+  y.pois();
+
+  // Uusi istunto lukee tallennetun mykistyksen localStoragesta
+  const y2 = luoSelainYmparisto({
+    kelloTila: 100,
+    userId: 900,
+    pelaajat: [PELAAJA_900()],
+    koodi,
+    localStorage: storage,
+    AudioContext: FakeAudioContext,
+    Audio: FakeAudio,
+  });
+  const nappi2 = etsiMykistysNappi(y2.body);
+  assert.ok(nappi2);
+  assert.equal(nappi2.textContent, 'Äänet: pois');
+  assert.equal(nappi2.getAttribute('aria-pressed'), 'true');
+  y2.pois();
+});
+
+test('äänet: tasan yksi laukausääni per sniperin tilanvaihto 6 -> 8, ei ääntä kesken tullessa', () => {
+  const { FakeAudioContext, stats } = luoFakeAudioContext();
+  const alku = new Map([[peli.SNIPERIT[0], peli.SNIPERI_AMP]]);
+
+  const y = luoSelainYmparisto({
+    kelloTila: 100,
+    userId: 900,
+    pelaajat: [PELAAJA_900()],
+    alkuSniperit: alku,
+    AudioContext: FakeAudioContext,
+  });
+
+  // Kesken tullessa valmiiksi ampuva sniperi EI soi
+  y.tikki();
+  y.tikki();
+  assert.equal(stats.bufferSources.length, 0, 'ei laukausta kun sniperi ampui jo ennen tuloa');
+  assert.equal(stats.osc.length, 0);
+
+  // Sniperi 1 vaihtuu 6 -> 8: täsmälleen yksi laukausääni
+  y.sniperit.set(peli.SNIPERIT[1], peli.SNIPERI_AMP);
+  y.tikki();
+  assert.equal(stats.bufferSources.length, 1, 'yksi kohinapurske per laukaus');
+  assert.equal(stats.osc.length, 1, 'yksi runko-oskillaattori per laukaus');
+
+  // Pysyy tilassa 8 -> ei uutta ääntä
+  y.tikki();
+  y.tikki();
+  assert.equal(stats.bufferSources.length, 1);
+  assert.equal(stats.osc.length, 1);
+
+  // Paluu lepoon 8 -> 6 -> ei ääntä
+  y.sniperit.set(peli.SNIPERIT[1], peli.SNIPERI_LEPO);
+  y.tikki();
+  assert.equal(stats.bufferSources.length, 1);
+  assert.equal(stats.osc.length, 1);
+
+  // Toinen laukaus 6 -> 8 -> tasan toinen ääni
+  y.sniperit.set(peli.SNIPERIT[1], peli.SNIPERI_AMP);
+  y.tikki();
+  assert.equal(stats.bufferSources.length, 2);
+  assert.equal(stats.osc.length, 2);
+
+  // Iso rike: kaksi uutta sniperiä vaihtuu 6 -> 8 yhtä aikaa -> kaksi laukausta
+  y.sniperit.set(peli.SNIPERIT[2], peli.SNIPERI_AMP);
+  y.sniperit.set(peli.SNIPERIT[3], peli.SNIPERI_AMP);
+  y.tikki();
+  assert.equal(stats.bufferSources.length, 4);
+  assert.equal(stats.osc.length, 4);
+  assert.equal(y.lahetetyt.length, 0);
+  y.pois();
+});
+
+test('äänet: nuken ääni soi vihreällä, katkeaa punaiseen ja soittaa oman kääntymisäänen', () => {
+  const { FakeAudioContext, stats } = luoFakeAudioContext();
+  const { FakeAudio, instanssit } = luoFakeAudio();
+  const koodi = koodiNukkeUrlilla('https://example.invalid/nukke.mp3');
+
+  const y = luoSelainYmparisto({
+    kelloTila: 100,
+    userId: 900,
+    pelaajat: [PELAAJA_900()],
+    nukkeTila: 0,
+    koodi,
+    AudioContext: FakeAudioContext,
+    Audio: FakeAudio,
+  });
+
+  // Kesken vihreän tullut kuulee nuken heti kuten muutkin, mutta ei kääntymisääntä
+  y.tikki();
+  assert.equal(instanssit.length, 1);
+  assert.equal(instanssit[0].loop, true);
+  assert.equal(instanssit[0].playKutsut, 1);
+  assert.equal(stats.osc.length, 0, 'ei kääntymisääntä tulossa');
+  const katkot = instanssit[0].pauseKutsut;
+
+  // Vihreä -> punainen: nuken ääni katkeaa ja kääntymisääni soi
+  y.asetaNukke(1);
+  y.tikki();
+  assert.equal(instanssit[0].pauseKutsut, katkot + 1, 'nuken ääni katkeaa punaisella');
+  assert.equal(instanssit[0].currentTime, 0, 'nuken ääni nollataan alkuun');
+  assert.equal(stats.osc.length, 1, 'kääntymisääni punaiselle käännyttäessä');
+
+  // Punainen -> vihreä: sama ääni alkaa alusta kerran, eikä käynnisty uudelleen vihreän aikana
+  y.asetaNukke(0);
+  y.tikki();
+  y.tikki();
+  y.tikki();
+  assert.equal(instanssit.length, 1);
+  assert.equal(instanssit[0].playKutsut, 2);
+  assert.equal(stats.osc.length, 1);
+  assert.equal(y.lahetetyt.length, 0);
+  y.pois();
+});
+
+test('äänet: puuttuva nuken äänitiedosto ei kaada peliä eikä kirjoita virheitä', async () => {
+  const { FakeAudioContext, stats } = luoFakeAudioContext();
+  const { FakeAudio, instanssit } = luoFakeAudio({ epaonnistuu: true });
+  const virheet = [];
+  const fakeConsole = {
+    error: (...a) => virheet.push(['error', ...a]),
+    warn: (...a) => virheet.push(['warn', ...a]),
+    log: () => {},
+  };
+  const koodi = koodiNukkeUrlilla('https://example.invalid/puuttuu.mp3');
+
+  const y = luoSelainYmparisto({
+    kelloTila: 100,
+    userId: 900,
+    pelaajat: [PELAAJA_900()],
+    nukkeTila: 1,
+    koodi,
+    AudioContext: FakeAudioContext,
+    Audio: FakeAudio,
+    console: fakeConsole,
+  });
+
+  // Punainen -> vihreä: tiedosto puuttuu -> ei virhettä eikä poikkeusta
+  y.asetaNukke(0);
+  y.tikki();
+  await Promise.resolve();
+  assert.equal(virheet.length, 0, 'puuttuva tiedosto ei saa kirjoittaa virheitä');
+  assert.equal(instanssit.length, 1);
+
+  // Peli jatkuu: punainen soittaa silti WebAudio-kääntymisäänen
+  y.asetaNukke(1);
+  y.tikki();
+  assert.equal(stats.osc.length, 1, 'kääntymisääni toimii vaikka tiedosto puuttuu');
+
+  // Seuraava vihreä ei yritä rikkinäistä tiedostoa uudelleen
+  y.asetaNukke(0);
+  y.tikki();
+  assert.equal(instanssit[0].playKutsut, 1, 'puuttuvaa tiedostoa ei yritetä loputtomasti');
+  assert.equal(virheet.length, 0);
+  y.pois();
+});
+
+test('äänet: pois() pysäyttää äänet, sulkee AudioContextin ja poistaa napin', () => {
+  const { FakeAudioContext, stats } = luoFakeAudioContext();
+  const { FakeAudio, instanssit } = luoFakeAudio();
+  const koodi = koodiNukkeUrlilla('https://example.invalid/nukke.mp3');
+
+  const y = luoSelainYmparisto({
+    kelloTila: 100,
+    userId: 900,
+    pelaajat: [PELAAJA_900()],
+    nukkeTila: 1,
+    koodi,
+    AudioContext: FakeAudioContext,
+    Audio: FakeAudio,
+  });
+
+  const nappi = etsiMykistysNappi(y.body);
+  assert.ok(nappi);
+  assert.equal(nappi.parentNode, y.body);
+
+  // Käynnistä nuken ääni ja laukaus
+  y.asetaNukke(0);
+  y.tikki();
+  y.sniperit.set(peli.SNIPERIT[0], peli.SNIPERI_AMP);
+  y.tikki();
+  assert.equal(instanssit[0].playKutsut, 1);
+  assert.equal(stats.bufferSources.length, 1);
+  assert.equal(stats.osc.length, 1);
+
+  y.pois();
+  assert.equal(nappi.parentNode, null, 'nappi poistetaan DOMista');
+  assert.equal(instanssit[0].pauseKutsut, 1, 'nuken ääni pysäytetään purussa');
+  assert.equal(stats.suljettu, 1, 'AudioContext suljetaan purussa');
+  assert.ok(stats.osc.every((o) => o.stopped >= 1 && !o.connected), 'oskillaattorit sammutetaan purussa');
+  assert.ok(stats.bufferSources.every((s) => s.stopped >= 1 && !s.connected), 'kohinapurskeet sammutetaan purussa');
+  assert.equal(y.ajastimet.size, 0, 'ajastimia ei jää');
+
+  // Purun jälkeen tilanvaihto ei soita mitään
+  y.sniperit.set(peli.SNIPERIT[2], peli.SNIPERI_AMP);
+  y.tikki();
+  assert.equal(stats.bufferSources.length, 1);
+  assert.equal(stats.osc.length, 1);
+});
+
+test('äänet: nuken ääni alkaa pelin ensimmäisellä vihreällä, vaikka nukke on jo vihreä, ja loppuu pelin loppuun', () => {
+  const { FakeAudioContext } = luoFakeAudioContext();
+  const { FakeAudio, instanssit } = luoFakeAudio();
+  const y = luoSelainYmparisto({
+    userId: 900,
+    pelaajat: [PELAAJA_900()],
+    kelloTila: 30,
+    nukkeTila: 0,
+    koodi: koodiNukkeUrlilla('https://example.invalid/nukke.mp3'),
+    AudioContext: FakeAudioContext,
+    Audio: FakeAudio,
+  });
+  y.tikki();
+  y.asetaKello(12);
+  y.tikki();
+  assert.equal(instanssit.length, 0, 'laskennassa ei ääntä');
+  y.asetaKello(120);
+  y.tikki();
+  assert.equal(instanssit.length, 1, 'pelin alku');
+  assert.equal(instanssit[0].playKutsut, 1);
+  y.asetaKello(30);
+  y.tikki();
+  assert.equal(instanssit[0].pauseKutsut, 1, 'pelin loppu katkaisee äänen');
+  y.tikki();
+  assert.equal(instanssit[0].playKutsut, 1, 'ei ala uudelleen pelien välissä');
+  y.pois();
 });

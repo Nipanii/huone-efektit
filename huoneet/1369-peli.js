@@ -64,6 +64,12 @@ const MAALI_VIIVE_MS = 1500;
 const LASKENTA_S = 30;                // lähtölaskennan pituus sekunteina (sama kuin laatikon --laskenta-s)
 const KELLO_SEIS_MS = 2500;         // käynnissä oleva kello ei seiso LASKENTA_S:ssä näin kauan
 
+// Äänet (kaikille pelaajille, ei paketteja)
+const AANI_AVAIN = 's1369.mykka';
+const NUKKE_AANI_URL = '';          // nuken vihreän ajan äänitiedoston osoite (tyhjä = ei ääntä)
+const LAUKAUS_S = 0.24;             // laukausäänen kesto s
+const KAANNOS_S = 0.14;             // oman kääntymisäänen kesto s
+
 // Elekoodit: AvatarAction.ts:16,54 (1 wave, 2 blow, 3 laugh, 7 respect, 67 six-seven)
 const ELE_NIMET = {
   1: 'heilutus',
@@ -371,6 +377,8 @@ if (typeof module !== 'undefined' && module.exports) {
     ISO_RIKE_LISA_SNIPERIT,
     LOPETA_AIKA,
     LASKENTA_S,
+    AANI_AVAIN,
+    NUKKE_AANI_URL,
     ELE_NIMET,
     onkoOhjaaja,
     valitseOhjaaja,
@@ -547,6 +555,7 @@ const paivitaUi = () => {
     alue: l ? luoPelaajanAlue(l.x, l.y) : null,
     nyt: Date.now(),
   });
+  paivitaAanet();                 // vasta tässä: tarvitsee tiedon, onko peli käynnissä
   if (teksti === viimViesti) return;
   const el = luoUi();
   if (!el) return;
@@ -1034,6 +1043,268 @@ const kameraSilmukka = () => {
   }
 };
 
+// ---- 2d. Äänet ja mykistysnappi (kaikilla, vain paikallista, ei paketteja)
+
+const lueMykka = () => {
+  try {
+    return !!(window.localStorage && window.localStorage.getItem(AANI_AVAIN) === '1');
+  } catch (err) {
+    return false;
+  }
+};
+const tallennaMykka = (arvo) => {
+  try {
+    if (window.localStorage) window.localStorage.setItem(AANI_AVAIN, arvo ? '1' : '0');
+  } catch (err) {}
+};
+
+let mykka = lueMykka();
+let ac = null;
+let audioEstetty = false;
+const aanet = new Set();
+let nukkeAani = null;
+let nukkeAaniPuuttuu = false;
+let nukkeAaniEdellinen = null;
+let nukkeSoi = false;
+const sniperEdelliset = new Map();
+let aaniNappi = null;
+let aaniNappiMykka = null;
+
+const sammutaSolmu = (solmu) => {
+  aanet.delete(solmu);
+  for (const osa of [solmu.src, solmu.osc]) {
+    try { if (osa && typeof osa.stop === 'function') osa.stop(); } catch (err) {}
+  }
+  for (const osa of [solmu.src, solmu.osc, solmu.filter, solmu.gain]) {
+    try { if (osa && typeof osa.disconnect === 'function') osa.disconnect(); } catch (err) {}
+  }
+};
+
+const lopetaNukkeAani = () => {
+  if (!nukkeAani) return;
+  try { if (typeof nukkeAani.pause === 'function') nukkeAani.pause(); } catch (err) {}
+  try { nukkeAani.currentTime = 0; } catch (err) {}
+};
+
+const sammutaAanet = () => {
+  lopetaNukkeAani();
+  for (const solmu of [...aanet]) sammutaSolmu(solmu);
+};
+
+const paivitaAaniNappi = () => {
+  if (!aaniNappi || aaniNappiMykka === mykka) return;
+  aaniNappiMykka = mykka;
+  aaniNappi.textContent = mykka ? 'Äänet: pois' : 'Äänet: päällä';
+  const teksti = mykka ? 'Äänet mykistetty, ota ääni käyttöön' : 'Mykistä äänet';
+  aaniNappi.title = teksti;
+  if (typeof aaniNappi.setAttribute === 'function') {
+    aaniNappi.setAttribute('aria-label', teksti);
+    aaniNappi.setAttribute('aria-pressed', mykka ? 'true' : 'false');
+  }
+  if (aaniNappi.style) aaniNappi.style.opacity = mykka ? '0.75' : '1';
+};
+
+const asetaMykka = (arvo) => {
+  mykka = !!arvo;
+  tallennaMykka(mykka);
+  paivitaAaniNappi();
+  if (mykka) sammutaAanet();
+};
+
+const estaaAaniKohdistus = (ev) => {
+  if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+  if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+};
+const vaihdaMykka = (ev) => {
+  if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  asetaMykka(!mykka);
+};
+
+const luoAaniNappi = () => {
+  if (aaniNappi || typeof document === 'undefined' || !document.body) return aaniNappi;
+  const nappi = document.createElement('button');
+  nappi.type = 'button';
+  nappi.className = 's1369-mykka';
+  nappi.style.cssText = 'position:fixed;top:12px;right:12px;z-index:99998;pointer-events:auto;box-sizing:border-box;padding:5px 8px;border:1px solid #555;border-radius:6px;background:rgba(24,26,28,.88);color:#fff;font:13px Ubuntu,sans-serif;white-space:nowrap;cursor:pointer;';
+  if (typeof nappi.addEventListener === 'function') {
+    for (const t of ['pointerdown', 'mousedown', 'mouseup']) nappi.addEventListener(t, estaaAaniKohdistus);
+    nappi.addEventListener('click', vaihdaMykka);
+  }
+  aaniNappi = nappi;
+  aaniNappiMykka = null;
+  paivitaAaniNappi();
+  document.body.appendChild(nappi);
+  return nappi;
+};
+
+const poistaAaniNappi = () => {
+  if (!aaniNappi) return;
+  if (typeof aaniNappi.removeEventListener === 'function') {
+    for (const t of ['pointerdown', 'mousedown', 'mouseup']) aaniNappi.removeEventListener(t, estaaAaniKohdistus);
+    aaniNappi.removeEventListener('click', vaihdaMykka);
+  }
+  if (typeof aaniNappi.remove === 'function') aaniNappi.remove();
+  else if (aaniNappi.parentNode && typeof aaniNappi.parentNode.removeChild === 'function') aaniNappi.parentNode.removeChild(aaniNappi);
+  aaniNappi = null;
+  aaniNappiMykka = null;
+};
+
+const haeAudioContext = () => {
+  if (purettuAani() || mykka || audioEstetty) return null;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  try {
+    if (!ac) ac = new AC();
+    if (ac.state === 'suspended' && typeof ac.resume === 'function') {
+      const p = ac.resume();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
+    return ac;
+  } catch (err) {
+    if (!ac) audioEstetty = true;
+    return null;
+  }
+};
+const purettuAani = () => !paalla;
+
+const soitaLaukaus = () => {
+  const ctx = haeAudioContext();
+  if (!ctx) return;
+  try {
+    const t = Number(ctx.currentTime) || 0;
+    const gain = ctx.createGain();
+    if (gain.gain) {
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.32, t + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + LAUKAUS_S);
+    }
+    if (typeof gain.connect === 'function') gain.connect(ctx.destination);
+
+    let src = null;
+    let filter = null;
+    if (typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function') {
+      const sr = Number(ctx.sampleRate) || 22050;
+      const pit = Math.max(1, Math.floor(sr * LAUKAUS_S));
+      const buf = ctx.createBuffer(1, pit, sr);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < pit; i++) data[i] = (Math.random() * 2 - 1) * Math.exp((-i / pit) * 6);
+      src = ctx.createBufferSource();
+      src.buffer = buf;
+      if (typeof ctx.createBiquadFilter === 'function') {
+        filter = ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        if (filter.frequency && filter.frequency.setValueAtTime) filter.frequency.setValueAtTime(950, t);
+        if (filter.Q && filter.Q.setValueAtTime) filter.Q.setValueAtTime(0.7, t);
+        if (typeof src.connect === 'function') src.connect(filter);
+        if (typeof filter.connect === 'function') filter.connect(gain);
+      } else if (typeof src.connect === 'function') {
+        src.connect(gain);
+      }
+    }
+
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    if (osc.frequency && osc.frequency.setValueAtTime) osc.frequency.setValueAtTime(180, t);
+    if (osc.frequency && osc.frequency.exponentialRampToValueAtTime) osc.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+    if (typeof osc.connect === 'function') osc.connect(gain);
+
+    const solmu = { src, osc, filter, gain };
+    aanet.add(solmu);
+    const loppu = () => sammutaSolmu(solmu);
+    if (src) src.onended = loppu;
+    else osc.onended = loppu;
+
+    if (src && typeof src.start === 'function') src.start(t);
+    if (typeof osc.start === 'function') osc.start(t);
+    if (typeof osc.stop === 'function') osc.stop(t + 0.13);
+    if (src && typeof src.stop === 'function') src.stop(t + LAUKAUS_S);
+  } catch (err) {}
+};
+
+const soitaKaannos = () => {
+  const ctx = haeAudioContext();
+  if (!ctx) return;
+  try {
+    const t = Number(ctx.currentTime) || 0;
+    const gain = ctx.createGain();
+    if (gain.gain) {
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.16, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + KAANNOS_S);
+    }
+    if (typeof gain.connect === 'function') gain.connect(ctx.destination);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    if (osc.frequency && osc.frequency.setValueAtTime) osc.frequency.setValueAtTime(520, t);
+    if (osc.frequency && osc.frequency.exponentialRampToValueAtTime) osc.frequency.exponentialRampToValueAtTime(240, t + KAANNOS_S);
+    if (typeof osc.connect === 'function') osc.connect(gain);
+
+    const solmu = { src: null, osc, filter: null, gain };
+    aanet.add(solmu);
+    osc.onended = () => sammutaSolmu(solmu);
+
+    if (typeof osc.start === 'function') osc.start(t);
+    if (typeof osc.stop === 'function') osc.stop(t + KAANNOS_S);
+  } catch (err) {}
+};
+
+const aloitaNukkeAani = () => {
+  if (!paalla || mykka || nukkeAaniPuuttuu || !NUKKE_AANI_URL) return;
+  const AudioCtor = window.Audio;
+  if (typeof AudioCtor !== 'function') return;
+  try {
+    if (!nukkeAani) {
+      nukkeAani = new AudioCtor(NUKKE_AANI_URL);
+      nukkeAani.loop = true;
+      nukkeAani.preload = 'auto';
+      nukkeAani.onerror = () => {
+        nukkeAaniPuuttuu = true;
+        lopetaNukkeAani();
+      };
+    }
+    try { nukkeAani.currentTime = 0; } catch (err) {}
+    const p = nukkeAani.play();
+    if (p && typeof p.catch === 'function') {
+      // keskeytetty tai selaimen estämä toisto (AbortError, NotAllowedError) saa yrittää seuraavalla vihreällä uudelleen
+      p.catch((err) => {
+        if (err && (err.name === 'AbortError' || err.name === 'NotAllowedError')) return;
+        nukkeAaniPuuttuu = true;
+        lopetaNukkeAani();
+      });
+    }
+  } catch (err) {
+    nukkeAaniPuuttuu = true;
+    lopetaNukkeAani();
+  }
+};
+
+const paivitaAanet = () => {
+  if (!paalla) return;
+  const nukke = e.getRoomObject(huone, NUKKE_ID, KAT_LATTIA);
+  const nukkeTila = lueEsineTila(nukke);
+  if (nukkeTila !== null) {
+    // Nuken ääni soi vain pelin vihreällä. Pelien välissä nukke on valmiiksi vihreä, joten pelin
+    // ensimmäisellä vihreällä nuken tila ei vaihdu: siksi katsotaan myös, onko peli käynnissä.
+    const soi = nukkeTila === 0 && !viestiTila.seis;
+    if (soi && !nukkeSoi) aloitaNukkeAani();
+    else if (!soi && nukkeSoi) lopetaNukkeAani();
+    nukkeSoi = soi;
+    if (nukkeAaniEdellinen === 0 && nukkeTila === 1) soitaKaannos();
+    nukkeAaniEdellinen = nukkeTila;
+  }
+
+  for (const sid of SNIPERIT) {
+    const t = lueEsineTila(e.getRoomObject(huone, sid, KAT_LATTIA));
+    if (t === null) continue;
+    const ed = sniperEdelliset.get(sid);
+    sniperEdelliset.set(sid, t);
+    if (ed !== undefined && ed !== SNIPERI_AMP && t === SNIPERI_AMP) {
+      soitaLaukaus();
+    }
+  }
+};
+
 // ---- Ajastimet
 
 const uiAjastin = setInterval(paivitaUi, UI_VALI_MS);
@@ -1054,6 +1325,7 @@ if (voiOhjata) {
   }, KYSELY_VALI_MS);
 }
 
+luoAaniNappi();
 paivitaUi();
 paivitaKamera();
 if (typeof requestAnimationFrame === 'function') {
@@ -1073,6 +1345,14 @@ const pois = () => {
   ajastimet.clear();
   if (ui && ui.parentNode) ui.parentNode.removeChild(ui);
   ui = null;
+  sammutaAanet();
+  if (ac) {
+    try { if (typeof ac.close === 'function') ac.close(); } catch (err) {}
+    ac = null;
+  }
+  nukkeAani = null;
+  sniperEdelliset.clear();
+  poistaAaniNappi();
 
   if (onOhjaaja) {
     kirjoitukset.length = 0;
@@ -1095,6 +1375,8 @@ const tila = window.squid1369Peli = {
   vaihe: () => vaihe,
   ammuntaKaynnissa: () => ammuntaKaynnissa,
   ammuntaAika: () => ammuntaAika,
+  get mykka() { return mykka; },
+  mykista: asetaMykka,
   loki,
   pois,
 };
