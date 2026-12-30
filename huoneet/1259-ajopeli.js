@@ -265,7 +265,7 @@ function irrota(vis) {
 }
 const paivitetty = (vis, s) => { if (s.increaseUpdateCounter) s.increaseUpdateCounter(); if (vis.updateSpriteCounter !== undefined) vis.updateSpriteCounter++; };
 let Tekstuuri = null;
-const tekstuurit = new WeakMap();   // kanvas -> { skaala: tekstuuri }
+const tekstuurit = new Map();   // kanvas -> { skaala: tekstuuri }; pixi pitää kanvaksen elossa, kunnes tekstuuri tuhotaan, joten purku vapauttaa kaikki
 function tekstuuri(vis, c, scale) {
   if (!Tekstuuri) { const s = vis.sprites[0], t = s && s.texture && s.texture.constructor; if (!t || typeof t.from !== 'function') return null; Tekstuuri = t; }
   let omat = tekstuurit.get(c); if (!omat) tekstuurit.set(c, omat = {});
@@ -761,6 +761,15 @@ function vapauta(m) {
   if (omat) { tekstuurit.delete(m.c); for (const t of Object.values(omat)) t.destroy(true); }
   m.c.width = m.c.height = 0;
 }
+// vaihtuneet hiekkarajan kuvat pois, kun mikään näkyvä valeolio ei enää käytä niitä
+function vapautaRajat(palat) {
+  setTimeout(() => {
+    if (suljettu) return;   // purku vapauttaa kaikki
+    const kaytossa = new Set([...valeet.values()].map(q => q.kuva)), jaa = palat.filter(q => kaytossa.has(q.kuva));
+    for (const q of palat) if (!kaytossa.has(q.kuva)) vapauta(q.kuva);
+    if (jaa.length) vapautaRajat(jaa);
+  }, 2000);
+}
 function karsiMaakuvat() { karsi(maakuvat, MUISTI, 'maa:', edessaOn); karsi(pohjakuvat, pohjiaRadalla + POHJAMUISTI, 'pohja:'); }
 // oviruudun tienpala: oikeasta tiepalasta leikattu yksi ruutu, huoneen litteän lattiamaalin eteen
 let oviKuva = null;
@@ -813,6 +822,7 @@ function hiekkarajat() {
     }
     if (rakeita) uudet.push({ nimi: 'raja:' + X + ',' + Y, x: X, y: Y, kuva: { c, ox: -66, oy: -18 } });
   }
+  if (vanha.length) vapautaRajat(vanha);
   rajaAvain = avain; return rajapalat = uudet;
 }
 // huoneen lähireunan tie- ja hiekkapaloilla on tumma ääriviiva, jonka huoneessa peittää naapuripala. Ulkomaailmaa vasten
@@ -1962,8 +1972,11 @@ const rajapinta = w.a1259 = {
     kyydissa.clear(); if (omaKyyti) kameraPois();
     for (const k of tonaistyt.values()) palauta(k.o);
     tonaistyt.clear();
+    for (const o of [...kuskit.keys()]) riisu(o); for (const o of [...autokuvat.keys()]) riisuAuto(o);   // yksikään sprite ei saa jäädä näyttämään omaa kuvaa
     w.removeEventListener('keydown', alas, true); w.removeEventListener('keyup', ylos, true); w.removeEventListener('blur', nollaa); w.document.removeEventListener('visibilitychange', nollaa); w.removeEventListener('pointerdown', osoitin, true); w.removeEventListener('pointerup', irti, true); w.removeEventListener('click', klikkaus, true);
     if (ws) { ws.onclose = null; ws.onmessage = null; ws.close(); ws = null; }
+    // omat kuvat pois, kun client on ehtinyt lopettaa niiden piirtämisen: muuten jokainen päivitys jättäisi vanhan version kuvat muistiin
+    setTimeout(() => { for (const c of [...tekstuurit.keys()]) vapauta({ c }); for (const m of [solut, rakeet, kaarikuvat, kuvat, vinot, takakuvat, kuskikuvat, rajatut, keskitetyt]) m.clear(); rajapalat = []; oviKuva = null; }, 1500);
     if (w.a1259 === rajapinta) delete w.a1259;
   },
 };
