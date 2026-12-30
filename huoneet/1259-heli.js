@@ -7,6 +7,17 @@
   const VAIHEITA = 6, VAIHE_MS = 40;  // lapojen eri asennot ja yhden asennon kesto
   const LAPA = 150, PERALAPA = 28;    // lapojen säteet
 
+  const HELI = { js_r16_heli: {
+    0: { runko: [-177, -208], roottori: [0, -194], pyrsto: [-139, -68] },
+    1: { runko: [-194, -114], roottori: [0, -99], pyrsto: [-173, -96] },
+    2: { runko: [-175, -205], roottori: [1, -130], pyrsto: [-161, -184] },
+    3: { runko: [-56, -162], roottori: [1, -119], pyrsto: [1, -149] },
+    4: { runko: [-133, -205], roottori: [-1, -130], pyrsto: [161, -184] },
+    5: { runko: [-125, -114], roottori: [0, -99], pyrsto: [173, -96] },
+    6: { runko: [-131, -208], roottori: [0, -194], pyrsto: [139, -68] },
+    7: { runko: [-56, -145], roottori: [1, -119], pyrsto: [1, -30] },
+  } };
+
   // osoite(nimi) = kuvan osoite, virhe(missä, err)
   function luo({ osoite, virhe }) {
     const doc = w.document, kuvat = new Map(), valmiit = new Map(), korkeudet = new Map();
@@ -19,7 +30,7 @@
     // läpikuultavat lavat kiekkona: litteä = huoneen vaakataso (leveys kaksi kertaa korkeus)
     function lavat(g, x, y, sade, litteys, kulma, pyorii) {
       for (let i = 0; i < 4; i++) {
-        const a = kulma + i * Math.PI / 2, leveys = pyorii ? .5 : .05;
+        const a = kulma + Math.PI / 4 + i * Math.PI / 2, leveys = pyorii ? .5 : .05;
         g.beginPath(); g.moveTo(x, y); g.ellipse(x, y, sade, sade * litteys, 0, a, a + leveys); g.closePath();
         g.fillStyle = pyorii ? 'rgba(170,172,175,.38)' : 'rgba(60,62,66,.95)'; g.fill();
       }
