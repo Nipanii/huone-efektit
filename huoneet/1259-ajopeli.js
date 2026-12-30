@@ -1542,16 +1542,46 @@ function palautaAsento(h) { if (!asennot.has(h)) return; const a = hotellinAsent
 // helikopteri (1259-heli.js): runko ja lavat ilmassa, varjo maassa omana valeolionaan
 const heli = w.A1259Heli ? w.A1259Heli.luo({ osoite: n => (typeof KUVAT === 'string' ? KUVAT + n + '.png' : KUVAT[n]), virhe }) : null;
 const ILMASSA = -200;   // syvyys: lentävä kopteri piirtyy edempänäkin olevien talojen, puiden ja huoneen kattojen päälle, jotka -60:llä jäivät sen eteen (korkein talo 1040 px, eli ulottuu ruudulla 65 ruutuaskelta taakse)
-const kopterit = new Map();   // kalu-id -> { x, y, oma }
-// puu tai talo kopterin alla tai vieressä: silloin noustaan ylemmäs
-const YLLA = 4;   // ruutua kopterista joka suuntaan, jotta nousu alkaa ennen estettä
-const esteenYlla = (x, y) => [[0, 0], [YLLA, 0], [-YLLA, 0], [0, YLLA], [0, -YLLA]].some(([a, b]) => { const i = Math.round(x + a), j = Math.round(y + b); return !huoneessa(i, j) && maailma.este(i, j) && maailma.aine(i, j) !== Ajo.AINE.VESI; });
+const kopterit = new Map();   // kalu-id -> { x, y, oma, lento }
+// Kopteri nousee vain, kun reitillä on este, joka on lentokorkeutta korkeampi. Kivien, pensaiden ja aitojen yli pääsee muutenkin (kp 31.12.2026 00:34).
+const ESTEKOOT = new Map();   // 'x,y' (kartan omat) tai lib (hajonta) -> jalanjälki
+for (const a of [...Ajo.KARTTA, Ajo.SEKA]) { for (const q of a.hajonta || []) if (q.koko) ESTEKOOT.set(q.lib, q.koko); for (const q of a.esineet || []) if (q.koko) ESTEKOOT.set(q.x + ',' + q.y, q.koko); }
+const estekorkeudet = new Map();   // lohko -> Map('x,y' -> esteen korkeus pikseleinä)
+function lohkonEsteet(cx, cy) {
+  const k = cx + ',' + cy; if (estekorkeudet.has(k)) return estekorkeudet.get(k);
+  const m = new Map(), l = lohko(cx, cy); let valmis = true;
+  for (const q of [...l.esineet, ...l.reunat]) {
+    const kuva = maisema(q.lib, q.suunta || 0, q.tila || 0); if (!kuva) { valmis = false; continue; }
+    const [a, b] = ESTEKOOT.get(q.x + ',' + q.y) || ESTEKOOT.get(q.lib) || [1, 1];
+    for (let i = 0; i < a; i++) for (let j = 0; j < b; j++) { const r = (q.x + i) + ',' + (q.y + j); m.set(r, Math.max(m.get(r) || 0, -kuva.y0)); }
+  }
+  if (valmis) estekorkeudet.set(k, m);   // kesken latauksen lasketaan uudelleen
+  return m;
+}
+const LAHILOHKOT = [[0, 0], [-1, 0], [0, -1], [-1, -1]];   // iso esine voi alkaa edellisestä lohkosta
+const esteKorkeus = (x, y) => { if (huoneessa(x, y)) return 0; const cx = Math.floor(x / N), cy = Math.floor(y / N), r = x + ',' + y; let h = 0; for (const [a, b] of LAHILOHKOT) h = Math.max(h, lohkonEsteet(cx + a, cy + b).get(r) || 0); return h; };
+const KOPTERIN_VAUHTI = 40, YLHAALLA_MS = 1000;   // EHDOTUS: nopeampi siirtymä on hyppy paikasta toiseen; näin kauan ylhäällä viimeisen korkean esteen jälkeen
+// katsotaan niin kauas eteen, että nousu ehtii valmiiksi ennen estettä, ja ruutu molemmille sivuille
+function korkeaEdessa(x, y, vx, vy) {
+  const v = Math.hypot(vx, vy), matka = v * heli.NOUSUAIKA, ux = v > .5 ? vx / v : 1, uy = v > .5 ? vy / v : 0;
+  for (let s = -1; s <= matka + 1; s++) for (let t = -1; t <= 1; t++) if (esteKorkeus(Math.round(x + ux * s - uy * t), Math.round(y + uy * s + ux * t)) > heli.KORKEUS) return true;
+  return false;
+}
+function kopterinLento(id, x, y, nyt) {
+  const q = kopterit.get(id), l = (q && q.lento) || { x, y, nyt, vx: 0, vy: 0, korkea: -Infinity }, dt = (nyt - l.nyt) / 1000;
+  if (dt > .004) {
+    const vx = (x - l.x) / dt, vy = (y - l.y) / dt, hyppy = Math.hypot(vx, vy) > KOPTERIN_VAUHTI, a = Math.min(1, dt * 8);
+    l.vx = hyppy ? 0 : l.vx + (vx - l.vx) * a; l.vy = hyppy ? 0 : l.vy + (vy - l.vy) * a; l.x = x; l.y = y; l.nyt = nyt;
+  }
+  if (korkeaEdessa(x, y, l.vx, l.vy)) l.korkea = nyt;
+  return l;
+}
 function asetaKopteri(kalu, lib, pohja, x, y, z, d, maassa) {
-  const [fx, fy] = pohja, k = heli.kuva(lib, d, kalu.id, maassa, performance.now(), esteenYlla(x, y)), vanha = kopterit.get(kalu.id);
+  const [fx, fy] = pohja, nyt = performance.now(), lento = kopterinLento(kalu.id, x, y, nyt), k = heli.kuva(lib, d, kalu.id, maassa, nyt, nyt - lento.korkea < YLHAALLA_MS), vanha = kopterit.get(kalu.id);
   siirra(kalu, x - (fx - 1) / 2, y - (fy - 1) / 2, z, 2);
   let oma = TYHJA;
   if (k) { const x0 = k.x0 + (fx - fy) * 16, y0 = k.y0 + (fx + fy - 2) * 8, syvyys = k.ilmassa ? ILMASSA : 0; oma = vanha && vanha.oma.c === k.c && vanha.oma.x0 === x0 && vanha.oma.y0 === y0 && vanha.oma.syvyys === syvyys ? vanha.oma : { c: k.c, x0, y0, syvyys }; }
-  kopterit.set(kalu.id, { x, y, oma });
+  kopterit.set(kalu.id, { x, y, oma, lento });
   pueAuto(kalu, oma);
 }
 function kopterienVarjot(nakyy) {

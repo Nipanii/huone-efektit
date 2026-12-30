@@ -53,6 +53,7 @@
     }
     let varjokuva = null;
     return {
+      KORKEUS, NOUSUAIKA: (YLI - KORKEUS) / NOUSU,   // sekuntia lentokorkeudesta puiden ylle
       // id = kopterin tunnus, maassa = kuski on ulkona. Korkeus liukuu, ja lavat pysähtyvät, kun kopteri on maassa.
       kuva(lib, d, id, maassa, nyt, korkealle) {
         let q = korkeudet.get(id); if (!q) korkeudet.set(id, q = { h: 0, nyt });
