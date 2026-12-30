@@ -1417,7 +1417,7 @@ function paivitaNaytot(nyt) {
   if (kierros) kierros.paivita(nyt, { auto: ajo, muut: [...autot.values()], yhteys: !!ws && ws.readyState === 1 });
 }
 // oma töötti ilman parametria; toisen kuskin (q) töötti vaimenee matkan mukaan
-const TOOTTI_KUULUU = 40;   // ruutua, noin ruudun leveys
+const TOOTTI_KUULUU = 15;   // ruutua, pelin omistajan pyytämä enimmäiskuuluvuus
 function toottaa(q) {
   if (!q && (!ajo || ajo.jalka)) return;
   const x = q ? q.nx : ajo.x, y = q ? q.ny : ajo.y, p = tehosteet && ruutuKohta(x, y, q ? 0 : ajo.z); if (!p) return;
