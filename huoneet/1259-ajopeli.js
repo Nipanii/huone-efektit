@@ -615,6 +615,14 @@ function laskeEnnakko() {
     }
     omat.sort((m, o) => m[0] - o[0]).forEach(o => lista.add(o[1]));
   };
+  // lentävä ei seuraa tietä: maa valmiiksi lentosuunnasta
+  if (ajo && !ajo.jalka && Ajo.lentaa(ajo)) {
+    const pit = Math.hypot(ajo.vx, ajo.vy), ux = pit > 1 ? ajo.vx / pit : 0, uy = pit > 1 ? ajo.vy / pit : 0;
+    for (let s = 0; s <= (pit > 1 ? ENNAKKO : 0); s += LOHKO) kohdasta({ x: x + ux * s, y: y + uy * s });
+    edessa = [...lista]; edessaOn = lista;
+    for (const k of tyot.keys()) if (!lista.has(k)) tyot.delete(k);
+    return;
+  }
   // kumpaankin suuntaan, kunnes auto kulkee: silloin vain eteenpäin
   const suunnat = Math.abs(kulku) > 0.01 ? [Math.sign(kulku)] : [1, -1], i = suunnat.map(() => j), matka = suunnat.map(() => 0);
   for (let raja = 0; raja <= ENNAKKO / suunnat.length; raja += LOHKO) suunnat.forEach((s, m) => {
