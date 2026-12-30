@@ -444,10 +444,28 @@ function palautaReunat() {
   }
   reunapalat.clear();
 }
+// clientin rajamaski leikkaa kuvan 5000 pikselin päästä huoneen reunasta (RoomSpriteCanvas.createMaskPolygon), ja sen takana näkyy
+// vain sininen tausta. Kun ulkomaailma on piirretty, kuva rajataan clientin omalla ruudun kokoisella maskilla.
+let rajaton = null;   // { kangas, oma }
+function rajamaskiPois(kangas) {
+  if (rajaton && rajaton.kangas === kangas) return;
+  rajamaskiTakaisin();
+  if (typeof kangas.updateBoundaryMask !== 'function' || !kangas._display || !kangas._mask) return;
+  const oma = () => {};
+  kangas.updateBoundaryMask = oma; kangas._display.mask = kangas._mask;
+  rajaton = { kangas, oma };
+}
+function rajamaskiTakaisin() {
+  if (!rajaton) return;
+  const { kangas, oma } = rajaton; rajaton = null;
+  if (kangas.updateBoundaryMask === oma) delete kangas.updateBoundaryMask;
+  kangas._lastBoundaryGeometryId = -1;   // client laskee oman maskinsa uudelleen seuraavassa kuvassa
+}
 // näkyvissä olevat maan palat ja puut valeolioiksi, muut pois
 function paivitaMaailma() {
   const kangas = e.getRoomInstanceRenderingCanvas(HUONE, 1), geo = e.getRoomInstanceGeometry(HUONE, 1);
   const nolla = geo && geo.getScreenPosition(V(0, 0, 0)); if (!kangas || !nolla) return;
+  rajamaskiPois(kangas);
   const sk = kangas.scale || 1, k = (geo.scale || 64) / 64;
   const ruudulla = (x, y) => { const [ix, iy] = iso(x, y); return [(nolla.x + ix * k) * sk + kangas.width / 2 + kangas.screenOffsetX, (nolla.y + iy * k) * sk + kangas.height / 2 + kangas.screenOffsetY]; };
   const tile = (sx, sy) => { const ix = ((sx - kangas.width / 2 - kangas.screenOffsetX) / sk - nolla.x) / k, iy = ((sy - kangas.height / 2 - kangas.screenOffsetY) / sk - nolla.y) / k; return [(ix / 32 + iy / 16) / 2, (iy / 16 - ix / 32) / 2]; };
@@ -482,7 +500,7 @@ function paivitaMaailma() {
   for (const a of [...valeet.keys()]) if (!nakyy.has(a)) poistaVale(a);
   siistiReunat();
 }
-const siivoaMaailma = () => { for (const a of [...valeet.keys()]) poistaVale(a); palautaReunat(); };
+const siivoaMaailma = () => { rajamaskiTakaisin(); for (const a of [...valeet.keys()]) poistaVale(a); palautaReunat(); };
 
 // ---- kamera seuraa autoa: alussa ruutukohta säilyy (ei hyppyä), sitten liukuu kohti näkymän keskikohtaa
 let kamera = null, kameraKaare = null;
