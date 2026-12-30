@@ -1168,13 +1168,15 @@ function poisKyydista() {
   ajo.kyyti = null; if (kohta) Object.assign(ajo.jalka, kohta);
 }
 // kävelijän kuva: hahmo kävelee itse tai istuu toisen autossa (silloin kuljetaMatkustajat asettaa sen)
+// hotellin askelten välissä hahmo on hetken perillä: kävely jatkuu silti samana
+const kavelyssa = (h, j, nyt) => j.liikkuu || (!!j.hotelli && nyt - ajo.hotelliSiirsi < HOTELLIN_ASKEL && hotellinAsento(h) === 'mv');
 function jalan(h, dt, nyt) {
   const j = ajo.jalka, m = ajo.kyyti ? autot.get(ajo.kyyti) : null;
   if (ajo.kyyti && !m) poisKyydista();
   if (m) Object.assign(j, { x: m.nx, y: m.ny, d: puoli(m.d), liikkuu: false });
   else {
     for (let q = dt; q > 0; q -= 1 / 60) kavele(Math.min(q, 1 / 60));
-    asento(h, j.liikkuu ? 'mv' : 'std'); siirra(h, j.x, j.y, 0, j.d); seuraa(j.x, j.y, 0, dt, 0);
+    asento(h, kavelyssa(h, j, nyt) ? 'mv' : 'std'); siirra(h, j.x, j.y, 0, j.d); seuraa(j.x, j.y, 0, dt, 0);
   }
   ajo.x = j.x; ajo.y = j.y;
   if (nyt - lahetetty >= A.lahetysMs && omaId) { lahetetty = nyt; laheta({ t: 'tila', x: j.x, y: j.y, vx: 0, vy: 0, d: j.d, k: ajo.k, jx: j.x, jy: j.y, jd: j.d }); }
@@ -1211,11 +1213,14 @@ function tarkistaPaikka(nyt) {
   // huoneen lattialla ilman autoa kävelevä, jonka hotelli siirtää, jatkaa hotellin omaa kävelyä; oma auto pysyy, missä se on
   if (kilpailussa() || (j && !autoa && siirtyi && !samaKavely && huoneessa(j.x, j.y))) { if (siirtyi) siirretyt.delete(h); lopeta(nousi ? 'nousit autosta' : 'siirryit pois autolta'); }
   else if (!j && (nousi || !samaKavely)) nouse();   // auton valinta kesken kävelyn: hotellin loput askeleet eivät nosta autosta
+  // auto huoneessa ja hahmo sen ulkopuolella: hahmo kävelee sinne, minne hotelli sitä vie
+  const k = ajo.jalka, x = Math.round(p.x), y = Math.round(p.y);
+  if (autoa && siirtyi && k && !ajo.kyyti && !napit.size && huoneessa(k.x, k.y) && (!k.hotelli || k.hotelli.x !== x || k.hotelli.y !== y)) { k.hotelli = { x, y }; k.reitti = reitti(k, k.hotelli); }
 }
 function kavele(dt) {
   const j = ajo.jalka, S = napit.suora ? Ajo.SUORAT : Ajo.SUUNNAT; let kx = 0, ky = 0;
   if (!(osumat && osumat.kaatunut(omaIndeksi()))) for (const n of napit) if (S[n]) { kx += S[n][0]; ky += S[n][1]; }
-  if (kx || ky) j.reitti = null;   // näppäimet menevät klikatun reitin edelle
+  if (kx || ky) j.reitti = j.hotelli = null;   // näppäimet menevät klikatun reitin edelle
   const kohde = j.reitti && j.reitti[0]; if (kohde) { kx = kohde.x - j.x; ky = kohde.y - j.y; }
   const pit = Math.max(Math.abs(kx), Math.abs(ky)); j.liikkuu = pit > 0; j.lahella = autonLuona(); j.kyytiin = !j.lahella && !!kyytiAuto(); if (!pit) return;
   const vauhti = KAVELY * (napit.has('shift') ? A.boosti : 1) * dt, m = (kohde ? Math.min(vauhti, pit) : vauhti) / pit;
@@ -1576,7 +1581,7 @@ function ruutu() {
       const z = ajo.z + (ajo.h || 0);
       asetaAuto(kalu, ajo.lib, ajo.pohja, ajo.x, ajo.y, z, ajo.d, !!ajo.jalka);
       const d = puoli(ajo.d), jk = ajo.jalka;
-      if (jk) { asento(h, jk.liikkuu ? 'mv' : 'std'); siirra(h, jk.x, jk.y, 0, jk.d); seuraa(jk.x, jk.y, 0, dt, 0); }
+      if (jk) { asento(h, kavelyssa(h, jk, nyt) ? 'mv' : 'std'); siirra(h, jk.x, jk.y, 0, jk.d); seuraa(jk.x, jk.y, 0, dt, 0); }
       else {
         asento(h, 'sit'); siirra(h, ajo.x + 0.5, ajo.y + 0.5, z, d);
         puekuski(h, (kayttaja(omaIndeksi()) || {}).figure, ajo.lib, ajo.d);
