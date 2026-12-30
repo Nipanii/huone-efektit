@@ -1147,9 +1147,9 @@ function yhdista(i) {
 
 // ---- oma ajo
 const napit = new Set();
-// ohjaustapa: tavallinen (W = tien suuntaan ylös oikealle) tai suora (W = ruudulla suoraan ylös); valinta säilyy selaimessa
+// ohjaustapa: suora (oletus, W = ruudulla suoraan ylös) tai vino (W = tien suuntaan ylös oikealle); valinta säilyy selaimessa
 const OHJAUS = 'a1259-ohjaus';
-try { napit.suora = w.localStorage.getItem(OHJAUS) === 'suora'; } catch (x) { napit.suora = false; }
+try { napit.suora = w.localStorage.getItem(OHJAUS) !== 'vino'; } catch (x) { napit.suora = true; }
 let ohjausnappi = null, nappiMitattu = 0;
 function ohjausNakyviin(nakyy) {
   if (!nakyy) { if (ohjausnappi) { ohjausnappi.remove(); ohjausnappi = null; nappiMitattu = 0; } return; }
