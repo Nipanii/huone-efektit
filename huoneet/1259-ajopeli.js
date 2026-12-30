@@ -17,11 +17,16 @@ const KUVAT = w.A1259_KUVAT || 'https://nipanii.github.io/huone-efektit/kuvat/12
 const A = Ajo.ASETUS;
 const LOHKO = 8;       // maan piirtopalan sivu ruutuina
 const MUISTI = 110;    // näin monta maan kuvaa pidetään muistissa (2560 px leveä näkymä tarvitsee noin 60): yksi vie näytönohjaimelta noin 6 Mt
-const BUDJETTI = 5;    // ms: näin kauan yhdessä kuvassa saa luoda tai poistaa maailman paloja
+const RAKENNUS = 8;    // ms: näin kauan yhdessä kuvassa saa rakentaa näkyvissä olevaa puuttuvaa maata
+const ETUKATEEN = 4;   // ms: ja näin kauan maata, jota ei vielä näy
+const ENNAKKO = 64;    // ruutua: näin pitkältä tietä edestä maa rakennetaan valmiiksi (boostilla noin 2 s ajoa)
+const LATAUKSIA = 6;   // näin monta esinekuvaa ladataan taustalla yhtä aikaa
+const BUDJETTI = 3;    // ms: näin kauan yhdessä kuvassa saa luoda tai poistaa maailman paloja
 const REUNA = 96;      // piirtopalan ylimääräinen reuna pikseleinä: 3x3 tiepala yltää näin pitkälle
 const YLA = 224;       // ylhäällä enemmän: reunametsän puut on piirretty maan kuvaan
 const RAJAUS = 84;     // kuljettajan kuvasta jää näkyviin yläosa (pää ja ylävartalo), pikseleitä 130:stä
-const TAUSTA = 100;    // maan suhteellinen syvyys: palan omien esineiden takana, mutta huoneen lattiatason edessä (muuten lattian reuna näkyy mustana viivana)
+const TIE_ALLA = 3;    // huoneen tiepalojen suhteellinen syvyys: 3x3-pala piirtyi enintään 1.414 autoa edempänä (mitattu 30.12.2026)
+const TAUSTA = 1000;    // maan suhteellinen syvyys: palan omien esineiden takana, mutta huoneen lattiatason edessä (muuten lattian reuna näkyy mustana viivana)
 
 let suljettu = false;
 const virheet = [];
@@ -51,13 +56,14 @@ async function lataaPaketti(lib) {
   const osoite = URL.createObjectURL(new Blob([await puraOsa(osat.get(pn))], { type: 'image/png' }));
   try { return { json, kuva: await lataaKuva(osoite) }; } finally { URL.revokeObjectURL(osoite); }
 }
-const paketit = new Map(), kuvat = new Map(), suunnat = new Map();
+const paketit = new Map(), kuvat = new Map(), suunnat = new Map(), viat = new Set();
+let latauksia = 0;
 const paketti = lib => { if (!paketit.has(lib)) paketit.set(lib, lataaPaketti(lib)); return paketit.get(lib); };
 // valmis kuva { c, x0, y0 } tai null, kunnes lataus on valmis
 function hae(lib, suunta, tila = 0) {
   const k = lib + ':' + suunta + ':' + tila;
   if (!kuvat.has(k)) {
-    kuvat.set(k, null);
+    kuvat.set(k, null); latauksia++;
     paketti(lib).then(({ json, kuva }) => {
       const s = Piirto.suunnitelma(json, { suunta, vari: 0, tila });
       if (!s.rajat) throw new Error('ei kuvaa');
@@ -66,10 +72,29 @@ function hae(lib, suunta, tila = 0) {
       let pinta = c;
       if (s.kerrokset.length > 1) { pinta = uusi(1, 1); Piirto.piirra(pinta, kuva, { rajat: s.rajat, kerrokset: s.kerrokset.slice(1) }); }
       kuvat.set(k, { c, pinta, x0: s.rajat.x0, y0: s.rajat.y0 });
-    }).catch(err => virhe(k, err));
+    }).catch(err => { viat.add(k); virhe(k, err); }).finally(() => { latauksia--; });
   }
   return kuvat.get(k);
 }
+// maiseman kuva: ladattu, tyhjä (lataus epäonnistui) tai null (kesken)
+const TYHJA = { c: uusi(1, 1), pinta: uusi(1, 1), x0: 0, y0: 0, vari: 'transparent' };
+const maisema = (lib, suunta, tila) => hae(lib, suunta, tila) || (viat.has(lib + ':' + suunta + ':' + tila) ? TYHJA : null);
+// koko radan esinekuvat taustalla valmiiksi, lähtöpaikan alueet ensin
+const latausjono = (() => {
+  const l = [], on = new Set(), lisaa = (q, suunta) => { if (!q || !q.lib) return; const t = [q.lib, suunta, q.tila || 0], k = t.join(':'); if (!on.has(k)) { on.add(k); l.push(t); } };
+  const T = Ajo.LISTA.tie;
+  for (const q of Object.values(Ajo.LISTA.maa)) lisaa(q, 0);
+  for (const d of [0, 2]) lisaa(T.pala, d);
+  for (const d of [0, 2, 4, 6]) { lisaa(T.kaarre, d); lisaa(T.sisakaarre, d); }
+  const n = Ajo.KARTTA.length, alueet = Ajo.KARTTA.map((a, i) => ({ a, m: Math.min(i, n - i) })).sort((a, b) => a.m - b.m).map(q => q.a);
+  for (const a of [...alueet, Ajo.SEKA]) {
+    for (const q of [].concat(a.reuna || [])) lisaa(q, 0);
+    for (const q of [...(a.hajonta || []), ...(a.esineet || [])]) lisaa(q, q.suunta || 0);
+    for (const m of a.merkit || []) lisaa(m.tyyppi === 'vauhti' ? Ajo.LISTA.vauhti : Ajo.LISTA.hyppyri, m.suunta);
+  }
+  return l;
+})();
+function esilataa() { while (latausjono.length && latauksia < LATAUKSIA) hae(...latausjono.shift()); }
 // auton omat kuvasuunnat (clientin kalusteella vain ne)
 function libSuunnat(lib) {
   if (!suunnat.has(lib)) {
@@ -351,6 +376,7 @@ function vale(avain, x, y, kuva, syvyys) {
   let q = valeet.get(avain);
   if (!q) {
     const vapaa = (varasto.get(syvyys) || []).pop();
+    uusiaOlioita = true;
     valeet.set(avain, q = { g: vapaa ? vapaa.g : seuraavaG--, x, y, syvyys, vis: null });
     const vanha = vapaa && e.getRoomObject(HUONE, q.g, 100);
     if (vapaa && (!vanha || vanha.visualization !== vapaa.vis)) irrota(vapaa.vis);
@@ -419,7 +445,7 @@ const solut = new Map();
 function solu(q) {
   const i = Ajo.mod(q.x, 2), j = Ajo.mod(q.y, 2), k = q.lib + ':' + q.tila + ':' + (q.savy || '') + ':' + i + j;
   if (!solut.has(k)) {
-    const s = hae(q.lib, 0, q.tila); if (!s) return null;
+    const s = maisema(q.lib, 0, q.tila); if (!s) return null;
     const c = uusi(68, 36), g = c.getContext('2d'), [dx, dy] = iso(i, j);
     g.beginPath(); g.moveTo(34, 1); g.lineTo(67, 18); g.lineTo(34, 35); g.lineTo(1, 18); g.closePath(); g.clip();
     g.fillStyle = keskivari(s); g.fillRect(0, 0, 68, 36);
@@ -441,49 +467,115 @@ function rae(q) {
   }
   return rakeet.get(k);
 }
-// LOHKO x LOHKO ruudun maa yhdeksi kuvaksi; null, kunnes tarvittavat kuvat on ladattu
-function maaKuva(px, py) {
-  const k = px + ',' + py;
-  const vanha = maakuvat.get(k);
-  if (vanha !== undefined) { maakuvat.delete(k); maakuvat.set(k, vanha); return vanha; }   // viimeksi käytetty viimeiseksi
+// valmis maan pala, false (tyhjä) tai undefined (ei vielä rakennettu)
+function maaKuva(k) {
+  const m = maakuvat.get(k);
+  if (m !== undefined) { maakuvat.delete(k); maakuvat.set(k, m); }   // viimeksi käytetty viimeiseksi
+  return m;
+}
+// LOHKO x LOHKO ruudun maa yhdeksi kuvaksi pätkissä, ettei yksikään kuva veny. yield: ei arvoa = jatkuu, taulukko = odottaa näitä esinekuvia
+const PATKA = 24;   // piirtoa yhdessä pätkässä
+function* rakennaMaa(px, py) {
   const x0 = px * LOHKO, y0 = py * LOHKO, T = Ajo.LISTA.tie.palakoko;
-  const maat = [], tiet = [], litteat = [], puut = [], sorat = [], rajat = [];
+  const lohkoLista = [];
   const oma = (q, m) => q.x >= x0 - m && q.x < x0 + LOHKO + m && q.y >= y0 - m && q.y < y0 + LOHKO + m;
   // tiepalat ja maalaukset myös naapurialueilta: muuten viereisen kuvan maa peittää tien reunan
   for (let cy = Math.floor((y0 - 3) / N); cy <= Math.floor((y0 + LOHKO + 2) / N); cy++) for (let cx = Math.floor((x0 - 3) / N); cx <= Math.floor((x0 + LOHKO + 2) / N); cx++) {
-    const l = lohko(cx, cy);
+    lohkoLista.push(lohko(cx, cy)); yield;
+  }
+  const tarve = new Map(), vaadi = (q, suunta) => tarve.set(q.lib + ':' + suunta + ':' + q.tila, [q.lib, suunta, q.tila]);
+  for (const l of lohkoLista) {
+    for (const q of [...l.ruudut, ...l.rajat, ...l.reunat]) if (oma(q, 0)) vaadi(q, 0);
+    for (const q of l.siirtymat) if (oma(q, 3)) vaadi(q, 0);
+    for (const q of [...l.palat, ...l.litteat]) if (oma(q, 3)) vaadi(q, q.suunta);
+  }
+  for (;;) { const puuttuu = [...tarve.values()].filter(t => !maisema(...t)); if (!puuttuu.length) break; yield puuttuu; }
+  yield;
+  const maat = [], tiet = [], litteat = [], puut = [], sorat = [], rajat = [];
+  for (const l of lohkoLista) {
     for (const q of l.ruudut) if (oma(q, 0)) maat.push({ q, c: solu(q) });
     for (const q of l.rajat) if (oma(q, 0)) rajat.push({ q, c: rae(q) });
     for (const q of l.siirtymat) if (oma(q, 3)) sorat.push({ q, c: rae(q) });
-    for (const q of l.palat) if (oma(q, 3)) tiet.push({ q, s: hae(q.lib, q.suunta, q.tila) });
-    for (const q of l.litteat) if (oma(q, 3)) litteat.push({ q, s: hae(q.lib, q.suunta, q.tila) });
-    for (const q of l.reunat) if (oma(q, 0)) puut.push({ q, s: hae(q.lib, 0, q.tila) });
+    for (const q of l.palat) if (oma(q, 3)) tiet.push({ q, s: maisema(q.lib, q.suunta, q.tila) });
+    for (const q of l.litteat) if (oma(q, 3)) litteat.push({ q, s: maisema(q.lib, q.suunta, q.tila) });
+    for (const q of l.reunat) if (oma(q, 0)) puut.push({ q, s: maisema(q.lib, 0, q.tila) });
+    yield;
   }
-  if ([...maat, ...rajat, ...sorat].some(p => !p.c) || [...tiet, ...litteat, ...puut].some(p => !p.s)) return null;
+  if (!maat.length && !tiet.length) return false;
   const jarjesta = l => l.sort((a, b) => a.q.x + a.q.y - b.q.x - b.q.y); jarjesta(tiet); jarjesta(litteat); jarjesta(puut);
   const c = uusi(LOHKO * 64 + 2 * REUNA, LOHKO * 32 + YLA + REUNA), g = c.getContext('2d', { willReadFrequently: true });   // piirto keskusmuistissa: ei toista kopiota näytönohjaimelle
   const origo = [LOHKO * 32 + REUNA, 16 + YLA];   // palan ruudun (x0, y0) keskipiste kuvassa
   const kohta = q => { const [dx, dy] = iso(q.x - x0, q.y - y0); return [origo[0] + dx, origo[1] + dy]; };
-  const piirra = l => { for (const { q, s } of l) { const [sx, sy] = kohta(q); g.drawImage(s.pinta, sx + s.x0, sy + s.y0); } };
+  let n = 0;
+  const piirra = function* (l) { for (const { q, s } of l) { const [sx, sy] = kohta(q); g.drawImage(s.pinta, sx + s.x0, sy + s.y0); if (++n % PATKA === 0) yield; } };
   g.imageSmoothingEnabled = false;
-  for (const { q, c: m } of [...maat, ...rajat]) { const [sx, sy] = kohta(q); g.drawImage(m, sx - 34, sy - 18); }
+  for (const { q, c: m } of [...maat, ...rajat]) { const [sx, sy] = kohta(q); g.drawImage(m, sx - 34, sy - 18); if (++n % PATKA === 0) yield; }
   // tiepalojen pohjat ennen spritejä, ettei pohja peitä naapurin reunaa
   for (const { q, s } of tiet) {
     const [sx, sy] = kohta(q);
     g.fillStyle = keskivari(s); g.beginPath(); g.moveTo(sx, sy - 16); g.lineTo(sx + 32 * T, sy + 16 * T - 16); g.lineTo(sx, sy + 32 * T - 16); g.lineTo(sx - 32 * T, sy + 16 * T - 16); g.fill();
   }
-  piirra(tiet);
+  yield* piirra(tiet);
   for (const { q, c: m } of sorat) { const [sx, sy] = kohta(q); g.drawImage(m, sx - 34, sy - 18); }
-  piirra(litteat); piirra(puut);
-  const tulos = maat.length || tiet.length ? { c, ox: -origo[0], oy: -origo[1] } : false;
-  maakuvat.set(k, tulos);
-  return tulos;
+  yield* piirra(litteat); yield* piirra(puut);
+  return { c, ox: -origo[0], oy: -origo[1] };
+}
+const tyot = new Map();   // 'px,py' -> { gen, puuttuu }
+const kuvaValmis = ([lib, suunta, tila]) => { const k = lib + ':' + suunta + ':' + tila; return !!kuvat.get(k) || viat.has(k); };
+// rakentaa jonon paloja järjestyksessä, kunnes aika loppuu; esinekuvaa odottava pala ohitetaan
+function rakenna(jono, loppu) {
+  for (const k of jono) {
+    if (maakuvat.has(k)) continue;
+    let t = tyot.get(k); if (!t) tyot.set(k, t = { gen: rakennaMaa(...k.split(',').map(Number)), puuttuu: null });
+    if (t.puuttuu && !t.puuttuu.every(kuvaValmis)) continue;
+    t.puuttuu = null;
+    while (!t.puuttuu) {
+      if (performance.now() >= loppu) return;
+      const r = t.gen.next();
+      if (r.done) { maakuvat.set(k, r.value); tyot.delete(k); break; }
+      if (r.value) t.puuttuu = r.value;
+    }
+  }
+}
+// ---- maa valmiiksi etukäteen: palat, jotka tulevat näkyviin, kun näkymä etenee tietä pitkin
+let edessa = [], edessaOn = new Set(), ennakkoKohta = null, viimeNakyma = null;
+function laskeEnnakko() {
+  if (!viimeNakyma) return;
+  const { x, y, hw, hh } = viimeNakyma, v = maailma.viiva, n = v.length;
+  if (ennakkoKohta && ennakkoKohta.ajo === !!ajo && ennakkoKohta.hw === hw && Math.hypot(x - ennakkoKohta.x, y - ennakkoKohta.y) < LOHKO / 2) return;
+  ennakkoKohta = { x, y, hw, ajo: !!ajo };
+  let j = 0, pienin = Infinity; for (let i = 0; i < n; i++) { const d = Math.hypot(v[i].x - x, v[i].y - y); if (d < pienin) { pienin = d; j = i; } }
+  const a = v[j], b = v[(j + 1) % n], kulku = ajo ? ajo.vx * (b.x - a.x) + ajo.vy * (b.y - a.y) : 0;
+  const lista = new Set(), R = Math.ceil((hw / 32 + hh / 16) / 2 / LOHKO) + 1;
+  const kohdasta = c => {
+    const [cx, cy] = iso(c.x, c.y), p0 = Math.floor(c.x / LOHKO), q0 = Math.floor(c.y / LOHKO), omat = [];
+    for (let q = q0 - R; q <= q0 + R; q++) for (let p = p0 - R; p <= p0 + R; p++) {
+      const k = p + ',' + q; if (lista.has(k)) continue;
+      const [ix, iy] = iso(p * LOHKO, q * LOHKO), dx = ix - cx, dy = iy - cy, L = LOHKO * 32;
+      if (dx + L < -hw || dx - L > hw || dy + L < -hh || dy > hh) continue;
+      omat.push([Math.hypot(dx, 2 * (dy + L / 2)), k]);
+    }
+    omat.sort((m, o) => m[0] - o[0]).forEach(o => lista.add(o[1]));
+  };
+  // kumpaankin suuntaan, kunnes auto kulkee: silloin vain eteenpäin
+  const suunnat = Math.abs(kulku) > 0.01 ? [Math.sign(kulku)] : [1, -1], i = suunnat.map(() => j), matka = suunnat.map(() => 0);
+  for (let raja = 0; raja <= ENNAKKO / suunnat.length; raja += LOHKO) suunnat.forEach((s, m) => {
+    while (matka[m] < raja) { const p = v[i[m]]; i[m] = (i[m] + s + n) % n; matka[m] += Math.hypot(v[i[m]].x - p.x, v[i[m]].y - p.y) || 0.01; }
+    kohdasta(v[i[m]]);
+  });
+  edessa = [...lista]; edessaOn = lista;
+  for (const k of tyot.keys()) if (!lista.has(k)) tyot.delete(k);
+}
+let uusiaOlioita = false;   // tässä kuvassa luotiin olioita: client piirtää ne samassa kuvassa, joten maata ei rakenneta samalla
+function ennakoiMaata() {
+  esilataa(); laskeEnnakko();
+  if (edessa.length && !uusiaOlioita) rakenna(edessa, performance.now() + ETUKATEEN);
 }
 // vanhimmat näkymättömät maan kuvat pois, myös näytönohjaimen muistista. Vain edellisissä kuvissa poistetut: client ei enää piirrä niitä
 function karsiMaakuvat() {
   for (const [k, m] of maakuvat) {
     if (maakuvat.size <= MUISTI) break;
-    if (valeet.has('maa:' + k)) continue;
+    if (valeet.has('maa:' + k) || edessaOn.has(k)) continue;
     maakuvat.delete(k);
     if (!m) continue;
     const omat = tekstuurit.get(m.c);
@@ -526,17 +618,27 @@ function siistiReunat() {
   const tie = Ajo.LISTA.tie.pala, hiekka = Ajo.LISTA.maa.hiekka.lib;
   for (const o of e.getRoomObjects(HUONE, 10) || []) {
     const lib = String(o.type || '').split('*')[0];
-    if ((lib !== tie.lib && lib !== hiekka) || reunapalat.has(o) || !o.visualization) continue;
+    const onTie = lib === tie.lib || /_MKart_Rue_/.test(lib);
+    if ((!onTie && lib !== hiekka) || reunapalat.has(o) || !o.visualization) continue;
     const p = paikkaNyt(o), [fx, fy] = koko([Number(arvo(o, 'furniture_size_x')) || 1, Number(arvo(o, 'furniture_size_y')) || 1], p.d);
-    if (p.x + fx < H.x1 && p.y + fy < H.y1) continue;
+    const reuna = p.x + fx >= H.x1 || p.y + fy >= H.y1;
+    if (onTie && (!reuna || lib !== tie.lib)) {   // keskellä huonetta kuva jää ennalleen, pala vain autojen taakse
+      const alku = new Map(); reunapalat.set(o, alku);
+      koukuta(o.visualization, v => {
+        for (const q of v.sprites) if (q) { if (!alku.has(q)) alku.set(q, { relativeDepth: q.relativeDepth }); if (q.relativeDepth !== TIE_ALLA) { q.relativeDepth = TIE_ALLA; paivitetty(v, q); } }
+        return v.sprites.some(q => q && q.texture);
+      });
+      continue;
+    }
+    if (!reuna) continue;
     const s = lib === tie.lib ? hae(lib, p.d, tie.tila) : null;
     if (lib === tie.lib && !s) continue;
     const alku = new Map(), oma = s && siistiKuva(s);
     reunapalat.set(o, alku);
     koukuta(o.visualization, (v, scale) => {
       const t = s && tekstuuri(v, oma, scale);
-      for (const q of v.sprites) if (q && (!alku.has(q) || (t && q.texture !== t && q.visible))) alku.set(q, { flipH: q.flipH, flipV: q.flipV, texture: q.texture, offsetX: q.offsetX, offsetY: q.offsetY, visible: q.visible });
-      if (s) return vaihdaKuva(v, scale, oma, s.x0, s.y0);
+      for (const q of v.sprites) if (q && (!alku.has(q) || (t && q.texture !== t && q.visible))) alku.set(q, { flipH: q.flipH, flipV: q.flipV, texture: q.texture, offsetX: q.offsetX, offsetY: q.offsetY, visible: q.visible, relativeDepth: q.relativeDepth });
+      if (s) return vaihdaKuva(v, scale, oma, s.x0, s.y0, TIE_ALLA);
       if (v.sprites.length < 2) return false;
       const uloin = v.sprites.reduce((a, b) => (b && b.relativeDepth > a.relativeDepth ? b : a));
       if (uloin.visible) { uloin.visible = false; paivitetty(v, uloin); }
@@ -569,7 +671,7 @@ function rajamaskiTakaisin() {
   kangas._lastBoundaryGeometryId = -1;   // client laskee oman maskinsa uudelleen seuraavassa kuvassa
 }
 // näkyvissä olevat maan palat ja puut valeolioiksi, muut pois
-let nakyma = '';
+let nakyma = '', puuttuu = 0;   // puuttuu = ruudussa olevat maan palat, joita ei vielä ole
 function paivitaMaailma() {
   const kangas = e.getRoomInstanceRenderingCanvas(HUONE, 1), geo = e.getRoomInstanceGeometry(HUONE, 1);
   const nolla = geo && geo.getScreenPosition(V(0, 0, 0)); if (!kangas || !nolla) return;
@@ -587,22 +689,28 @@ function paivitaMaailma() {
   karsiMaakuvat();
   const nakyy = new Set(), alku = performance.now();
   // auton jättäminen siirtää kameran kerralla kauas: uudet palat luodaan ja vanhat poistetaan monen kuvan aikana
-  const mahtuu = avain => valeet.has(avain) || performance.now() - alku < BUDJETTI;
-  let rakennettu = 0;
+  let olioAlku = 0; const mahtuu = avain => valeet.has(avain) || performance.now() - (olioAlku || (olioAlku = performance.now())) < BUDJETTI;
+  const [kx, ky] = ajo ? [ajo.x, ajo.y] : tile(W / 2, H / 2), nakyvat = [];
+  viimeNakyma = { x: kx, y: ky, hw: Math.round(W / 2 / (k * sk)) + YLA, hh: Math.round(H / 2 / (k * sk)) + YLA };
   for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) {
     const ax = px * LOHKO, ay = py * LOHKO, L = LOHKO;
     const p = [ruudulla(ax, ay), ruudulla(ax + L, ay), ruudulla(ax, ay + L), ruudulla(ax + L, ay + L)];
     if (Math.max(...p.map(q => q[0])) < -marg || Math.min(...p.map(q => q[0])) > W + marg || Math.max(...p.map(q => q[1])) < -marg || Math.min(...p.map(q => q[1])) > H + marg) continue;
-    const avain = 'maa:' + px + ',' + py;
-    const uusiKuva = !maakuvat.has(px + ',' + py);
-    if (uusiKuva && rakennettu >= (ajo ? 1 : 3)) { kesken = true; continue; }   // uudet kuvat muutama ruutua kohden, ettei piirto nyi
-    const kuva = maaKuva(px, py); if (!kuva) { if (kuva === null) kesken = true; continue; }
-    if (uusiKuva) rakennettu++;
+    nakyvat.push({ px, py, ax, ay, L, k: px + ',' + py, m: Math.hypot(ax + L / 2 - kx, ay + L / 2 - ky), ruudussa: Math.max(...p.map(q => q[0])) > 0 && Math.min(...p.map(q => q[0])) < W && Math.max(...p.map(q => q[1])) > 0 && Math.min(...p.map(q => q[1])) < H });
+  }
+  const puuttuvat = nakyvat.filter(q => !maakuvat.has(q.k)).sort((a, b) => b.ruudussa - a.ruudussa || a.m - b.m);
+  if (puuttuvat.length) rakenna(puuttuvat.map(q => q.k), alku + RAKENNUS);
+  puuttuu = 0;
+  for (const { px, py, ax, ay, L, k: avainK, ruudussa: r } of nakyvat) {
+    const avain = 'maa:' + avainK, kuva = maaKuva(avainK);
+    if (kuva === undefined) { kesken = true; if (r) puuttuu++; continue; }
+    if (!kuva) continue;
     nakyy.add(avain); if (mahtuu(avain)) vale(avain, ax, ay, kuva, TAUSTA); else kesken = true;
+    if (r && !(valeet.get(avain) || {}).vis) puuttuu++;
     for (let cy = Math.floor(ay / N); cy <= Math.floor((ay + L - 1) / N); cy++) for (let cx = Math.floor(ax / N); cx <= Math.floor((ax + L - 1) / N); cx++) {
       for (const q of lohko(cx, cy).esineet) {
         if (q.x < ax || q.x >= ax + L || q.y < ay || q.y >= ay + L || huoneessa(q.x, q.y)) continue;
-        const s = hae(q.lib, q.suunta, q.tila); if (!s) { kesken = true; continue; }
+        const s = maisema(q.lib, q.suunta, q.tila); if (!s) { kesken = true; continue; }
         const nimi = 'puu:' + q.x + ',' + q.y;
         nakyy.add(nimi); if (mahtuu(nimi)) vale(nimi, q.x, q.y, s.puu || (s.puu = { c: s.c, ox: s.x0, oy: s.y0 })); else kesken = true;
       }
@@ -610,7 +718,7 @@ function paivitaMaailma() {
   }
   const ovi = oviPala();
   // -0.005: lattiamaalin edessä, mutta hahmojen (-0.01) takana
-  if (ovi) { nakyy.add('ovi'); vale('ovi', Ajo.LISTA.tie.ovi.x, Ajo.LISTA.tie.ovi.y, ovi, -0.005); }
+  if (ovi) { nakyy.add('ovi'); vale('ovi', Ajo.LISTA.tie.ovi.x, Ajo.LISTA.tie.ovi.y, ovi, TIE_ALLA); }
   else kesken = true;
   liekki(nakyy, performance.now());
   if (!poistaPalat(a => !nakyy.has(a))) kesken = true;
@@ -625,7 +733,7 @@ function poistaPalat(turha) {
   return true;
 }
 function siivoaMaailma() {
-  nakyma = '';
+  nakyma = ''; tyot.clear(); latausjono.length = 0; edessa = []; edessaOn = new Set();
   for (const a of [...valeet.keys()]) poistaVale(a);
   tyhjennaVarasto(); rajamaskiTakaisin(); palautaReunat();
   // maan kuvat pois näytönohjaimesta, kun client on ehtinyt lopettaa niiden piirtämisen
@@ -971,7 +1079,7 @@ function ruutu() {
   ohjausNakyviin(!!(ajo || istuttu));
   if (istuttu) ajoKuvat(istuttu.o, istuttu.lib);   // valmiiksi ennen lähtöä
   // ulkomaailma näkyy kaikille heti huoneeseen tullessa
-  paivitaMaailma();
+  uusiaOlioita = false; paivitaMaailma(); ennakoiMaata();
   if (nyt - siistitty > 1000) { siistitty = nyt; siistiReunat(); }   // huoneen kalusteet voivat vaihtua
   nimilaput(); paivitaNaytot(nyt);
 }
@@ -1055,6 +1163,7 @@ const rajapinta = w.a1259 = {
   get ilmoitus() { return ilmoitus; },
   get yhteys() { return !!ws && ws.readyState === 1; },
   get valeita() { return valeet.size; },
+  get lataus() { return { puuttuu, maakuvia: maakuvat.size, edessa: edessa.length, edessaPuuttuu: edessa.filter(k => !maakuvat.has(k)).length, kuviaJonossa: latausjono.length + latauksia }; },
   istuttu() { const a = istuttuAuto(); return a ? { kalu: a.id, lib: a.lib, x: a.cx, y: a.cy } : null; },
   get tonaistyja() { return tonaistyt.size; },
   kuvat: { autonSuunta, hae, kuskiAutossa },   // koontikuvaa ja testiä varten
