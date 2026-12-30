@@ -1239,6 +1239,7 @@ function reitti(j, kohde) {
     }
   }
   const tie = []; for (let q = paras; q; q = mista.get(avain(q.x, q.y))) tie.unshift({ x: q.x, y: q.y });
+  if (tie.length && Math.hypot(tie[0].x - j.x, tie[0].y - j.y) < 1e-6) tie.shift();   // jo siinä ruudussa
   return tie.length ? tie : null;
 }
 // ruutu, johon selaimen kohta osuu: näkymä on affiini, joten kolme pistettä riittää
