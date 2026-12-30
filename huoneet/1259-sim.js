@@ -34,7 +34,7 @@
     boostiVeto: 1.8,    // shift-boostin kiihtyvyyden kerroin
     boostiS: 2.5,       // täysi mittari kestää boostia näin monta sekuntia
     boostiTaytto: 14,   // ja täyttyy tyhjästä näin monessa sekunnissa
-    hyppy: 0.11,        // hyppyrin nousunopeus = vauhti * tämä (ruutua/s korkeutta)
+    hyppy: 0.15,        // hyppyrin nousunopeus = vauhti * tämä (ruutua/s korkeutta)
     painovoima: 9,
   };
   // Vaihdettava lista tien ja maiseman esineistä (lib = classname, tila = kalusteen state). Samat esineet kuin huoneessa 1259.
@@ -72,8 +72,6 @@
       ranta: { lib: 'dino_c15_floor', tila: 1, savy: '#fff3d6' }, multa: { lib: 'country_soil', tila: 0 }, vilja: { lib: 'country_grass', tila: 0, savy: '#ffd977' },
       jalkakaytava: { lib: 'es_sidewalk', tila: 0 }, tori: { lib: 'paris_c15_pavement', tila: 0 }, kivi: { lib: 'xmas12_floortile', tila: 0 }, kallio: { lib: 'dino_c15_floor', tila: 1, savy: '#a9a5a8' },
     },
-    vauhti: { lib: 'Yvess5_MKart_Speed', tila: 0 },
-    hyppyri: { lib: 'Yvess5_MKart_Border', tila: 0 },
     // tämän alueen (x0 <= x < x1) sisällä huoneen omat kalusteet ovat maisema; sinne ei synny mitään
     huone: { x0: 1, y0: 1, x1: 49, y1: 49 },
   };
@@ -103,13 +101,14 @@
   // parkissa olevina törmättävät autot, joilla ei ajeta
   const MUUT_AUTOT = ['mafia_c26_car', 'summer_c17_burgertruck'];
   // autot, joille on oma takakulman kuva (kuvat/1259/<lib>_6.png; suunta 0 on sen peilikuva)
-  const TAKAKUVAT = ['bw_van', 'bw_van_g', 'val_c22_punkvan', 'val_c22_beachvan', 'hween_c25_retrocar1', 'army15_ltdhumvee', 'hween_c25_ambulance'];
+  const TAKAKUVAT = ['bw_van', 'bw_van_g', 'bw_van_p', 'val_c22_punkvan', 'val_c22_beachvan', 'hween_c25_retrocar1', 'army15_ltdhumvee', 'hween_c25_ambulance'];
   // Kuskin paikka suunnissa 2 (etu) ja 6 (taka); 4 ja 0 ovat peilikuvia. Luvut pikseleitä auton jalanjäljen keskipisteestä:
   // x = hahmon keskikohta, y = kuvan yläreuna, ikkuna = alue, jonka sisällä hahmo näkyy (ovi ja kori peittävät muun). Puuttuva = piilossa.
   const OVI = k => [[-60, -140], [60, -140], [60, k + 30], [-60, k - 30]];   // oven tai kyljen yläreunan yläpuoli, kylki laskee oikealle
   const KUSKI = {
     bw_van: { etu: { x: 0, y: -108 }, taka: { x: -30, y: -106, ikkuna: OVI(-20) } },
     bw_van_g: { etu: { x: 0, y: -108 }, taka: { x: -30, y: -106, ikkuna: OVI(-20) } },
+    bw_van_p: { etu: { x: 0, y: -108 }, taka: { x: -30, y: -106, ikkuna: OVI(-20) } },
     army15_ltdhumvee: { etu: { x: 0, y: -108, ikkuna: OVI(-33) }, taka: { x: 0, y: -108, ikkuna: OVI(-34) } },
     val_c22_punkvan: { etu: { x: 34, y: -92, ikkuna: [[16, -60], [38, -56], [50, -30], [50, -21], [16, -37]] } },
     val_c22_beachvan: { etu: { x: 33, y: -92, ikkuna: [[16, -61], [36, -51], [48, -24], [48, -20], [16, -35]] } },
@@ -409,7 +408,7 @@
     const merkit = new Map();   // 'x,y' -> { tyyppi, suunta }
     for (const a of KARTTA) for (const { tyyppi, x, y, suunta: d } of a.merkit || []) {
       // poikkisuunta ajosuuntaan nähden
-      for (let j = -3; j <= 4; j++) { const [mx, my] = d % 4 === 2 ? [x, y + j] : [x + j, y]; if (tienKohta(mx, my) !== undefined && (tyyppi === 'hyppy' || j === -1 || j === 2)) merkit.set(mx + ',' + my, { tyyppi, suunta: d }); }
+      for (let j = -3; j <= 4; j++) { const [mx, my] = d % 4 === 2 ? [x, y + j] : [x + j, y]; if (tienKohta(mx, my) !== undefined && (tyyppi === 'hyppy' || j === -2 || j === -1 || j === 2 || j === 3)) merkit.set(mx + ',' + my, { tyyppi, suunta: d }); }
     }
     // 'x,y' -> asfalttipalan tyyppi ja suunta (vasen yläruutu 3 x 3 -palasta)
     function asfalttipala(x, y) {
@@ -464,7 +463,7 @@
         }
         if (mod(x - T.x0, 3) === 0 && mod(y - T.y0, 3) === 0 && t === AINE.TIE) { const p = asfalttipala(x, y); if (p) tiepalat.push({ lib: p.lib, tila: p.tila, x, y, suunta: p.suunta, tie: true }); }
         const m = merkit.get(x + ',' + y);
-        if (m) { const l = m.tyyppi === 'vauhti' ? lista.vauhti : lista.hyppyri; litteat.push({ lib: l.lib, tila: l.tila, x, y, suunta: m.tyyppi === 'vauhti' ? (m.suunta + 4) % 8 : m.suunta }); }
+        if (m) litteat.push({ merkki: m.tyyppi, x, y, suunta: m.suunta });
         const q = esineKohta(x, y);
         if (q) esineet.push({ lib: q.lib, tila: q.tila || 0, x, y, suunta: q.suunta || 0, este: q.este !== false });
         // tiheä reuna maan kuvaan

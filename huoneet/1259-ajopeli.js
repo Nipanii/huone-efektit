@@ -93,7 +93,6 @@ const latausjono = (() => {
   for (const a of [...alueet, Ajo.SEKA]) {
     for (const q of [].concat(a.reuna || [])) lisaa(q, 0);
     for (const q of [...(a.hajonta || []), ...(a.esineet || [])]) lisaa(q, q.suunta || 0);
-    for (const m of a.merkit || []) lisaa(m.tyyppi === 'vauhti' ? Ajo.LISTA.vauhti : Ajo.LISTA.hyppyri, m.suunta);
   }
   return l;
 })();
@@ -479,6 +478,28 @@ function maaKuva(k) {
   if (m !== undefined) { maakuvat.delete(k); maakuvat.set(k, m); }   // viimeksi käytetty viimeiseksi
   return m;
 }
+// Hyppyri: ruudun levyinen, kaksi ruutua pitkä kiila, joka nousee ajosuuntaan. Ruudut piirretään takaa eteen, joten naapuri peittää kiilan sisäsivut.
+const RAMPPI = { korkeus: 18, pituus: 2 };
+const MERKKISUUNTA = [[0, -1], [1, 0], [0, 1], [-1, 0]];
+const monikulmio = g => (vari, ...pisteet) => { g.fillStyle = vari; g.beginPath(); pisteet.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); g.fill(); };
+// ruudun (sx, sy) piste: a ruutua ajosuuntaan, b sivulle, h pikseliä ylös
+const merkkiPiste = (sx, sy, suunta) => { const u = MERKKISUUNTA[suunta / 2], p = u[0] ? [0, 1] : [1, 0]; return (a, b, h = 0) => { const [x, y] = iso(a * u[0] + b * p[0], a * u[1] + b * p[1]); return [sx + x, sy + y - h]; }; };
+function piirraRamppi(g, sx, sy, suunta) {
+  const H = RAMPPI.korkeus, L = RAMPPI.pituus, u = MERKKISUUNTA[suunta / 2], k = merkkiPiste(sx, sy, suunta), ala = monikulmio(g);
+  const taso = (a, b) => k(a, b, H * (a + L - .5) / L);   // piste kannella
+  const T = .5 - L;
+  ala('#e2632b', taso(T, -.5), taso(T, .5), taso(.5, .5), taso(.5, -.5));
+  for (const a of [T + .3, T + .95]) ala('#fff4dc', taso(a, -.4), taso(a + .35, 0), taso(a, .4), taso(a + .25, .4), taso(a + .6, 0), taso(a + .25, -.4));   // nuolet nousun suuntaan
+  ala('#ffd23a', taso(.32, -.5), taso(.32, .5), taso(.5, .5), taso(.5, -.5));
+  ala('#8d3516', k(T, .5, 0), k(.5, .5, 0), k(.5, .5, H));
+  if (u[0] + u[1] > 0) { ala('#2b2b30', k(.5, -.5, 0), k(.5, .5, 0), k(.5, .5, H), k(.5, -.5, H)); for (const b of [-.5, 0]) ala('#ffd23a', k(.5, b, 0), k(.5, b + .25, 0), k(.5, b + .5, H), k(.5, b + .25, H)); }
+}
+// Vauhtimatto: kaksi ruutua pitkä, kaksi nuolta ruudulla ajosuuntaan
+function piirraMatto(g, sx, sy, suunta) {
+  const k = merkkiPiste(sx, sy, suunta), ala = monikulmio(g);
+  ala('#16305e', k(-1.5, -.5), k(-1.5, .5), k(.5, .5), k(.5, -.5));
+  for (const a of [-1.45, -.95, -.45, .05]) ala(a < -.9 ? '#2fb4e8' : '#7df3ff', k(a, -.5), k(a + .3, 0), k(a, .5), k(a + .2, .5), k(a + .5, 0), k(a + .2, -.5));
+}
 // LOHKO x LOHKO ruudun maa yhdeksi kuvaksi pätkissä, ettei yksikään kuva veny. yield: ei arvoa = jatkuu, taulukko = odottaa näitä esinekuvia
 const PATKA = 24;   // piirtoa yhdessä pätkässä
 function* rakennaMaa(px, py) {
@@ -493,7 +514,7 @@ function* rakennaMaa(px, py) {
   for (const l of lohkoLista) {
     for (const q of [...l.ruudut, ...l.rajat, ...l.reunat]) if (oma(q, 0)) vaadi(q, 0);
     for (const q of l.siirtymat) if (oma(q, 3)) vaadi(q, 0);
-    for (const q of [...l.palat, ...l.litteat]) if (oma(q, 3)) vaadi(q, q.suunta);
+    for (const q of [...l.palat, ...l.litteat]) if (oma(q, 3) && !q.merkki) vaadi(q, q.suunta);
   }
   for (;;) { const puuttuu = [...tarve.values()].filter(t => !maisema(...t)); if (!puuttuu.length) break; yield puuttuu; }
   yield;
@@ -503,7 +524,7 @@ function* rakennaMaa(px, py) {
     for (const q of l.rajat) if (oma(q, 0)) rajat.push({ q, c: rae(q) });
     for (const q of l.siirtymat) if (oma(q, 3)) sorat.push({ q, c: rae(q) });
     for (const q of l.palat) if (oma(q, 3)) tiet.push({ q, s: maisema(q.lib, q.suunta, q.tila) });
-    for (const q of l.litteat) if (oma(q, 3)) litteat.push({ q, s: maisema(q.lib, q.suunta, q.tila) });
+    for (const q of l.litteat) if (oma(q, 3)) litteat.push({ q, s: q.merkki ? null : maisema(q.lib, q.suunta, q.tila) });
     for (const q of l.reunat) if (oma(q, 0)) puut.push({ q, s: maisema(q.lib, 0, q.tila) });
     yield;
   }
@@ -523,7 +544,9 @@ function* rakennaMaa(px, py) {
   }
   yield* piirra(tiet);
   for (const { q, c: m } of sorat) { const [sx, sy] = kohta(q); g.drawImage(m, sx - 34, sy - 18); }
-  yield* piirra(litteat); yield* piirra(puut);
+  yield* piirra(litteat.filter(q => q.s));
+  for (const { q, s } of litteat) if (!s) { const [sx, sy] = kohta(q); (q.merkki === 'vauhti' ? piirraMatto : piirraRamppi)(g, sx, sy, q.suunta); if (++n % PATKA === 0) yield; }
+  yield* piirra(puut);
   return { c, ox: -origo[0], oy: -origo[1] };
 }
 const tyot = new Map();   // 'px,py' -> { gen, puuttuu }
