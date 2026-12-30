@@ -436,7 +436,7 @@
         }
         if (mod(x - T.x0, 3) === 0 && mod(y - T.y0, 3) === 0 && t === AINE.TIE) { const p = asfalttipala(x, y); if (p) tiepalat.push({ lib: p.lib, tila: p.tila, x, y, suunta: p.suunta, tie: true }); }
         const m = merkit.get(x + ',' + y);
-        if (m) { const l = m.tyyppi === 'vauhti' ? lista.vauhti : lista.hyppyri; litteat.push({ lib: l.lib, tila: l.tila, x, y, suunta: m.suunta }); }
+        if (m) { const l = m.tyyppi === 'vauhti' ? lista.vauhti : lista.hyppyri; litteat.push({ lib: l.lib, tila: l.tila, x, y, suunta: m.tyyppi === 'vauhti' ? (m.suunta + 4) % 8 : m.suunta }); }
         const q = esineKohta(x, y);
         if (q) esineet.push({ lib: q.lib, tila: q.tila || 0, x, y, suunta: q.suunta || 0, este: q.este !== false });
         // tiheä reuna maan kuvaan
