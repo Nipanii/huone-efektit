@@ -407,8 +407,44 @@
     const tiheys = (x, y, a) => { const k = a.vaihtelu || 0; return k ? 1 - k + k * Math.max(0, Math.min(2, (kohina(x, y) - 0.35) * 5)) : 1; };
     // rajan lähellä ruutu lainaa kasvinsa satunnaisesti naapurialueelta: lajit ja tiheys liukuvat, eikä rajalle synny viivaa
     const LIUKU = 14, kasviAlue = (x, y) => { const h = n => (arpa(x, y, siemen + n) + arpa(x, y, siemen + n + 1) - 1) * LIUKU; return alueKohta(x + h(20), y + h(22)) || alueKohta(x, y) || SEKA; };
+    // huoneen ympärillä oleva vaihettumisvyöhyke ruutuina: lähellä huonetta samat kirkkaat kuuset ja kivet,
+    // tumma tiheä metsä ja alueen oma maa alkavat epätasaisesti pehmeän kohinan mukaan
+    const HUONE_RAJA = 18;
+    const HUONE_REUNA = [
+      { lib: 'xmas_c15_alpinetree', tila: 0, suunta: 0, koko: YKSI, osuus: 0.052, vali: 5, kuva: [-45, -160, 45, 10] },
+      { lib: 'kasja_g_rock7', tila: 0, suunta: 2, koko: YKSI, osuus: 0.008, vali: 3, kuva: [-25, -29, 23, 11] },
+    ];
+    const huoneMatka = (x, y) => {
+      const dx = x < h.x0 ? h.x0 - x : x >= h.x1 ? x - (h.x1 - 1) : 0;
+      const dy = y < h.y0 ? h.y0 - y : y >= h.y1 ? y - (h.y1 - 1) : 0;
+      return Math.hypot(dx, dy);
+    };
+    const rajaKohina = (x, y) => {
+      const s = 10, i = Math.floor(x / s), j = Math.floor(y / s), u = pehmea(x / s - i), w = pehmea(y / s - j), q = (a, b) => arpa(a, b, siemen + 17);
+      return (q(i, j) * (1 - u) + q(i + 1, j) * u) * (1 - w) + (q(i, j + 1) * (1 - u) + q(i + 1, j + 1) * u) * w;
+    };
+    // 0 = lähellä huoneen reunaa, 1 = täysi ympäröivä maailma
+    const huoneVaihe = (x, y) => {
+      const d = huoneMatka(x, y);
+      if (d <= 0) return 0;
+      const n = rajaKohina(x, y);
+      const alku = HUONE_RAJA * (0.1 + 0.5 * n);
+      const loppu = HUONE_RAJA * (0.65 + 0.7 * n);
+      if (d <= alku) return 0;
+      if (d >= loppu) return 1;
+      return (d - alku) / (loppu - alku);
+    };
     const valitse = (x, y, iso) => {
       let a = arpa(x, y, siemen + (iso ? 2 : 0));
+      const hv = huoneVaihe(x, y);
+      if (hv < 1 && arpa(x, y, siemen + 19) >= hv) {
+        if (iso) return null;
+        for (const m of HUONE_REUNA) {
+          if (a < m.osuus) return kelpaa(x, y, m) ? m : null;
+          a -= m.osuus;
+        }
+        return null;
+      }
       const alue = kasviAlue(x, y), t = tiheys(x, y, alue);
       for (const m of alue.hajonta || []) {
         const [w, k] = m.koko || YKSI; if ((w * k > 1) !== iso) continue;
@@ -467,12 +503,25 @@
       const parhaat = new Map();
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) for (let n = 1; n <= 7; n++) {
         const a = x + dx * n, b = y + dy * n, m = maaAvain(a, b); if (m === oma) continue;
-        if (!m || TERAVA.has(m)) break;
-        const tie = tienKohta(a, b) !== undefined, leveys = m === 'huone' ? 5 : tie ? 1 : alueKohta(a, b) !== alueKohta(x, y) ? 7 : 2;
-        // huoneen ala- ja oikea reuna (x 48, y 48) ovat nurmea, muut reunat hiekkaa
-        const nimi = m === 'huone' ? (dx < 0 || dy < 0 ? 'nurmi' : 'hiekka') : m;
-        if (n <= leveys && nimi !== oma) parhaat.set(nimi, Math.max(parhaat.get(nimi) || 0, m === 'huone' ? 1 - n / 6 : tie ? 0.35 : 0.5 * (1 - (n - 1) / leveys)));
+        if (!m || m === 'huone' || TERAVA.has(m)) break;
+        const tie = tienKohta(a, b) !== undefined, leveys = tie ? 1 : alueKohta(a, b) !== alueKohta(x, y) ? 7 : 2;
+        if (n <= leveys) parhaat.set(m, Math.max(parhaat.get(m) || 0, tie ? 0.35 : 0.5 * (1 - (n - 1) / leveys)));
         break;
+      }
+      const hv = huoneVaihe(x, y);
+      if (hv < 1) {
+        // huoneen ala- ja oikea reuna (x 48, y 48) ovat nurmea, muut reunat hiekkaa; kulmissa pehmeä sekoitus
+        const nurmiD = Math.max(x >= h.x1 ? x - (h.x1 - 1) : 0, y >= h.y1 ? y - (h.y1 - 1) : 0);
+        const hiekkaD = Math.max(x < h.x0 ? h.x0 - x : 0, y < h.y0 ? h.y0 - y : 0);
+        const r = 1 - hv;
+        if (nurmiD > 0 && hiekkaD > 0) {
+          const osuus = pehmea(nurmiD / (nurmiD + hiekkaD));
+          if (oma !== 'nurmi') parhaat.set('nurmi', Math.max(parhaat.get('nurmi') || 0, r * osuus));
+          if (oma !== 'hiekka') parhaat.set('hiekka', Math.max(parhaat.get('hiekka') || 0, r * (1 - osuus)));
+        } else {
+          const nimi = nurmiD > 0 ? 'nurmi' : 'hiekka';
+          if (nimi !== oma) parhaat.set(nimi, Math.max(parhaat.get(nimi) || 0, r));
+        }
       }
       for (const [m, maara] of parhaat) ulos.push({ lib: maa[m].lib, tila: maa[m].tila, savy: maa[m].savy, x, y, maara });
     }
@@ -494,10 +543,11 @@
         if (m) litteat.push({ merkki: m.tyyppi, x, y, suunta: m.suunta });
         const q = esineKohta(x, y);
         if (q) esineet.push({ lib: q.lib, tila: q.tila || 0, x, y, suunta: q.suunta || 0, este: q.este !== false });
-        // tiheä reuna maan kuvaan
+        // tiheä reuna maan kuvaan: huoneen lähellä samat kirkkaat kuuset ja kivet, tumma metsä tihenee vähitellen
         const d = matka(x, y);
         if (d > M && t !== AINE.VESI) {
-          const r = kasviAlue(x, y).reuna || SEKA.reuna;
+          const hv = huoneVaihe(x, y);
+          const r = hv < 1 && arpa(x, y, siemen + 19) >= hv ? HUONE_REUNA : kasviAlue(x, y).reuna || SEKA.reuna;
           let a = rauha.has(avain(x, y)) ? 1 : arpa(x, y, siemen + 1);
           for (const q of Array.isArray(r) ? r : [r]) { if (a < q.osuus) { reunat.push({ lib: q.lib, tila: q.tila || 0, x, y }); break; } a -= q.osuus; }
         }
