@@ -4,6 +4,7 @@
 const fs = require('fs');
 const assert = require('assert');
 const path = require('path');
+const vm = require('vm');
 
 const juuri = path.resolve(process.argv[2] || path.join(__dirname, '..'));
 const Ajo = require(path.join(juuri, 'huoneet/1259-sim.js'));
@@ -174,17 +175,39 @@ tarkista('(f) jokaisen maan kuvaan piirrettävän puun koko kuva mahtuu lohkokuv
   const LOHKO = lueVakio('LOHKO');
   const YLA = lueVakio('YLA');
   const REUNA = lueVakio('REUNA');
+  const onPalakohtainen = /function\s+palanYla\s*\(/.test(ajopeliSrc);
   const cW = LOHKO * 64 + 2 * REUNA;
-  const cH = LOHKO * 32 + YLA + REUNA;
-  const origoX = LOHKO * 32 + REUNA;
-  const origoY = 16 + YLA;
+
+  const palanKorkeus = (px, py) => {
+    if (!onPalakohtainen) return YLA;
+    const x0 = px * LOHKO, y0 = py * LOHKO;
+    let yla = YLA;
+    for (let y = y0; y < y0 + LOHKO; y++) for (let x = x0; x < x0 + LOHKO; x++) {
+      const q = reunatKartta.get(x + ',' + y);
+      if (!q) continue;
+      const k = kuvaKartta.get(q.lib);
+      if (!k) continue;
+      const dy = (x - x0 + y - y0) * 16;
+      const tarve = -(dy + k[1]) - 16;
+      if (tarve > yla) yla = tarve;
+    }
+    return yla;
+  };
 
   const ylitse = [];
+  let maxYla = YLA;
   for (const q of reunatKartta.values()) {
     const k = kuvaKartta.get(q.lib);
     if (!k) continue;
-    const x0 = Math.floor(q.x / LOHKO) * LOHKO;
-    const y0 = Math.floor(q.y / LOHKO) * LOHKO;
+    const px = Math.floor(q.x / LOHKO);
+    const py = Math.floor(q.y / LOHKO);
+    const palaYla = palanKorkeus(px, py);
+    if (palaYla > maxYla) maxYla = palaYla;
+    const cH = LOHKO * 32 + palaYla + REUNA;
+    const origoX = LOHKO * 32 + REUNA;
+    const origoY = 16 + palaYla;
+    const x0 = px * LOHKO;
+    const y0 = py * LOHKO;
     const sx = origoX + (q.x - x0 - (q.y - y0)) * 32;
     const sy = origoY + (q.x - x0 + (q.y - y0)) * 16;
     if (sy + k[1] < 0 || sx + k[0] < 0 || sx + k[2] > cW || sy + k[3] > cH) {
@@ -196,18 +219,83 @@ tarkista('(f) jokaisen maan kuvaan piirrettävän puun koko kuva mahtuu lohkokuv
     const r = Array.isArray(a.reuna) ? a.reuna : (a.reuna ? [a.reuna] : []);
     for (const q of r) {
       const k = kuvaKartta.get(q.lib);
-      if (k && origoY + k[1] < 0) korkeimmatY.push(`${q.lib} (${k[1]} < -${origoY})`);
+      if (!k) continue;
+      const origoY = 16 + (onPalakohtainen ? Math.max(YLA, -k[1] - 16) : YLA);
+      if (origoY + k[1] < 0) korkeimmatY.push(`${q.lib} (${k[1]} < -${origoY})`);
     }
   }
   assert(ylitse.length === 0 && korkeimmatY.length === 0,
-    `LOHKO=${LOHKO} YLA=${YLA} REUNA=${REUNA}: ${ylitse.length} puuta yltää lohkokuvan yli` +
+    `LOHKO=${LOHKO} YLA=${YLA}${onPalakohtainen ? '+palakohtainen' : ''} REUNA=${REUNA}: ${ylitse.length} puuta yltää lohkokuvan yli` +
     (ylitse.length ? ` (${ylitse.slice(0, 4).join(', ')}${ylitse.length > 4 ? ' ...' : ''})` : '') +
     (korkeimmatY.length ? `; liian korkeat lajit koko kartalla: ${[...new Set(korkeimmatY)].join(', ')}` : ''));
-  return `LOHKO=${LOHKO} YLA=${YLA} REUNA=${REUNA}, 0/${reunatKartta.size} puuta yli`;
+  return `LOHKO=${LOHKO} YLA=${YLA}${onPalakohtainen ? `..${maxYla} (palakohtainen)` : ''} REUNA=${REUNA}, 0/${reunatKartta.size} puuta yli`;
+});
+
+tarkista('(g) country_grass-palan ruohokerros on näkyvissä siistiReunat()-kutsun jälkeen', () => {
+  const ajopeliSrc = fs.readFileSync(path.join(juuri, 'huoneet/1259-ajopeli.js'), 'utf8');
+  const alkuIdx = ajopeliSrc.indexOf('const reunapalat = new Map();');
+  const loppuIdx = ajopeliSrc.indexOf('function palautaReunat()');
+  assert(alkuIdx >= 0 && loppuIdx > alkuIdx, 'siistiReunat()-lohkoa ei löytynyt tiedostosta 1259-ajopeli.js');
+  const lohkoKoodi = ajopeliSrc.slice(alkuIdx, loppuIdx);
+
+  // Minimal mock canvas holding RGBA pixels: bottom row outline (37,41,12,255), above it grass (61,67,21,255)
+  const makeCanvas = (w, h, data) => {
+    const px = new Uint8ClampedArray(data || w * h * 4);
+    const ctx = {
+      drawImage(src) { px.set(src._px); },
+      getImageData() { return { data: new Uint8ClampedArray(px) }; },
+      putImageData(img) { px.set(img.data); },
+    };
+    return { width: w, height: h, _px: px, getContext: () => ctx };
+  };
+  const srcData = new Uint8ClampedArray([
+    61, 67, 21, 255,  61, 67, 21, 255,
+    37, 41, 12, 255,  37, 41, 12, 255,
+  ]);
+  const grassAsset = { c: makeCanvas(2, 2, srcData), x0: -62, y0: -20 };
+  const s0 = { visible: true, relativeDepth: 2000, texture: { orig: true }, offsetX: -62, offsetY: -20, flipH: false, flipV: false };
+  const s1 = { visible: true, relativeDepth: 0, texture: { shadow: true }, offsetX: 0, offsetY: 0, flipH: false, flipV: false };
+  const vis = { sprites: [s0, s1] };
+  const o = {
+    type: 'country_grass*1',
+    getState: () => 0,
+    visualization: vis,
+    _p: { x: H.x1 - 2, y: 20, z: 0, d: 0 },
+  };
+  let koukkuFn = null;
+  let viimTexCanvas = null;
+  const ctx = {
+    Ajo,
+    H,
+    HUONE: 1259,
+    TIE_ALLA: 3,
+    e: { getRoomObjects: () => [o] },
+    paikkaNyt: obj => obj._p,
+    koko: pohja => pohja,
+    arvo: () => 2,
+    hae: (lib) => (lib === 'country_grass' ? grassAsset : null),
+    uusi: (w, h) => makeCanvas(w, h),
+    koukuta: (_vis, fn) => { koukkuFn = fn; },
+    tekstuuri: (_vis, c) => { viimTexCanvas = c; return { cleaned: true, c }; },
+    vaihdaKuva: () => true,
+    paivitetty: () => {},
+  };
+  vm.runInNewContext(lohkoKoodi + '\nsiistiReunat();', ctx);
+  assert(typeof koukkuFn === 'function', 'country_grass ei saanut siistiReunat()-koukkua');
+  koukkuFn(vis, 64);
+  assert.strictEqual(s0.visible, true, 'country_grass-palan ruohokerros (sprite 0) piilotettiin');
+  assert.strictEqual(s1.visible, true, 'country_grass-palan sprite 1 piilotettiin');
+  assert(viimTexCanvas, 'country_grass-kuvaa ei puhdistettu');
+  const d = viimTexCanvas._px;
+  assert.strictEqual(d[3], 255, 'ruohopikseli (61,67,21) ei säilynyt peittävänä');
+  assert.strictEqual(d[7], 255, 'ruohopikseli (61,67,21) ei säilynyt peittävänä');
+  assert.strictEqual(d[11], 0, 'alareunan ääriviiva (37,41,12) ei puhdistunut läpinäkyväksi');
+  assert.strictEqual(d[15], 0, 'alareunan ääriviiva (37,41,12) ei puhdistunut läpinäkyväksi');
+  return 'ruohokerros näkyy (2/2 spriteä visible), ääriviiva (37,41,12) poistettu';
 });
 
 if (vikoja) {
   console.log(`\nEPÄONNISTUI: ${vikoja} kohtaa`);
   process.exit(1);
 }
-console.log('\nKAIKKI 15 TARKISTUSTA LÄPI');
+console.log('\nKAIKKI 16 TARKISTUSTA LÄPI');
