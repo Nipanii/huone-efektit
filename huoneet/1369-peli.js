@@ -2076,6 +2076,7 @@ const paivitaAanet = () => {
 // ---- Piirtojärjestys: reunaportti vehnäseinän eteen, kello säleikön eteen (vain oma näkymä)
 const ETUALA_PORTTI = 0.01;         // seinäpala samassa ruudussa: syvyydet 0 … -0.002
 const ETUALA_KELLO = 5;             // säleikkö ulottuu kellosta 3 ruutua eteenpäin
+const ETUALA_SALE = 1;              // muurinpala kellon ruudussa peitti viereisen säleen reunan (0,66 syvyyttä)
 const etualat = new Map();          // visualization -> { alku, oma }
 const nostaEteen = (o, maara) => {
   const vis = o && o.visualization;
@@ -2100,6 +2101,7 @@ const nostaEteen = (o, maara) => {
 const paivitaEtualat = () => {
   for (const o of e.getRoomObjects(huone, KAT_LATTIA) || []) {
     if (!o || !o.model || typeof o.model.getValue !== 'function' || typeof o.getLocation !== 'function') continue;
+    if (String(o.type).endsWith('re_linette')) { nostaEteen(o, ETUALA_SALE); continue; }
     if (Number(o.model.getValue('furniture_type_id')) !== PORTTI_TYPE_ID) continue;
     const l = o.getLocation();
     if (l && Math.round(l.x) === PORTTI.xMin && Math.round(l.y) === PORTTI.y) nostaEteen(o, ETUALA_PORTTI);
