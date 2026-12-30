@@ -130,7 +130,7 @@ test('kello pysahtyy punaisella ja ampumisen aikana ja jatkaa vihrealla', () => 
   p.laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });
   etenePunaiseen(ydin, kello);
   const aikaPunaisenAlussa = ydin.tila().aikaMs;
-  assert.ok(aikaPunaisenAlussa > 50000 && aikaPunaisenAlussa < 56000);
+  assert.ok(aikaPunaisenAlussa > VAKIOT.KESTO_MS - 10000 && aikaPunaisenAlussa < VAKIOT.KESTO_MS - 4000);
   eteneKello(ydin, kello, 1500);
   assert.equal(ydin.tila().vaihe, 3);
   assert.equal(ydin.tila().aikaMs, aikaPunaisenAlussa, 'kellon on pysahdyttava punaisella');
