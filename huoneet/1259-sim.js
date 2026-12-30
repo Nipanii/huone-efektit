@@ -339,18 +339,20 @@
   function keskiviiva(rata = RATA, asfalttikaaret = []) {
     const p = [], n = rata.length - 1;   // viimeinen piste on sama kuin ensimmäinen
     const pituus = (a, b) => Math.hypot(b.x - a.x, b.y - a.y);
+    // suoralla olevan pisteen yli kaari ei mene, mutta sinne asti saa koko välin; kaksi mutkaa jakavat välinsä puoliksi
+    const suoralla = i => { const a = rata[(i + n - 1) % n], q = rata[i % n], b = rata[(i + 1) % n]; return Math.abs((q.x - a.x) * (b.y - q.y) - (q.y - a.y) * (b.x - q.x)) < 0.01 * pituus(a, q) * pituus(q, b); };
     const kaaret = rata.slice(0, n).map((q, i) => {
       const ennen = rata[(i + n - 1) % n], jalkeen = rata[(i + 1) % n];
       const u = { x: (ennen.x - q.x) / pituus(ennen, q), y: (ennen.y - q.y) / pituus(ennen, q) }, w = { x: (jalkeen.x - q.x) / pituus(jalkeen, q), y: (jalkeen.y - q.y) / pituus(jalkeen, q) };
       const kulma = Math.acos(Math.max(-1, Math.min(1, u.x * w.x + u.y * w.y)));   // viivojen välinen kulma
-      const suora = kulma < 0.01 || Math.PI - kulma < 0.01, vara = Math.min(pituus(ennen, q), pituus(jalkeen, q)) / 2;
+      const suora = kulma < 0.01 || Math.PI - kulma < 0.01, vara = Math.min(pituus(ennen, q) / (suoralla(i + n - 1) ? 1 : 2), pituus(jalkeen, q) / (suoralla(i + 1) ? 1 : 2));
       const R = !suora && q.a && jalkeen.a ? KAARET.find(v => v <= vara) : 0;   // asfaltti kulman molemmin puolin
       if (R) {
         const k = { x: q.x + (u.x + w.x) * R, y: q.y + (u.y + w.y) * R, r: R, q, u, w }; asfalttikaaret.push(k);
         return { q, kaari: k, alku: { x: q.x + u.x * R, y: q.y + u.y * R }, loppu: { x: q.x + w.x * R, y: q.y + w.y * R } };
       }
       const r = suora ? 0 : Math.max(q.r || 0, MUTKA);
-      const t = r ? Math.min(r / Math.tan(kulma / 2), pituus(ennen, q) / 2, pituus(jalkeen, q) / 2) : 0;
+      const t = r ? Math.min(r / Math.tan(kulma / 2), vara) : 0;
       return { q, alku: { x: q.x + u.x * t, y: q.y + u.y * t }, loppu: { x: q.x + w.x * t, y: q.y + w.y * t } };
     });
     for (let i = 0; i < n; i++) {

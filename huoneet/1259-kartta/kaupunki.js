@@ -171,7 +171,6 @@
       { lib: 'urban_lamp', tila: 0, x: 228, y: 171, suunta: 0, koko: [1,1] },
       { lib: 'urban_lamp', tila: 0, x: 234, y: 164, suunta: 4, koko: [1,1] },
       { lib: 'es_bench', tila: 0, x: 240, y: 172, suunta: 0, koko: [2,1] },
-      { lib: 'urban_lamp', tila: 0, x: 247, y: 166, suunta: 4, koko: [1,1] },
       { lib: 'urban_lamp', tila: 0, x: 246, y: 171, suunta: 0, koko: [1,1] },
       { lib: 'nyc_c23_tree', tila: 0, x: 203, y: 146, suunta: 0, koko: [1,1] },
       { lib: 'es_bench', tila: 0, x: 200, y: 152, suunta: 2, koko: [1,2] },
