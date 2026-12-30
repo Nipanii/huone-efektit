@@ -77,6 +77,7 @@ function createEnv(roomId = 1369, opts = {}) {
 
   const roomEngine = {
     activeRoomId: roomId,
+    getRoomObject() { return null; },
     getRoomObjects(rid, cat) {
       if (rid !== roomId) return [];
       if (cat === 100) return players;
@@ -271,7 +272,12 @@ testi('e) kellon tilan kasvu poistaa kaikki, pieneneminen ei poista', () => {
   assert.strictEqual(env.floorAdded.size, 4, 'Kellon tilan pieneneminen ei saa poistaa lätäköitä');
 
   // Kasvu poistaa kaikki
-  kello.setState(2);
+  // Pelin lopussa kello palaa 10:een: lätäköt jäävät
+  kello.setState(10);
+  env.tick();
+  assert.strictEqual(env.floorAdded.size, 4, 'Paluu 10:een ei saa poistaa lätäköitä');
+
+  kello.setState(120);
   env.tick();
   assert.strictEqual(env.floorAdded.size, 0, 'Kellon tilan kasvu tulee poistaa kaikki lätäköt');
   assert.strictEqual(env.window.squid1369.latakot(), 0);

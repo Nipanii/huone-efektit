@@ -21,6 +21,10 @@ const PUDOTUS_LAHTORAJA_Y = 40.5; // kenttä/lähtö päättyy riville 40 (reuna
 const PUDOTUS_MAX_MS = 700; // kävellen 40.5 -> 42.5 vie vähintään 1000 ms (2 ruutua/s), liuku alimmaltakin lähtöriviltä noin 330 ms
 const LAHTO_VERTAILU_MS = 100; // aikaväli liikkumattomuuden/kävelynopeuden tarkistukseen ennen lähtöä
 const LAHTO_MAX_SIIRTYMA = 0.4; // 4 ruutua/s * 100 ms; kävely 2 ruutua/s (vinottain ~2,8) jää alle, x-hyppy/liuku menee yli
+const LIUKU_HAKU_MS = 1500; // siirto voi tulla kahtena liukuna (ensin x, sitten y), enintään noin 0,8 s ennen perille tuloa
+const SNIPERIT = [1031897, 1031900, 1031901, 1031902, 1031904, 1031905, 1031921, 1031922];
+const SNIPERI_AMP = 8; // tähtää tai ampuu
+const AMPUJA_MS = 1500; // ampuja on voinut palata lepoon juuri ennen kuin pudonnut on perillä
 const KELLO_TYPE_ID = 3645;
 const KELLO_X = 6;
 const KELLO_Y = 5;
@@ -122,6 +126,7 @@ const tyhjennaLatakot = () => {
     try { e.removeRoomObjectFloor(HUONE, id); } catch (err) {}
   }
   veret.clear();
+  if (window.squidVeri && typeof window.squidVeri.tyhjenna === 'function') window.squidVeri.tyhjenna();
 };
 
 const lueKellonTila = (o) => {
@@ -169,7 +174,7 @@ const tarkistaKello = () => {
   kelloPuuttuuLogattu = false;
   const tilaNyt = lueKellonTila(kello);
   if (tilaNyt === null) return;
-  if (edellinenKelloTila !== null && tilaNyt > edellinenKelloTila) {
+  if (edellinenKelloTila !== null && tilaNyt > 10 && tilaNyt > edellinenKelloTila) {
     const maara = veret.size;
     tyhjennaLatakot();
     loki.push({ kello: 'nollaus', vanha: edellinenKelloTila, uusi: tilaNyt, poistettu: maara });
@@ -177,17 +182,44 @@ const tarkistaKello = () => {
   edellinenKelloTila = tilaNyt;
 };
 
+const ampuja = { id: null, loppui: 0 };
+const tarkistaAmpuja = (nyt) => {
+  const tahtaa = SNIPERIT.filter((id) => {
+    const o = e.getRoomObject(HUONE, id, KAT_LATTIA);
+    return o && Number(o.getState(0)) === SNIPERI_AMP;
+  });
+  if (!tahtaa.length) return;
+  // ensimmäisenä tähdännyt pysyy ampujana, vaikka isossa rikkeessä muut liittyvät mukaan
+  if (!tahtaa.includes(ampuja.id)) ampuja.id = tahtaa[0];
+  ampuja.loppui = nyt;
+};
+const ampumasuunta = (x, y, nyt) => {
+  if (ampuja.id === null || nyt - ampuja.loppui > AMPUJA_MS) return null;
+  const o = e.getRoomObject(HUONE, ampuja.id, KAT_LATTIA);
+  const l = o && o.getLocation();
+  return l ? { dx: x - l.x, dy: y - l.y } : null;
+};
+
+// Ainoa paikka, joka piirtää osuman. suunta = pelaaja - sniperi ruutuina, tai null, jos kukaan ei ampunut.
+const veri = (x, y, z, suunta) => {
+  if (window.squidVeri && typeof window.squidVeri.osuma === 'function') {
+    window.squidVeri.osuma(x, y, z, suunta);
+    return;
+  }
+  veriLatakot(x, y, z);
+};
+
+// Lähtöpaikka = viimeinen näyte ennen ensimmäistä liukua (nopeampaa kuin kävely).
 const etsiLahtopaikka = (hist) => {
-  for (let i = hist.length - 1; i >= 0; i--) {
+  const loppu = hist[hist.length - 1][0];
+  for (let i = 0; i < hist.length; i++) {
     const s = hist[i];
-    if (!onKentalla(Math.round(s[1]), Math.round(s[2]))) continue;
-    const target = s[0] - LAHTO_VERTAILU_MS;
-    let j = i - 1;
-    while (j >= 0 && hist[j][0] > target) j--;
-    const vertailu = j >= 0 ? hist[j] : hist[0];
-    if (Math.hypot(s[1] - vertailu[1], s[2] - vertailu[2]) <= LAHTO_MAX_SIIRTYMA) {
-      return s;
-    }
+    if (loppu - s[0] > LIUKU_HAKU_MS || !onKentalla(Math.round(s[1]), Math.round(s[2]))) continue;
+    let j = i + 1;
+    while (j < hist.length - 1 && hist[j][0] - s[0] < LAHTO_VERTAILU_MS) j++;
+    if (j >= hist.length) break;
+    const nopeus = Math.hypot(hist[j][1] - s[1], hist[j][2] - s[2]) / Math.max(1, hist[j][0] - s[0]);
+    if (nopeus > LAHTO_MAX_SIIRTYMA / LAHTO_VERTAILU_MS) return s;
   }
   return null;
 };
@@ -234,7 +266,7 @@ const tarkistaHahmot = () => {
       if (viimY !== null && nyt - viimY[0] < PUDOTUS_MAX_MS) {
         const lahto = etsiLahtopaikka(hist);
         if (lahto) {
-          veriLatakot(lahto[1], lahto[2], lahto[3]);
+          veri(lahto[1], lahto[2], lahto[3], ampumasuunta(lahto[1], lahto[2], nyt));
           historia.delete(o.id);
         } else {
           loki.push({ pudotus: 'lähtöpaikka puuttuu', id: o.id, t: nyt - viimY[0], loppu: [l.x, l.y] });
@@ -250,6 +282,7 @@ const tarkistaHahmot = () => {
 const silmukka = () => {
   if (!paalla) return;
   tarkistaKello();
+  tarkistaAmpuja(performance.now());
   tarkistaHahmot();
   if (paalla) raf = requestAnimationFrame(silmukka);
 };
