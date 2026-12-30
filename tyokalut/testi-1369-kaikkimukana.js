@@ -290,7 +290,7 @@ test('aika loppuu viivan takana -> ammutaan, ja AIKA_AMPUU_LAHDOSSA=false sammut
   }
 });
 
-test('liike viivan takana punaisella ei ole rike', () => {
+test('ei suojarajaa: liike viivan takana punaisella on rike, paikallaan seisova ei', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
   const a = luoRaakaYhteys(ydin, 'A', 10, 39);
@@ -301,11 +301,14 @@ test('liike viivan takana punaisella ei ole rike', () => {
   eteneKello(ydin, kello, VAKIOT.ARMO_MS + 100);
 
   a.laheta({ t: 'sijainti', x: 11, y: 39, d: 2, punaisella: true });
-  a.laheta({ t: 'sijainti', x: 11, y: 42, d: 4, punaisella: true });
-  a.laheta({ t: 'ele', ele: 'tanssi', punaisella: true });
+  const taka = luoRaakaYhteys(ydin, 'Taka', 14, 43);
+  taka.hei();
   b.laheta({ t: 'sijainti', x: 12, y: 37, d: 0 }); // ylitys kentalle -> rike
 
-  assert.equal(ydin.pelaajat.get('A').merkitty, false, 'viivan takana liike ei ole rike');
+  assert.equal(ydin.pelaajat.get('A').merkitty, true, 'viivan takana liike on rike');
+  assert.equal(ydin.pelaajat.get('Taka').merkitty, false, 'kesken punaisen tullut, paikallaan seisova ei ole rikkonut');
+  taka.laheta({ t: 'ele', ele: 'tanssi', punaisella: true });
+  assert.equal(ydin.pelaajat.get('Taka').merkitty, true, 'ele odotusrivilla on rike');
   assert.equal(ydin.pelaajat.get('B').merkitty, true, 'kentalle astuminen punaisella on rike');
 });
 
@@ -434,7 +437,7 @@ test('viestit: laskennan aikana mukana, viivan takana liikunta+aika, ei lahtoalu
   assert.equal(/[\u2013\u2014]/.test(laskenta), false, 'ei ajatusviivoja');
 
   const lahto = peli.paivitaViesti(t, { vaihe: 2, laskentaKaynnissa: false, kello: 50, alue: 'lahto', nyt: 1000, yhteysAuki: true });
-  assert.match(lahto, /liikku/i);
+  assert.match(lahto, /älä liiku/i);
   assert.match(lahto, /maaliin/i);
   assert.match(lahto, /aika/i);
   assert.doesNotMatch(lahto, /turvassa/i);

@@ -147,7 +147,7 @@ const laskeSuunta8 = (ax, ay, bx, by) => {
 const MAALI_VIESTI = 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.';
 const PALUU_RADALLE_VIESTI = 'Palasit radalle. Olet taas pelissä ja sinuun voidaan osua.';
 const LOUNGE_VIHJE = 'Pukukopista saat vartijan asun ja sniperin paikan.';
-const LAHTO_VIESTI = 'Viivan takana saa liikkua, mutta maaliin on päästävä ennen kuin aika loppuu.';
+const LAHTO_VIESTI = 'Pääse maaliin ennen kuin aika loppuu. Älä liiku, kun nukke katsoo.';
 const ETULAHTO_VIESTI = 'Olit viivan edessä, sinut siirrettiin lähtöön.';
 
 const luoViestiTila = () => ({

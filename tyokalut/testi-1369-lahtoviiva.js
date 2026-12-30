@@ -380,7 +380,7 @@ test('viesti kierroksen aikana lähtöalueella olevalle kertoo liikkumisesta ja 
   // Ensin kierros alkaa -> mahdollinen 'Olet mukana.' tai ei mitään; 6 s kuluttua pysyvä lähtöviesti.
   peli.paivitaViesti(t, { vaihe: 2, laskentaKaynnissa: false, kello: 55, alue: 'lahto', nyt: 1000, yhteysAuki: true });
   const msg = peli.paivitaViesti(t, { vaihe: 2, laskentaKaynnissa: false, kello: 49, alue: 'lahto', nyt: 7000, yhteysAuki: true });
-  assert.match(msg, /liikku/i);
+  assert.match(msg, /älä liiku/i);
   assert.match(msg, /maaliin/i);
   assert.match(msg, /aika/i);
   assert.doesNotMatch(msg, /turva/i);
