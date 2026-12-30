@@ -1518,8 +1518,14 @@ let valikko = null;
 var talli = null;
 var kalastus = null;
 var kierros = null;   // var: yhteyden viestit voivat tulla ennen tätä riviä
+// pelin paneelit omassa kerroksessaan puhekuplien (.nitro-chat-widget, z-index 20) päällä, mutta työkalurivin (70) alla
+let paneelit = null;
 function paivitaNaytot(nyt) {
-  const juuri = w.document.querySelector('.nitro-room-widgets') || w.document.body;
+  if (!paneelit) {
+    paneelit = w.document.createElement('div'); paneelit.className = 'a1259-paneelit'; paneelit.style.cssText = 'position:absolute;inset:0;z-index:21;pointer-events:none;';
+    (w.document.querySelector('.nitro-room-widgets') || w.document.body).appendChild(paneelit);
+  }
+  const juuri = paneelit;
   if (!naytto && w.A1259Naytto) naytto = w.A1259Naytto.luo({ juuri, Ajo });
   if (!talli && w.A1259Talli) talli = w.A1259Talli.luo({ juuri, Ajo, laheta });
   if (!kalastus && w.A1259Kalastus) kalastus = w.A1259Kalastus.luo({ juuri, Ajo, laheta, vesi: (x, y) => maasto.aine(x, y) === Ajo.AINE.VESI });
@@ -1648,7 +1654,7 @@ const rajapinta = w.a1259 = {
     for (const id of [...valikkoautot.keys()]) palautaKalu(id);
     if (valikko) valikko.pura(); if (talli) talli.pura(); if (kalastus) kalastus.pura();
     ajetut.clear(); siivoaMaailma(); poistaLaput(); ohjausNakyviin(false);
-    if (naytto) naytto.pura(); if (tehosteet) tehosteet.pura(); if (osumat) osumat.pura(); if (kierros) kierros.pura();
+    if (naytto) naytto.pura(); if (tehosteet) tehosteet.pura(); if (osumat) osumat.pura(); if (kierros) kierros.pura(); if (paneelit) paneelit.remove();
     for (const h of kyydissa.keys()) { riisu(h); palauta(h); }
     kyydissa.clear(); if (omaKyyti) kameraPois();
     for (const k of tonaistyt.values()) palauta(k.o);
