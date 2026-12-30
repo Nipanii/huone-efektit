@@ -1559,7 +1559,7 @@ function lohkonEsteet(cx, cy) {
   return m;
 }
 const LAHILOHKOT = [[0, 0], [-1, 0], [0, -1], [-1, -1]];   // iso esine voi alkaa edellisestä lohkosta
-const esteKorkeus = (x, y) => { if (huoneessa(x, y)) return 0; const cx = Math.floor(x / LOHKO), cy = Math.floor(y / LOHKO), r = x + ',' + y; let h = 0; for (const [a, b] of LAHILOHKOT) h = Math.max(h, lohkonEsteet(cx + a, cy + b).get(r) || 0); return h; };
+const esteKorkeus = (x, y) => { if (huoneessa(x, y)) return 0; const cx = Math.floor(x / N), cy = Math.floor(y / N), r = x + ',' + y; let h = 0; for (const [a, b] of LAHILOHKOT) h = Math.max(h, lohkonEsteet(cx + a, cy + b).get(r) || 0); return h; };
 const KOPTERIN_VAUHTI = 40, YLHAALLA_MS = 1000;   // EHDOTUS: nopeampi siirtymä on hyppy paikasta toiseen; näin kauan ylhäällä viimeisen korkean esteen jälkeen
 // katsotaan niin kauas eteen, että nousu ehtii valmiiksi ennen estettä, ja ruutu molemmille sivuille
 function korkeaEdessa(x, y, vx, vy) {
