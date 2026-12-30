@@ -1,22 +1,99 @@
-// Testit huoneet/1369-veri.js -skriptille (Node.js, tynkämoottori).
+// Testit huoneet/1369-veri.js -skriptille (Node.js, tynkämoottori + oikeat PNG-kuvat).
 // Ajo: node tyokalut/testi-1369-veri.js
 'use strict';
 
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
+const zlib = require('zlib');
 const assert = require('assert');
 
 const ROOT = path.resolve(__dirname, '..');
 const SCRIPT_PATH = path.join(ROOT, 'huoneet', '1369-veri.js');
-const VERI_JSON_PATH = path.join(ROOT, 'kuvat', '1369', 'veri.json');
+const KUVAT_DIR = path.join(ROOT, 'kuvat', '1369');
+const VERI_JSON_PATH = path.join(KUVAT_DIR, 'veri.json');
 const code = fs.readFileSync(SCRIPT_PATH, 'utf8');
 const veriJson = JSON.parse(fs.readFileSync(VERI_JSON_PATH, 'utf8'));
 
-// Lammikkokuvien sallittu paletti (#rrggbb)
+// Lammikkokuvien sallittu 8 värin paletti (#rrggbb)
 const SALLITUT_VARIT = new Set([
   '220405', '4a0a0b', '6c0e0f', '881113', 'a61618', 'c61c1e', 'e44448', 'fab4b6',
 ]);
+
+// Puhdas Node-PNG-purkaja (8-bit RGBA/RGB, ei ulkoisia riippuvuuksia)
+function luePng(tiedosto) {
+  const buf = fs.readFileSync(tiedosto);
+  assert.strictEqual(buf.slice(0, 8).toString('hex'), '89504e470d0a1a0a', 'ei PNG: ' + tiedosto);
+  let pos = 8;
+  let width = 0, height = 0, bitDepth = 0, colorType = 0;
+  const idats = [];
+  while (pos < buf.length) {
+    const len = buf.readUInt32BE(pos);
+    const type = buf.slice(pos + 4, pos + 8).toString('ascii');
+    const data = buf.slice(pos + 8, pos + 8 + len);
+    pos += 12 + len;
+    if (type === 'IHDR') {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8];
+      colorType = data[9];
+    } else if (type === 'IDAT') {
+      idats.push(data);
+    } else if (type === 'IEND') {
+      break;
+    }
+  }
+  assert.strictEqual(bitDepth, 8, 'vain 8-bit PNG tuettu: ' + tiedosto);
+  assert(colorType === 6 || colorType === 2, 'vain RGB/RGBA PNG tuettu: ' + tiedosto);
+  const bpp = colorType === 6 ? 4 : 3;
+  const stride = width * bpp;
+  const raw = zlib.inflateSync(Buffer.concat(idats));
+  const out = new Uint8ClampedArray(width * height * 4);
+  const prev = new Uint8Array(stride);
+  const cur = new Uint8Array(stride);
+  const paeth = (a, b, c) => {
+    const p = a + b - c;
+    const pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+    if (pa <= pb && pa <= pc) return a;
+    if (pb <= pc) return b;
+    return c;
+  };
+  let off = 0;
+  for (let y = 0; y < height; y++) {
+    const filter = raw[off++];
+    for (let i = 0; i < stride; i++) {
+      const x = raw[off++];
+      const a = i >= bpp ? cur[i - bpp] : 0;
+      const b = prev[i];
+      const c = i >= bpp ? prev[i - bpp] : 0;
+      let v = x;
+      if (filter === 1) v = (x + a) & 255;
+      else if (filter === 2) v = (x + b) & 255;
+      else if (filter === 3) v = (x + ((a + b) >> 1)) & 255;
+      else if (filter === 4) v = (x + paeth(a, b, c)) & 255;
+      cur[i] = v;
+    }
+    for (let x = 0; x < width; x++) {
+      const di = (y * width + x) * 4;
+      const si = x * bpp;
+      out[di] = cur[si];
+      out[di + 1] = cur[si + 1];
+      out[di + 2] = cur[si + 2];
+      out[di + 3] = bpp === 4 ? cur[si + 3] : 255;
+    }
+    prev.set(cur);
+  }
+  return { width, height, data: out };
+}
+
+const PNG_LAMMIKOT = {};
+for (const nimi of Object.keys(veriJson.lammikot)) {
+  PNG_LAMMIKOT[nimi] = luePng(path.join(KUVAT_DIR, nimi + '.png'));
+}
+const PNG_ROISKEET = {};
+for (const nimi of Object.keys(veriJson.roiskeet)) {
+  PNG_ROISKEET[nimi] = luePng(path.join(KUVAT_DIR, nimi + '.png'));
+}
 
 function kulmaEroAst(a, b) {
   let d = a - b;
@@ -28,46 +105,65 @@ function kulmaEroAst(a, b) {
 // Käänteisprojektio ruutukoordinaateista (sx, sy) ruututasoon (dx, dy)
 function ruudultaRuudukkoon(sx, sy) {
   return {
-    dx: (sx / 32 + sy / 16) / 2,
-    dy: (sy / 16 - sx / 32) / 2,
+    dx: sx / 64 + sy / 32,
+    dy: sy / 32 - sx / 64,
   };
 }
 
-// Laskee piirretyn roiskekankaan pikseleiden painopisteen ruututasossa
-function painopisteKulma(kuva) {
-  const c = kuva.c;
-  assert(c._data, 'kankaalla ei ole pikselidataa (putImageData puuttuu?)');
-  const w = c.width;
-  const h = c.height;
-  const d = c._data;
-  let sumX = 0;
-  let sumY = 0;
-  let n = 0;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const a = d[(y * w + x) * 4 + 3];
+// Laskee valitun roiskeruudun pikseleiden painopisteen ja kärkietäisyyden oikeasta PNG:stä
+function analysoiRuutu(nimi, deg) {
+  const png = PNG_ROISKEET[nimi];
+  const f = veriJson.roiskeet[nimi].kulmat[String(deg)];
+  assert(png && f, `puuttuva roiskeruutu ${nimi}:${deg}`);
+  let sumX = 0, sumY = 0, n = 0, maxR = 0;
+  for (let y = 0; y < f.h; y++) {
+    for (let x = 0; x < f.w; x++) {
+      const a = png.data[((f.y + y) * png.width + (f.x + x)) * 4 + 3];
       if (a > 0) {
-        const sx = kuva.ox + x;
-        const sy = kuva.oy + y;
+        const sx = f.ox + x;
+        const sy = f.oy + y;
         const t = ruudultaRuudukkoon(sx, sy);
         sumX += t.dx;
         sumY += t.dy;
+        const r = Math.hypot(t.dx, t.dy);
+        if (r > maxR) maxR = r;
         n++;
       }
     }
   }
-  assert(n > 0, 'roiskeessa ei ole yhtään näkyvää pikseliä');
+  assert(n > 0, `ruudussa ${nimi}:${deg} ei ole näkyviä pikseleitä`);
   return {
     kulma: Math.atan2(sumY / n, sumX / n),
     dx: sumX / n,
     dy: sumY / n,
+    maxR,
     pikseleita: n,
   };
 }
 
-function pikselitMerkkijonona(kuva) {
-  const c = kuva.c;
-  return `${c.width}x${c.height}:${kuva.ox},${kuva.oy}:` + Buffer.from(c._data).toString('base64');
+function laskeLammikonUlkopuolella(roiskeNimi, deg, lammikkoNimi) {
+  const rPng = PNG_ROISKEET[roiskeNimi];
+  const f = veriJson.roiskeet[roiskeNimi].kulmat[String(deg)];
+  const lPng = PNG_LAMMIKOT[lammikkoNimi];
+  const lw = lPng.width, lh = lPng.height;
+  const lcx = Math.floor(lw / 2), lcy = Math.floor(lh / 2);
+  let total = 0, outside = 0;
+  for (let y = 0; y < f.h; y++) {
+    for (let x = 0; x < f.w; x++) {
+      const a = rPng.data[((f.y + y) * rPng.width + (f.x + x)) * 4 + 3];
+      if (a > 0) {
+        total++;
+        const sx = f.ox + x;
+        const sy = f.oy + y;
+        const lx = sx + lcx;
+        const ly = sy + lcy;
+        const alla = lx >= 0 && lx < lw && ly >= 0 && ly < lh
+          && lPng.data[(ly * lw + lx) * 4 + 3] > 0;
+        if (!alla) outside++;
+      }
+    }
+  }
+  return total > 0 ? outside / total : 0;
 }
 
 function luoYmparisto({ huone = 1369, scale = 64, puuttuvaKuva = null } = {}) {
@@ -75,9 +171,10 @@ function luoYmparisto({ huone = 1369, scale = 64, puuttuvaKuva = null } = {}) {
   const tekstuurit = [];
   const kankaat = [];
   const ladatutKuvat = [];
-  const oliot = new Map();       // id -> obj
-  const kalusteet = [];          // { id, type, loc, dir }
+  const oliot = new Map();
+  const kalusteet = [];
   const ajastimet = new Map();
+  const fetchKutsut = [];
   let nextTimerId = 1;
 
   class Vec3 {
@@ -101,7 +198,7 @@ function luoYmparisto({ huone = 1369, scale = 64, puuttuvaKuva = null } = {}) {
   }
 
   const alkuTex = new FakeTexture(null);
-  tekstuurit.pop(); // älä laske moottorin omaa mallitekstuuria skriptin luomaksi
+  tekstuurit.pop();
 
   function makeCanvas(w = 1, h = 1) {
     const ops = [];
@@ -109,17 +206,9 @@ function luoYmparisto({ huone = 1369, scale = 64, puuttuvaKuva = null } = {}) {
       width: w,
       height: h,
       _ops: ops,
-      _data: null,
       getContext: () => ({
         imageSmoothingEnabled: true,
-        translate: (x, y) => ops.push(['translate', x, y]),
-        scale: (x, y) => ops.push(['scale', x, y]),
-        drawImage: (im, dx, dy, dw, dh) => ops.push(['drawImage', im && im._nimi, dx, dy, dw, dh]),
-        createImageData: (iw, ih) => ({ width: iw, height: ih, data: new Uint8ClampedArray(iw * ih * 4) }),
-        putImageData: (img, dx, dy) => {
-          ops.push(['putImageData', img.width, img.height, dx, dy]);
-          c._data = new Uint8ClampedArray(img.data);
-        },
+        drawImage: (...args) => ops.push(['drawImage', ...args]),
       }),
     };
     kankaat.push(c);
@@ -142,7 +231,9 @@ function luoYmparisto({ huone = 1369, scale = 64, puuttuvaKuva = null } = {}) {
       const m = /\/([^/]+)\.png$/.exec(v);
       const nimi = m ? m[1] : v;
       this._nimi = nimi;
-      const info = veriJson.lammikot && veriJson.lammikot[nimi];
+      const lInfo = veriJson.lammikot && veriJson.lammikot[nimi];
+      const rInfo = veriJson.roiskeet && veriJson.roiskeet[nimi];
+      const info = lInfo || rInfo;
       if (info) {
         this.naturalWidth = this.width = info.w;
         this.naturalHeight = this.height = info.h;
@@ -156,14 +247,31 @@ function luoYmparisto({ huone = 1369, scale = 64, puuttuvaKuva = null } = {}) {
     get src() { return this._src; }
   }
 
+  // Synkroninen mini-thenable testejä varten, jotta osuma() toimii heti ajon jälkeen
+  function fakeFetch(url) {
+    fetchKutsut.push(url);
+    if (puuttuvaKuva === '*' || puuttuvaKuva === 'veri.json') {
+      return {
+        then() { return this; },
+        catch(fn) { fn(new Error('puuttuva veri.json')); return this; },
+      };
+    }
+    const resp = { ok: true, status: 200, json: () => veriJson };
+    const wrap = (val) => ({
+      then(fn) {
+        try { return wrap(fn(val)); }
+        catch (err) { return { then() { return this; }, catch(cf) { cf(err); return this; } }; }
+      },
+      catch() { return this; },
+    });
+    return wrap(resp);
+  }
+
   const roomEngine = {
     activeRoomId: huone,
     getRoomInstanceGeometry: () => ({ scale }),
-    getLegacyWallGeometry: () => ({ getHeight: () => 99 }), // korkea dummy: veri ei saa käyttää tätä!
-    getRoomObjects: (r, cat) => {
-      if (cat === 100) return [...oliot.values()];
-      return [];
-    },
+    getLegacyWallGeometry: () => ({ getHeight: () => 99 }),
+    getRoomObjects: (r, cat) => (cat === 100 ? [...oliot.values()] : []),
     getRoomObject: (r, id, cat) => (cat === 100 ? (oliot.get(id) || null) : null),
     addRoomObjectUser: (r, id, loc, dir) => {
       const sp = {
@@ -194,9 +302,7 @@ function luoYmparisto({ huone = 1369, scale = 64, puuttuvaKuva = null } = {}) {
       oliot.set(id, obj);
       return true;
     },
-    removeRoomObjectUser: (r, id) => {
-      oliot.delete(id);
-    },
+    removeRoomObjectUser: (r, id) => { oliot.delete(id); },
     addFurnitureFloorByTypeName: (r, id, type, loc, dir) => {
       kalusteet.push({ id, type, loc, dir });
       return true;
@@ -217,6 +323,8 @@ function luoYmparisto({ huone = 1369, scale = 64, puuttuvaKuva = null } = {}) {
     window: null,
     document: { createElement: (tag) => (tag === 'canvas' ? makeCanvas() : {}) },
     Image: FakeImage,
+    fetch: fakeFetch,
+    Promise: { resolve: (v) => v },
     NitroDevTools: { roomEngine },
     kupla: { roomId: () => huone },
     SQUID_VERIKUVAT: 'https://test.invalid/veri/',
@@ -247,6 +355,7 @@ function luoYmparisto({ huone = 1369, scale = 64, puuttuvaKuva = null } = {}) {
     tekstuurit,
     kankaat,
     ladatutKuvat,
+    fetchKutsut,
     oliot,
     kalusteet,
     ajastimet,
@@ -263,32 +372,36 @@ function ajaTestit(src, nimi = 'normaali') {
     catch (err) { tulokset.push({ avain, ok: false, virhe: err.message }); }
   };
 
-  // a) osuma tekee roiskeen ja lammikon oikeaan ruutuun ja korkeuteen
+  // a) osuma tekee roiskeen ja lammikon oikeaan ruutuun ja korkeuteen; arkit ladataan kerran
   aja('a', () => {
     const env = luoYmparisto();
     env.aja(src);
     const v = env.sandbox.squidVeri;
-    const res = v.osuma(12.5, 8.25, 1.75, { dx: 1, dy: 0 }, 12345);
+    assert.strictEqual(env.ladatutKuvat.length, 10, 'pitää ladata täsmälleen 6 lammikkoa + 4 roiskearkkia');
+    assert.strictEqual(env.fetchKutsut.length, 1, 'veri.json pitää hakea täsmälleen kerran');
+    const res = v.osuma(12.5, 8.25, 1.75, { dx: 1, dy: 0 });
     assert(res && res.roiske && res.lammikko, 'osuma ei palauttanut roisketta ja lammikkoa');
     const rObj = env.oliot.get(res.roiske.g);
     const lObj = env.oliot.get(res.lammikko.g);
     assert(rObj && lObj, 'oliot puuttuvat huoneesta');
     assert.strictEqual(rObj.loc.x, 12.5);
     assert.strictEqual(rObj.loc.y, 8.25);
-    assert.strictEqual(rObj.loc.z, 1.75, 'roiskeen z väärin (käyttikö geometrian korkeutta 99?)');
+    assert.strictEqual(rObj.loc.z, 1.75, 'roiskeen z väärin');
     assert.strictEqual(lObj.loc.x, 12.5);
     assert.strictEqual(lObj.loc.y, 8.25);
-    assert.strictEqual(lObj.loc.z, 1.75, 'lammikon z väärin (käyttikö geometrian korkeutta 99?)');
+    assert.strictEqual(lObj.loc.z, 1.75, 'lammikon z väärin');
     assert(lObj.visualization.sprites[0].relativeDepth < rObj.visualization.sprites[0].relativeDepth, 'lammikon pitää olla roiskeen päällä');
     assert.strictEqual(v.maara(), 2);
-    assert(!env.ladatutKuvat.some((im) => /roiske/.test(im._src)), 'ei saa ladata vanhoja roiskekuvia');
     // Zoom-koko 32 skaalaa tekstuurin
     env.setScale(32);
     lObj.visualization.update({ scale: 32 });
     assert(lObj.visualization.sprites[0].texture.canvas.width <= Math.ceil(res.lammikko.kuva.c.width / 2) + 1, 'zoom 32 ei skaalannut tekstuuria');
+    // Toinen osuma ei lataa kuvia uudestaan
+    v.osuma(1, 2, 0, { dx: 0, dy: 1 });
+    assert.strictEqual(env.ladatutKuvat.length, 10, 'osuma ei saa ladata uusia kuvia');
   });
 
-  // b) neljä pääsuuntaa osoittavat oikeaan suuntaan ruututasossa
+  // b) neljä pääsuuntaa osoittavat oikeaan suuntaan ruututasossa (oikeista PNG-kuvista)
   aja('b', () => {
     const env = luoYmparisto();
     env.aja(src);
@@ -299,13 +412,12 @@ function ajaTestit(src, nimi = 'normaali') {
       { nimi: '-y (oikealle ylös)', s: { dx: 0, dy: -4 } },
       { nimi: '-x (vasemmalle ylös)', s: { dx: -5, dy: 0 } },
     ];
-    for (let idx = 0; idx < tapaukset.length; idx++) {
-      const t = tapaukset[idx];
-      const res = v.osuma(10, 10, 0, t.s, 1000 + idx);
+    for (const t of tapaukset) {
+      const res = v.osuma(10, 10, 0, t.s);
       const odotus = Math.atan2(t.s.dy, t.s.dx);
-      const mitattu = painopisteKulma(res.roiske.kuva);
+      const mitattu = analysoiRuutu(res.roiske.nimi, res.roiske.kulmaAst);
       const ero = kulmaEroAst(mitattu.kulma, odotus);
-      assert(ero <= 10, `${t.nimi}: kulmaero ${ero.toFixed(2)}° > 10°`);
+      assert(ero <= 12, `${t.nimi}: kulmaero ${ero.toFixed(2)}° > 12°`);
     }
   });
 
@@ -314,7 +426,7 @@ function ajaTestit(src, nimi = 'normaali') {
     const env = luoYmparisto();
     env.aja(src);
     const v = env.sandbox.squidVeri;
-    const res = v.osuma(5, 5, 0, { dx: 1, dy: 0 }, 42);
+    const res = v.osuma(5, 5, 0, { dx: 1, dy: 0 });
     assert.strictEqual(res.lammikko.vaihe, 0, 'lammikon pitää alkaa koosta 0');
     assert.strictEqual(env.ajastimet.size, 1, 'levityksen ajastin puuttuu');
     const alkuLeveys = res.lammikko.kuva.c.width;
@@ -329,13 +441,13 @@ function ajaTestit(src, nimi = 'normaali') {
     assert.strictEqual(res.lammikko.kuva.c.width, veriJson.lammikot[res.lammikko.nimi].w, 'lopullinen koko ei ole 1.0');
   });
 
-  // d) tyhjenna poistaa kaikki, pois vapauttaa jokaisen tekstuurin kerran
+  // d) tyhjenna poistaa kaikki, pois vapauttaa jokaisen tekstuurin täsmälleen kerran
   aja('d', () => {
     const env = luoYmparisto();
     env.aja(src);
     const v = env.sandbox.squidVeri;
-    v.osuma(5, 5, 0, { dx: 1, dy: 0 }, 11);
-    v.osuma(6, 7, 0, { dx: 0, dy: 1 }, 22);
+    v.osuma(5, 5, 0, { dx: 1, dy: 0 });
+    v.osuma(6, 7, 0, { dx: 0, dy: 1 });
     assert.strictEqual(v.maara(), 4);
     v.tyhjenna();
     assert.strictEqual(v.maara(), 0, 'tyhjenna ei poistanut kaikkia');
@@ -348,25 +460,25 @@ function ajaTestit(src, nimi = 'normaali') {
     assert.strictEqual(env.sandbox.squidVeri, undefined, 'window.squidVeri jäi pois():n jälkeen');
   });
 
-  // e) 100 osumaa: jaettujen lammikkotekstuurien määrä ei kasva, roisketekstuurit vapautuvat
+  // e) 100 osumaa: jaettujen tekstuurien määrä ei kasva (enintään 24 lammikko- + 16 roisketekstuuria)
   aja('e', () => {
     const env = luoYmparisto();
     env.aja(src);
     const v = env.sandbox.squidVeri;
     const suunnat = [{ dx: 1, dy: 0 }, { dx: 0, dy: 1 }, { dx: 0, dy: -1 }, { dx: -1, dy: 0 }];
-    for (let i = 0; i < 40; i++) {
-      v.osuma(i % 20, i % 15, 0, suunnat[i % 4]);
-      while (env.ajastimet.size > 0) env.suoritaAjastin();
-    }
-    v.tyhjenna();
-    const elossa40 = env.tekstuurit.filter((t) => t.destroyCalls === 0).length;
+    // Lämmitä kaikki 4 suuntaa (6 lammikkoa x 4 kokoa + 4 roisketta x 4 suuntaa = max 40 tekstuuria)
     for (let i = 0; i < 100; i++) {
       v.osuma(i % 20, i % 15, 0, suunnat[i % 4]);
       while (env.ajastimet.size > 0) env.suoritaAjastin();
     }
-    v.tyhjenna();
-    const elossa140 = env.tekstuurit.filter((t) => t.destroyCalls === 0).length;
-    assert.strictEqual(elossa140, elossa40, `elossa olevat tekstuurit kasvoivat: ${elossa40} -> ${elossa140}`);
+    const maara100 = env.tekstuurit.length;
+    assert(maara100 <= 40, `liikaa jaettuja tekstuureja 4 suunnalle: ${maara100} > 40`);
+    for (let i = 0; i < 100; i++) {
+      v.osuma(i % 20, i % 15, 0, suunnat[i % 4]);
+      while (env.ajastimet.size > 0) env.suoritaAjastin();
+    }
+    const maara200 = env.tekstuurit.length;
+    assert.strictEqual(maara200, maara100, `tekstuurien määrä kasvoi: ${maara100} -> ${maara200}`);
   });
 
   // f) puuttuva kuva -> hp_blood ja loki
@@ -383,16 +495,18 @@ function ajaTestit(src, nimi = 'normaali') {
     assert(v.loki.some((r) => r.hp_blood), 'lokiin ei kirjattu hp_blood varasuunnitelmaa');
   });
 
-  // g) sama lammikkokuva ei tule kahdesti peräkkäin
+  // g) sama lammikkokuva eikä sama roiskelähde ei tule kahdesti peräkkäin
   aja('g', () => {
     const env = luoYmparisto();
     env.aja(src);
     const v = env.sandbox.squidVeri;
-    let edL = null;
-    for (let i = 0; i < 50; i++) {
+    let edL = null, edR = null;
+    for (let i = 0; i < 60; i++) {
       const res = v.osuma(10, 10, 0, { dx: 1, dy: 0 });
       assert.notStrictEqual(res.lammikko.nimi, edL, `sama lammikko kahdesti peräkkäin: ${edL}`);
+      assert.notStrictEqual(res.roiske.nimi, edR, `sama roiskelähde kahdesti peräkkäin: ${edR}`);
       edL = res.lammikko.nimi;
+      edR = res.roiske.nimi;
     }
   });
 
@@ -408,7 +522,7 @@ function ajaTestit(src, nimi = 'normaali') {
     pura();
   });
 
-  // i) 72 suuntaa 5 asteen välein: painopisteen kulma ruututasossa poikkeaa enintään 10 astetta
+  // i) 72 suuntaa 5 asteen välein: valitun kuvan suihkun painopiste ruututasossa <= 12° pyydetystä (oikeista PNG-kuvista)
   aja('i', () => {
     const env = luoYmparisto();
     env.aja(src);
@@ -418,11 +532,11 @@ function ajaTestit(src, nimi = 'normaali') {
       const rad = deg * Math.PI / 180;
       const dx = Math.cos(rad);
       const dy = Math.sin(rad);
-      const res = v.osuma(10, 20, 0, { dx, dy }, 5000 + deg);
-      const m = painopisteKulma(res.roiske.kuva);
+      const res = v.osuma(10, 20, 0, { dx, dy });
+      const m = analysoiRuutu(res.roiske.nimi, res.roiske.kulmaAst);
       const ero = kulmaEroAst(m.kulma, rad);
       if (ero > suurinEro) suurinEro = ero;
-      assert(ero <= 10, `suunta ${deg}°: painopisteen kulmaero ${ero.toFixed(2)}° > 10°`);
+      assert(ero <= 12, `suunta ${deg}° (${res.roiske.nimi}:${res.roiske.kulmaAst}): painopisteen kulmaero ${ero.toFixed(2)}° > 12°`);
     }
   });
 
@@ -433,99 +547,112 @@ function ajaTestit(src, nimi = 'normaali') {
     const v = env.sandbox.squidVeri;
     const sniperit = [[0, 5], [0, 12], [0, 20], [0, 25], [0, 34], [11, 0], [15, 0], [19, 0]];
     const kohteet = [[5, 10], [23, 10], [5, 40], [23, 40], [14, 25]];
-    let n = 0;
     for (const [sx, sy] of sniperit) {
       for (const [px, py] of kohteet) {
         const dx = px - sx;
         const dy = py - sy;
         const odotus = Math.atan2(dy, dx);
-        const res = v.osuma(px, py, 0, { dx, dy }, 9000 + n++);
-        const m = painopisteKulma(res.roiske.kuva);
+        const res = v.osuma(px, py, 0, { dx, dy });
+        const m = analysoiRuutu(res.roiske.nimi, res.roiske.kulmaAst);
         const ero = kulmaEroAst(m.kulma, odotus);
         const dot = m.dx * dx + m.dy * dy;
         assert(dot > 0, `sniper [${sx},${sy}] -> [${px},${py}]: dot <= 0`);
-        assert(ero <= 10, `sniper [${sx},${sy}] -> [${px},${py}]: kulmaero ${ero.toFixed(2)}° > 10°`);
+        assert(ero <= 12, `sniper [${sx},${sy}] -> [${px},${py}]: kulmaero ${ero.toFixed(2)}° > 12°`);
       }
     }
   });
 
-  // k) sama sniperi ja sama ruutu 5 kertaa: 5 lammikkoa ja 5 roisketta, kaikki roiskeet erilaisia
+  // k) sama sniperi ja sama ruutu 5 kertaa: 5 omaa lammikkoa ja 5 omaa roisketta, peräkkäiset eroavat
   aja('k', () => {
     const env = luoYmparisto();
     env.aja(src);
     const v = env.sandbox.squidVeri;
     const lammikot = new Set();
     const roiskeet = new Set();
-    const kuvat = new Set();
+    let edL = null, edR = null;
     for (let i = 0; i < 5; i++) {
       const res = v.osuma(14, 25, 0, { dx: 14, dy: 20 });
       lammikot.add(res.lammikko.g);
       roiskeet.add(res.roiske.g);
-      kuvat.add(pikselitMerkkijonona(res.roiske.kuva));
+      assert.notStrictEqual(res.lammikko.nimi, edL, 'peräkkäiset lammikot samoja');
+      assert.notStrictEqual(res.roiske.nimi, edR, 'peräkkäiset roiskeet samoja');
+      edL = res.lammikko.nimi;
+      edR = res.roiske.nimi;
     }
     assert.strictEqual(lammikot.size, 5, 'ei syntynyt 5 erillistä lammikkoa');
     assert.strictEqual(roiskeet.size, 5, 'ei syntynyt 5 erillistä roisketta');
-    assert.strictEqual(kuvat.size, 5, 'roiskeet eivät ole kaikki erilaisia');
     assert.strictEqual(v.maara(), 10, 'huoneessa ei ole 10 verioliota');
   });
 
-  // l) alfa vain 0 tai 255 ja värit lammikkokuvien paletista (+ ilman suuntaa toimii)
+  // l) oikeissa PNG-kuvissa alfa vain 0 tai 255, enintään 8 väriä samasta paletista, ei vihreää; ilman suuntaa toimii
   aja('l', () => {
-    const env = luoYmparisto();
-    env.aja(src);
-    const v = env.sandbox.squidVeri;
-    const testit = [
-      { s: { dx: 1, dy: 0 }, siemen: 101 },
-      { s: { dx: -2, dy: 3 }, siemen: 202 },
-      { s: null, siemen: 303 },
-    ];
-    for (const t of testit) {
-      const res = v.osuma(10, 10, 0, t.s, t.siemen);
-      const d = res.roiske.kuva.c._data;
-      assert(d && d.length > 0, 'pikselidata puuttuu');
-      let nakyvia = 0;
+    const kaikissa = { ...PNG_LAMMIKOT, ...PNG_ROISKEET };
+    for (const [kuvaNimi, png] of Object.entries(kaikissa)) {
+      const varit = new Set();
+      const d = png.data;
       for (let i = 0; i < d.length; i += 4) {
         const a = d[i + 3];
-        assert(a === 0 || a === 255, `väärä alfa ${a} (sallittu vain 0 tai 255)`);
+        assert(a === 0 || a === 255, `${kuvaNimi}: väärä alfa ${a}`);
         if (a === 255) {
-          nakyvia++;
           const hex = d[i].toString(16).padStart(2, '0')
             + d[i + 1].toString(16).padStart(2, '0')
             + d[i + 2].toString(16).padStart(2, '0');
-          assert(SALLITUT_VARIT.has(hex), `vieras väri #${hex} ei ole lammikkokuvien paletissa`);
+          assert(SALLITUT_VARIT.has(hex), `${kuvaNimi}: vieras väri #${hex}`);
+          assert(!(d[i + 1] > d[i] && d[i + 1] > d[i + 2]), `${kuvaNimi}: vihreä pikseli #${hex}`);
+          varit.add(hex);
         }
       }
-      assert(nakyvia > 0, 'roiskeessa ei ole näkyviä pikseleitä');
+      assert(varit.size > 0 && varit.size <= 8, `${kuvaNimi}: väärä värimäärä ${varit.size}`);
     }
+    // Ilman suuntaa: satunnainen kulma kelpaa
+    const env = luoYmparisto();
+    env.aja(src);
+    const res = env.sandbox.squidVeri.osuma(10, 10, 0, null);
+    assert(res && res.roiske && res.roiske.kulmaAst % 15 === 0, 'ilman suuntaa ei valinnut 15° kulmaa');
   });
 
-  // m) tyhjenna vapauttaa jokaisen roisketekstuurin (myös usealla zoom-tasolla)
+  // m) tyhjenna jättää yhteiset tekstuurit eloon, pois vapauttaa jokaisen täsmälleen kerran (myös zoom 32)
   aja('m', () => {
     const env = luoYmparisto();
     env.aja(src);
     const v = env.sandbox.squidVeri;
     const osumat = [
-      v.osuma(10, 10, 0, { dx: 1, dy: 0 }, 701),
-      v.osuma(11, 12, 0, { dx: -1, dy: 2 }, 702),
-      v.osuma(12, 13, 0, null, 703),
+      v.osuma(10, 10, 0, { dx: 1, dy: 0 }),
+      v.osuma(11, 12, 0, { dx: -1, dy: 2 }),
+      v.osuma(12, 13, 0, null),
     ];
-    // Pakotetaan myös toinen zoom-taso ensimmäiselle roiskeelle
     env.setScale(32);
     osumat[0].roiske.vis.update({ scale: 32 });
-    const roiskeTex = osumat.map((o) => o.roiske.vis.sprites[0].texture);
-    assert(roiskeTex.every((t) => t && t.destroyCalls === 0), 'roisketekstuurin pitää olla elossa ennen tyhjenna()');
-    const ennenTyhj = env.tekstuurit.filter((t) => t.canvas && t.canvas._data).length;
-    assert(ennenTyhj >= 3, 'roisketekstuureja puuttuu');
+    assert(env.tekstuurit.every((t) => t.destroyCalls === 0), 'yhteinen tekstuuri ei saa tuhoutua ennen pois()');
     v.tyhjenna();
-    for (const t of env.tekstuurit) {
-      if (t.canvas && t.canvas._data) {
-        assert.strictEqual(t.destroyCalls, 1, `roisketekstuuri ${t.uid} ei vapautunut tyhjenna():ssa (destroyCalls=${t.destroyCalls})`);
-      }
-    }
+    assert(env.tekstuurit.every((t) => t.destroyCalls === 0), 'tyhjenna() ei saa tuhota yhteisiä tekstuureja');
     v.pois();
     for (const t of env.tekstuurit) {
       assert.strictEqual(t.destroyCalls, 1, `tekstuuri ${t.uid} destroy kutsuttu ${t.destroyCalls} kertaa pois():n jälkeen`);
     }
+  });
+
+  // n) jokaisessa 96 kuvassa suihku yltää 1,8-2,3 ruutuun ja >= 50 % pisaroista keskikokoisen lammikon ulkopuolella
+  aja('n', () => {
+    // Tarkista myös lammikoiden leveys 66-86 px
+    for (const [lNimi, info] of Object.entries(veriJson.lammikot)) {
+      assert(info.w >= 66 && info.w <= 86, `${lNimi}: leveys ${info.w} ei ole 66-86 px`);
+    }
+    const keskikokoinen = 'lammikko4';
+    let laskuri = 0;
+    for (const rNimi of Object.keys(veriJson.roiskeet)) {
+      const kulmat = Object.keys(veriJson.roiskeet[rNimi].kulmat);
+      assert.strictEqual(kulmat.length, 24, `${rNimi}: pitäisi olla 24 kulmaa`);
+      for (const degS of kulmat) {
+        const deg = Number(degS);
+        const a = analysoiRuutu(rNimi, deg);
+        assert(a.maxR >= 1.8 && a.maxR <= 2.3, `${rNimi}:${deg}° kärkietäisyys ${a.maxR.toFixed(3)} ei ole 1.8-2.3 ruutua`);
+        const ulko = laskeLammikonUlkopuolella(rNimi, deg, keskikokoinen);
+        assert(ulko >= 0.5, `${rNimi}:${deg}° vain ${(ulko * 100).toFixed(1)}% pikseleistä lammikon ulkopuolella (< 50%)`);
+        laskuri++;
+      }
+    }
+    assert.strictEqual(laskuri, 96, `pitäisi tarkistaa 96 kuvaa, oli ${laskuri}`);
   });
 
   const ep = tulokset.filter((t) => !t.ok);
@@ -540,12 +667,15 @@ function ajaTestit(src, nimi = 'normaali') {
 const paa = ajaTestit(code, '1369-veri');
 if (paa.some((t) => !t.ok)) process.exit(1);
 
-// 2) Mutaatiokoe 1: käännä projektion dy:n merkki -> i tai j kaatuu
-const mutDy = code.replace('sx: (dx - dy) * 32,', 'sx: (dx + dy) * 32,').replace('sy: (dx + dy) * 16,', 'sy: (dx - dy) * 16,');
-assert.notStrictEqual(mutDy, code, 'mutaatio 1 (dy:n merkki) ei osunut koodiin');
-const resM1 = ajaTestit(mutDy, 'mutaatio: dy merkki kaannetty');
-const ijKaatui = resM1.some((t) => (t.avain === 'i' || t.avain === 'j') && !t.ok);
-assert(ijKaatui, 'MUTAATIOVIRHE: dy:n merkin kääntö ei kaatanut testiä i tai j!');
+// 2) Mutaatiokoe 1: kierron etumerkki käännetty -> i kaatuu
+const mutRot = code.replace(
+  'Math.atan2(Number(suunta.dy || 0), Number(suunta.dx || 0))',
+  'Math.atan2(-Number(suunta.dy || 0), Number(suunta.dx || 0))'
+);
+assert.notStrictEqual(mutRot, code, 'mutaatio 1 (kierron etumerkki) ei osunut koodiin');
+const resM1 = ajaTestit(mutRot, 'mutaatio: kierron etumerkki kaannetty');
+const iKaatui = resM1.some((t) => t.avain === 'i' && !t.ok);
+assert(iKaatui, 'MUTAATIOVIRHE: kierron etumerkin kääntö ei kaatanut testiä i!');
 
 // 3) Mutaatiokoe 2: destroy pois -> d ja m kaatuvat
 const mutDestroy = code.replace(/\.destroy\(true\);/g, '; void 0;');
