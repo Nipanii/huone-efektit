@@ -754,6 +754,25 @@ test('20. doll_eyes: jokainen pystyssä oleva pelaaja käy tähtäinrenkaassa ja
   assert.strictEqual(naytetyt.size, 3, 'kaikki pelaajat käyvät renkaan sisällä yhden pyyhkäisyn aikana');
 });
 
+test('21b. doll_eyes: toisen takana saa liikkua, ele lasketaan liikkeeksi', () => {
+  const s = tv.luoNukkeSilmat();
+  const vis = (o) => Object.assign({ _posture: 'std', _dance: 0, _expression: 0, _sign: null }, o);
+  const alku = [
+    { id: 1, x: 19, y: 20, z: 0, vis: vis() }, // straight in front of the doll, hides 2
+    { id: 2, x: 19, y: 30, z: 0, vis: vis() },
+    { id: 3, x: 10, y: 30, z: 0, vis: vis() },
+    { id: 4, x: 28, y: 30, z: 0, vis: vis({ _expression: 5 }) }, // idle pose is not a move
+  ];
+  s.paivita(alku, 1000, true);
+  assert.deepStrictEqual(s.paivita(alku, 1500, true).liikkujat, []);
+  const takana = alku.map((p) => (p.id === 2 ? { ...p, y: 29 } : p));
+  assert.deepStrictEqual(s.paivita(takana, 1700, true).liikkujat, []);
+  const esiin = alku.map((p) => (p.id === 2 ? { ...p, x: 21, y: 29 } : p));
+  assert.deepStrictEqual(s.paivita(esiin, 1900, true).liikkujat, [2]);
+  const heiluttaa = esiin.map((p) => (p.id === 3 ? { ...p, vis: vis({ _expression: 1 }) } : p));
+  assert.deepStrictEqual(s.paivita(heiluttaa, 2000, true).liikkujat, [2, 3]);
+});
+
 test('21. doll_eyes: armonaika, kaksi liikkujaa järjestyksessä, kaatunut/maali/vartija eivät lukitse', () => {
   const s = tv.luoNukkeSilmat();
   const base = [

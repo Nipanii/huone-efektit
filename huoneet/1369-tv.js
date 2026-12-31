@@ -610,6 +610,29 @@ return (function (root) {
   // Drawn in the doll's own view: nothing behind the finish line or right at the lens (would fill the screen with pixels).
   const nakyykoNukenSilmin = (p, etaisyys) => Boolean(p) && Number(p.y) >= NUKKE_SILMAT_KENTTA_Y_MIN && Number(etaisyys) >= 6;
 
+  // Same line-of-sight rule as the game server: a player standing between the doll and a tile hides that tile.
+  const NUKKE_SILMA = { x: 19, y: 5 };
+  const peittaako = (este, x, y) => {
+    const dx = x - NUKKE_SILMA.x, dy = y - NUKKE_SILMA.y;
+    const matka = Math.hypot(dx, dy);
+    if (matka < 1) return false;
+    const ex = este.x - NUKKE_SILMA.x, ey = este.y - NUKKE_SILMA.y;
+    const pitkin = (ex * dx + ey * dy) / matka;
+    if (pitkin <= 0 || pitkin > matka - 0.5) return false;
+    return Math.abs(ex * dy - ey * dx) / matka <= 0.5;
+  };
+  const onNukeltaSuojassa = (p, kohta, kentalla) => {
+    const x = Math.round(kohta.x), y = Math.round(kohta.y);
+    return kentalla.some((q) => q !== p && q.id !== p.id && peittaako({ x: Math.round(q.x), y: Math.round(q.y) }, x, y));
+  };
+  // Dancing, waving, signs etc. count as moving, exactly like on the server. Expression 5 is the idle pose.
+  const onEleKesken = (p) => {
+    const vis = p && p.vis;
+    if (!vis) return false;
+    const ele = Number(vis._expression) || 0;
+    return Number(vis._dance) > 0 || (ele > 0 && ele !== 5) || (vis._sign !== null && vis._sign !== undefined && Number(vis._sign) >= 0);
+  };
+
   // Pure doll-eyes motion detector and lock-on queue.
   // Movement is compared against each player's position when the 500 ms grace period ended.
   const luoNukkeSilmat = () => {
@@ -674,12 +697,21 @@ return (function (root) {
           if (!base) {
             vertailu.set(p.id, { x: p.x, y: p.y });
           } else if (Math.hypot(p.x - base.x, p.y - base.y) > NUKKE_SILMAT_LIIKE_RAJA) {
-            liikkujat.push(p.id);
-            liikkujatSet.add(p.id);
+            // Both ends of the step have to be hidden, otherwise the doll sees it.
+            const nakyy = !onNukeltaSuojassa(p, p, kentalla) || !onNukeltaSuojassa(p, base, kentalla);
             base.x = p.x;
             base.y = p.y;
+            if (nakyy) {
+              liikkujat.push(p.id);
+              liikkujatSet.add(p.id);
+            }
           }
         }
+      }
+      for (const p of kentalla) {
+        if (p.id == null || liikkujatSet.has(p.id) || !onEleKesken(p) || onNukeltaSuojassa(p, p, kentalla)) continue;
+        liikkujat.push(p.id);
+        liikkujatSet.add(p.id);
       }
 
       if (lukittuId !== null) {
@@ -2466,7 +2498,7 @@ return (function (root) {
   const KOHTI_NUMEROT = ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'abcdefg', 'abcdfg'];
   const KOHTI_PALAT = { a: [4, 0, 16, 5], b: [19, 2, 5, 17], c: [19, 21, 5, 17], d: [4, 35, 16, 5], e: [0, 21, 5, 17], f: [0, 2, 5, 17], g: [4, 17, 16, 5] };
   const piirraKohtiKello = (aikaS) => {
-    const x0 = W / 2 - 87, y0 = 2;
+    const x0 = W / 2 - 87, y0 = 12;
     cx.fillStyle = '#100e0e';
     cx.fillRect(x0, y0, 174, 70);
     cx.strokeStyle = '#7cc3ee';
