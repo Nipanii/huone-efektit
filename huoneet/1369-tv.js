@@ -1640,6 +1640,27 @@ return (function (root) {
     cx.fillText(t, Math.round(align === 'left' ? x + 8 : align === 'right' ? x - 8 : x), Math.round(y));
   };
 
+  // Same seconds as the clock on the wall: round time while playing, countdown before the round.
+  const lueAikaS = () => {
+    try {
+      const api = window.squid1369Peli;
+      const t = api && typeof api.tila === 'function' ? api.tila() : null;
+      if (!t) return null;
+      const ms = t.vaihe === 0 ? (t.laskentaKaynnissa ? Number(t.jaljellaMs) : NaN) : Number(t.aikaMs);
+      return Number.isFinite(ms) ? Math.max(0, Math.ceil(ms / 1000)) : null;
+    } catch (err) {
+      return null;
+    }
+  };
+
+  const piirraYlarivi = (merkki, vari) => {
+    piirraTekstiLaatta(merkki, 12, 28, 34, vari, 'left');
+    const aikaS = lueAikaS();
+    if (aikaS === null) return;
+    const teksti = Math.floor(aikaS / 60) + ':' + String(aikaS % 60).padStart(2, '0');
+    piirraTekstiLaatta(teksti, 12, 82, 52, aikaS <= 10 ? '#ff4040' : '#ffffff', 'left');
+  };
+
   const piirraNukkeRuutu = () => {
     const o = e.getRoomObject ? e.getRoomObject(HUONE, NUKKE_ID, 10) : null;
     const avain = o ? kalusteAvain(o.visualization) : '';
@@ -1819,7 +1840,7 @@ return (function (root) {
       }
       const keski = lahikuvanKeski(valinta.fx, valinta.fy, kq.z, seurantaRajaus);
       const avain = [
-        valinta.tila,
+        valinta.tila, lueAikaS(), nukkeAvain,
         ISO_KAMERA.taustaValmis ? 1 : 0,
         hiekkaKuva ? 1 : 0,
         Math.round(keski.fx * 20),
@@ -1832,7 +1853,7 @@ return (function (root) {
       tila.piirrot++;
 
       piirraIsoLahi(hahmot, keski.fx, keski.fy, seurantaRajaus.zoom);
-      piirraTekstiLaatta('LIVE', 12, 28, 34, '#5df08a', 'left');
+      piirraYlarivi('LIVE', '#5df08a');
       return true;
     }
 
@@ -1845,7 +1866,7 @@ return (function (root) {
       rajaus = laskeRajaus(k, nukkeRajaus.fx, nukkeRajaus.fy, nukkeRajaus.zoom);
     }
     const avain = [
-      'live', nukkeAvain, k.nimi, k.taustaValmis ? 1 : 0, k.savy ? 1 : 0,
+      'live', lueAikaS(), nukkeAvain, k.nimi, k.taustaValmis ? 1 : 0, k.savy ? 1 : 0,
       rajaus ? [Math.round(rajaus.vasen), Math.round(rajaus.yla), Math.round(rajaus.s * 50)].join(',') : '',
       ...hahmot.map((q) => [q.id, Math.round(q.x * 10), Math.round(q.y * 10), q.vis._posture, q.vis._avatarImage && q.vis._avatarImage._mainDirection].join(',')),
     ].join('|');
@@ -1854,7 +1875,7 @@ return (function (root) {
     tila.piirrot++;
 
     piirraKameraNakyma(k, hahmot, rajaus);
-    piirraTekstiLaatta('LIVE', 12, 28, 34, '#5df08a', 'left');
+    piirraYlarivi('LIVE', '#5df08a');
     return true;
   };
 
@@ -1919,7 +1940,7 @@ return (function (root) {
           vapautaKangas(kuvaObj);
         }
       }
-      piirraTekstiLaatta('KILL CAM', 12, 28, 34, '#ff4040', 'left');
+      piirraYlarivi('KILL CAM', '#ff4040');
       piirraTekstiLaatta(lyhytNimi(laukaus.ampujaNimi, 'Guard'), W / 2, H - 30, 44, '#ffffff', 'center');
       return true;
     }
@@ -1929,7 +1950,7 @@ return (function (root) {
       const k = haeKamera('maali_sivu');
       tila.kamera = k.nimi;
       piirraKameraNakyma(k, hahmot);
-      piirraTekstiLaatta('KILL CAM', 12, 28, 34, '#ff4040', 'left');
+      piirraYlarivi('KILL CAM', '#ff4040');
       piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
       return true;
     }
@@ -1962,7 +1983,7 @@ return (function (root) {
       } else {
         piirraIsoTausta(viimPos.x, viimPos.y, 3);
       }
-      piirraTekstiLaatta('KILL CAM', 12, 28, 34, '#ff4040', 'left');
+      piirraYlarivi('KILL CAM', '#ff4040');
       piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
       return true;
     }
@@ -1981,7 +2002,7 @@ return (function (root) {
         kohdePos: viimPos,
         veri: { x: viimPos.x, y: viimPos.y, ikaMs: info.ikaJalkeenMs },
       });
-      piirraTekstiLaatta('KILL CAM', 12, 28, 34, '#ff4040', 'left');
+      piirraYlarivi('KILL CAM', '#ff4040');
       piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
       return true;
     }
@@ -1993,7 +2014,7 @@ return (function (root) {
     if (!k.taustaValmis) {
       cx.fillStyle = '#0e1116';
       cx.fillRect(0, 0, W, H);
-      piirraTekstiLaatta('KILL CAM', 12, 28, 34, '#ff4040', 'left');
+      piirraYlarivi('KILL CAM', '#ff4040');
       return true;
     }
 
@@ -2034,7 +2055,7 @@ return (function (root) {
     cx.imageSmoothingEnabled = true;
 
     piirraTahtainRistikko(W / 2, H / 2, 54, false);
-    piirraTekstiLaatta('KILL CAM', 12, 28, 34, '#ff4040', 'left');
+    piirraYlarivi('KILL CAM', '#ff4040');
     piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
     return true;
   };
@@ -2268,7 +2289,7 @@ return (function (root) {
   };
 
   const api = window.tv1369 = Object.assign({
-    versio: 'huone-1369-tv-7',
+    versio: 'huone-1369-tv-8',
     pura: pois,
     // Vanha 1369-peli.js kutsuu tv1369.pois():ta omassa purussaan, ja moottori purkaa sen vasta tämän käynnistyttyä.
     pois: () => {},

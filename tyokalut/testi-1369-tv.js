@@ -302,7 +302,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   dualEnv.win.tv1369.paivita();
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.pieni, true);
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.iso, true);
-  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-7');
+  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-8');
   const kerros = dualEnv.bodyChildren[0];
   assert.strictEqual(kerros.children.length, 2, 'two screen canvases inside overlay');
   const pieniC = kerros.children[0];
