@@ -14,15 +14,16 @@ const { luoYdin, VAKIOT } = ydinPolku ? require(ydinPolku) : {};
 const puhdas = require(PELI_POLKU);
 
 const SNIPERI_PAIKAT = [
-  { id: 1031896, x: 21, y: 1, alkup: 90 },
-  { id: 1031897, x: 30, y: 1, alkup: 90 },
-  { id: 1031902, x: 1, y: 36, alkup: 180 },
-  { id: 1031904, x: 1, y: 45, alkup: 180 },
-  { id: 1031922, x: 3, y: 1, alkup: 90 },
+  { id: 1031896, x: 20, y: 1, alkup: 90 },
+  { id: 1031897, x: 28, y: 1, alkup: 90 },
+  { id: 1031902, x: 1, y: 30, alkup: 180 },
+  { id: 1031904, x: 1, y: 38, alkup: 180 },
+  { id: 1031921, x: 1, y: 46, alkup: 180 },
+  { id: 1031922, x: 4, y: 1, alkup: 90 },
   { id: 1033457, x: 12, y: 1, alkup: 90 },
-  { id: 1033461, x: 1, y: 27, alkup: 180 },
-  { id: 1033460, x: 1, y: 18, alkup: 180 },
-  { id: 1033459, x: 1, y: 9, alkup: 180 },
+  { id: 1033461, x: 1, y: 22, alkup: 180 },
+  { id: 1033460, x: 1, y: 14, alkup: 180 },
+  { id: 1033459, x: 1, y: 6, alkup: 180 },
 ];
 
 const KENTTA_PISTEET = [

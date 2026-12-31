@@ -43,8 +43,9 @@ return (function (root) {
   const NUKKE_SILMAT_PYYHKAISY_MS = 5200; // full sweep across players and back
   const NUKKE_SILMAT_LUKKO_MS = 1200; // min hold time per moving player
   const NUKKE_SILMAT_LIIKE_RAJA = 0.05; // tile distance threshold for movement
-  const NUKKE_SILMAT_ZOOM = 0.72; // sweep zoom: readable + multiple players
-  const NUKKE_SILMAT_LUKKO_PX = 115; // target standing height on canvas when locked
+  const NUKKE_SILMAT_ZOOM = 1; // sweep zoom: readable + multiple players
+  const NUKKE_SILMAT_LUKKO_PX = 235; // target standing height on canvas when locked (the TV is only ~160 px wide on a small screen)
+  const NUKKE_SILMAT_PALKKI = 58; // full-width MOTION DETECTED bar at the bottom
   const MAALI_Y_MIN = 5;
   const MAALI_Y_MAX = 14; // finish line y 8-9 + 5 tiles ahead
   const LIVE_SEURANTA_ZOOM = 3; // full body close-up while moving
@@ -727,12 +728,12 @@ return (function (root) {
     if (lukittuId !== null && lukittuId !== undefined) {
       const lukko = pisteet.find((p) => p.id === lukittuId);
       if (lukko) {
-        const lockZoom = Math.max(sweepZoom, Math.min(2.2, NUKKE_SILMAT_LUKKO_PX / Math.max(24, HAHMO_PX * lukko.koko)));
+        const lockZoom = Math.max(sweepZoom, Math.min(6, NUKKE_SILMAT_LUKKO_PX / Math.max(24, HAHMO_PX * lukko.koko)));
         return {
           tyhja: false,
           lukittu: true,
           fx: Math.max(0, Math.min(k.w, lukko.x)),
-          fy: Math.max(0, Math.min(k.h, lukko.y)),
+          fy: Math.max(0, Math.min(k.h, lukko.y + NUKKE_SILMAT_PALKKI / 2 / lockZoom)), // above the bar
           zoom: lockZoom,
           kohdeId: lukko.id,
         };
@@ -766,33 +767,6 @@ return (function (root) {
       zoom: sweepZoom,
       kohdeId: null,
     };
-  };
-
-  // Places the MOTION DETECTED badge below feet or above head, avoiding HUD and doll corner.
-  const laskeLukkoLappuPaikka = (jx, jy, paaY, lw, lh) => {
-    const w = Math.max(40, Number(lw) || 140);
-    const h = Math.max(16, Number(lh) || 24);
-    let x = Math.round(jx - w / 2);
-    let y = Math.round(jy + 10);
-    if (y + h > H - 8) y = Math.round(paaY - h - 10);
-    x = Math.max(10, Math.min(W - w - 10, x));
-    y = Math.max(10, Math.min(H - h - 10, y));
-
-    const osuu = (rx, ry, rw, rh) => x < rx + rw && x + w > rx && y < ry + rh && y + h > ry;
-    const ylaVasen = { x: 0, y: 0, w: 175, h: 120 };
-    const kulmaX = W - NUKKE_KULMA.w - NUKKE_KULMA.vara - 8;
-    const kulmaH = NUKKE_KULMA.h + NUKKE_KULMA.vara + 8;
-    const ylaOikea = { x: kulmaX, y: 0, w: W - kulmaX, h: kulmaH };
-
-    if (osuu(ylaVasen.x, ylaVasen.y, ylaVasen.w, ylaVasen.h)) {
-      y = Math.max(y, ylaVasen.h + 6);
-      if (y < jy && y + h > paaY) y = Math.min(H - h - 10, Math.round(jy + 10));
-    }
-    if (osuu(ylaOikea.x, ylaOikea.y, ylaOikea.w, ylaOikea.h)) {
-      y = Math.max(y, ylaOikea.h + 6);
-      if (y < jy && y + h > paaY) y = Math.min(H - h - 10, Math.round(jy + 10));
-    }
-    return { x, y, w, h };
   };
 
   // Pure phase-based director decision.
@@ -1305,7 +1279,8 @@ return (function (root) {
     nakyykoNukenSilmin,
     luoNukkeSilmat,
     laskeNukkeSilmatPyyhkaisy,
-    laskeLukkoLappuPaikka,
+    NUKKE_SILMAT_PALKKI,
+    NUKKE_SILMAT_LUKKO_PX,
     MAALI_Y_MIN,
     MAALI_Y_MAX,
     LIVE_SEURANTA_ZOOM,
@@ -2291,8 +2266,8 @@ return (function (root) {
     return { c: oc, x: h.x + pad, y: h.y + pad, pad, kAvain: h.kAvain };
   };
 
-  // Static doll-eyes overlay: vignette, very faint scanlines, thin dark ring + crosshair, optional MOTION DETECTED badge.
-  const piirraNukkeSilmatEfektit = (lukittuInfo) => {
+  // Static doll-eyes overlay: vignette, very faint scanlines, thin dark ring + crosshair, optional MOTION DETECTED bar.
+  const piirraNukkeSilmatEfektit = (lukittu) => {
     // Edge darkening (only in doll_eyes).
     cx.save();
     if (typeof cx.createRadialGradient === 'function') {
@@ -2325,23 +2300,16 @@ return (function (root) {
     cx.moveTo(ox, oy + aukko); cx.lineTo(ox, H);
     cx.stroke();
 
-    if (lukittuInfo) {
+    if (lukittu) {
       const teksti = 'MOTION DETECTED';
-      cx.font = '700 13px "Courier New", monospace';
+      const py = H - NUKKE_SILMAT_PALKKI;
+      cx.fillStyle = '#c8281a';
+      cx.fillRect(0, py, W, NUKKE_SILMAT_PALKKI);
+      cx.font = '700 48px Ubuntu, system-ui, sans-serif';
       cx.textAlign = 'center';
       cx.textBaseline = 'middle';
-      const lw = Math.ceil(cx.measureText(teksti).width + 18);
-      const lh = 22;
-      const p = laskeLukkoLappuPaikka(lukittuInfo.jx, lukittuInfo.jy, lukittuInfo.paaY, lw, lh);
-      cx.fillStyle = 'rgba(218,52,22,0.88)';
-      cx.fillRect(p.x, p.y, p.w, p.h);
-      cx.strokeStyle = 'rgba(255,115,65,0.72)';
-      cx.lineWidth = 1;
-      cx.strokeRect(p.x + 0.5, p.y + 0.5, p.w - 1, p.h - 1);
-      cx.fillStyle = '#2a0602';
-      cx.fillText(teksti, Math.round(p.x + p.w / 2) + 1, Math.round(p.y + p.h / 2) + 1);
-      cx.fillStyle = '#fff2e6';
-      cx.fillText(teksti, Math.round(p.x + p.w / 2), Math.round(p.y + p.h / 2));
+      cx.fillStyle = '#ffffff';
+      cx.fillText(teksti, W / 2, py + NUKKE_SILMAT_PALKKI / 2 + 2, W - 20);
     }
     cx.restore();
   };
@@ -2383,7 +2351,7 @@ return (function (root) {
     }
 
     const piirrettavat = [];
-    let lukittuInfo = null;
+    let lukittu = false;
     for (const q of hahmot) {
       const r = kuvaan(k, q.x, q.y, q.z);
       if (r.w <= 0 || !nakyykoNukenSilmin(q, r.etaisyys)) continue;
@@ -2405,7 +2373,7 @@ return (function (root) {
         pala.ah *= kerroin;
       }
       if (silmaTila.lukittuId !== null && q.id === silmaTila.lukittuId) {
-        lukittuInfo = { jx, jy, paaY: pala.ay };
+        lukittu = true;
       }
       piirrettavat.push({ pala, etaisyys: r.etaisyys, alpha: makaa ? 0.55 : 1 });
     }
@@ -2418,7 +2386,7 @@ return (function (root) {
     cx.globalAlpha = 1;
     cx.imageSmoothingEnabled = true;
 
-    piirraNukkeSilmatEfektit(lukittuInfo);
+    piirraNukkeSilmatEfektit(lukittu);
     piirraYlarivi('LIVE', '#5df08a');
     return true;
   };

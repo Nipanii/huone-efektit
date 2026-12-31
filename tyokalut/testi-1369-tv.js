@@ -797,7 +797,7 @@ test('21. doll_eyes: armonaika, kaksi liikkujaa järjestyksessä, kaatunut/maali
   assert.deepStrictEqual(r5.liikkujat, []);
 });
 
-test('22. doll_eyes: tappokuva katkaisee ja palaa nuken silmiin, pura vapauttaa ääriviivat ja lappu väistää HUDia', () => {
+test('22. doll_eyes: tappokuva katkaisee ja palaa nuken silmiin, pura vapauttaa ääriviivat ja lukittu pelaaja täyttää kuvan palkin yläpuolella', () => {
   const isoTv = { id: 901, type: 'cine_screen', getDirection: () => ({ x: 0 }), getLocation: () => ({ x: 15, y: 12, z: 1 }) };
   const nukkeObj = { id: tv.NUKKE_ID, type: 'doll', getState: () => 1 };
   const luodutKankaat = [];
@@ -841,11 +841,18 @@ test('22. doll_eyes: tappokuva katkaisee ja palaa nuken silmiin, pura vapauttaa 
     Date.now = origNow;
   }
 
-  // Badge placement avoids top-left HUD and top-right doll corner.
-  const lappuVasen = tv.laskeLukkoLappuPaikka(60, 100, 30, 140, 22);
-  assert.ok(!(lappuVasen.x < 175 && lappuVasen.y < 120), 'lappu väistää ylärivin HUDin');
-  const lappuOikea = tv.laskeLukkoLappuPaikka(420, 110, 40, 140, 22);
-  assert.ok(!(lappuOikea.x + lappuOikea.w > tv.W - 156 && lappuOikea.y < 168), 'lappu väistää nuken kulmakuvan');
+  // Locked player fills most of the picture above the MOTION DETECTED bar (readable on a ~160 px wide TV).
+  const k = tv.haeKamera('nukke_taka');
+  for (const y of [14, 30, 50]) {
+    const tav = tv.laskeNukkeSilmatPyyhkaisy(k, [{ id: 1, x: 19, y, z: 0 }], 0, 1);
+    const raj = tv.laskeRajaus(k, tav.fx, tav.fy, tav.zoom);
+    const j = tv.kuvaan(k, 19, y, 0);
+    const jalat = (j.y - raj.yla) * raj.s;
+    const korkeus = 68 * j.koko * raj.s;
+    assert.ok(korkeus >= tv.H * 0.5, `y ${y}: korkeus ${korkeus}`);
+    assert.ok(jalat - korkeus >= 0, `y ${y}: pää ${jalat - korkeus}`);
+    assert.ok(jalat <= tv.H - tv.NUKKE_SILMAT_PALKKI + 6, `y ${y}: jalat ${jalat}`);
+  }
 
   // Cleanup releases canvases and clears state.
   env.win.tv1369.pura();
