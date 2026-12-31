@@ -229,11 +229,11 @@ ok('viipaleen porrastus, värit ja peilisymmetria täsmäävät', () => {
   }
   // Vasen seinä: dx=0 yläreuna rivillä 17, dx=31 rivillä 1.
   assert.deepStrictEqual(luePikseli(cV, 0, 16), [0, 0, 0, 0]);
-  assert.deepStrictEqual(luePikseli(cV, 0, 17), [216, 231, 231, 255]);
-  assert.deepStrictEqual(luePikseli(cV, 0, 19), [234, 242, 242, 255]);
+  assert.deepStrictEqual(luePikseli(cV, 0, 17), [161, 199, 199, 255]);
+  assert.deepStrictEqual(luePikseli(cV, 0, 19), [161, 199, 199, 255]);
   assert.deepStrictEqual(luePikseli(cV, 31, 0), [0, 0, 0, 0]);
-  assert.deepStrictEqual(luePikseli(cV, 31, 1), [216, 231, 231, 255]);
-  assert.deepStrictEqual(luePikseli(cV, 31, 3), [234, 242, 242, 255]);
+  assert.deepStrictEqual(luePikseli(cV, 31, 1), [161, 199, 199, 255]);
+  assert.deepStrictEqual(luePikseli(cV, 31, 3), [161, 199, 199, 255]);
 });
 
 ok('kulmapala jatkaa molempien seinien reunaa ilman pykälää', () => {

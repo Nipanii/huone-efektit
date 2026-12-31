@@ -13,7 +13,7 @@ const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && k
 if (!e || huone !== HUONE) return () => {};
 if (w.squidMuuri && typeof w.squidMuuri.pois === 'function') w.squidMuuri.pois();
 
-const VERSIO = '1369-muuri-2';
+const VERSIO = '1369-muuri-3';
 const MUURI_PALIKKA = 'bc_block_1';
 const VIIPALE_LEVEYS = 32;
 const VIIPALE_PAKSUUS = 36;           // peittää NPC-vartijan jalat (21-22 px) ja pelaajan jalat (29-30 px)
@@ -26,9 +26,15 @@ const TARKISTUS_MS = 2000;            // sama väli kuin aiemmassa palikoiden pi
 // Seinätason tarkka 4x2-pisteinen kuvio ja yläreunan porrastus (mitattu seina-live.png:stä, scale 64).
 const VARI_POHJA = [161, 199, 199, 255];  // #a1c7c7
 const VARI_PISTE = [179, 209, 209, 255];  // #b3d1d1
-const VARI_REUNA = [216, 231, 231, 255];  // #d8e7e7
-const VARI_KESKI = [223, 235, 235, 255];  // #dfebeb
-const VARI_VALK  = [234, 242, 242, 255];  // #eaf2f2
+const kuvioVari = (nousu, dy) => (((nousu + dy * 2) & 3) === 3) ? VARI_PISTE : VARI_POHJA;
+
+// Seinäkerrosten (SG_Hohenheim_MurBle, 4 ruutua leveä) yläreunan peite: sama kuvio valkoisen ja mustan sauman päälle.
+const SEINAPALA = 'SG_Hohenheim_MurBle';
+const PEITE_LEVEYS = 134, PEITE_PAKSUUS = 10, PEITE_OX = -6, PEITE_OY = -304;
+// Vartija seinän reiässä: kuvat/1369/reika-<tila>.png, 6 = tähystää, 8 = ase ulkona. Sama paikka kuin vartijan omalla kuvalla.
+const VARTIJA = 'SG_Yvess5_Figurine1';
+const REIKA_KUVAT = 'https://nipanii.github.io/huone-efektit/kuvat/1369/';
+const REIKA_OX = -32, REIKA_OY = -112;
 
 let suljettu = false;
 let ajastin = null;
@@ -84,10 +90,7 @@ const teeViipaleKangas = (puoli) => {
         const dy = top + k;
         if (dy < 0 || dy >= ala) continue;
         let v;
-        if (k === 0) v = VARI_REUNA;
-        else if (k === 1) v = (nousu & 1) ? VARI_KESKI : VARI_REUNA;
-        else if (k === 2) v = VARI_VALK;
-        else v = (((nousu + dy * 2) & 3) === 3) ? VARI_PISTE : VARI_POHJA;
+        v = kuvioVari(nousu, dy);   // ei reunaviivoja (omistaja 31.12.2026 07:11)
         const i = (dy * VIIPALE_LEVEYS + tx) * 4;
         d[i] = v[0]; d[i + 1] = v[1]; d[i + 2] = v[2]; d[i + 3] = v[3];
       }
@@ -97,6 +100,23 @@ const teeViipaleKangas = (puoli) => {
   kankaat.add(c);
   return c;
 };
+
+const teePeiteKangas = (peili) => {
+  const c = uusiKanvas(PEITE_LEVEYS, PEITE_PAKSUUS + (PEITE_LEVEYS >> 1));
+  kankaat.add(c);
+  const g = c.getContext('2d');
+  if (!g || typeof g.fillRect !== 'function') return c;
+  for (let x = 0; x < PEITE_LEVEYS; x++) {
+    const px = peili ? PEITE_LEVEYS - 1 - x : x;
+    for (let k = 0; k < PEITE_PAKSUUS; k++) {
+      const y = (x >> 1) + k;
+      g.fillStyle = `rgb(${kuvioVari(x, y).slice(0, 3).join(',')})`;
+      g.fillRect(px, y, 1, 1);
+    }
+  }
+  return c;
+};
+const peiteKankaat = { oikea: teePeiteKangas(false), vasen: teePeiteKangas(true) };
 
 const viipaleKankaat = {
   vasen: teeViipaleKangas('vasen'),
@@ -234,6 +254,60 @@ function vaihdaKuva(vis, scale, c, ox, oy, syvyys, orig) {
   return true;
 }
 
+// Asettaa yhden spriten kuvan; palauttaa aina false, joten kalusteen oma päivitys jatkuu (kääntö, tilan vaihto).
+function asetaSprite(vis, scale, s, c, ox, oy, syvyys, orig) {
+  const t = s && tekstuuri(vis, c, scale);
+  if (!t) return;
+  talletaAlkup(orig, s);
+  const x = Math.round(ox * scale / 64), y = Math.round(oy * scale / 64);
+  if (s.texture === t && s.offsetX === x && s.offsetY === y && s.visible && !s.flipH && s.relativeDepth === syvyys) return;
+  s.texture = t; s.offsetX = x; s.offsetY = y; s.visible = true; s.flipH = false; s.flipV = false; s.relativeDepth = syvyys;
+  paivitetty(vis, s);
+}
+
+function peitaSauma(vis, scale, orig) {
+  const eka = vis.sprites && vis.sprites[0], s = vis.sprites && vis.sprites[4];
+  if (!eka || !s || !eka.width || eka.width <= 1) return false;
+  const oikea = eka.flipH;            // suunta 4 = takaseinä, piirretään peilattuna
+  asetaSprite(vis, scale, s, oikea ? peiteKankaat.oikea : peiteKankaat.vasen,
+    oikea ? PEITE_OX : -PEITE_OX - PEITE_LEVEYS, PEITE_OY, -0.003, orig);
+  return false;
+}
+
+// Seinällä seisova vartija (kävelysilta z >= 7) näkyy reiässä. Kentän ja huoneiden vartijat jäävät ennalleen.
+const reikaKankaat = { 6: null, 8: null };
+// Vartija kääntyy tähdätessään, mutta reikä pysyy seinän suuntaisena: puoli luetaan paikasta, ei katseesta.
+const reianSeina = (l) => Number(l.z) < 7 ? null : Math.round(l.y) === 1 ? 'oikea' : Math.round(l.x) === 1 ? 'vasen' : null;
+function vartijaReikaan(o) {
+  return (vis, scale, orig) => {
+    const s = vis.sprites && vis.sprites[0];
+    const l = o.getLocation && o.getLocation(), seina = l && reianSeina(l);
+    if (!s || !seina) return false;
+    const kuva = reikaKankaat[Number(o.getState && o.getState(0)) === 8 ? 8 : 6];
+    if (!kuva) return false;
+    asetaSprite(vis, scale, s, kuva[seina], REIKA_OX, REIKA_OY, 0, orig);
+    return false;
+  };
+}
+function lataaReika(tila) {
+  if (typeof Image !== 'function') return;
+  const im = new Image();
+  im.crossOrigin = 'anonymous';
+  im.onload = () => {
+    if (suljettu) return;
+    const tee = (peili) => {
+      const c = uusiKanvas(im.width, im.height), g = c.getContext('2d');
+      if (peili) { g.translate(im.width, 0); g.scale(-1, 1); }
+      g.drawImage(im, 0, 0);
+      kankaat.add(c);
+      return c;
+    };
+    reikaKankaat[tila] = { oikea: tee(false), vasen: tee(true) };
+    kasitteleMuurinPalikat();
+  };
+  im.src = `${REIKA_KUVAT}reika-${tila}.png?v=1`;
+}
+
 // Piilotetut (portaat) ja koukutetut reunapalat.
 const piilotetutPalikat = new Map();
 const viipalePalikat = new Set();
@@ -246,7 +320,17 @@ function kasitteleMuurinPalikat() {
     const geo = e.getRoomInstanceGeometry && e.getRoomInstanceGeometry(HUONE, 1);
     const scale = (geo && geo.scale) || 64;
     for (const o of ri.getRoomObjectsForCategory(KAT_LATTIA) || []) {
-      if (!o || o.type !== MUURI_PALIKKA || typeof o.getLocation !== 'function') continue;
+      if (!o || typeof o.getLocation !== 'function') continue;
+      if (o.type === SEINAPALA || o.type === VARTIJA) {
+        const v = o.visualization, l = o.getLocation();
+        if (!v || !v.sprites || koukut.has(v)) continue;
+        if (o.type === VARTIJA && (Number(l.z) < 7 || !reikaKankaat[6] || !reikaKankaat[8])) continue;
+        koukuta(v, o.type === SEINAPALA ? peitaSauma : vartijaReikaan(o));
+        const k = koukut.get(v);
+        if (k && k.jalki) k.jalki(v, scale, k.orig);
+        continue;
+      }
+      if (o.type !== MUURI_PALIKKA) continue;
       const luokka = luokittelePalikka(o.getLocation());
       if (!luokka) continue;
       if (luokka === 'piilo') {
@@ -305,6 +389,7 @@ const rajapinta = w.squidMuuri = {
   korkeus: KANVAS_KORKEUS,
   syvyys: SYVYYS_VIIPALE,
   luokittelePalikka,
+  reianSeina,
   paivita: kasitteleMuurinPalikat,
   maara: () => viipalePalikat.size,
   piilotettuja: () => piilotetutPalikat.size,
@@ -312,6 +397,8 @@ const rajapinta = w.squidMuuri = {
 };
 
 kasitteleMuurinPalikat();
+lataaReika(6);
+lataaReika(8);
 ajastin = setInterval(kasitteleMuurinPalikat, TARKISTUS_MS);
 
 return () => pois();
