@@ -73,6 +73,9 @@ const NUKKE_AANI_URL = 'https://nipanii.github.io/huone-efektit/kuvat/1369/nukke
 const LAUKAUS_AANI_URL = 'https://nipanii.github.io/huone-efektit/kuvat/1369/laukaus.mp3'; // laukausääni (tyhjä = synteesi)
 const LAUKAUS_S = 0.24;             // laukausäänen kesto s
 const KAANNOS_S = 0.14;             // oman kääntymisäänen kesto s
+const ISKU_MS = 700;                // osuman roiske ja ohilaukauksen hiekkapöly (31.12.2026)
+const OSUMAMERKKI_MS = 420;         // ampujan oma osumamerkki
+const REKYYLI_MS = 260;             // kaukoputken potku laukauksesta
 const LAUKAUS_JUOVA_MS = 380;       // EHDOTUS (30.12.2026): luotijuovan tasainen häipymisaika ms
 const SUULIEKKI_MS = 90;            // EHDOTUS (30.12.2026): suuliekin kesto ms (yksi lyhyt välähdys, ei vilku)
 const AMPUJA_NOSTO_PX = 28;         // EHDOTUS (30.12.2026): aseen pään pystysuora nosto ampujan ruudusta px (skaalalla 1)
@@ -420,6 +423,46 @@ const laskeHotelliAani = (soundManager, asetusFurni = null) => {
   } catch (err) {}
   if (Number.isFinite(asetusFurni)) return Math.max(0, Math.min(1, asetusFurni));
   return 1;
+};
+
+// Isku: osumasta veriroiske luodin suuntaan, ohi menneestä hiekkaa ylös. Hiukkaset lasketaan iästä, joten tilaa ei tarvita.
+const piirraIskuEfekti = (ctx, paat, ika, { ohi = false, oma = false } = {}) => {
+  if (!ctx || !paat || !(ika >= 0) || ika >= ISKU_MS) return;
+  const s = paat.sk || 1;
+  const t = ika / ISKU_MS;
+  const pit = Math.hypot(paat.x2 - paat.x1, paat.y2 - paat.y1) || 1;
+  const ux = (paat.x2 - paat.x1) / pit;
+  const maara = ohi ? 30 : 46;
+  const arpa = (n) => { const q = Math.sin(n * 127.1 + 311.7) * 43758.5453; return q - Math.floor(q); };
+  const lento = 1 - (1 - t) ** 3; // nopea alku, hidastuva loppu
+  ctx.save();
+  ctx.globalAlpha = Math.min(1, (1 - t) * 2.2);
+  for (let i = 0; i < maara; i++) {
+    const a = arpa(i);
+    const b = arpa(i + 100);
+    const vx = ohi ? (a - 0.5) * 44 : ux * (6 + a * a * 74) + (arpa(i + 200) - 0.5) * 26;
+    const vy = ohi ? -(6 + b * b * 52) * (1 - Math.abs(a - 0.5)) : -(b * 46) + 8;
+    const px = paat.x2 + vx * lento * s;
+    const py = paat.y2 + (vy * lento + 44 * t * t) * s;
+    const k = Math.max(1, Math.round((i % 5 === 0 ? 4 : i % 2 ? 3 : 2) * s));
+    ctx.fillStyle = ohi ? (i % 3 ? '#a98650' : '#f1dfb4') : (i % 3 ? '#b3121d' : '#6e0a12');
+    ctx.fillRect(Math.round(px), Math.round(py), k, k);
+  }
+  if (oma && !ohi && ika < OSUMAMERKKI_MS) {
+    const m = ika / OSUMAMERKKI_MS;
+    const r1 = (7 + 5 * (1 - m)) * s;
+    const r2 = r1 + 9 * s;
+    ctx.globalAlpha = 1 - m * m;
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.max(2, 2.5 * s);
+    ctx.beginPath();
+    for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+      ctx.moveTo(paat.x2 + dx * r1 * 0.7, paat.y2 + dy * r1 * 0.7);
+      ctx.lineTo(paat.x2 + dx * r2 * 0.7, paat.y2 + dy * r2 * 0.7);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
 };
 
 const piirraLaukausEfekti = (ctx, juova, ika) => {
@@ -1034,6 +1077,8 @@ if (typeof module !== 'undefined' && module.exports) {
     laskeMuuriSuunta,
     laskeKaukoputkiSade,
     laskeJuovaPaat,
+    piirraIskuEfekti,
+    ISKU_MS,
     laskeKohdeLaatikko,
     osuuKohdeMerkkiin,
     laskeHotelliAani,
@@ -2844,6 +2889,7 @@ const ammuPisteesta = (px, py, { kaukoputki = false } = {}) => {
     lahetaPalvelimelle(rakennaAmmuViesti(kohdeNimi));
     omatOdotettavatLaukaukset.push({ kohdeId, kohdeNimi });
     lisaaLaukausEfekti({ ampuja: 'pelaaja', ampujaId: omaPalvelinId, kohdeId, kohdeNimi });
+    omaLaukausTuntu();
     soitaLaukaus();
     loki.push({ sniperAmmu: kohdeNimi, objectId: osuma.objectId, kaukoputki: Boolean(kaukoputki), anteeksiantava: !kaukoputki });
     return 'osuma';
@@ -2853,6 +2899,7 @@ const ammuPisteesta = (px, py, { kaukoputki = false } = {}) => {
     lahetaPalvelimelle({ t: 'ohilaukaus', x: pt.x, y: pt.y });
     omatOdotettavatOhilaukaukset.push({ x: pt.x, y: pt.y });
     lisaaOhilaukausEfekti({ ampujaId: omaPalvelinId, x: pt.x, y: pt.y });
+    omaLaukausTuntu();
     soitaLaukaus();
     loki.push({ sniperOhi: true, x: pt.x, y: pt.y, kaukoputki: Boolean(kaukoputki) });
     return 'ohi';
@@ -3254,6 +3301,18 @@ const paivitaKohdeMerkit = () => {
   return uudet;
 };
 
+// Oman laukauksen tuntu: merkitään juova omaksi ja potkaistaan kaukoputken kuvaa. Tähtäyspiste ei muutu.
+const omaLaukausTuntu = () => {
+  const j = aktiivisetJuovat[aktiivisetJuovat.length - 1];
+  if (j) j.oma = true;
+  if (putkiCanvas && typeof putkiCanvas.animate === 'function') {
+    putkiCanvas.animate(
+      [{ transform: 'translateY(16px) scale(1.07)' }, { transform: 'translateY(-3px) scale(1.01)', offset: 0.55 }, { transform: 'none' }],
+      { duration: REKYYLI_MS, easing: 'ease-out' },
+    );
+  }
+};
+
 const luoEfektiCanvas = () => {
   if (efektiCanvas || typeof document === 'undefined' || !document.body) return efektiCanvas;
   const c = document.createElement('canvas');
@@ -3267,7 +3326,7 @@ const luoEfektiCanvas = () => {
 const piirraEfektitNyt = (nyt = Date.now()) => {
   synkronoiKaukoputki();
   for (let i = aktiivisetJuovat.length - 1; i >= 0; i--) {
-    if ((nyt - aktiivisetJuovat[i].alku) >= LAUKAUS_JUOVA_MS) {
+    if ((nyt - aktiivisetJuovat[i].alku) >= Math.max(ISKU_MS, LAUKAUS_JUOVA_MS)) {
       aktiivisetJuovat.splice(i, 1);
     }
   }
@@ -3307,7 +3366,10 @@ const piirraEfektitNyt = (nyt = Date.now()) => {
     if (!ampujaPt || !kohdePt) continue;
     const sk = kohdePt.sk;
     const paat = laskeJuovaPaat(ampujaPt, kohdePt, sk, j.ohi ? 0 : KOHDE_NOSTO_PX);
-    if (paat) piirraLaukausEfekti(ctx, paat, nyt - j.alku);
+    if (paat) {
+      piirraLaukausEfekti(ctx, paat, nyt - j.alku);
+      piirraIskuEfekti(ctx, paat, nyt - j.alku, j);
+    }
   }
   ctx.restore();
   return true;

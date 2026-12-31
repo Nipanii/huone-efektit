@@ -1875,3 +1875,20 @@ test('23. kuittaamaton oma laukaus ei jää jumiin eikä niele seuraavaa vahvist
   assert.strictEqual(laukausAanet(), 2, 'edellisen ikkunan kuittaamaton laukaus nieli seuraavan vahvistuksen');
   ymp.pois();
 });
+
+test('24. isku: osuma roiskii ja merkki näkyy vain ampujalle, ohi nostaa hiekkaa, loppuu ajallaan', () => {
+  const piirra = (ika, liput) => {
+    const varit = new Set();
+    let viivoja = 0;
+    const ctx = { save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() { viivoja++; }, fillRect(x, y) { assert.ok(Number.isFinite(x) && Number.isFinite(y)); varit.add(this.fillStyle); } };
+    puhdas.piirraIskuEfekti(ctx, { x1: 0, y1: 0, x2: 50, y2: 50, sk: 1 }, ika, liput);
+    return { varit: [...varit], viivoja };
+  };
+  const oma = piirra(50, { oma: true });
+  const muun = piirra(50, {});
+  const ohi = piirra(50, { oma: true, ohi: true });
+  assert.ok(oma.varit.includes('#b3121d') && oma.viivoja === 1);
+  assert.ok(muun.varit.includes('#b3121d') && muun.viivoja === 0);
+  assert.ok(ohi.varit.length > 0 && !ohi.varit.includes('#b3121d') && ohi.viivoja === 0);
+  assert.strictEqual(piirra(puhdas.ISKU_MS, { oma: true }).varit.length, 0);
+});
