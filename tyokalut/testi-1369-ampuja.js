@@ -1153,8 +1153,8 @@ test('13. Ennätykset-taulu: kuvake mykistyksen vieressä, oletuksena kiinni, av
   };
   keraa(paneeli);
   assert.ok(tekstit.some((t) => t.includes('12,34 s')), 'oma/listan aika puuttuu');
-  assert.ok(tekstit.some((t) => t.includes('Omat kuolemat: 1')), 'omat kuolemat puuttuu');
-  assert.ok(tekstit.some((t) => t.includes('B')), 'kuolemien nimi puuttuu');
+  assert.ok(!tekstit.some((t) => /kuolem|kuolleet/i.test(t)), 'kuolemia ei näytetä taulussa');
+  assert.ok(!tekstit.some((t) => t.includes('B')), 'kuolleen nimi ei saa näkyä taulussa');
 
   // Suljetaan napista.
   for (const fn of nappi._listeners.get('click') || []) fn({ stopPropagation() {} });

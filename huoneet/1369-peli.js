@@ -5063,12 +5063,6 @@ const paivitaTauluSisalto = () => {
   lisaaTauluTeksti(
     tauluSisalto,
     'div',
-    `Omat kuolemat: ${Number(oma.kuolemat) || 0}`,
-    'font-size:12px;color:#dfe7f0;margin-bottom:2px;'
-  );
-  lisaaTauluTeksti(
-    tauluSisalto,
-    'div',
     `Omat osumat: ${Number(oma.ampumiset) || 0}`,
     'font-size:12px;color:#dfe7f0;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,0.12);'
   );
@@ -5087,24 +5081,6 @@ const paivitaTauluSisalto = () => {
       if (rivi.style) rivi.style.cssText = 'display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0;color:#fff;';
       lisaaTauluTeksti(rivi, 'span', `${idx + 1}. ${String(r.nimi || '')}`, 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;');
       lisaaTauluTeksti(rivi, 'span', muotoileYlitysAika(Number(r.ms)), 'color:#a8e6c1;white-space:nowrap;');
-      tauluSisalto.appendChild(rivi);
-    });
-  }
-
-  lisaaTauluTeksti(
-    tauluSisalto,
-    'div',
-    'Eniten kuolleet',
-    'font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#ff7b7b;margin:10px 0 4px;'
-  );
-  if (!tilastotData.kuolemat.length) {
-    lisaaTauluTeksti(tauluSisalto, 'div', 'Ei vielä kuolemia.', 'font-size:12px;color:rgba(255,255,255,0.55);margin-bottom:8px;');
-  } else {
-    tilastotData.kuolemat.forEach((r, idx) => {
-      const rivi = document.createElement('div');
-      if (rivi.style) rivi.style.cssText = 'display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0;color:#fff;';
-      lisaaTauluTeksti(rivi, 'span', `${idx + 1}. ${String(r.nimi || '')}`, 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;');
-      lisaaTauluTeksti(rivi, 'span', `${Number(r.maara) || 0}`, 'color:#ffb3b3;white-space:nowrap;');
       tauluSisalto.appendChild(rivi);
     });
   }
