@@ -25,8 +25,8 @@
   const NUKKE_SIJAINTI = { x: 19, y: 7, z: 0 };
   const NUKKE_KULMAT = [0, 45, 90, 135, 180];
   // Välikulmat (esim. 67.5 -> s-067-*.png) otetaan käyttöön, kun kuvat ovat kansiossa. Puuttuva kuva jättää välin pois.
-  const NUKKE_VALIKULMAT = [67.5, 80];
-  const NUKKE_RAJAT = { '45-67.5': 40, '67.5-80': 62, '80-90': 82, '67.5-90': 80 }; // muut rajat puolivälissä
+  const NUKKE_VALIKULMAT = [67.5, 72, 80];
+  const NUKKE_RAJAT = { '45-67.5': 35, '67.5-72': 52, '72-80': 68, '67.5-80': 62, '80-90': 82, '67.5-90': 80 }; // muut rajat puolivälissä
   const NUKKE_ASENNOT = ['suora', 'kaannetty'];
   const NUKKE_HYSTEREESI_AST = 6;      // rajalle hystereesi, jotta kuva ei vaihtele edestakaisin
   const NUKKE_KORKEUS_OLETUS = 5.2;    // varakorkeuden oletus, jos huoneen nukkespritea ei ole

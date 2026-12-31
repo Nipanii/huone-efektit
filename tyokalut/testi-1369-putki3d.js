@@ -488,16 +488,17 @@ test('doll angle selection and mirroring from 8 directions', () => {
   }
 });
 
-test('intermediate doll angles 67.5 and 80 fill the gap on both sides', () => {
-  const kulmat = [0, 45, 67.5, 80, 90, 135, 180];
+test('intermediate doll angles 67.5, 72 and 80 fill the gap on both sides', () => {
+  const kulmat = [0, 45, 67.5, 72, 80, 90, 135, 180];
   const kuva = (deg, ed = null) => p3d.laskeNukkeKuva(19 + Math.sin((deg * Math.PI) / 180) * 10, 5 + Math.cos((deg * Math.PI) / 180) * 10, 19, 5, true, ed, 6, kulmat);
-  assert.deepEqual([38, 42, 60, 64, 80, 84, 110, 115].map((d) => kuva(d).kulmaStr), ['045', '067', '067', '080', '080', '090', '090', '135']);
+  assert.deepEqual([34, 36, 51, 53, 67, 69, 81, 84, 110, 115].map((d) => kuva(d).kulmaStr), ['045', '067', '067', '072', '072', '080', '080', '090', '090', '135']);
   assert.equal(kuva(55).peilaus, true);
   assert.equal(kuva(-55).peilaus, false);
-  assert.equal(kuva(-55).avain, 's-067-suora');
+  assert.equal(kuva(-50).avain, 's-067-suora');
   assert.equal(kuva(-72).avain, 's-080-suora');
-  assert.equal(kuva(45, kuva(38)).kulmaStr, '045');
-  assert.equal(kuva(47, kuva(38)).kulmaStr, '067');
+  assert.equal(kuva(-60).avain, 's-072-suora');
+  assert.equal(kuva(40, kuva(33)).kulmaStr, '045');
+  assert.equal(kuva(42, kuva(33)).kulmaStr, '067');
 });
 
 test('doll angle hysteresis prevents flapping across boundaries', () => {
@@ -600,7 +601,7 @@ test('scope doll uses fallback when images fail and disposes all preloaded textu
     const ohjFail = p3d.luoPutki3dOhjain({ THREE: T });
     assert.equal(ohjFail.avaa({ omaLoc: { x: 0, y: 30, z: 8.5 }, leveys: 800, korkeus: 600, sade: 140 }), true);
     ohjFail.paivita({ omaLoc: { x: 0, y: 30, z: 8.5 }, nukkeKatsoo: true, kelloAika: 90 });
-    assert.equal(kuvat.length, 15); // 14 doll + 1 tree
+    assert.equal(kuvat.length, 17); // 16 doll + 1 tree
     assert.equal(luodutTekstuurit.length, 0); // none created from failed images
     ohjFail.sulje();
     ohjFail.pois();
@@ -613,7 +614,7 @@ test('scope doll uses fallback when images fail and disposes all preloaded textu
     const ohjOk = p3d.luoPutki3dOhjain({ THREE: T });
     assert.equal(ohjOk.avaa({ omaLoc: { x: 0, y: 30, z: 8.5 }, leveys: 800, korkeus: 600, sade: 140 }), true);
     ohjOk.paivita({ omaLoc: { x: 0, y: 30, z: 8.5 }, nukkeKatsoo: true, kelloAika: 42 });
-    assert.equal(luodutTekstuurit.length, 15); // 14 doll + 1 tree shared textures
+    assert.equal(luodutTekstuurit.length, 17); // 16 doll + 1 tree shared textures
 
     // Clock mesh is visible from front (y=30 > 5) and hidden from behind (y=0 < 5)
     const kelloMesh = luodutMeshit.find((m) => Math.abs(m.position.y - 13.8) < 0.01 && Math.abs(m.position.x - 19.5) < 0.01);

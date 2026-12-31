@@ -841,6 +841,9 @@ return (function (root) {
     { kamera: 'iso-follow', koko: 'close', kestoMs: LIVE_SEURANTA_KESTO_MS },
   ];
 
+  // The corner doll is left out when the big picture is the doll itself or her own view.
+  const naytaKulmaruutu = (vaihe) => vaihe !== 'doll_eyes' && vaihe !== KOHTI_KAMERA;
+
   // Straight-on shot right after the doll turned: null = not now, otherwise whether the face is already visible.
   const kohtiKaannos = (kulunutMs) => {
     if (!Number.isFinite(kulunutMs) || kulunutMs < 0 || kulunutMs >= KOHTI_KAANTO_MS) return null;
@@ -1386,6 +1389,7 @@ return (function (root) {
     luoLiveOhjaaja,
     TAUKO_VUOROT,
     kohtiKaannos,
+    naytaKulmaruutu,
     KOHTI_KAANTO_MS,
     KOHTI_SELKA_MS,
     laskeTahtaysKorkeus,
@@ -2902,8 +2906,7 @@ return (function (root) {
     } else {
       g.drawImage(kuva, 0, 0, W, H, 0, 0, dw, dh);
     }
-    // The doll is always visible in the corner.
-    if (nukkeKuva && tila.vaihe !== 'doll_eyes') { // nuken omassa näkymässä pikkukuva peittäisi oikean kulman
+    if (nukkeKuva && naytaKulmaruutu(tila.vaihe)) {
       const q = NUKKE_KULMA;
       const sx = dw / W;
       const sy = dh / H;

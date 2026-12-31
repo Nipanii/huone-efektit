@@ -550,6 +550,8 @@ test('14. vaihe-pohjainen live-ohjaus: nuken esineen tila, vuorottelu ja kuvakoo
   assert.deepStrictEqual(tv.kohtiKaannos(tv.KOHTI_SELKA_MS), { kasvot: true });
   assert.strictEqual(tv.kohtiKaannos(tv.KOHTI_KAANTO_MS), null);
   assert.strictEqual(tv.kohtiKaannos(Infinity), null);
+  // The corner doll is hidden when the big picture already shows the doll or her own view.
+  assert.deepStrictEqual(['nukke_kohti', 'doll_eyes', 'iso-follow', 'red_zoom'].map(tv.naytaKulmaruutu), [false, false, true, true]);
   for (const vaihe of [2]) assert.strictEqual(tv.valitseLiveKameraVaihe({ vaihe, hahmot: [], edellinen: 'a1', edellinenKoko: 'wide', kierrosIdx: 1 }).kamera, 'a1');
 });
 
