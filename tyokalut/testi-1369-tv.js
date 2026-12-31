@@ -366,7 +366,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   dualEnv.win.tv1369.paivita();
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.pieni, true);
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.iso, true);
-  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-12');
+  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-13');
   const kerros = dualEnv.bodyChildren[0];
   assert.strictEqual(kerros.children.length, 2, 'two screen canvases inside overlay');
   const pieniC = kerros.children[0];
@@ -787,31 +787,192 @@ test('19. doll_eyes: alkaa vasta nuken asennosta, maalikamera ei katkaise ja kai
   assert.notStrictEqual(ohj.valitse(kentalla, 18000, { vaihe: 2, nukkeKatsoo: false }).tila, 'doll_eyes');
 });
 
-test('20. doll_eyes: jokainen pystyssä oleva pelaaja käy tähtäinrenkaassa ja rajaus pysyy taustan sisällä', () => {
+test('20. doll_eyes: vilkuilu käy jokaisen pelaajan läpi ja rajaus pysyy taustan sisällä päätilan kanssa', () => {
   const k = tv.haeKamera('nukke_taka');
   const pelaajat = [
     { id: 1, x: 8, y: 30, z: 0 },
     { id: 2, x: 19.5, y: 42, z: 0 },
     { id: 3, x: 31, y: 26, z: 0 },
   ];
-  const rengasR = Math.min(tv.W, tv.H) * 0.41;
+  let siemen = 0.13;
+  const arpa = () => { siemen = (siemen * 9301 + 49297) % 233280; return siemen / 233280; };
+  const v = tv.luoVilkuilu(arpa);
   const naytetyt = new Set();
-
-  for (let t = 0; t <= tv.NUKKE_SILMAT_PYYHKAISY_MS; t += 100) {
-    const tav = tv.laskeNukkeSilmatPyyhkaisy(k, pelaajat, t, null);
+  for (let t = 0; t < 2500 && naytetyt.size < 3; t += 50) {
+    const r = v.paivita(pelaajat.map((p) => p.id), t, null);
+    assert.ok(r.katseId !== null);
+    const tav = tv.laskeKatseKohde(k, pelaajat, r.katseId);
     assert.strictEqual(tav.tyhja, false);
     const raj = tv.laskeRajaus(k, tav.fx, tav.fy, tav.zoom);
     assert.ok(raj.vasen >= -1e-6 && raj.yla >= -1e-6);
     assert.ok(raj.vasen + raj.vw <= k.w + 1e-6 && raj.yla + raj.vh <= k.h + 1e-6);
+    naytetyt.add(r.katseId);
+  }
+  assert.strictEqual(naytetyt.size, 3, 'kaikki pelaajat katsotaan yhden pussin aikana');
+});
 
-    for (const p of pelaajat) {
-      const rp = tv.kuvaan(k, p.x, p.y, 1.2);
-      const sx = (rp.x - raj.vasen) * raj.s;
-      const sy = (rp.y - raj.yla) * raj.s;
-      if (Math.hypot(sx - tv.W / 2, sy - tv.H / 2) <= rengasR) naytetyt.add(p.id);
+test('20b. vilkuilu: 0, 1, 2, 3 ja 40 pelaajaa, pussijärjestys, uusi pussi ja kesken tulot/lähdöt', () => {
+  const teeArpa = (sarja) => { let i = 0; return () => sarja[i++ % sarja.length]; };
+
+  // 0 pelaajaa
+  const v0 = tv.luoVilkuilu(teeArpa([0.2]));
+  assert.deepStrictEqual(v0.paivita([], 0, null), { katseId: null, alkuMs: 0, uusi: false });
+
+  // 1 pelaaja: ei hyppyjä eikä uusi-merkintää joka kierroksella
+  const v1 = tv.luoVilkuilu(teeArpa([0.5]));
+  const eka1 = v1.paivita([7], 0, null);
+  assert.strictEqual(eka1.katseId, 7);
+  assert.strictEqual(eka1.uusi, true);
+  for (let t = 100; t <= 1000; t += 100) {
+    const r = v1.paivita([7], t, null);
+    assert.strictEqual(r.katseId, 7);
+    assert.strictEqual(r.uusi, false);
+  }
+
+  // 2 pelaajaa: vuorotellen, ei sama kahdesti peräkkäin
+  const v2 = tv.luoVilkuilu(() => 0);
+  const s2 = [];
+  let t2 = 0;
+  for (let i = 0; i < 6; i++) {
+    const r = v2.paivita([1, 2], t2, null);
+    s2.push(r.katseId);
+    t2 += tv.VILKUILU_MAX_MS;
+  }
+  for (let i = 1; i < s2.length; i++) assert.notStrictEqual(s2[i], s2[i - 1]);
+
+  // 3 pelaajaa, vakioarpa -> peräkkäiset pussit eri järjestyksessä, ei sama peräkkäin
+  const v3 = tv.luoVilkuilu(() => 0);
+  const pussit3 = [];
+  let t3 = 0;
+  let edellinen3 = null;
+  for (let p = 0; p < 4; p++) {
+    const pussi = [];
+    for (let i = 0; i < 3; i++) {
+      const r = v3.paivita([10, 20, 30], t3, null);
+      assert.strictEqual(r.uusi, true);
+      if (edellinen3 !== null) assert.notStrictEqual(r.katseId, edellinen3);
+      edellinen3 = r.katseId;
+      pussi.push(r.katseId);
+      t3 += tv.VILKUILU_MAX_MS;
+    }
+    assert.strictEqual(new Set(pussi).size, 3);
+    pussit3.push(pussi.join(','));
+  }
+  for (let i = 1; i < pussit3.length; i++) assert.notStrictEqual(pussit3[i], pussit3[i - 1]);
+
+  // 40 pelaajaa: jokainen kerran per pussi
+  const id40 = Array.from({ length: 40 }, (_, i) => i + 1);
+  let siemen = 7;
+  const arpa40 = () => { siemen = (siemen * 48271) % 2147483647; return (siemen - 1) / 2147483646; };
+  const v40 = tv.luoVilkuilu(arpa40);
+  const nahty40 = [];
+  let t40 = 0;
+  for (let i = 0; i < 40; i++) {
+    const r = v40.paivita(id40, t40, null);
+    assert.strictEqual(r.uusi, true);
+    nahty40.push(r.katseId);
+    t40 += tv.VILKUILU_MAX_MS;
+  }
+  assert.strictEqual(new Set(nahty40).size, 40);
+  const seuraava40 = v40.paivita(id40, t40, null);
+  assert.notStrictEqual(seuraava40.katseId, nahty40[39]);
+
+  // Kesken pussin tullut lisätään ja poistunut poistetaan
+  const vm = tv.luoVilkuilu(() => 0.5);
+  const rA = vm.paivita([1, 2, 3], 0, null);
+  assert.ok([1, 2, 3].includes(rA.katseId));
+  const jalkeen = vm.paivita([1, 2, 3, 4], 100, null);
+  assert.strictEqual(jalkeen.katseId, rA.katseId);
+  assert.strictEqual(jalkeen.uusi, false);
+  const poisto = vm.paivita([1, 2, 3, 4].filter((id) => id !== rA.katseId), 150, null);
+  assert.strictEqual(poisto.uusi, true);
+  assert.notStrictEqual(poisto.katseId, rA.katseId);
+});
+
+test('20c. vilkuilu: kohde kuolee/maaliin/lähtee, lukitus kesken, kaksi liikkujaa, tappokuvatauko ja muuri', () => {
+  // Kuolema, maali (y < 10) ja lähtö kesken katseen vaihtavat heti
+  const hahmot = [
+    { id: 1, x: 18, y: 25, z: 0 },
+    { id: 2, x: 20, y: 25, z: 0 },
+    { id: 3, x: 22, y: 25, z: 0 },
+    { id: 4, x: 19, y: 20, z: 8.5 }, // muurilla -> ei kohde
+  ];
+  assert.strictEqual(tv.onkoNukenKentalla(hahmot[3]), false);
+  const v = tv.luoVilkuilu(() => 0.25);
+  const idt = (lista) => lista.filter(tv.onkoNukenKentalla).map((p) => p.id);
+  const r1 = v.paivita(idt(hahmot), 0, null);
+  assert.ok([1, 2, 3].includes(r1.katseId));
+  const kuollut = hahmot.map((p) => (p.id === r1.katseId ? { ...p, makaa: true } : p));
+  const r2 = v.paivita(idt(kuollut), 50, null);
+  assert.strictEqual(r2.uusi, true);
+  assert.notStrictEqual(r2.katseId, r1.katseId);
+  const maalissa = kuollut.map((p) => (p.id === r2.katseId ? { ...p, y: 9 } : p));
+  const r3 = v.paivita(idt(maalissa), 100, null);
+  assert.strictEqual(r3.uusi, true);
+  assert.notStrictEqual(r3.katseId, r2.katseId);
+  const lahti = maalissa.filter((p) => p.id !== r3.katseId);
+  const r4 = v.paivita(idt(lahti), 150, null);
+  assert.strictEqual(r4.katseId, null);
+
+  // Kaksi liikkujaa peräkkäin, sitten vilkuilu jatkuu muuhun
+  const vL = tv.luoVilkuilu(() => 0);
+  const kaikki = [1, 2, 3];
+  const e = vL.paivita(kaikki, 0, null);
+  assert.ok(kaikki.includes(e.katseId));
+  assert.strictEqual(vL.paivita(kaikki, 100, 1).uusi, false);
+  assert.strictEqual(vL.paivita(kaikki, 500, 2).uusi, false);
+  const j = vL.paivita(kaikki, 600, null);
+  assert.strictEqual(j.uusi, true);
+  assert.notStrictEqual(j.katseId, 2);
+
+  // Yli 1000 ms tauko (tappokuva) -> uusi täysi katse
+  const vT = tv.luoVilkuilu(() => 0);
+  vT.paivita([1, 2], 1000, null);
+  const jalkeen = vT.paivita([1, 2], 2100, null);
+  assert.strictEqual(jalkeen.uusi, true);
+  assert.strictEqual(jalkeen.alkuMs, 2100);
+  assert.strictEqual(vT.paivita([1, 2], 2100 + tv.VILKUILU_MIN_MS - 1, null).uusi, false);
+
+  // Sama 1 pelaajalla tappokuvan jälkeen
+  const vT1 = tv.luoVilkuilu(() => 0);
+  vT1.paivita([9], 1000, null);
+  const t1 = vT1.paivita([9], 2100, null);
+  assert.strictEqual(t1.katseId, 9);
+  assert.strictEqual(t1.uusi, true);
+  assert.strictEqual(t1.alkuMs, 2100);
+});
+
+test('20d. laskeKatseKohde ja silmänliike: rajat, päätila ja 140 ms sekä 16 ms että 100 ms välillä', () => {
+  const k = tv.haeKamera('nukke_taka');
+  for (const y of [14, 30, 50]) {
+    for (const x of [6, 19.5, 34]) {
+      const p = { id: 1, x, y, z: 0 };
+      const tav = tv.laskeKatseKohde(k, [p], 1);
+      assert.strictEqual(tav.tyhja, false);
+      const raj = tv.laskeRajaus(k, tav.fx, tav.fy, tav.zoom);
+      assert.ok(raj.vasen >= -1e-6 && raj.yla >= -1e-6, `x=${x} y=${y} vasen/yla`);
+      assert.ok(raj.vasen + raj.vw <= k.w + 1e-6 && raj.yla + raj.vh <= k.h + 1e-6, `x=${x} y=${y} oikea/ala`);
+      const j = tv.kuvaan(k, x, y, 0);
+      const jalat = (j.y - raj.yla) * raj.s;
+      const korkeus = 68 * j.koko * raj.s;
+      const paa = jalat - korkeus;
+      assert.ok(paa >= 19.5, `x=${x} y=${y}: päätila ${paa}`);
+      assert.ok(jalat <= tv.H + 1, `x=${x} y=${y}: jalat ${jalat}`);
     }
   }
-  assert.strictEqual(naytetyt.size, 3, 'kaikki pelaajat käyvät renkaan sisällä yhden pyyhkäisyn aikana');
+
+  // Silmänliike 16 ms ja 100 ms piirtovälillä perillä 140 ms jälkeen
+  const lahto = { fx: 100, fy: 200, zoom: 1.5 };
+  const maali = { fx: 500, fy: 350, zoom: 3.0 };
+  assert.deepStrictEqual(tv.laskeSilmanLiike(lahto, maali, 0), lahto);
+  const kesken = tv.laskeSilmanLiike(lahto, maali, 70);
+  assert.ok(Math.abs(kesken.fx - 300) < 1e-6);
+  for (const vali of [16, 100]) {
+    let t = 0;
+    while (t < tv.VILKUILU_LIIKE_MS) t += vali;
+    assert.deepStrictEqual(tv.laskeSilmanLiike(lahto, maali, t), maali);
+  }
+  assert.deepStrictEqual(tv.laskeSilmanLiike(null, maali, 0), maali);
 });
 
 test('21b. doll_eyes: toisen takana saa liikkua, ele lasketaan liikkeeksi', () => {
@@ -943,7 +1104,7 @@ test('22. doll_eyes: tappokuva katkaisee ja palaa nuken silmiin, pura vapauttaa 
   // Locked player fills most of the picture above the MOTION DETECTED bar (readable on a ~160 px wide TV).
   const k = tv.haeKamera('nukke_taka');
   for (const y of [14, 30, 50]) {
-    const tav = tv.laskeNukkeSilmatPyyhkaisy(k, [{ id: 1, x: 19, y, z: 0 }], 0, 1);
+    const tav = tv.laskeNukkeSilmatLukko(k, [{ id: 1, x: 19, y, z: 0 }], 1);
     const raj = tv.laskeRajaus(k, tav.fx, tav.fy, tav.zoom);
     const j = tv.kuvaan(k, 19, y, 0);
     const jalat = (j.y - raj.yla) * raj.s;
