@@ -137,7 +137,8 @@ const TAULU_KUVA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" 
 const TOOLBAR_OLETUS_K = 72;          // mitattu: .nitro-toolbar korkeus 72 px (31.12.2026)
 const ZOOMVINKKI_KOKO_KENTTA_PX = 1750; // tällä leveydellä koko kenttä näkyi lähdöstä zoomilla 0.5 (mitattu 31.12.2026)
 const ZOOMVINKKI_TIETOKONE = 'Ctrl + hiiren rulla pelin päällä tai :zoom\u00a00.5 (takaisin :zoom\u00a01)';
-const ZOOMVINKKI_PUHELIN = 'nipistä kahdella sormella tai :zoom\u00a00.5';
+// Nipistys vie vain tasoon 0,5 (kp 31.12.2026 18:42), siksi puhelimessa neuvotaan komento.
+const ZOOMVINKKI_PUHELIN = 'kirjoita :zoom\u00a00.25 (takaisin :zoom\u00a01)';
 const CHAT_VALI_PX = 10;              // EHDOTUS (31.12.2026): rako chattikentän yläreunan ja viestirivin välissä
 const NAPPI_KOKO_PX = 44;             // EHDOTUS (31.12.2026): kosketusnäytölle helppo napin koko
 const NAPPI_VALI_PX = 10;             // EHDOTUS (31.12.2026): väli vasemman reunan nappien välissä

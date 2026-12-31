@@ -1596,7 +1596,7 @@ test('zoomivinkki: tulijalle viestirivin yläpuolelle, pois zoomatessa, kierroks
     assert.strictEqual(vinkki(), undefined, 'zoomaus ei poistanut vinkkiä');
   });
   aja(true, ({ ymp, vinkki, tila }) => {
-    assert.ok(/nipistä kahdella sormella/.test(vinkki().textContent));
+    assert.ok(/Näe pidemmälle: kirjoita :zoom.0.25/.test(vinkki().textContent));
     tila(0);
     tila(2);
     [...ymp.intervals.values()].forEach((f) => f());

@@ -212,6 +212,9 @@ test('5. otosten järjestys ja leikkaukset: shooter/replay -> victim -> down, pe
   assert.strictEqual(aRuuhka.victimMs, 450);
   assert.strictEqual(aRuuhka.downMs, 450);
 
+  // Testipelaajan numero on negatiivinen: uhrin lähikuva näytetään silti
+  assert.strictEqual(tv.laskeKillCamAjat({ ampuja: 'npc', kohdeId: -13690006 }).victimMs, 900);
+
   // KohdeId 0 -> victim hypätään yli
   const aNo = tv.laskeKillCamAjat({ ampuja: 'npc', kohdeId: 0 });
   assert.strictEqual(aNo.victimMs, 0);

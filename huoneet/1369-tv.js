@@ -416,7 +416,7 @@ return (function (root) {
     const onSeuraava = Boolean(opts.onSeuraava);
     const jonoPituus = Number(opts.jonoPituus) || 0;
     const ruuhka = jonoPituus > KC_RUUHKA_RAJA;
-    const eiKohdetta = !(Number(laukaus && laukaus.kohdeId) > 0);
+    const eiKohdetta = !Number(laukaus && laukaus.kohdeId); // testipelaajien numerot ovat negatiivisia, 0 = hahmoa ei ole
     const tahtays = laukaus && laukaus.ampuja === 'pelaaja' && laukaus.uusinta && Array.isArray(laukaus.uusinta.tahtays)
       ? laukaus.uusinta.tahtays
       : null;
@@ -2792,7 +2792,7 @@ return (function (root) {
     if (info.vaihe === 'down') {
       tila.kamera = 'iso-down';
       const viimPos = polku[polku.length - 1] || kohdePos;
-      const uhri = kohdeId > 0 ? hahmot.find((q) => q.id === kohdeId) : null;
+      const uhri = kohdeId ? hahmot.find((q) => q.id === kohdeId) : null;
       const r = sovitaLahikuva((uhri && hahmonRajat(uhri, true, mallinKuva(uhri.m, uhri.vis, 0, true))) || { yla: 50, ala: 20, vasen: 50, oikea: 50 }, KAATUNUT_ISO_ZOOM, 3, 52);
       const keski = lahikuvanKeski(viimPos.x, viimPos.y, uhri ? uhri.z : 0, r);
       piirraIsoLahi(hahmot, keski.fx, keski.fy, r.zoom, {
