@@ -298,7 +298,7 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
   if (!laskentaKaynnissa) {
     return '';
   }
-  if (alue === 'lounge' || alue === 'parveke' || vartija) {
+  if (alue === 'maali' || alue === 'lounge' || alue === 'parveke' || vartija) {
     return `Peli alkaa ${n} s`;
   }
   return `Olet mukana. Peli alkaa ${n} s`;
