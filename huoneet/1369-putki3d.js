@@ -1448,8 +1448,8 @@
           }
         }
         puuMesh.lookAt(viimCamPos.x, puuMesh.position.y, viimCamPos.z);
-        // Takaseinältä ammuttaessa puu on aivan edessä: läpikuultava, jotta kenttä näkyy.
-        if (puuMesh.material) puuMesh.material.opacity = viimCamPos.z < puuMesh.position.z ? 0.3 : 1;
+        // Takaseinältä ammuttaessa puu on aivan edessä ja peittäisi kentän: piiloon.
+        puuMesh.visible = Boolean(puuKuva.tex) && viimCamPos.z >= puuMesh.position.z;
       }
 
       if (kelloMesh) {

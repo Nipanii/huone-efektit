@@ -607,11 +607,11 @@ test('scope doll uses fallback when images fail and disposes all preloaded textu
     const kelloMesh = luodutMeshit.find((m) => Math.abs(m.position.y - 13.8) < 0.01 && Math.abs(m.position.x - 19.5) < 0.01);
     assert.ok(kelloMesh, 'clock mesh must exist at (19.5, 13.8, ~4.62)');
     assert.equal(kelloMesh.visible, true);
-    const puu = luodutMeshit.find((m) => m.position.x === 19.5 && m.position.z === 4.5 && m.material && m.material.opacity !== undefined);
-    assert.equal(puu && puu.material.opacity, 1, 'tree is solid from the field side');
+    const puu = luodutMeshit.find((m) => m.position.x === 19.5 && m.position.z === 4.5 && typeof m.visible === 'boolean');
+    assert.equal(puu && puu.visible, true, 'tree is shown from the field side');
     ohjOk.paivita({ omaLoc: { x: 19, y: 0, z: 8.5 }, nukkeKatsoo: false, kelloAika: 41 });
     assert.equal(kelloMesh.visible, false);
-    assert.equal(puu.material.opacity, 0.3, 'tree is see-through from the back wall');
+    assert.equal(puu.visible, false, 'tree is hidden from the back wall');
 
     ohjOk.sulje();
     assert.equal(luodutTekstuurit.every((t) => t.disposed), true, 'every preloaded texture must be disposed on sulje()');

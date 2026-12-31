@@ -302,7 +302,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   dualEnv.win.tv1369.paivita();
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.pieni, true);
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.iso, true);
-  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-11');
+  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-12');
   const kerros = dualEnv.bodyChildren[0];
   assert.strictEqual(kerros.children.length, 2, 'two screen canvases inside overlay');
   const pieniC = kerros.children[0];
@@ -516,13 +516,13 @@ test('14. vaihe-pohjainen live-ohjaus: nuken esineen tila, vuorottelu ja kuvakoo
   const eiPaljasta = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: false, hahmot: pelaajat, edellinen: 'nukke_etu', edellinenKoko: 'wide', kierrosIdx: 0 });
   assert.strictEqual(eiPaljasta.kamera, 'iso-follow');
 
-  // Once doll furni switched pose (nukkeKatsoo: true): field from the doll's side -> red zoom (doll itself is in the corner)
-  const taka = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: true, hahmot: pelaajat, edellinen: 'nukke_etu', edellinenKoko: 'wide', kierrosIdx: 0 });
-  assert.strictEqual(taka.kamera, 'nukke_taka');
-  assert.strictEqual(taka.koko, 'wide');
-  const zoom = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: true, hahmot: pelaajat, edellinen: taka.kamera, edellinenKoko: taka.koko, kierrosIdx: 1 });
-  assert.strictEqual(zoom.kamera, 'iso-follow');
-  assert.strictEqual(zoom.koko, 'close');
+  // Once doll furni switched pose (nukkeKatsoo: true): doll_eyes stays on for the entire gaze
+  const silmat1 = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: true, hahmot: pelaajat, edellinen: 'nukke_etu', edellinenKoko: 'wide', kierrosIdx: 0 });
+  assert.strictEqual(silmat1.tila, 'doll_eyes');
+  assert.strictEqual(silmat1.kamera, 'nukke_taka');
+  const silmat2 = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: true, hahmot: [{ id: 1, x: 18, y: 12 }, { id: 2, x: 22, y: 38 }], edellinen: silmat1.kamera, edellinenKoko: silmat1.koko, kierrosIdx: 1 });
+  assert.strictEqual(silmat2.tila, 'doll_eyes');
+  assert.strictEqual(silmat2.kamera, 'nukke_taka');
 
   // Singing alternation: never same camera twice in a row, shot sizes alternate
   let edKam = null;
@@ -685,4 +685,182 @@ test('hahmon kuvasuunta lasketaan kameran paikasta: kohti kameraa 3, poispäin 7
   assert.strictEqual(tv.laskeKierto(tv.haeKamera('nukke_etu'), 20, 32), 3);
   assert.strictEqual(tv.laskeKierto(tv.haeKamera('maali_sivu'), 21, 8.5), 5);
   assert.strictEqual(tv.laskeKierto(tv.haeKamera('a1'), 18, 28), 0);
+});
+
+test('19. doll_eyes: alkaa vasta nuken asennosta, maalikamera ei katkaise ja kaikki makaa -> a1', () => {
+  const ohj = tv.luoLiveOhjaaja();
+  const kentalla = [{ id: 1, x: 18, y: 12 }, { id: 2, x: 22, y: 38 }];
+
+  // Server red phase while doll is NOT looking must NOT trigger doll_eyes.
+  assert.notStrictEqual(ohj.valitse(kentalla, 1000, { vaihe: 3, nukkeKatsoo: false }).tila, 'doll_eyes');
+
+  // The exact tick doll turns, doll_eyes starts and stays on despite finish-line player and long elapsed time.
+  const eka = ohj.valitse(kentalla, 2000, { vaihe: 3, nukkeKatsoo: true });
+  assert.strictEqual(eka.tila, 'doll_eyes');
+  assert.strictEqual(eka.kamera, 'nukke_taka');
+  const pitka = ohj.valitse(kentalla, 15000, { vaihe: 3, nukkeKatsoo: true });
+  assert.strictEqual(pitka.tila, 'doll_eyes');
+  assert.strictEqual(pitka.kamera, 'nukke_taka');
+
+  // All players fallen -> a1 fallback.
+  const makaa = [{ id: 1, x: 18, y: 20, makaa: true }, { id: 2, x: 22, y: 38, vis: { _posture: 'lay' } }];
+  const tyhja = ohj.valitse(makaa, 16000, { vaihe: 3, nukkeKatsoo: true });
+  assert.strictEqual(tyhja.tila, 'wide');
+  assert.strictEqual(tyhja.kamera, 'a1');
+
+  // Player stands up while doll still watches -> back to doll_eyes.
+  assert.strictEqual(ohj.valitse(kentalla, 17000, { vaihe: 3, nukkeKatsoo: true }).tila, 'doll_eyes');
+
+  // Doll turns away -> leaves doll_eyes.
+  assert.notStrictEqual(ohj.valitse(kentalla, 18000, { vaihe: 2, nukkeKatsoo: false }).tila, 'doll_eyes');
+});
+
+test('20. doll_eyes: jokainen pystyssä oleva pelaaja käy tähtäinrenkaassa ja rajaus pysyy taustan sisällä', () => {
+  const k = tv.haeKamera('nukke_taka');
+  const pelaajat = [
+    { id: 1, x: 8, y: 30, z: 0 },
+    { id: 2, x: 19.5, y: 42, z: 0 },
+    { id: 3, x: 31, y: 26, z: 0 },
+  ];
+  const rengasR = Math.min(tv.W, tv.H) * 0.41;
+  const naytetyt = new Set();
+
+  for (let t = 0; t <= tv.NUKKE_SILMAT_PYYHKAISY_MS; t += 100) {
+    const tav = tv.laskeNukkeSilmatPyyhkaisy(k, pelaajat, t, null);
+    assert.strictEqual(tav.tyhja, false);
+    const raj = tv.laskeRajaus(k, tav.fx, tav.fy, tav.zoom);
+    assert.ok(raj.vasen >= -1e-6 && raj.yla >= -1e-6);
+    assert.ok(raj.vasen + raj.vw <= k.w + 1e-6 && raj.yla + raj.vh <= k.h + 1e-6);
+
+    for (const p of pelaajat) {
+      const rp = tv.kuvaan(k, p.x, p.y, 1.2);
+      const sx = (rp.x - raj.vasen) * raj.s;
+      const sy = (rp.y - raj.yla) * raj.s;
+      if (Math.hypot(sx - tv.W / 2, sy - tv.H / 2) <= rengasR) naytetyt.add(p.id);
+    }
+  }
+  assert.strictEqual(naytetyt.size, 3, 'kaikki pelaajat käyvät renkaan sisällä yhden pyyhkäisyn aikana');
+});
+
+test('21. doll_eyes: armonaika, kaksi liikkujaa järjestyksessä, kaatunut/maali/vartija eivät lukitse', () => {
+  const s = tv.luoNukkeSilmat();
+  const base = [
+    { id: 1, x: 15, y: 30, z: 0 },
+    { id: 2, x: 24, y: 32, z: 0 },
+    { id: 3, x: 18, y: 28, z: 0, makaa: true }, // fallen
+    { id: 4, x: 19, y: 8.5, z: 0 }, // already at finish line
+    { id: 5, x: 38, y: 25, z: 0 }, // lounge
+    { id: 6, x: 10, y: 25, z: 8 }, // balcony guard
+  ];
+
+  // Turn starts at t=1000.
+  assert.strictEqual(s.paivita(base, 1000, true).lukittuId, null);
+
+  // Step during 500 ms grace period (gliding to new tile by t=1500) must NOT lock.
+  const liukui = base.map((p) => (p.id === 1 ? { ...p, x: 16 } : p));
+  assert.strictEqual(s.paivita(liukui, 1300, true).lukittuId, null);
+  const armoLoppu = s.paivita(liukui, 1500, true);
+  assert.strictEqual(armoLoppu.armo, false);
+  assert.strictEqual(armoLoppu.lukittuId, null);
+  assert.deepStrictEqual(armoLoppu.liikkujat, []);
+
+  // Fallen, finish-line, lounge, and balcony guard moving after grace period must NOT lock.
+  const ulkoLiikkui = liukui.map((p) => ([3, 4, 5, 6].includes(p.id) ? { ...p, x: p.x + 1 } : p));
+  assert.strictEqual(s.paivita(ulkoLiikkui, 1650, true).lukittuId, null);
+
+  // Player 2 moves first at t=1700 -> locked immediately.
+  const p2 = ulkoLiikkui.map((p) => (p.id === 2 ? { ...p, y: 31 } : p));
+  const r1 = s.paivita(p2, 1700, true);
+  assert.strictEqual(r1.lukittuId, 2);
+  assert.deepStrictEqual(r1.liikkujat, [2]);
+
+  // Player 1 moves second at t=1900 -> stays on 2 until 1700 + 1200 = 2900, both stay red.
+  const molemmat = p2.map((p) => (p.id === 1 ? { ...p, y: 29 } : p));
+  const r2 = s.paivita(molemmat, 1900, true);
+  assert.strictEqual(r2.lukittuId, 2);
+  assert.deepStrictEqual(r2.liikkujat, [2, 1]);
+  assert.strictEqual(s.paivita(molemmat, 2899, true).lukittuId, 2);
+
+  // At t=2900 camera switches to player 1.
+  const r3 = s.paivita(molemmat, 2900, true);
+  assert.strictEqual(r3.lukittuId, 1);
+  assert.deepStrictEqual(r3.liikkujat, [2, 1]);
+
+  // At t=4100 (2900 + 1200) all shown -> sweep resumes, both remain red.
+  const r4 = s.paivita(molemmat, 4100, true);
+  assert.strictEqual(r4.lukittuId, null);
+  assert.deepStrictEqual(r4.liikkujat, [2, 1]);
+
+  // Gaze ends -> state resets.
+  const r5 = s.paivita(molemmat, 4200, false);
+  assert.strictEqual(r5.aktiivinen, false);
+  assert.deepStrictEqual(r5.liikkujat, []);
+});
+
+test('22. doll_eyes: tappokuva katkaisee ja palaa nuken silmiin, pura vapauttaa ääriviivat ja lappu väistää HUDia', () => {
+  const isoTv = { id: 901, type: 'cine_screen', getDirection: () => ({ x: 0 }), getLocation: () => ({ x: 15, y: 12, z: 1 }) };
+  const nukkeObj = { id: tv.NUKKE_ID, type: 'doll', getState: () => 1 };
+  const luodutKankaat = [];
+  const pelaaja = {
+    id: 42,
+    getLocation: () => ({ x: 19, y: 30, z: 0 }),
+    visualization: {
+      _posture: 'std',
+      _figure: 'hr-100',
+      _gender: 'M',
+      _data: { createAvatarImage: () => null },
+    },
+  };
+  const env = luoSelainMock({ kalusteet: [isoTv, nukkeObj], hahmot: [pelaaja] });
+  const origCreate = env.doc.createElement;
+  env.doc.createElement = (tag) => {
+    const el = origCreate(tag);
+    if (tag === 'canvas') luodutKankaat.push(el);
+    return el;
+  };
+
+  // Start doll_eyes via room doll state.
+  env.win.tv1369.paivita();
+  assert.strictEqual(env.win.tv1369.tila.vaihe, 'doll_eyes');
+  assert.strictEqual(env.win.tv1369.tila.lukittuId, null);
+
+  // Kill cam interrupts doll_eyes.
+  assert.strictEqual(env.win.tv1369.naytaLaukaus({ ampuja: 'npc', kohdeId: 42, kohdeNimi: 'P', ky: 30, sniperit: [10] }), true);
+  env.win.tv1369.paivita();
+  assert.strictEqual(env.win.tv1369.tila.tila, 'killcam');
+
+  // After kill cam duration expires while doll still watches, returns to doll_eyes.
+  const origNow = Date.now;
+  try {
+    const start = origNow();
+    Date.now = () => start + 10000;
+    env.win.tv1369.paivita();
+    assert.strictEqual(env.win.tv1369.tila.tila, 'live');
+    assert.strictEqual(env.win.tv1369.tila.vaihe, 'doll_eyes');
+  } finally {
+    Date.now = origNow;
+  }
+
+  // Badge placement avoids top-left HUD and top-right doll corner.
+  const lappuVasen = tv.laskeLukkoLappuPaikka(60, 100, 30, 140, 22);
+  assert.ok(!(lappuVasen.x < 175 && lappuVasen.y < 120), 'lappu väistää ylärivin HUDin');
+  const lappuOikea = tv.laskeLukkoLappuPaikka(420, 110, 40, 140, 22);
+  assert.ok(!(lappuOikea.x + lappuOikea.w > tv.W - 156 && lappuOikea.y < 168), 'lappu väistää nuken kulmakuvan');
+
+  // Cleanup releases canvases and clears state.
+  env.win.tv1369.pura();
+  for (const c of luodutKankaat) {
+    assert.strictEqual(c.width, 0);
+    assert.strictEqual(c.height, 0);
+  }
+});
+
+test('nuken näkymä: maaliviivan takana tai kameran edessä olevaa ei piirretä', () => {
+  const k = tv.haeKamera('nukke_taka');
+  const n = (x, y, z = 0) => { const r = tv.kuvaan(k, x, y, z); return r.w > 0 && tv.nakyykoNukenSilmin({ x, y, z }, r.etaisyys); };
+  assert.equal(n(19, 3), false);
+  assert.equal(n(19, 8), false);
+  assert.equal(n(19, 1, 9), false);
+  assert.equal(n(19, 10), true);
+  assert.equal(n(5, 54), true);
 });
