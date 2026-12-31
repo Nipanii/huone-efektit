@@ -2015,7 +2015,7 @@ const asetaKuplatLapi = (lapi) => {
   tyyli.id = KUPLA_TYYLI_ID;
   tyyli.textContent = '.nitro-chat-widget .bubble-container,.nitro-chat-widget .bubble-container *{pointer-events:none!important}'
     // linkit, kuvat ja napit jäävät klikattaviksi (omistaja 31.12.2026 06:34)
-    + '.nitro-chat-widget .bubble-container a,.nitro-chat-widget .bubble-container a *,.nitro-chat-widget .bubble-container button{pointer-events:auto!important}';
+    + '.nitro-chat-widget .bubble-container a,.nitro-chat-widget .bubble-container a *,.nitro-chat-widget .bubble-container button,.nitro-chat-widget .kuplafix-chat-image-preview img{pointer-events:auto!important}';
   document.head.appendChild(tyyli);
 };
 

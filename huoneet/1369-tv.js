@@ -1904,6 +1904,19 @@ return (function (root) {
     cx.restore();
   };
 
+  // Room blood stains (1369-veri.js) on the sand, same images and spots as in the room
+  const piirraTahrat = (fx, fy, zoom) => {
+    const sv = window.squidVeri;
+    if (!sv || typeof sv.tahrat !== 'function') return;
+    cx.save();
+    cx.imageSmoothingEnabled = false;
+    for (const t of sv.tahrat()) {
+      const p = isoKuvaan(t.x, t.y, t.z, fx, fy, zoom);
+      cx.drawImage(t.kanvas, p.x + t.ox * zoom, p.y + t.oy * zoom, t.kanvas.width * zoom, t.kanvas.height * zoom);
+    }
+    cx.restore();
+  };
+
   // Draws isometric close-up background (3D pre-rendered ISO_KAMERA with coffins, or sand fallback)
   const piirraIsoTausta = (fx, fy, zoom) => {
     const k = ISO_KAMERA;
@@ -1917,6 +1930,7 @@ return (function (root) {
       cx.fillRect(0, 0, W, H);
       cx.imageSmoothingEnabled = true;
       cx.drawImage(k.taustaValmis, vasen, yla, W / zoom, H / zoom, 0, 0, W, H);
+      piirraTahrat(fx, fy, zoom);
       if (nukkeKuva) {
         const np = isoKuvaan(NUKKE_PAIKKA.x, NUKKE_PAIKKA.y, NUKKE_PAIKKA.z, fx, fy, zoom);
         const kv = nukkeKuva.kanvas;
@@ -1927,6 +1941,7 @@ return (function (root) {
       return { k, vasen, yla, on3d: true };
     }
     piirraHiekkaLattia(fx, fy, zoom);
+    piirraTahrat(fx, fy, zoom);
     return { k, vasen, yla, on3d: false };
   };
 

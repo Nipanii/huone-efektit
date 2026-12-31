@@ -502,6 +502,10 @@ const rajapinta = w.squidVeri = {
     && (vialliset.has('veri.json') || ROISKEET.every((n) => roiskeKuvat.has(n) || vialliset.has(n))),
   tyhjenna,
   maara: () => aktiiviset.size + hpVeret.size,
+  // näkyvät tahrat kaukoputkelle ja TV:lle: paikka ruutuina, kuva ja sen siirto pikseleinä (zoom 64)
+  tahrat: () => [...aktiiviset].map(([avain, q]) => ({
+    avain, x: q.x, y: q.y, z: q.z, tyyppi: q.tyyppi, kanvas: q.kuva.c, ox: q.kuva.ox, oy: q.kuva.oy,
+  })).sort((a, b) => (a.tyyppi === 'lammikko') - (b.tyyppi === 'lammikko')),
   loki,
   pois,
 };

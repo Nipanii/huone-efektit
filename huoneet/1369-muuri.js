@@ -53,6 +53,7 @@ const REIKA_KUVA_Y0 = 36;
 const REIKA_KORK = 34;
 const REIKA_R = 5;
 const SYVYYS_TAUSTA = 0;
+const SYVYYS_VARTIJA = -12;           // vartijan aukko viereisen pelaajan seinäpalan edessä, muuten pala leikkaa sen
 
 const VARI_KEHYS = [172, 206, 208, 255];
 const VARI_KEHYS_ULKO = [118, 152, 156, 255];
@@ -483,7 +484,7 @@ function vartijaReikaan(o) {
     if (!s || !seina) return false;
     const kuva = reikaKankaat[Number(o.getState && o.getState(0)) === 8 ? 8 : 6];
     if (!kuva) return false;
-    asetaSprite(vis, scale, s, kuva[seina], REIKA_OX, REIKA_OY, 0, orig);
+    asetaSprite(vis, scale, s, kuva[seina], REIKA_OX, REIKA_OY, SYVYYS_VARTIJA, orig);
     return false;
   };
 }

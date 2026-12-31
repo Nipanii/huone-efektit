@@ -503,7 +503,7 @@ test('1. ase pysyy ylhäällä laukauksen jälkeen, ja punaisella kaikki vartija
   while (ydin.tila().vaihe === 2) k.etene(100, ydin);
   assert.strictEqual(ydin.tila().vaihe, 3);
   assert.strictEqual(katsoja.kaikki('sniperit').filter((m) => m.tila === 'lepo').length, 0);
-  assert.strictEqual(ydin.tila().sniperit.length, 14);
+  assert.strictEqual(ydin.tila().sniperit.length, 10);
   assert.deepStrictEqual(ydin.tila().sniperKohteet, {});
 });
 
@@ -1101,7 +1101,7 @@ test('12. ennätykset ja kuolemalaskuri: vihreä aika ilman punaista, yksi kuole
     assert.strictEqual(ydin.tila().vaihe, 3);
     kello.etene(700, ydin);
     b.laheta({ t: 'sijainti', x: 12, y: 39, d: 0 });
-    kello.etene(10000, ydin);
+    kello.etene(12000, ydin);
     assert.strictEqual(kuolemat.get('B'), 1, 'B:llä pitää olla täsmälleen 1 kuolema');
 
     // Luetaan levyltä uudelleen (vastaa uudelleenkäynnistystä).

@@ -66,6 +66,13 @@
 
   const maailmaan = (x, y, z = 0) => [Number(x) + 0.5, Number(z), Number(y) + 0.5];
 
+  // Huoneen isometrisen kuvan nurkat maan tasossa [x, 0, y] tahran ruudun suhteen: vasen ylä, oikea ylä, oikea ala, vasen ala.
+  const veriNurkat = (t) => {
+    const p = (px, py) => [px / 64 + py / 32, 0, py / 32 - px / 64];
+    const x1 = t.ox + t.kanvas.width, y1 = t.oy + t.kanvas.height;
+    return [p(t.ox, t.oy), p(x1, t.oy), p(x1, y1), p(t.ox, y1)];
+  };
+
   const oikaiseEsineSijainti = (esine) => {
     if (!esine) return null;
     const x = Number(esine.x) || 0;
@@ -1130,6 +1137,51 @@
       return c;
     };
 
+    // Veritahrat maassa: huoneen isometrinen kuva levitetään takaisin maan tasoon, joten muoto on sama kuin huoneessa.
+    const veriMeshit = new Map();       // avain -> { mesh, geom, mat, kanvas }
+    const veriTekstuurit = new Map();   // kanvas -> tekstuuri
+    const poistaVeriMesh = (avain) => {
+      const q = veriMeshit.get(avain);
+      if (!q) return;
+      if (scene) scene.remove(q.mesh);
+      q.geom.dispose();
+      q.mat.dispose();
+      veriMeshit.delete(avain);
+    };
+    const vapautaVeret = () => {
+      for (const a of [...veriMeshit.keys()]) poistaVeriMesh(a);
+      for (const t of veriTekstuurit.values()) if (t && t.dispose) t.dispose();
+      veriTekstuurit.clear();
+    };
+    const paivitaVeret = (T) => {
+      const sv = typeof window !== 'undefined' ? window.squidVeri : null;
+      if (!T.BufferGeometry || !sv || typeof sv.tahrat !== 'function') { if (veriMeshit.size) vapautaVeret(); return; }
+      const nahty = new Set();
+      let jarjestys = 1;
+      for (const t of sv.tahrat()) {
+        if (!t.kanvas || !t.kanvas.width) continue;
+        nahty.add(t.avain);
+        let q = veriMeshit.get(t.avain);
+        if (q && q.kanvas !== t.kanvas) { poistaVeriMesh(t.avain); q = null; } // lammikko levisi
+        if (!q) {
+          let tex = veriTekstuurit.get(t.kanvas);
+          if (!tex) veriTekstuurit.set(t.kanvas, tex = teeTekstuuri(T, t.kanvas));
+          const geom = new T.BufferGeometry();
+          geom.setAttribute('position', new T.Float32BufferAttribute(veriNurkat(t).flat(), 3));
+          geom.setAttribute('uv', new T.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2));
+          geom.setIndex([0, 2, 1, 0, 3, 2]);
+          const mat = new T.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.1, depthWrite: false, side: T.DoubleSide });
+          const mesh = new T.Mesh(geom, mat);
+          const [mx, my, mz] = maailmaan(t.x, t.y, t.z);
+          mesh.position.set(mx, my + 0.035, mz);
+          scene.add(mesh);
+          veriMeshit.set(t.avain, q = { mesh, geom, mat, kanvas: t.kanvas });
+        }
+        q.mesh.renderOrder = -1000 + jarjestys++; // maassa: aina ennen hahmoja, lammikko roiskeen päällä
+      }
+      for (const a of [...veriMeshit.keys()]) if (!nahty.has(a)) poistaVeriMesh(a);
+    };
+
     const poistaHahmoMesh = (key) => {
       const m = hahmoMeshit.get(key);
       if (!m) return;
@@ -1142,6 +1194,7 @@
 
     const vapautaKaikkiObjektit = () => {
       for (const key of [...hahmoMeshit.keys()]) poistaHahmoMesh(key);
+      vapautaVeret();
       vapautaNukkeJaPuuTekstuurit();
       vapautaKohde({
         scene,
@@ -1626,6 +1679,7 @@
       laatikot.sort((a, b) => a.syvyys - b.syvyys);
       viimLaatikot = laatikot;
 
+      paivitaVeret(THREE_MOD);
       renderer.render(scene, camera);
       const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
       viimRenderMs = t1 - t0;
@@ -1810,6 +1864,7 @@
     KELLO_OLETUS_SIJAINTI,
     PUTKI_SIJAINTI_SAANNOT,
     oikaiseEsineSijainti,
+    veriNurkat,
     nukkeKuvaPolku,
     laskeNukkeKuva,
     muotoileKelloAika,
