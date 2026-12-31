@@ -63,6 +63,8 @@ return (function (root) {
   const TOISTO_PALKKI_LYHYT_MS = 400; // after a turn or a shuffle, which is over at once
   const TOISTO_LIIKE_MIN_MS = 1000; // a shorter movement is replayed in slow motion so that it fills at least this
   const TOISTO_HIDASTUS_MIN = 0.4;
+  const TOISTO_EDESSA_ALFA = 0.25; // others in front of the replayed player
+  const LAITA_ALA_PX = 120; // background px below the picture in the doll's own view
   const TOISTO_LYHYT_MATKA = 0.5; // a turn or a tiny shuffle: replayed twice so that it is noticed
   const TOISTO_HAHMO_PX = 215; // standing height while a movement is replayed
   const TOISTO_JALKAVARA = 14; // canvas px between the feet and the bar
@@ -911,11 +913,24 @@ return (function (root) {
     return {
       tyhja: false,
       lukittu: true,
-      fx: Math.max(0, Math.min(k.w, (x0 + x1) / 2)),
-      fy: Math.max(0, Math.min(k.h, y1 - (ala - H / 2) / zoom)),
+      fx: Math.max(-k.w, Math.min(2 * k.w, (x0 + x1) / 2)),
+      fy: Math.max(0, Math.min(k.h + LAITA_ALA_PX, y1 - (ala - H / 2) / zoom)),
       zoom,
       kohdeId: patka.id,
     };
+  };
+
+  // Pure: whoever stands in front of the replayed player turns see-through, otherwise the bar shows people standing still.
+  const himmennaEdesta = (piirrettavat, id) => {
+    const kohde = id === null ? null : piirrettavat.find((p) => p.id === id);
+    if (!kohde) return piirrettavat;
+    const a = kohde.pala;
+    for (const p of piirrettavat) {
+      const b = p.pala;
+      if (p === kohde || p.etaisyys > kohde.etaisyys) continue;
+      if (b.ax < a.ax + a.aw && b.ax + b.aw > a.ax && b.ay < a.ay + a.ah && b.ay + b.ah > a.ay) p.alpha = Math.min(p.alpha, TOISTO_EDESSA_ALFA);
+    }
+    return piirrettavat;
   };
 
   // A turn or a shuffle of less than half a tile. A gesture lasts long enough to be seen once.
@@ -1507,9 +1522,9 @@ return (function (root) {
     const ylaReuna = fy - H / (2 * zoom);
     const paaVaraPx = (paaY - ylaReuna) * zoom;
     if (paaVaraPx < 20) fy -= (20 - paaVaraPx) / zoom;
-    const fx = Math.max(0, Math.min(k.w, r.x));
+    const fx = Math.max(-k.w, Math.min(2 * k.w, r.x));
     fy = Math.max(0, Math.min(k.h, fy));
-    const raj = laskeRajaus(k, fx, fy, zoom);
+    const raj = laskeRajaus(k, fx, fy, zoom, true);
     return {
       tyhja: false,
       fx: raj.vasen + raj.vw / 2,
@@ -1541,7 +1556,7 @@ return (function (root) {
     return {
       tyhja: false,
       lukittu: true,
-      fx: Math.max(0, Math.min(k.w, r.x)),
+      fx: Math.max(-k.w, Math.min(2 * k.w, r.x)),
       fy: Math.max(0, Math.min(k.h, r.y + NUKKE_SILMAT_PALKKI / 2 / lockZoom)), // above the bar
       zoom: lockZoom,
       kohdeId: lukko.id,
@@ -1841,13 +1856,17 @@ return (function (root) {
   };
 
   // Crop + perspective zoom rectangle inside camera image [0..k.w, 0..k.h] centered on (fx, fy).
-  const laskeRajaus = (k, fx, fy, zoom = 1) => {
+  // laidat: the doll's own view may go one picture width past the sides and a little below the bottom,
+  // because the field near the doll is wider than the background (piirraTaustaPeilaten fills the rest).
+  const laskeRajaus = (k, fx, fy, zoom = 1, laidat = false) => {
+    const lx = laidat ? k.w : 0;
+    const ly = laidat ? LAITA_ALA_PX : 0;
     const pienin = Math.max(W / k.w, H / k.h);
     const s = Math.max(pienin, zoom);
     const vw = W / s;
     const vh = H / s;
-    const vasen = Math.max(0, Math.min(k.w - vw, fx - vw / 2));
-    const yla = Math.max(0, Math.min(k.h - vh, fy - vh / 2));
+    const vasen = Math.max(-lx, Math.min(k.w - vw + lx, fx - vw / 2));
+    const yla = Math.max(0, Math.min(k.h - vh + ly, fy - vh / 2));
     return { s, vasen, yla, vw, vh };
   };
 
@@ -2100,6 +2119,8 @@ return (function (root) {
     TOISTO_LIIKE_MIN_MS,
     TOISTO_HIDASTUS_MIN,
     toistoNopeus,
+    himmennaEdesta,
+    TOISTO_EDESSA_ALFA,
     TOISTO_JALKAVARA,
     nayteHetkella,
     kopioiAsento,
@@ -3210,6 +3231,23 @@ return (function (root) {
     cx.restore();
   };
 
+  // The background continues as its own mirror image past the edges.
+  const piirraTaustaPeilaten = (k, { s, vasen, yla, vw, vh }) => {
+    if (vasen >= 0 && yla >= 0 && vasen + vw <= k.w && yla + vh <= k.h) {
+      cx.drawImage(k.taustaValmis, vasen, yla, vw, vh, 0, 0, W, H);
+      return;
+    }
+    for (let j = 0; j <= (yla + vh > k.h ? 1 : 0); j++) {
+      for (let i = Math.floor(vasen / k.w); i * k.w < vasen + vw; i++) {
+        cx.save();
+        cx.translate((i * k.w + (i % 2 ? k.w : 0) - vasen) * s, (j * k.h + (j ? k.h : 0) - yla) * s);
+        cx.scale(i % 2 ? -s : s, j ? -s : s);
+        cx.drawImage(k.taustaValmis, 0, 0, k.w, k.h);
+        cx.restore();
+      }
+    }
+  };
+
   let nukkeSilmatKamera = null;
   let nukkeSilmatPerilla = null; // locked player the camera has already reached: the bar waits for it
   let vilkuiluLahto = null;
@@ -3264,7 +3302,7 @@ return (function (root) {
       nukkeSilmatKamera.fy = seuraava.fy;
       nukkeSilmatKamera.zoom = seuraava.zoom;
     }
-    const rajaus = laskeRajaus(k, nukkeSilmatKamera.fx, nukkeSilmatKamera.fy, nukkeSilmatKamera.zoom);
+    const rajaus = laskeRajaus(k, nukkeSilmatKamera.fx, nukkeSilmatKamera.fy, nukkeSilmatKamera.zoom, true);
     const { s, vasen, yla, vw, vh } = rajaus;
     const punaisetSet = new Set(toistoTila.punaiset || []);
     nukkeSilmatPerilla = toistoTila.naytaPalkki ? toistoTila.aktiivinenId : null;
@@ -3286,7 +3324,7 @@ return (function (root) {
 
     if (k.taustaValmis) {
       cx.imageSmoothingEnabled = true;
-      cx.drawImage(k.taustaValmis, vasen, yla, vw, vh, 0, 0, W, H);
+      piirraTaustaPeilaten(k, rajaus);
       piirraTahratMaahan(k, vasen, yla, s);
     } else {
       piirraHiekkaLattia(k.look[0], k.look[1], 1.2);
@@ -3317,9 +3355,10 @@ return (function (root) {
       if (toistoTila.naytaPalkki && q.id === toistoTila.aktiivinenId) {
         lukittu = true;
       }
-      piirrettavat.push({ pala, etaisyys: r.etaisyys, alpha: makaa ? 0.55 : 1 });
+      piirrettavat.push({ id: q.id, pala, etaisyys: r.etaisyys, alpha: makaa ? 0.55 : 1 });
     }
     piirrettavat.sort((a, b) => b.etaisyys - a.etaisyys);
+    himmennaEdesta(piirrettavat, toistoTila.aktiivinenId);
     cx.imageSmoothingEnabled = false;
     for (const p of piirrettavat) {
       cx.globalAlpha = p.alpha;

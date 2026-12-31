@@ -1630,6 +1630,29 @@ test('33. liikkeentoisto: koko askel jalkoineen on kuvassa palkin yläpuolella j
   }
 });
 
+test('33b. nuken silmät: jokainen kentän ruutu mahtuu kuvaan katseessa ja liikkeen toistossa', () => {
+  const k = tv.haeKamera('nukke_taka');
+  for (let y = 10; y <= 54; y += 2) {
+    for (let x = 4; x <= 36; x += 2) {
+      const paikka = (kam) => {
+        const raj = tv.laskeRajaus(k, kam.fx, kam.fy, kam.zoom, true), j = tv.kuvaan(k, x, y, 0);
+        return { x: (j.x - raj.vasen) * raj.s, jalat: (j.y - raj.yla) * raj.s, paa: (j.y - 68 * j.koko - raj.yla) * raj.s };
+      };
+      const t = paikka(tv.laskeToistoKamera(k, { id: 1, naytteet: [{ t: 0, x, y, z: 0 }, { t: 400, x, y: y - 1 < 10 ? y + 1 : y - 1, z: 0 }] }));
+      assert.ok(t.x > 15 && t.x < tv.W - 15 && t.paa >= 0 && t.jalat <= tv.H - tv.NUKKE_SILMAT_PALKKI, `toisto ${x},${y}: ${JSON.stringify(t)}`);
+      const q = paikka(tv.laskeKatseKohde(k, [{ id: 1, x, y, z: 0 }], 1));
+      assert.ok(q.x > 15 && q.x < tv.W - 15 && q.paa >= 0 && q.paa < tv.H * 0.6, `katse ${x},${y}: ${JSON.stringify(q)}`);
+    }
+  }
+});
+
+test('33c. liikkeentoisto: edessä seisovat himmenevät, takana ja sivulla seisovat eivät', () => {
+  const p = (id, etaisyys, ax) => ({ id, etaisyys, alpha: 1, pala: { ax, ay: 50, aw: 60, ah: 200 } });
+  const lista = tv.himmennaEdesta([p(1, 30, 200), p(2, 20, 220), p(3, 40, 210), p(4, 20, 300)], 1);
+  assert.deepStrictEqual(lista.map((q) => q.alpha), [1, tv.TOISTO_EDESSA_ALFA, 1, 1]);
+  assert.ok(tv.himmennaEdesta([p(1, 30, 200), p(2, 20, 220)], null).every((q) => q.alpha === 1));
+});
+
 test('34. liikkeentoisto: palkki vain liikkeen aikana ja hetken sen jälkeen, kääntyminen näytetään kahdesti', () => {
   const vis = (d) => ({
     _figure: 'hr-100', _gender: 'M', _data: null, _posture: 'std', _postureOffset: 0, _expression: 0, _dance: 0, _sign: null,
