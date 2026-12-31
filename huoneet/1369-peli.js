@@ -3607,6 +3607,8 @@ const kasittelePutkiKlikki = (ev) => {
   if (!ev.isTrusted && ev._s1369Test !== true) return;
   if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
   if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+  // Oikean napin pointerdownia ei estetä: esto veisi myös mousedownin, joka sulkee kiikarin (kasitteleOikeaNappi).
+  if (ev.type === 'pointerdown' && Number(ev.button) === 2) return;
   if (typeof ev.preventDefault === 'function') ev.preventDefault();
   if (ev.type === 'click') {
     if (putkiPainallusOsui) {

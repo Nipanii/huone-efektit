@@ -663,6 +663,13 @@ test('4. kaukoputki-tähtäin avautuu työpöydällä, puuttuu kosketusnäytölt
   assert.ok(c.style.cssText.includes('pointer-events:none'), 'pointer-events:none puuttuu');
   assert.strictEqual(c.dataset.tahtain, '1');
 
+  // Oikean napin pointerdownia ei saa estää: selain jättäisi mousedownin pois eikä kiikari sulkeutuisi.
+  for (const [nappi, odotettu] of [[2, false]]) {
+    let estetty = false;
+    for (const fn of putki._listeners.get('pointerdown') || []) fn({ type: 'pointerdown', button: nappi, isTrusted: true, clientX: 400, clientY: 300, pointerType: 'mouse', preventDefault() { estetty = true; }, stopPropagation() {}, stopImmediatePropagation() {} });
+    assert.strictEqual(estetty, odotettu, `nappi ${nappi}`);
+  }
+
   // Ikkuna loppuu -> kaukoputki ja merkit pois
   ymp.ws.viesti({ t: 'tila', vaihe: 2, nukke: 0, sniperIkkuna: false, ikkunaMs: 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }] });
   assert.strictEqual(ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki'), undefined);
