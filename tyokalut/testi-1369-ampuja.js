@@ -1787,7 +1787,7 @@ test('22. välitön osuma ja ohilaukaus 0,5x- ja 2x-zoomilla kaukoputkella ja il
     });
     ymp.ws.viesti({ t: 'kohteet', idt: [2] });
 
-    const nk = Math.min(1, Math.pow(2, Math.round(Math.log2(winW / width))));
+    const nk = Math.min(1, winW / width);
     const laskePt = (pos) => {
       const sp = cv.geometry.getScreenPosition(pos);
       return {
@@ -1855,6 +1855,11 @@ test('22. välitön osuma ja ohilaukaus 0,5x- ja 2x-zoomilla kaukoputkella ja il
 
   ajaZoom({ nimi: '0.5x ilman putkea', scale: 1, width: 1600, height: 1200, winW: 800, winH: 600, putki: false });
   ajaZoom({ nimi: '2x ilman putkea', scale: 2, width: 800, height: 600, winW: 800, winH: 600, putki: false });
+  // Pelin välitasot (2^(k/6)): kutistus ei ole kahden potenssi. 1,26x = skaala 2 ja kutistus 0,63.
+  ajaZoom({ nimi: '0.63x ilman putkea', scale: 1, width: 1270, height: 953, winW: 800, winH: 600, putki: false });
+  ajaZoom({ nimi: '0.79x ilman putkea', scale: 1, width: 1008, height: 756, winW: 800, winH: 600, putki: false });
+  ajaZoom({ nimi: '1.26x ilman putkea', scale: 2, width: 1270, height: 953, winW: 800, winH: 600, putki: false });
+  ajaZoom({ nimi: '0.63x putkella', scale: 1, width: 1270, height: 953, winW: 800, winH: 600, putki: true });
   ajaZoom({ nimi: '0.5x putkella', scale: 1, width: 1600, height: 1200, winW: 800, winH: 600, putki: true });
   ajaZoom({ nimi: '2x putkella', scale: 2, width: 800, height: 600, winW: 800, winH: 600, putki: true });
 });

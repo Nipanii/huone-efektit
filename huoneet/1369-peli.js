@@ -2174,14 +2174,17 @@ const haeKanvas = () => {
     return cv && cv.geometry ? cv : null;
   } catch (err) { return null; }
 };
-// Ulos zoomattuna (alle 1x) peli piirtää huoneen ikkunaa suuremmalle kankaalle (0,5x: kaksinkertainen) ja kutistaa
+// Ulos zoomattuna ja välitasoilla peli piirtää huoneen ikkunaa suuremmalle kankaalle (0,5x: kaksinkertainen) ja kutistaa
 // sen tyylillä: kankaan oma skaala on silloin yhä 1. Kerroin muuttaa kankaan pikselit ruudun pikseleiksi (1x ja yli: 1).
 // Moottorin ilmoittama skaala ei kelpaa: kaukoputken aikana se palauttaa edelleen ulos zoomatun arvon.
 const nakymaKerroin = (cv) => {
   const leveys = Number(cv && (cv._width || cv.width));
   const ikkuna = Number(typeof window !== 'undefined' && window.innerWidth);
   if (!(leveys > 0) || !(ikkuna > 0)) return 1;
-  return Math.min(1, Math.pow(2, Math.round(Math.log2(ikkuna / leveys))));
+  // Pelissä on 31 zoomitasoa (2^(k/6), 0,25-8), ja välitasoilla kutistus on mitä tahansa väliltä 0,25-1 (myös 1,26x:
+  // skaala 2, kutistus 0,63). Pyöristys kahden potenssiin vei veren ja luotiviivan hahmon ohi (mitattu 31.12.2026).
+  const suhde = ikkuna / leveys;
+  return suhde > 0.995 ? 1 : suhde;
 };
 // Kaukoputki aukeaa kohteen lähelle, ei suoraan kohteeseen: tähtääminen jää ampujalle.
 const kohteenViereen = (kohde) => {
