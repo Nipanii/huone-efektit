@@ -1660,9 +1660,16 @@ test('34. liikkeentoisto: palkki vain liikkeen aikana ja hetken sen jälkeen, k�
   assert.ok(askel[0].paikat[0] > 29.9 && askel[0].paikat[askel[0].paikat.length - 1] < 29.01, 'askel alkaa ja päättyy palkin aikana');
   const paikallaan = askel[0].paikat.filter((y) => y < 29.001).length * 20;
   assert.ok(paikallaan <= tv.TOISTO_PALKKI_MS + 60, 'palkki pysähdyksen jälkeen ' + paikallaan + ' ms');
+  // One step takes about 0.4 s in the room: next to the bar it is slowed down, and most of the bar time is movement.
+  for (const kesto of [380, 500]) {
+    const [j] = aja((t) => ({ id: 1, x: 19, y: 30 - Math.max(0, Math.min(1, (t - 700) / kesto)), z: 0, vis: vis(0) }));
+    const liikkuvia = j.paikat.filter((y, i) => i && Math.abs(y - j.paikat[i - 1]) > 1e-4).length;
+    assert.ok(liikkuvia * 20 >= 700, kesto + ' ms askel liikkuu palkin aikana ' + liikkuvia * 20 + ' ms');
+    assert.ok(liikkuvia / j.paikat.length >= 0.75, kesto + ' ms askel: liikettä palkin ajasta ' + liikkuvia / j.paikat.length);
+  }
   const kaanto = aja((t) => ({ id: 1, x: 19, y: 30, z: 0, o: { getDirection: () => ({ x: t < 700 ? 0 : 90 }) }, vis: vis(t < 700 ? 0 : 2) }));
   assert.strictEqual(kaanto.length, 2, 'kääntyminen näkyy kahdesti');
-  for (const j of kaanto) assert.ok(j.loppu - j.alku <= tv.TOISTO_PALKKI_MS + 60);
+  for (const j of kaanto) assert.ok(j.loppu - j.alku <= tv.TOISTO_PALKKI_LYHYT_MS + 60 && j.loppu - j.alku >= 300);
 });
 
 test('35. askelkuva tulee oikeasta liikkeestä ja kellosta, ei huoneen asennosta tai laskurista', () => {

@@ -59,7 +59,10 @@ return (function (root) {
   const TOISTO_ENNEN_MS = 300; // clip start offset before detection
   const TOISTO_LOPPU_MS = 200; // stop recording after idle for this long
   const TOISTO_LIIKE_MAX_MS = 1200; // max recording duration for movement
-  const TOISTO_PALKKI_MS = 400; // bar and red outline stay this long after the movement has ended
+  const TOISTO_PALKKI_MS = 150; // bar and red outline stay this long after the movement has ended
+  const TOISTO_PALKKI_LYHYT_MS = 400; // after a turn or a shuffle, which is over at once
+  const TOISTO_LIIKE_MIN_MS = 1000; // a shorter movement is replayed in slow motion so that it fills at least this
+  const TOISTO_HIDASTUS_MIN = 0.4;
   const TOISTO_LYHYT_MATKA = 0.5; // a turn or a tiny shuffle: replayed twice so that it is noticed
   const TOISTO_HAHMO_PX = 215; // standing height while a movement is replayed
   const TOISTO_JALKAVARA = 14; // canvas px between the feet and the bar
@@ -921,6 +924,13 @@ return (function (root) {
     return !clip.ele && clip.naytteet.every((n) => Math.hypot(n.x - a.x, n.y - a.y) < TOISTO_LYHYT_MATKA);
   };
 
+  // Slow motion only during the movement: one step takes 0.4 s in the room, too short to read next to the bar.
+  const toistoNopeus = (clip, toistoMs) => {
+    if (toistoMs < clip.tunnistusMs || toistoMs >= clip.muuttuiMs) return 1;
+    const kesto = clip.tallennetaan ? Math.max(500, clip.muuttuiMs - clip.tunnistusMs) : clip.muuttuiMs - clip.tunnistusMs;
+    return Math.max(TOISTO_HIDASTUS_MIN, Math.min(1, kesto / TOISTO_LIIKE_MIN_MS));
+  };
+
   // Pure movement clip recorder and replay queue for doll_eyes.
   const luoLiikeToisto = () => {
     const historia = luoLiikeHistoria();
@@ -1157,15 +1167,16 @@ return (function (root) {
       if (!perilla) {
         toistoMs = clip.alkuMs;
       } else {
-        toistoMs = Math.min(viimT, (toistoMs === null ? clip.alkuMs : toistoMs) + dt);
+        toistoMs = Math.min(viimT, (toistoMs === null ? clip.alkuMs : toistoMs) + dt * toistoNopeus(clip, toistoMs === null ? clip.alkuMs : toistoMs));
       }
 
+      const palkkiMs = onLyhytLiike(clip) ? TOISTO_PALKKI_LYHYT_MS : TOISTO_PALKKI_MS;
       // Bar and red outline belong to the movement itself, not to the pose after it.
-      const punainen = perilla && toistoMs >= clip.tunnistusMs && toistoMs + (pitoAlkuMs === null ? 0 : nyt - pitoAlkuMs) <= clip.muuttuiMs + TOISTO_PALKKI_MS;
+      const punainen = perilla && toistoMs >= clip.tunnistusMs && toistoMs + (pitoAlkuMs === null ? 0 : nyt - pitoAlkuMs) <= clip.muuttuiMs + palkkiMs;
 
       if (!clip.tallennetaan && perilla && toistoMs >= viimT) {
         if (pitoAlkuMs === null) pitoAlkuMs = nyt;
-        const pitoKesto = Math.max(0, TOISTO_PALKKI_MS - (viimT - clip.muuttuiMs));
+        const pitoKesto = Math.max(0, palkkiMs - (viimT - clip.muuttuiMs));
         const uudelleen = clip.toistoja === 0 && jono.length <= 1 && onLyhytLiike(clip);
         if (nyt - pitoAlkuMs >= pitoKesto && uudelleen) {
           clip.toistoja++;
@@ -2085,6 +2096,10 @@ return (function (root) {
     laskeToistoKamera,
     luoAskelKello,
     TOISTO_PALKKI_MS,
+    TOISTO_PALKKI_LYHYT_MS,
+    TOISTO_LIIKE_MIN_MS,
+    TOISTO_HIDASTUS_MIN,
+    toistoNopeus,
     TOISTO_JALKAVARA,
     nayteHetkella,
     kopioiAsento,
