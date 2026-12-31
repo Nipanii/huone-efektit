@@ -1700,7 +1700,9 @@ return (function (root) {
     }
     const o = m.avatar;
     // Makuukuvia on vain suunnissa 2 ja 4, muissa kuva olisi tyhjä.
-    const katse = (a._mainDirection + kierto + 8) % 8;
+    const suoraKatse = (a._mainDirection + kierto + 8) % 8;
+    // Istumakuvia on vain parillisissa suunnissa, parittomassa peli piirtäisi seisovan.
+    const katse = !pakkoAsento && vis._posture === 'sit' ? [0, 2, 2, 2, 4, 4, 6, 6][suoraKatse] : suoraKatse;
     const runko = pakotaMakuu && katse !== 2 && katse !== 4 ? (katse === 3 || katse === 5 || katse === 0 ? 4 : 2) : katse;
     const paa = pakotaMakuu ? runko : (a._headDirection + kierto + 8) % 8;
     const vaihe = pakkoAsento

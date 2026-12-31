@@ -25,8 +25,8 @@
   const NUKKE_SIJAINTI = { x: 19, y: 7, z: 0 };
   const NUKKE_KULMAT = [0, 45, 90, 135, 180];
   // Välikulmat (esim. 67.5 -> s-067-*.png) otetaan käyttöön, kun kuvat ovat kansiossa. Puuttuva kuva jättää välin pois.
-  const NUKKE_VALIKULMAT = [67.5];
-  const NUKKE_RAJAT = { '45-67.5': 50, '67.5-90': 80 }; // välikuvan vartalo on lähempänä 45 astetta; muut rajat puolivälissä
+  const NUKKE_VALIKULMAT = [67.5, 80];
+  const NUKKE_RAJAT = { '45-67.5': 40, '67.5-80': 62, '80-90': 82, '67.5-90': 80 }; // muut rajat puolivälissä
   const NUKKE_ASENNOT = ['suora', 'kaannetty'];
   const NUKKE_HYSTEREESI_AST = 6;      // rajalle hystereesi, jotta kuva ei vaihtele edestakaisin
   const NUKKE_KORKEUS_OLETUS = 5.2;    // varakorkeuden oletus, jos huoneen nukkespritea ei ole
@@ -94,6 +94,8 @@
     return { x, y, z };
   };
 
+  // Istumakuvia on vain parillisissa suunnissa, parittomassa peli piirtäisi seisovan.
+  const ISTU_SUUNTA = [0, 2, 2, 2, 4, 4, 6, 6];
   const nukkeKuvaPolku = (kulmaStr, asento) => `kuvat/1369/nukke/s-${kulmaStr}-${asento}.png`;
 
   const nukkeKulmaStr = (kulma) => String(Math.floor(kulma)).padStart(3, '0');
@@ -1622,8 +1624,9 @@
 
         const makaako = Boolean(h.makaako);
         const kavelee = !makaako && Boolean(h.kavelee);
-        const asento = makaako ? 'lay' : kavelee ? 'mv' : 'std';
-        const dir = kuvanSuunta(Number(h.suunta) || 0, viimCamPos.x - 0.5, viimCamPos.z - 0.5, entry.sx, entry.sy);
+        const asento = makaako ? 'lay' : kavelee ? 'mv' : h.istuu ? 'sit' : 'std';
+        const suoraDir = kuvanSuunta(Number(h.suunta) || 0, viimCamPos.x - 0.5, viimCamPos.z - 0.5, entry.sx, entry.sy);
+        const dir = asento === 'sit' ? ISTU_SUUNTA[suoraDir] : suoraDir;
         let imgQ = pyydaHahmoKuva(e, huone, h.figure, h.sex, asento, makaako ? 2 : dir, kavelee ? Math.floor(Date.now() / KAVELYKUVA_MS) % KAVELYKUVIA : 0);
         if (kavelee && !(imgQ && imgQ.valmis)) {
           // Askelkuva vielä latautumassa: näytetään seisova, ettei hahmo katoa hetkeksi.
@@ -1720,8 +1723,9 @@
       const cam = laskeKameranPaikka(omaLoc);
       for (const h of haeHahmot() || []) {
         if (!h || !h.figure) continue;
-        const asento = h.makaako ? 'lay' : 'std';
-        const dir = h.makaako ? 2 : kuvanSuunta(Number(h.suunta) || 0, cam.x - 0.5, cam.z - 0.5, h.x, h.y);
+        const asento = h.makaako ? 'lay' : h.istuu ? 'sit' : 'std';
+        const suoraDir = kuvanSuunta(Number(h.suunta) || 0, cam.x - 0.5, cam.z - 0.5, h.x, h.y);
+        const dir = h.makaako ? 2 : h.istuu ? ISTU_SUUNTA[suoraDir] : suoraDir;
         const lista = [[asento, 0]];
         if (!h.makaako) for (let i = 0; i < KAVELYKUVIA; i++) lista.push(['mv', i]);
         for (const [as, vaihe] of lista) {

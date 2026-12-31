@@ -2636,6 +2636,7 @@ const luePutki3dHahmot = () => {
       sex: u && u.sex ? String(u.sex) : 'M',
       makaako: posture === 'lay' || makaavatIndeksit.has(o.id),
       kavelee: posture === 'mv',
+      istuu: posture === 'sit',
     });
   }
   return ulos;
