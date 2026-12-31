@@ -2013,7 +2013,9 @@ const asetaKuplatLapi = (lapi) => {
   if (vanha || !document.head) return;
   const tyyli = document.createElement('style');
   tyyli.id = KUPLA_TYYLI_ID;
-  tyyli.textContent = '.nitro-chat-widget .bubble-container,.nitro-chat-widget .bubble-container *{pointer-events:none!important}';
+  tyyli.textContent = '.nitro-chat-widget .bubble-container,.nitro-chat-widget .bubble-container *{pointer-events:none!important}'
+    // linkit, kuvat ja napit jäävät klikattaviksi (omistaja 31.12.2026 06:34)
+    + '.nitro-chat-widget .bubble-container a,.nitro-chat-widget .bubble-container a *,.nitro-chat-widget .bubble-container button{pointer-events:auto!important}';
   document.head.appendChild(tyyli);
 };
 
