@@ -366,7 +366,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   dualEnv.win.tv1369.paivita();
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.pieni, true);
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.iso, true);
-  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-13');
+  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-14');
   const kerros = dualEnv.bodyChildren[0];
   assert.strictEqual(kerros.children.length, 2, 'two screen canvases inside overlay');
   const pieniC = kerros.children[0];
@@ -1136,4 +1136,508 @@ test('nuken näkymä: maaliviivan takana tai kameran edessä olevaa ei piirretä
   assert.equal(n(19, 1, 9), false);
   assert.equal(n(19, 10), true);
   assert.equal(n(5, 54), true);
+});
+
+test('23. liikkeentoisto: yksi askel toistetaan lähtöruudun, välipaikan ja kohderuudun kautta', () => {
+  assert.strictEqual(typeof tv.luoLiikeToisto, 'function', 'luoLiikeToisto puuttuu');
+  const toisto = tv.luoLiikeToisto();
+  const vis = () => ({
+    _figure: 'hr-100',
+    _gender: 'M',
+    _data: null,
+    _posture: 'std',
+    _postureOffset: 0,
+    _expression: 0,
+    _dance: 0,
+    _sign: null,
+    _avatarImage: {
+      _actions: [],
+      _mainDirection: 0,
+      _headDirection: 0,
+      _frameCounter: 0,
+      isPlaceholder: () => false,
+    },
+  });
+  const tee = (y) => [{ id: 1, x: 19, y, z: 0, vis: vis() }];
+  const s = tv.luoNukkeSilmat();
+
+  // Katse alkaa t=0, armonaika loppuu t=500
+  for (let t = 0; t <= 500; t += 50) {
+    const h = tee(30);
+    const st = s.paivita(h, t, true);
+    toisto.syota(h, t, true, st.liikkujat);
+    toisto.paivitaToisto(h, t, true);
+  }
+  // Pelaaja ottaa yhden askeleen 30 -> 29 välillä t=600..1100 ja pysähtyy
+  const nahtyY = [];
+  for (let t = 550; t <= 2600; t += 50) {
+    const u = Math.max(0, Math.min(1, (t - 600) / 500));
+    const h = tee(30 - u);
+    const st = s.paivita(h, t, true);
+    toisto.syota(h, t, true, st.liikkujat);
+    const tr = toisto.paivitaToisto(h, t, true);
+    if (tr.aktiivinenId === 1) {
+      const piirto = toisto.rakennaHahmot(h).find((p) => p.id === 1);
+      nahtyY.push(piirto.y);
+    }
+  }
+  assert.ok(nahtyY.some((y) => y > 29.85), 'lähtöruudun lähellä pitää näkyä: ' + nahtyY.join(','));
+  assert.ok(nahtyY.some((y) => y > 29.2 && y < 29.8), 'välipaikka pitää näkyä: ' + nahtyY.join(','));
+  assert.ok(nahtyY.some((y) => y < 29.15), 'kohderuudun lähellä pitää näkyä: ' + nahtyY.join(','));
+});
+
+test('24. liikkeentoisto: kääntyminen paikallaan ja ele tallennetaan ja toistetaan', () => {
+  const teeVis = (extra = {}, dir = 0) => Object.assign({
+    _figure: 'hr-100',
+    _gender: 'M',
+    _data: null,
+    _posture: 'std',
+    _postureOffset: 0,
+    _expression: 0,
+    _dance: 0,
+    _sign: null,
+    _avatarImage: {
+      _actions: [],
+      _mainDirection: dir,
+      _headDirection: dir,
+      _frameCounter: 0,
+      isPlaceholder: () => false,
+    },
+  }, extra);
+
+  // Turning on the spot
+  const s1 = tv.luoNukkeSilmat();
+  const t1 = tv.luoLiikeToisto();
+  const pKaanto = (aste) => [{
+    id: 1, x: 15, y: 25, z: 0,
+    o: { getDirection: () => ({ x: aste }) },
+    vis: teeVis({}, Math.round(aste / 45) % 8),
+  }];
+  for (let t = 0; t <= 500; t += 50) {
+    const h = pKaanto(0);
+    t1.syota(h, t, true, s1.paivita(h, t, true).liikkujat);
+  }
+  const nahdytSuunnat = new Set();
+  for (let t = 550; t <= 1600; t += 50) {
+    const aste = t >= 600 ? 90 : 0;
+    const h = pKaanto(aste);
+    t1.syota(h, t, true, s1.paivita(h, t, true).liikkujat);
+    const tr = t1.paivitaToisto(h, t, true);
+    if (tr.aktiivinenId === 1) {
+      nahdytSuunnat.add(t1.rakennaHahmot(h)[0].vis._avatarImage._mainDirection);
+    }
+  }
+  assert.ok(nahdytSuunnat.has(0) && nahdytSuunnat.has(2), 'kääntymisen molemmat suunnat näkyvät: ' + [...nahdytSuunnat]);
+
+  // Gesture (wave / dance)
+  const s2 = tv.luoNukkeSilmat();
+  const t2 = tv.luoLiikeToisto();
+  const pEle = (dance) => [{
+    id: 2, x: 20, y: 25, z: 0,
+    vis: teeVis({ _dance: dance }, 0),
+  }];
+  for (let t = 0; t <= 500; t += 50) {
+    const h = pEle(0);
+    t2.syota(h, t, true, s2.paivita(h, t, true).liikkujat);
+  }
+  const nahdytTanssit = new Set();
+  for (let t = 550; t <= 1600; t += 50) {
+    const dance = (t >= 600 && t <= 900) ? 1 : 0;
+    const h = pEle(dance);
+    t2.syota(h, t, true, s2.paivita(h, t, true).liikkujat);
+    const tr = t2.paivitaToisto(h, t, true);
+    if (tr.aktiivinenId === 2) {
+      nahdytTanssit.add(t2.rakennaHahmot(h)[0].vis._dance);
+    }
+  }
+  assert.ok(nahdytTanssit.has(0) && nahdytTanssit.has(1), 'eleen alku ja käynti näkyvät: ' + [...nahdytTanssit]);
+});
+
+test('25. liikkeentoisto: kolme liikkujaa samassa ruudussa järjestyksessä ja jokaisen liike kokonaan', () => {
+  const teeVis = () => ({
+    _figure: 'hr-100', _gender: 'M', _data: null, _posture: 'std', _postureOffset: 0,
+    _expression: 0, _dance: 0, _sign: null,
+    _avatarImage: { _actions: [], _mainDirection: 0, _headDirection: 0, _frameCounter: 0, isPlaceholder: () => false },
+  });
+  const s = tv.luoNukkeSilmat();
+  const toisto = tv.luoLiikeToisto();
+  const tee = (yOff) => [1, 2, 3].map((id) => ({ id, x: 10 + id * 4, y: 30 - yOff, z: 0, vis: teeVis() }));
+  for (let t = 0; t <= 500; t += 50) {
+    const h = tee(0);
+    toisto.syota(h, t, true, s.paivita(h, t, true).liikkujat);
+  }
+  const jarjestys = [];
+  const yPerId = { 1: [], 2: [], 3: [] };
+  for (let t = 550; t <= 6500; t += 50) {
+    const u = Math.max(0, Math.min(1, (t - 600) / 500));
+    const h = tee(u);
+    toisto.syota(h, t, true, s.paivita(h, t, true).liikkujat);
+    const tr = toisto.paivitaToisto(h, t, true);
+    if (tr.aktiivinenId !== null) {
+      if (jarjestys[jarjestys.length - 1] !== tr.aktiivinenId) jarjestys.push(tr.aktiivinenId);
+      const p = toisto.rakennaHahmot(h).find((q) => q.id === tr.aktiivinenId);
+      yPerId[tr.aktiivinenId].push(p.y);
+    }
+  }
+  assert.deepStrictEqual(jarjestys, [1, 2, 3]);
+  for (const id of [1, 2, 3]) {
+    assert.ok(yPerId[id].some((y) => y > 29.85), `id ${id} lähtöruutu`);
+    assert.ok(yPerId[id].some((y) => y > 29.2 && y < 29.8), `id ${id} välipaikka`);
+    assert.ok(yPerId[id].some((y) => y < 29.15), `id ${id} kohderuutu`);
+  }
+});
+
+test('26. liikkeentoisto: 10 liikkujan jono lyhentää pitoa mutta ei liikettä', () => {
+  assert.strictEqual(tv.laskeLiikePitoMs(500, 1), tv.NUKKE_SILMAT_LUKKO_MS);
+  assert.ok(tv.laskeLiikePitoMs(500, 10) < tv.NUKKE_SILMAT_LUKKO_MS);
+  assert.ok(tv.laskeLiikePitoMs(500, 10) >= tv.TOISTO_PITO_MIN_MS);
+  assert.strictEqual(tv.laskeLiikePitoMs(5000, 10), tv.TOISTO_PITO_MIN_MS);
+
+  const teeVis = () => ({
+    _figure: 'hr-100', _gender: 'M', _data: null, _posture: 'std', _postureOffset: 0,
+    _expression: 0, _dance: 0, _sign: null,
+    _avatarImage: { _actions: [], _mainDirection: 0, _headDirection: 0, _frameCounter: 0, isPlaceholder: () => false },
+  });
+  const s = tv.luoNukkeSilmat();
+  const toisto = tv.luoLiikeToisto();
+  const tee = (yOff) => Array.from({ length: 10 }, (_, i) => ({ id: i + 1, x: 8 + i * 2, y: 30 - yOff, z: 0, vis: teeVis() }));
+  for (let t = 0; t <= 500; t += 50) {
+    const h = tee(0);
+    toisto.syota(h, t, true, s.paivita(h, t, true).liikkujat);
+  }
+  const nahty = new Map();
+  let ekaLoppu = null;
+  for (let t = 550; t <= 16000; t += 50) {
+    const u = Math.max(0, Math.min(1, (t - 600) / 500));
+    const h = tee(u);
+    toisto.syota(h, t, true, s.paivita(h, t, true).liikkujat);
+    const tr = toisto.paivitaToisto(h, t, true);
+    if (tr.aktiivinenId !== null) {
+      if (!nahty.has(tr.aktiivinenId)) nahty.set(tr.aktiivinenId, []);
+      nahty.get(tr.aktiivinenId).push(toisto.rakennaHahmot(h).find((q) => q.id === tr.aktiivinenId).y);
+      if (ekaLoppu === null && tr.aktiivinenId !== 1) ekaLoppu = t;
+    }
+  }
+  assert.strictEqual(nahty.size, 10);
+  for (let id = 1; id <= 10; id++) {
+    const ys = nahty.get(id);
+    assert.ok(ys.some((y) => y > 29.85) && ys.some((y) => y < 29.15), `id ${id} koko liike`);
+  }
+});
+
+test('27. liikkeentoisto: kahdesti liikkunut pitää ensimmäisen pätkän, palkki vasta tunnistuksessa', () => {
+  const teeVis = () => ({
+    _figure: 'hr-100', _gender: 'M', _data: null, _posture: 'std', _postureOffset: 0,
+    _expression: 0, _dance: 0, _sign: null,
+    _avatarImage: { _actions: [], _mainDirection: 0, _headDirection: 0, _frameCounter: 0, isPlaceholder: () => false },
+  });
+  const s = tv.luoNukkeSilmat();
+  const toisto = tv.luoLiikeToisto();
+  const tee = (y) => [{ id: 1, x: 19, y, z: 0, vis: teeVis() }];
+  for (let t = 0; t <= 500; t += 50) {
+    const h = tee(30);
+    toisto.syota(h, t, true, s.paivita(h, t, true).liikkujat);
+  }
+  let palkkiEnnen = false;
+  let palkkiJalkeen = false;
+  let punainenEnnen = false;
+  for (let t = 550; t <= 3500; t += 50) {
+    let y = 30;
+    if (t >= 600 && t <= 1100) y = 30 - (t - 600) / 500;
+    else if (t > 1100 && t < 1800) y = 29;
+    else if (t >= 1800 && t <= 2300) y = 29 - (t - 1800) / 500; // second move
+    else if (t > 2300) y = 28;
+    const h = tee(y);
+    toisto.syota(h, t, true, s.paivita(h, t, true).liikkujat);
+    const clip = toisto.haePatka(1);
+    const tr = toisto.paivitaToisto(h, t, true);
+    if (clip && tr.aktiivinenId === 1) {
+      if (tr.toistoMs < clip.tunnistusMs) {
+        if (tr.naytaPalkki) palkkiEnnen = true;
+        if (tr.punaiset.includes(1)) punainenEnnen = true;
+      } else {
+        if (tr.naytaPalkki) palkkiJalkeen = true;
+      }
+    }
+  }
+  assert.strictEqual(palkkiEnnen, false, 'palkki ei näy ennen tunnistusta');
+  assert.strictEqual(punainenEnnen, false, 'punainen ei näy ennen tunnistusta');
+  assert.strictEqual(palkkiJalkeen, true, 'palkki näkyy tunnistuksen jälkeen');
+  const clip = toisto.haePatka(1);
+  assert.ok(clip && clip.naytteet[clip.naytteet.length - 1].y >= 28.9, 'toinen liike ei korvannut ensimmäistä pätkää');
+});
+
+test('28. liikkeentoisto: ammuttu ennen vuoroaan/kesken toiston, nukke pois, kill cam ja 1200 ms katto', () => {
+  const teeVis = () => ({
+    _figure: 'hr-100', _gender: 'M', _data: null, _posture: 'std', _postureOffset: 0,
+    _expression: 0, _dance: 0, _sign: null,
+    _avatarImage: { _actions: [], _mainDirection: 0, _headDirection: 0, _frameCounter: 0, isPlaceholder: () => false },
+  });
+
+  // Shot before turn & mid-replay
+  const s = tv.luoNukkeSilmat();
+  const toisto = tv.luoLiikeToisto();
+  const tee = (yOff, dead = []) => [1, 2, 3].map((id) => ({ id, x: 10 + id * 4, y: 30 - yOff, z: 0, makaa: dead.includes(id), vis: teeVis() }));
+  for (let t = 0; t <= 500; t += 50) {
+    const h = tee(0);
+    toisto.syota(h, t, true, s.paivita(h, t, true).liikkujat);
+  }
+  let h = tee(0.3);
+  toisto.syota(h, 600, true, s.paivita(h, 600, true).liikkujat);
+  assert.strictEqual(toisto.paivitaToisto(h, 600, true).aktiivinenId, 1);
+  h = tee(0.5, [1, 2]);
+  toisto.syota(h, 700, true, s.paivita(h, 700, true).liikkujat);
+  assert.strictEqual(toisto.paivitaToisto(h, 700, true).aktiivinenId, 3, 'siirtyy heti 3:een kun 1 ja 2 kuolivat');
+
+  // Doll turns away -> clears everything; next red has no old clips
+  toisto.syota(h, 800, false, []);
+  s.paivita(h, 800, false);
+  assert.strictEqual(toisto.haeTila().patkia, 0);
+  assert.strictEqual(toisto.haeTila().historiaKoko, 0);
+  toisto.syota(tee(0), 1000, true, s.paivita(tee(0), 1000, true).liikkujat);
+  assert.strictEqual(toisto.haeTila().aktiivinenId, null);
+
+  // Kill cam pause & restart from beginning
+  const sk = tv.luoNukkeSilmat();
+  const tk = tv.luoLiikeToisto();
+  for (let t = 0; t <= 500; t += 50) {
+    const hh = [{ id: 1, x: 19, y: 30, z: 0, vis: teeVis() }];
+    tk.syota(hh, t, true, sk.paivita(hh, t, true).liikkujat);
+  }
+  for (let t = 550; t <= 800; t += 50) {
+    const u = Math.max(0, Math.min(1, (t - 600) / 500));
+    const hh = [{ id: 1, x: 19, y: 30 - u, z: 0, vis: teeVis() }];
+    tk.syota(hh, t, true, sk.paivita(hh, t, true).liikkujat);
+    tk.paivitaToisto(hh, t, true);
+  }
+  const alkuEnnen = tk.haePatka(1).alkuMs;
+  tk.keskeyta();
+  for (let t = 850; t <= 1200; t += 50) {
+    const u = Math.max(0, Math.min(1, (t - 600) / 500));
+    const hh = [{ id: 1, x: 19, y: 30 - u, z: 0, vis: teeVis() }];
+    tk.syota(hh, t, true, sk.paivita(hh, t, true).liikkujat);
+  }
+  const jatk = tk.paivitaToisto([{ id: 1, x: 19, y: 29, z: 0, vis: teeVis() }], 1250, true);
+  assert.strictEqual(jatk.aktiivinenId, 1);
+  assert.strictEqual(jatk.toistoMs, alkuEnnen, 'keskeytynyt toisto alkaa alusta');
+
+  // Non-stop walker capped at TOISTO_LIIKE_MAX_MS (1200 ms)
+  const sw = tv.luoNukkeSilmat();
+  const tw = tv.luoLiikeToisto();
+  for (let t = 0; t <= 500; t += 50) {
+    const hh = [{ id: 9, x: 19, y: 50, z: 0, vis: teeVis() }];
+    tw.syota(hh, t, true, sw.paivita(hh, t, true).liikkujat);
+  }
+  for (let t = 550; t <= 3000; t += 50) {
+    const hh = [{ id: 9, x: 19, y: 50 - (t - 500) * 0.002, z: 0, vis: teeVis() }];
+    tw.syota(hh, t, true, sw.paivita(hh, t, true).liikkujat);
+  }
+  const wClip = tw.haePatka(9);
+  assert.strictEqual(wClip.tallennetaan, false);
+  assert.ok(wClip.liikeLoppuMs - wClip.tunnistusMs <= tv.TOISTO_LIIKE_MAX_MS + 50);
+});
+
+test('29. liikkeentoisto: 16/100 ms piirtoväli, suoja, jäädytetty vis, pois() ja 40 pelaajan nopeus', () => {
+  const teeVis = (actions = []) => ({
+    _figure: 'hr-100', _gender: 'M', _data: null, _posture: 'std', _postureOffset: 0,
+    _expression: 0, _dance: 0, _sign: null,
+    _avatarImage: { _actions: actions, _mainDirection: 0, _headDirection: 0, _frameCounter: 0, isPlaceholder: () => false },
+  });
+
+  // 16 ms vs 100 ms frame interval produce same replay duration (±100 ms)
+  const ajaValilla = (vali) => {
+    const s = tv.luoNukkeSilmat();
+    const t = tv.luoLiikeToisto();
+    let eka = null, loppu = null;
+    for (let ms = 0; ms <= 4000; ms += vali) {
+      const u = Math.max(0, Math.min(1, (ms - 600) / 500));
+      const h = [{ id: 1, x: 19, y: 30 - u, z: 0, vis: teeVis() }];
+      t.syota(h, ms, true, s.paivita(h, ms, true).liikkujat);
+      const tr = t.paivitaToisto(h, ms, true);
+      if (tr.aktiivinenId === 1) {
+        if (eka === null) eka = ms;
+      } else if (eka !== null && loppu === null) {
+        loppu = ms;
+      }
+    }
+    return loppu - eka;
+  };
+  const d16 = ajaValilla(16);
+  const d100 = ajaValilla(100);
+  assert.ok(Math.abs(d16 - d100) <= 100, `kestoerotus liian iso: 16ms=${d16} 100ms=${d100}`);
+
+  // Protected mover does not enter queue
+  const sp = tv.luoNukkeSilmat();
+  const tp = tv.luoLiikeToisto();
+  const suojassa = (y) => [
+    { id: 1, x: 19, y: 20, z: 0, vis: teeVis() },
+    { id: 2, x: 19, y, z: 0, vis: teeVis() },
+  ];
+  for (let ms = 0; ms <= 500; ms += 50) tp.syota(suojassa(30), ms, true, sp.paivita(suojassa(30), ms, true).liikkujat);
+  for (let ms = 550; ms <= 1000; ms += 50) tp.syota(suojassa(29), ms, true, sp.paivita(suojassa(29), ms, true).liikkujat);
+  assert.strictEqual(tp.haeTila().patkia, 0);
+
+  // Frozen game vis object is never mutated; _actions copy reference stays stable
+  const toiminto = { actionType: 'std', actionParameter: '', startFrame: 0 };
+  const fVis = Object.freeze({
+    _figure: 'hr-100', _gender: 'M', _data: null, _posture: 'std', _postureOffset: 0,
+    _expression: 0, _dance: 0, _sign: null,
+    _avatarImage: Object.freeze({
+      _actions: Object.freeze([Object.freeze(toiminto)]),
+      _mainDirection: 0, _headDirection: 0, _frameCounter: 0,
+      isPlaceholder: () => false,
+    }),
+  });
+  const hist = tv.luoLiikeHistoria();
+  hist.lisaa([{ id: 5, x: 19, y: 30, z: 0, vis: fVis }], 100);
+  hist.lisaa([{ id: 5, x: 19, y: 29.8, z: 0, vis: fVis }], 150);
+  const naytteet = hist.hae(5);
+  assert.strictEqual(naytteet.length, 2);
+  assert.notStrictEqual(naytteet[0].asento._avatarImage._actions, fVis._avatarImage._actions, 'kopio ei saa olla sama viite kuin pelin _actions');
+  assert.strictEqual(naytteet[0].asento._avatarImage._actions, naytteet[1].asento._avatarImage._actions, 'muuttumaton _actions säilyttää saman viitteen');
+
+  // 40 players paivita() timing check + pois() cleanup
+  const isoTv = { id: 901, type: 'cine_screen', getDirection: () => ({ x: 0 }), getLocation: () => ({ x: 15, y: 12, z: 1 }) };
+  const nukkeObj = { id: tv.NUKKE_ID, type: 'doll', getState: () => 1 };
+  const hahmot40 = Array.from({ length: 40 }, (_, i) => ({
+    id: i + 1,
+    getLocation: () => ({ x: 6 + (i % 10) * 2.5, y: 15 + Math.floor(i / 10) * 8, z: 0 }),
+    visualization: {
+      _figure: 'hr-100', _gender: 'M', _posture: 'std', _postureOffset: 0,
+      _data: { createAvatarImage: () => null },
+      _avatarImage: { _actions: [toiminto], _mainDirection: 0, _headDirection: 0, _frameCounter: 0, isPlaceholder: () => false },
+    },
+  }));
+  const env = luoSelainMock({ kalusteet: [isoTv, nukkeObj], hahmot: hahmot40 });
+  const alku = performance.now();
+  for (let i = 0; i < 20; i++) env.win.tv1369.paivita();
+  const keskiMs = (performance.now() - alku) / 20;
+  console.log(`40 pelaajan paivita() keskiarvo: ${keskiMs.toFixed(3)} ms`);
+  assert.ok(keskiMs < 50, `liian hidas: ${keskiMs} ms`);
+  env.win.tv1369.pura();
+  assert.strictEqual(env.win.tv1369, undefined);
+});
+
+test('30. liikkeentoisto: edellinen kohde vapautuu, kun kamera on lähtenyt tai hänet on ammuttu, ja jono ei pidennä pitoa', () => {
+  const vis = (posture = 'std') => ({
+    _figure: 'hr-100', _gender: 'M', _data: null, _posture: posture, _postureOffset: 0, _expression: 0, _dance: 0, _sign: null,
+    _avatarImage: { _actions: [], _mainDirection: 0, _headDirection: 0, _frameCounter: 0, isPlaceholder: () => false },
+  });
+  const toisto = tv.luoLiikeToisto();
+  const aja = (h, t, liikkujat) => { toisto.syota(h, t, true, liikkujat); return toisto.paivitaToisto(h, t, true); };
+  let t = 0, loppui = null;
+  for (; t <= 4000 && loppui === null; t += 20) {
+    const y = 30 - Math.max(0, Math.min(1, (t - 600) / 500));
+    const tr = aja([{ id: 1, x: 19, y, z: 0, vis: vis() }], t, t >= 620 ? [1] : []);
+    if (t > 700 && tr.aktiivinenId === null) loppui = t;
+  }
+  assert.ok(loppui !== null);
+  assert.strictEqual(toisto.haeTila().edellinenId, 1);
+  // Shot right after the replay: the real lying pose is drawn at once.
+  const makaa = [{ id: 1, x: 19, y: 29, z: 0, vis: vis('lay') }];
+  aja(makaa, loppui + 20, [1]);
+  assert.strictEqual(toisto.rakennaHahmot(makaa)[0].vis._posture, 'lay');
+  // Alive: released once the glance slide is over.
+  const t2 = tv.luoLiikeToisto();
+  let paattyi = null;
+  for (let q = 0; q <= 4000; q += 20) {
+    const h = [{ id: 1, x: 19, y: 30 - Math.max(0, Math.min(1, (q - 600) / 500)), z: 0, vis: vis() }];
+    t2.syota(h, q, true, q >= 620 ? [1] : []);
+    const tr = t2.paivitaToisto(h, q, false);
+    if (q > 700 && tr.aktiivinenId === null && paattyi === null) paattyi = q;
+    if (paattyi !== null && q >= paattyi + 200) assert.strictEqual(t2.haeTila().edellinenId, null);
+  }
+  assert.ok(paattyi !== null);
+  for (const n of [1, 2, 3, 9]) {
+    for (const kulunut of [600, 1500, 3000, 6000]) {
+      assert.ok(tv.laskeLiikePitoMs(kulunut, n, 700) <= tv.laskeLiikePitoMs(kulunut, 0, 700));
+      assert.ok(tv.laskeLiikePitoMs(kulunut, n, 700) >= tv.TOISTO_PITO_MIN_MS);
+    }
+  }
+});
+
+test('31. tappokuvat: edellisen kierroksen jono hylätään uuden kierroksen alkaessa, saman kierroksen vihreällä ei', () => {
+  const isoTv = { id: 901, type: 'cine_screen', getDirection: () => ({ x: 0 }), getLocation: () => ({ x: 15, y: 12, z: 1 }) };
+  const pelaaja = {
+    id: 42,
+    getLocation: () => ({ x: 19, y: 30, z: 0 }),
+    visualization: { _posture: 'std', _figure: 'hr-100', _gender: 'M', _data: { createAvatarImage: () => null } },
+  };
+  let vaihe = 1;
+  const env = luoSelainMock({ kalusteet: [isoTv], hahmot: [pelaaja], peli: { vaihe: () => vaihe } });
+  const t = env.win.tv1369;
+  const laukaus = () => t.naytaLaukaus({ ampuja: 'npc', kohdeId: 42, kohdeNimi: 'P', ky: 30, sniperit: [10] });
+  t.paivita();
+  laukaus();
+  laukaus();
+  t.paivita();
+  assert.strictEqual(t.tila.tila, 'killcam');
+  vaihe = 2;
+  t.paivita();
+  assert.strictEqual(t.tila.tila, 'killcam', 'ammunnasta vihreään: tappokuva näytetään loppuun');
+  vaihe = 0;
+  t.paivita();
+  assert.strictEqual(t.tila.tila, 'killcam', 'tauolla näytetään');
+  vaihe = 2;
+  t.paivita();
+  assert.strictEqual(t.tila.tila, 'live');
+  assert.strictEqual(t.tila.jonossa, 0);
+  laukaus();
+  t.paivita();
+  assert.strictEqual(t.tila.tila, 'killcam', 'uuden kierroksen tappokuva näkyy');
+  t.pura();
+});
+
+test('32. veri nuken silmissä: tahra on hiekalla samassa kohdassa kuin huoneessa ja katkeamaton', () => {
+  const k = tv.haeKamera('nukke_taka');
+  // Isometric image offsets: +64 px right = (+1, -1) tiles, +32 px down = (+1, +1) tiles.
+  const t = { x: 19, y: 30, z: 0, ox: -64, oy: -32, kanvas: { width: 128, height: 64 } };
+  const raj = tv.laskeRajaus(k, tv.kuvaan(k, 19, 30, 0).x, tv.kuvaan(k, 19, 30, 0).y, 4);
+  const palat = tv.laskeTahranPalat(k, t, raj.vasen, raj.yla, raj.s);
+  assert.strictEqual(palat.length, 16);
+  const piste = (o, x, y) => ({ x: o.a * x + o.c * y + o.e, y: o.b * x + o.d * y + o.f });
+  const lahella = (p, x, y, vara, viesti) => {
+    const r = tv.kuvaan(k, x, y, 0);
+    const d = Math.hypot(p.x - (r.x - raj.vasen) * raj.s, p.y - (r.y - raj.yla) * raj.s);
+    assert.ok(d <= vara, `${viesti}: ${d}`);
+  };
+  const pala = (i, j) => palat[j * 4 + i];
+  lahella(piste(pala(2, 2), 0, 0), 19, 30, 0.01, 'keskikohta');
+  lahella(piste(pala(0, 2), 0, 0), 18, 31, 0.01, 'vasen reuna');
+  lahella(piste(pala(2, 0), 0, 0), 18, 29, 0.01, 'yläreuna');
+  lahella(piste(pala(3, 2), 32, 0), 20, 29, 0.01, 'oikea reuna');
+  lahella(piste(pala(2, 3), 0, 16), 20, 31, 0.01, 'alareuna');
+  // Neighbouring cells meet within a pixel at their shared corner.
+  for (let j = 0; j < 3; j++) {
+    for (let i = 0; i < 3; i++) {
+      const a = piste(pala(i, j), 32, 16), b = piste(pala(i + 1, j + 1), 0, 0);
+      assert.ok(Math.hypot(a.x - b.x, a.y - b.y) < 1, `sauma ${i},${j}: ${Math.hypot(a.x - b.x, a.y - b.y)}`);
+    }
+  }
+  // Outside the picture: nothing is drawn.
+  assert.strictEqual(tv.laskeTahranPalat(k, Object.assign({}, t, { x: 6, y: 50 }), raj.vasen, raj.yla, raj.s).length, 0);
+});
+
+test('33. liikkeentoisto: kamera pysyy lähtöpaikassa yhden askeleen ajan ja seuraa vasta pidempää kävelyä', () => {
+  const patka = { id: 1, naytteet: [{ t: 0, x: 19, y: 30, z: 0 }] };
+  const h = (y) => [{ id: 1, x: 19, y, z: 0 }, { id: 2, x: 10, y: 20, z: 0 }];
+  assert.strictEqual(tv.laskeKameranKohde(h(30), patka)[0].y, 30);
+  assert.strictEqual(tv.laskeKameranKohde(h(29), patka)[0].y, 30);
+  assert.ok(Math.abs(tv.laskeKameranKohde(h(27), patka)[0].y - (27 + tv.TOISTO_KAMERA_VARA)) < 1e-9);
+  assert.strictEqual(tv.laskeKameranKohde(h(29), patka)[1].x, 10);
+  const lista = h(29);
+  assert.strictEqual(tv.laskeKameranKohde(lista, null), lista);
+  // One step keeps the whole player in the picture.
+  const k = tv.haeKamera('nukke_taka');
+  for (const y of [14, 30, 50]) {
+    const tav = tv.laskeNukkeSilmatLukko(k, [{ id: 1, x: 19, y, z: 0 }], 1);
+    const raj = tv.laskeRajaus(k, tav.fx, tav.fy, tav.zoom);
+    for (const [dx, dy] of [[0, -1], [1, 0], [-1, 0], [0, 1]]) {
+      const j = tv.kuvaan(k, 19 + dx, y + dy, 0);
+      const jx = (j.x - raj.vasen) * raj.s;
+      const paa = (j.y - 68 * j.koko - raj.yla) * raj.s;
+      assert.ok(jx > 20 && jx < tv.W - 20, `y ${y} ${dx},${dy}: x ${jx}`);
+      assert.ok(paa > -10, `y ${y} ${dx},${dy}: pää ${paa}`);
+    }
+  }
 });

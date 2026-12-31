@@ -50,6 +50,15 @@ return (function (root) {
   const VILKUILU_PX = 200; // target standing height on canvas while glancing
   const VILKUILU_LIIKE_MS = 140; // smoothstep transition between glance targets
   const NUKKE_SILMAT_LUKKO_MS = 1200; // min hold time per moving player
+  const TOISTO_HISTORIA_MS = 600; // sample buffer length before detection
+  const TOISTO_ENNEN_MS = 300; // clip start offset before detection
+  const TOISTO_LOPPU_MS = 200; // stop recording after idle for this long
+  const TOISTO_LIIKE_MAX_MS = 1200; // max recording duration for movement
+  const TOISTO_PITO_MIN_MS = 250; // minimum hold time under queue pressure
+  const NUKKE_KATSE_ARVIO_MS = 4000; // estimated doll gaze duration from turn
+  const TOISTO_KAMERA_VARA = 1; // tiles the replayed player may move before the camera follows
+  const TOISTO_YKSI_MS = 1100; // camera move + one step replay, reserved for each waiting mover
+  const TOISTO_KAMERA_TIMEOUT_MS = 500; // start replay even if camera hasn't arrived
   const NUKKE_SILMAT_LIIKE_RAJA = 0.05; // tile distance threshold for movement
   const NUKKE_SILMAT_ZOOM = 1; // sweep zoom: readable + multiple players
   const NUKKE_SILMAT_LUKKO_PX = 235; // target standing height on canvas when locked (the TV is only ~160 px wide on a small screen)
@@ -282,6 +291,32 @@ return (function (root) {
   };
 
   // Regular hotel isometric projection relative to focus tile (fx, fy)
+  // Pure: stain image (isometric, zoom 64) -> affine cells on the canvas of camera k.
+  const laskeTahranPalat = (k, t, vasen, yla, s, jako = 4) => {
+    const w = t.kanvas.width, h = t.kanvas.height;
+    const kohta = (px, py) => {
+      const qx = t.ox + px, qy = t.oy + py;
+      const r = kuvaan(k, t.x + qx / (2 * ISO_RUUTU_W) + qy / (2 * ISO_RUUTU_H), t.y + qy / (2 * ISO_RUUTU_H) - qx / (2 * ISO_RUUTU_W), t.z);
+      return r.w > 1e-5 ? { x: (r.x - vasen) * s, y: (r.y - yla) * s } : null;
+    };
+    const palat = [];
+    for (let j = 0; j < jako; j++) {
+      for (let i = 0; i < jako; i++) {
+        const sx = w * i / jako, sy = h * j / jako, sw = w / jako, sh = h / jako;
+        const o = kohta(sx, sy), u = kohta(sx + sw, sy), v = kohta(sx, sy + sh), q = kohta(sx + sw, sy + sh);
+        if (!o || !u || !v || !q) continue;
+        const xs = [o.x, u.x, v.x, q.x], ys = [o.y, u.y, v.y, q.y];
+        if (Math.max(...xs) < 0 || Math.min(...xs) > W || Math.max(...ys) < 0 || Math.min(...ys) > H) continue;
+        palat.push({
+          sx, sy, sw, sh,
+          a: (u.x - o.x) / sw, b: (u.y - o.y) / sw,
+          c: (v.x - o.x) / sh, d: (v.y - o.y) / sh,
+          e: o.x, f: o.y,
+        });
+      }
+    }
+    return palat;
+  };
   const isoKuvaan = (x, y, z, fx, fy, zoom, w = W, h = H) => {
     const dx = (Number(x) || 0) - (Number(fx) || 0);
     const dy = (Number(y) || 0) - (Number(fy) || 0);
@@ -663,6 +698,462 @@ return (function (root) {
 
   // Pure doll-eyes motion detector and lock-on queue.
   // Movement is compared against each player's position when the 500 ms grace period ended.
+  const lueEleAvain = (p) => {
+    const vis = p && p.vis;
+    if (!vis) return '0|0|';
+    const d = Number(vis._dance) || 0;
+    const ex = Number(vis._expression) || 0;
+    const sg = vis._sign !== null && vis._sign !== undefined ? String(vis._sign) : '';
+    return d + '|' + ex + '|' + sg;
+  };
+  const EI_PLACEHOLDER = () => false;
+  const ON_PLACEHOLDER = () => true;
+  const kopioiToiminto = (t) => {
+    if (!t || typeof t !== 'object') return t;
+    if (t.constructor && t.constructor !== Object) {
+      try { return new t.constructor(t.actionType, t.actionParameter, t.startFrame); } catch (err) {}
+    }
+    return { actionType: t.actionType, actionParameter: t.actionParameter, startFrame: t.startFrame };
+  };
+  const samatToiminnot = (a, b) => {
+    if (a === b) return true;
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      const x = a[i], y = b[i];
+      if (!x || !y) { if (x !== y) return false; continue; }
+      if (x.actionType !== y.actionType || x.actionParameter !== y.actionParameter || x.startFrame !== y.startFrame || x.constructor !== y.constructor) return false;
+    }
+    return true;
+  };
+  // Shallow pose snapshot reusing unchanged _actions array (and whole object) for cache hits.
+  const kopioiAsento = (vis, edellinen = null) => {
+    if (!vis) return null;
+    const a = vis._avatarImage;
+    const edA = edellinen && edellinen._avatarImage;
+    const ph = Boolean(a && a.isPlaceholder && a.isPlaceholder());
+    const samaA = (!a && !edA) || (
+      a && edA
+      && a._mainDirection === edA._mainDirection
+      && a._headDirection === edA._headDirection
+      && a._frameCounter === edA._frameCounter
+      && ph === Boolean(edA.isPlaceholder && edA.isPlaceholder())
+      && (Array.isArray(a._actions) ? samatToiminnot(edA._actions, a._actions) : edA._actions === null)
+    );
+    if (
+      samaA && edellinen
+      && vis._figure === edellinen._figure
+      && vis._gender === edellinen._gender
+      && vis._data === edellinen._data
+      && vis._posture === edellinen._posture
+      && vis._postureOffset === edellinen._postureOffset
+      && vis._expression === edellinen._expression
+      && vis._dance === edellinen._dance
+      && vis._sign === edellinen._sign
+    ) {
+      return edellinen;
+    }
+    let avatarKorvike = null;
+    if (a) {
+      const toiminnot = Array.isArray(a._actions)
+        ? (edA && samatToiminnot(edA._actions, a._actions) ? edA._actions : a._actions.map(kopioiToiminto))
+        : null;
+      avatarKorvike = {
+        _actions: toiminnot,
+        _mainDirection: a._mainDirection,
+        _headDirection: a._headDirection,
+        _frameCounter: a._frameCounter,
+        isPlaceholder: ph ? ON_PLACEHOLDER : EI_PLACEHOLDER,
+      };
+    }
+    return {
+      _figure: vis._figure,
+      _gender: vis._gender,
+      _data: vis._data,
+      _posture: vis._posture,
+      _postureOffset: vis._postureOffset,
+      _expression: vis._expression,
+      _dance: vis._dance,
+      _sign: vis._sign,
+      _avatarImage: avatarKorvike,
+    };
+  };
+
+  // Rolling sample buffer per player over the last ikkunaMs milliseconds.
+  const luoLiikeHistoria = (ikkunaMs = TOISTO_HISTORIA_MS) => {
+    const map = new Map();
+    const lisaa = (hahmot, nytMs = 0) => {
+      const nyt = Number(nytMs) || 0;
+      const raja = nyt - ikkunaMs;
+      const nakyvat = new Set();
+      const lista = Array.isArray(hahmot) ? hahmot : [];
+      for (const p of lista) {
+        if (!p || p.id == null || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+        nakyvat.add(p.id);
+        let arr = map.get(p.id);
+        if (!arr) { arr = []; map.set(p.id, arr); }
+        const ed = arr.length ? arr[arr.length - 1] : null;
+        const asento = kopioiAsento(p.vis, ed ? ed.asento : null);
+        const z = Number(p.z) || 0;
+        if (ed && ed.t === nyt) {
+          ed.x = p.x; ed.y = p.y; ed.z = z; ed.asento = asento;
+        } else {
+          arr.push({ t: nyt, x: p.x, y: p.y, z, asento });
+        }
+        // Keep the last sample at or before the cutoff so start interpolation stays valid.
+        let poista = 0;
+        while (poista + 1 < arr.length && arr[poista + 1].t <= raja) poista++;
+        if (poista > 0) arr.splice(0, poista);
+      }
+      for (const id of [...map.keys()]) {
+        if (!nakyvat.has(id)) map.delete(id);
+      }
+    };
+    const hae = (id) => (map.get(id) || []).slice();
+    const haeAlkaen = (id, alkaenMs) => {
+      const arr = map.get(id);
+      if (!arr || !arr.length) return [];
+      let idx = 0;
+      for (let i = 0; i < arr.length; i++) {
+        if (arr[i].t <= alkaenMs) idx = i;
+        else break;
+      }
+      return arr.slice(idx);
+    };
+    const nollaa = () => { map.clear(); };
+    return { lisaa, hae, haeAlkaen, nollaa, koko: () => map.size };
+  };
+
+  // Pure hold duration calculation under queue pressure.
+  const laskeLiikePitoMs = (kulunutKatseMs, odottavia = 0, yksinMs = NUKKE_SILMAT_LUKKO_MS) => {
+    if (!(odottavia > 0)) return Math.max(0, yksinMs);
+    const jaljella = NUKKE_KATSE_ARVIO_MS - kulunutKatseMs - odottavia * TOISTO_YKSI_MS;
+    return Math.max(TOISTO_PITO_MIN_MS, Math.min(yksinMs, jaljella / (odottavia + 1)));
+  };
+
+  // Interpolates position linearly between samples; pose comes from the earlier sample.
+  const nayteHetkella = (naytteet, tMs) => {
+    if (!Array.isArray(naytteet) || !naytteet.length) return null;
+    const t = Number(tMs) || 0;
+    const eka = naytteet[0];
+    if (naytteet.length === 1 || t <= eka.t) return { x: eka.x, y: eka.y, z: eka.z, asento: eka.asento };
+    const viim = naytteet[naytteet.length - 1];
+    if (t >= viim.t) return { x: viim.x, y: viim.y, z: viim.z, asento: viim.asento };
+    for (let i = 1; i < naytteet.length; i++) {
+      const a = naytteet[i - 1], b = naytteet[i];
+      if (t <= b.t) {
+        const vali = b.t - a.t;
+        const u = vali > 0 ? Math.max(0, Math.min(1, (t - a.t) / vali)) : 1;
+        return {
+          x: a.x + (b.x - a.x) * u,
+          y: a.y + (b.y - a.y) * u,
+          z: a.z + (b.z - a.z) * u,
+          asento: u >= 1 ? b.asento : a.asento,
+        };
+      }
+    }
+    return { x: viim.x, y: viim.y, z: viim.z, asento: viim.asento };
+  };
+
+  // Pure: character list for the lock-on camera. The target is held at the clip's first spot until it is over TOISTO_KAMERA_VARA tiles away.
+  const laskeKameranKohde = (hahmot, patka) => {
+    if (!patka || !patka.naytteet.length) return hahmot;
+    const eka = patka.naytteet[0];
+    return hahmot.map((q) => {
+      if (!q || q.id !== patka.id) return q;
+      const matka = Math.hypot(q.x - eka.x, q.y - eka.y);
+      const osuus = matka > TOISTO_KAMERA_VARA ? 1 - TOISTO_KAMERA_VARA / matka : 0;
+      return Object.assign({}, q, { x: eka.x + (q.x - eka.x) * osuus, y: eka.y + (q.y - eka.y) * osuus });
+    });
+  };
+
+  // Pure movement clip recorder and replay queue for doll_eyes.
+  const luoLiikeToisto = () => {
+    const historia = luoLiikeHistoria();
+    const patkat = new Map();
+    const jono = [];
+    const naytetytPunaiset = new Set();
+    let katsoo = false;
+    let kaantoMs = 0;
+    let aktiivinenId = null;
+    let edellinenId = null;
+    let edellinenAlkuMs = 0;
+    let toistoMs = null;
+    let perilla = false;
+    let odotusAlkuMs = 0;
+    let pitoAlkuMs = null;
+    let viimToistoKutsuMs = null;
+    let keskeytyi = false;
+
+    const nollaa = () => {
+      historia.nollaa();
+      patkat.clear();
+      jono.length = 0;
+      naytetytPunaiset.clear();
+      katsoo = false;
+      kaantoMs = 0;
+      aktiivinenId = null;
+      edellinenId = null;
+      toistoMs = null;
+      perilla = false;
+      odotusAlkuMs = 0;
+      pitoAlkuMs = null;
+      viimToistoKutsuMs = null;
+      keskeytyi = false;
+    };
+
+    const keskeyta = () => {
+      if (aktiivinenId !== null) keskeytyi = true;
+      viimToistoKutsuMs = null;
+    };
+
+    const aloitaAktiivinen = (id, nyt) => {
+      const clip = patkat.get(id);
+      aktiivinenId = id;
+      toistoMs = clip ? clip.alkuMs : null;
+      perilla = false;
+      odotusAlkuMs = nyt;
+      pitoAlkuMs = null;
+    };
+
+    const syota = (hahmot, nytMs = 0, nukkeKatsoo = false, liikkujat = []) => {
+      const nyt = Number(nytMs) || 0;
+      if (!nukkeKatsoo) {
+        if (katsoo) nollaa();
+        return;
+      }
+      if (!katsoo) {
+        nollaa();
+        katsoo = true;
+        kaantoMs = nyt;
+      }
+      historia.lisaa(hahmot, nyt);
+      const kentalla = (Array.isArray(hahmot) ? hahmot : []).filter(onkoNukenKentalla);
+      const kenttaMap = new Map();
+      for (const p of kentalla) if (p.id != null) kenttaMap.set(p.id, p);
+
+      // Start a clip once per detected mover (first movement only).
+      for (const id of Array.isArray(liikkujat) ? liikkujat : []) {
+        if (patkat.has(id)) continue;
+        const p = kenttaMap.get(id);
+        let naytteet = historia.haeAlkaen(id, nyt - TOISTO_ENNEN_MS);
+        if (!naytteet.length && p) {
+          naytteet = [{ t: nyt, x: p.x, y: p.y, z: Number(p.z) || 0, asento: kopioiAsento(p.vis, null) }];
+        }
+        if (!naytteet.length) continue;
+        const viim = naytteet[naytteet.length - 1];
+        const clip = {
+          id,
+          tunnistusMs: nyt,
+          alkuMs: naytteet[0].t,
+          naytteet,
+          muuttuiMs: nyt,
+          viimX: p ? p.x : viim.x,
+          viimY: p ? p.y : viim.y,
+          viimZ: p ? (Number(p.z) || 0) : viim.z,
+          viimSuunta: p ? lueVartalonSuunta(p) : null,
+          viimEle: p ? lueEleAvain(p) : '0|0|',
+          tallennetaan: true,
+          liikeLoppuMs: null,
+          punainenNaytetty: false,
+        };
+        patkat.set(id, clip);
+        jono.push(id);
+      }
+
+      // Continue recording active clips until idle or max movement duration.
+      for (const clip of patkat.values()) {
+        if (!clip.tallennetaan) continue;
+        const p = kenttaMap.get(clip.id);
+        if (!p) {
+          clip.tallennetaan = false;
+          clip.liikeLoppuMs = clip.naytteet[clip.naytteet.length - 1].t;
+          continue;
+        }
+        const z = Number(p.z) || 0;
+        const suunta = lueVartalonSuunta(p);
+        const ele = lueEleAvain(p);
+        const muuttui = Math.hypot(p.x - clip.viimX, p.y - clip.viimY) > 1e-4
+          || Math.abs(z - clip.viimZ) > 1e-4
+          || suunta !== clip.viimSuunta
+          || ele !== clip.viimEle;
+        if (muuttui) {
+          clip.viimX = p.x;
+          clip.viimY = p.y;
+          clip.viimZ = z;
+          clip.viimSuunta = suunta;
+          clip.viimEle = ele;
+          clip.muuttuiMs = nyt;
+        }
+        const ed = clip.naytteet[clip.naytteet.length - 1];
+        const asento = kopioiAsento(p.vis, ed ? ed.asento : null);
+        if (ed && ed.t === nyt) {
+          ed.x = p.x; ed.y = p.y; ed.z = z; ed.asento = asento;
+        } else {
+          clip.naytteet.push({ t: nyt, x: p.x, y: p.y, z, asento });
+        }
+        if (nyt - clip.muuttuiMs >= TOISTO_LOPPU_MS || nyt - clip.tunnistusMs >= TOISTO_LIIKE_MAX_MS) {
+          clip.tallennetaan = false;
+          clip.liikeLoppuMs = nyt;
+        }
+      }
+    };
+
+    const rakennaHahmot = (hahmot) => {
+      const lista = Array.isArray(hahmot) ? hahmot : [];
+      if (aktiivinenId === null && edellinenId === null) return lista;
+      const aktClip = aktiivinenId !== null ? patkat.get(aktiivinenId) : null;
+      const edClip = edellinenId !== null && edellinenId !== aktiivinenId ? patkat.get(edellinenId) : null;
+      const aktNayte = aktClip ? nayteHetkella(aktClip.naytteet, toistoMs === null ? aktClip.alkuMs : toistoMs) : null;
+      const edViim = edClip && edClip.naytteet.length ? edClip.naytteet[edClip.naytteet.length - 1] : null;
+      if (!aktNayte && !edViim) return lista;
+      return lista.map((q) => {
+        if (!q) return q;
+        if (aktNayte && q.id === aktiivinenId) {
+          return Object.assign({}, q, { x: aktNayte.x, y: aktNayte.y, z: aktNayte.z, vis: aktNayte.asento || q.vis });
+        }
+        if (edViim && q.id === edellinenId) {
+          return Object.assign({}, q, { x: edViim.x, y: edViim.y, z: edViim.z, vis: edViim.asento || q.vis });
+        }
+        return q;
+      });
+    };
+
+    // Peek active target and substituted list without advancing replay clock.
+    const haeKohde = (hahmot) => {
+      const kenttaIds = new Set((Array.isArray(hahmot) ? hahmot : []).filter(onkoNukenKentalla).map((p) => p.id));
+      let kohdeId = aktiivinenId;
+      if (kohdeId !== null && !kenttaIds.has(kohdeId)) kohdeId = null;
+      if (kohdeId === null) {
+        kohdeId = jono.find((id) => kenttaIds.has(id)) ?? null;
+      }
+      if (kohdeId === aktiivinenId) {
+        return { aktiivinenId: kohdeId, hahmot: rakennaHahmot(hahmot) };
+      }
+      if (kohdeId === null) return { aktiivinenId: null, hahmot: Array.isArray(hahmot) ? hahmot : [] };
+      const clip = patkat.get(kohdeId);
+      const nayte = clip ? nayteHetkella(clip.naytteet, clip.alkuMs) : null;
+      if (!nayte) return { aktiivinenId: kohdeId, hahmot: Array.isArray(hahmot) ? hahmot : [] };
+      const edClip = edellinenId !== null && edellinenId !== kohdeId ? patkat.get(edellinenId) : null;
+      const edViim = edClip && edClip.naytteet.length ? edClip.naytteet[edClip.naytteet.length - 1] : null;
+      const lista = (Array.isArray(hahmot) ? hahmot : []).map((q) => {
+        if (!q) return q;
+        if (q.id === kohdeId) return Object.assign({}, q, { x: nayte.x, y: nayte.y, z: nayte.z, vis: nayte.asento || q.vis });
+        if (edViim && q.id === edellinenId) return Object.assign({}, q, { x: edViim.x, y: edViim.y, z: edViim.z, vis: edViim.asento || q.vis });
+        return q;
+      });
+      return { aktiivinenId: kohdeId, hahmot: lista };
+    };
+
+    const paivitaToisto = (hahmot, nytMs = 0, kameraPerilla = false) => {
+      const nyt = Number(nytMs) || 0;
+      const dt = viimToistoKutsuMs === null ? 0 : Math.max(0, nyt - viimToistoKutsuMs);
+      viimToistoKutsuMs = nyt;
+      const kenttaIds = new Set((Array.isArray(hahmot) ? hahmot : []).filter(onkoNukenKentalla).map((p) => p.id));
+
+      if (keskeytyi) {
+        keskeytyi = false;
+        if (aktiivinenId !== null && kenttaIds.has(aktiivinenId) && patkat.has(aktiivinenId)) {
+          aloitaAktiivinen(aktiivinenId, nyt);
+        } else {
+          aktiivinenId = null;
+          toistoMs = null;
+          perilla = false;
+          pitoAlkuMs = null;
+        }
+      }
+
+      if (aktiivinenId !== null && !kenttaIds.has(aktiivinenId)) {
+        aktiivinenId = null;
+        toistoMs = null;
+        perilla = false;
+        pitoAlkuMs = null;
+      }
+      for (let i = jono.length - 1; i >= 0; i--) {
+        if (!kenttaIds.has(jono[i])) jono.splice(i, 1);
+      }
+
+      // The previous target stays in its last pose only while the camera leaves it, never after it is shot.
+      if (edellinenId !== null && (!kenttaIds.has(edellinenId) || nyt - edellinenAlkuMs >= (aktiivinenId === null ? VILKUILU_LIIKE_MS : TOISTO_KAMERA_TIMEOUT_MS))) edellinenId = null;
+
+      if (aktiivinenId === null && jono.length) {
+        aloitaAktiivinen(jono.shift(), nyt);
+      }
+
+      if (aktiivinenId === null) {
+        return {
+          aktiivinenId: null,
+          toistoMs: null,
+    toistoMatka: null,
+          alkuMs: null,
+          perilla: false,
+          naytaPalkki: false,
+          punaiset: Array.from(naytetytPunaiset),
+          jonossa: jono.length,
+        };
+      }
+
+      const clip = patkat.get(aktiivinenId);
+      if (!perilla && (kameraPerilla || nyt - odotusAlkuMs >= TOISTO_KAMERA_TIMEOUT_MS)) {
+        perilla = true;
+        edellinenId = null;
+      }
+
+      const viimT = clip.naytteet[clip.naytteet.length - 1].t;
+      if (!perilla) {
+        toistoMs = clip.alkuMs;
+      } else {
+        toistoMs = Math.min(viimT, (toistoMs === null ? clip.alkuMs : toistoMs) + dt);
+      }
+
+      if (perilla && toistoMs >= clip.tunnistusMs) {
+        clip.punainenNaytetty = true;
+        naytetytPunaiset.add(clip.id);
+      }
+
+      if (!clip.tallennetaan && perilla && toistoMs >= viimT) {
+        if (pitoAlkuMs === null) pitoAlkuMs = nyt;
+        const jalkeenTunnistuksen = Math.max(0, viimT - clip.tunnistusMs);
+        const pitoKesto = laskeLiikePitoMs(pitoAlkuMs - kaantoMs, jono.length, NUKKE_SILMAT_LUKKO_MS - jalkeenTunnistuksen);
+        if (nyt - pitoAlkuMs >= pitoKesto) {
+          edellinenId = aktiivinenId;
+          edellinenAlkuMs = nyt;
+          if (jono.length) {
+            aloitaAktiivinen(jono.shift(), nyt);
+          } else {
+            aktiivinenId = null;
+            toistoMs = null;
+            perilla = false;
+            pitoAlkuMs = null;
+          }
+        }
+      }
+
+      const aktClip = aktiivinenId !== null ? patkat.get(aktiivinenId) : null;
+      return {
+        aktiivinenId,
+        toistoMs: aktiivinenId !== null ? toistoMs : null,
+        alkuMs: aktClip ? aktClip.alkuMs : null,
+        perilla: aktiivinenId !== null ? perilla : false,
+        naytaPalkki: Boolean(aktClip && perilla && aktClip.punainenNaytetty),
+        punaiset: Array.from(naytetytPunaiset),
+        jonossa: jono.length,
+      };
+    };
+
+    const haeTila = () => ({
+      katsoo,
+      aktiivinenId,
+      edellinenId,
+      toistoMs,
+      jonossa: jono.slice(),
+      patkia: patkat.size,
+      historiaKoko: historia.koko(),
+      punaiset: Array.from(naytetytPunaiset),
+    });
+
+    return { syota, paivitaToisto, rakennaHahmot, haeKohde, keskeyta, nollaa, haeTila, haeHistoria: () => historia, haePatka: (id) => patkat.get(id) || null };
+  };
+
   const luoNukkeSilmat = () => {
     let katsoo = false;
     let kaantoMs = 0;
@@ -1523,10 +2014,26 @@ return (function (root) {
     VILKUILU_PX,
     VILKUILU_LIIKE_MS,
     NUKKE_SILMAT_LUKKO_MS,
+    TOISTO_HISTORIA_MS,
+    TOISTO_ENNEN_MS,
+    TOISTO_LOPPU_MS,
+    TOISTO_LIIKE_MAX_MS,
+    TOISTO_PITO_MIN_MS,
+    NUKKE_KATSE_ARVIO_MS,
+    TOISTO_KAMERA_TIMEOUT_MS,
+    TOISTO_YKSI_MS,
     NUKKE_SILMAT_ZOOM,
     onkoNukenKentalla,
     nakyykoNukenSilmin,
     luoNukkeSilmat,
+    luoLiikeHistoria,
+    luoLiikeToisto,
+    laskeLiikePitoMs,
+    laskeTahranPalat,
+    laskeKameranKohde,
+    TOISTO_KAMERA_VARA,
+    nayteHetkella,
+    kopioiAsento,
     luoVilkuilu,
     laskeKatseKohde,
     laskeSilmanLiike,
@@ -1622,8 +2129,10 @@ return (function (root) {
   let ala = '';
   let viimePiirtoAvain = '';
   const jono = luoKillCamJono();
+  let viimePeliVaihe = null;
   const liveOhjaaja = luoLiveOhjaaja();
   const nukkeSilmat = luoNukkeSilmat();
+  const liikeToisto = luoLiikeToisto();
   const vilkuilu = luoVilkuilu();
   const tila = {
     tila: 'live',
@@ -1632,6 +2141,8 @@ return (function (root) {
     kohdeId: null,
     katseId: null,
     lukittuId: null,
+    toistoId: null,
+    toistoMs: null,
     liikkujat: [],
     ruudut: { pieni: false, iso: false },
     seurattuId: null,
@@ -2182,6 +2693,30 @@ return (function (root) {
     cx.restore();
   };
 
+  const tahraAvain = () => {
+    const sv = window.squidVeri;
+    return sv && typeof sv.maara === 'function' ? sv.maara() : 0;
+  };
+
+  // Same stains lying on the sand in a perspective shot: each image cell is mapped through the ground plane.
+  const piirraTahratMaahan = (k, vasen, yla, s, ohita = null) => {
+    const sv = window.squidVeri;
+    if (!sv || typeof sv.tahrat !== 'function') return;
+    cx.save();
+    cx.imageSmoothingEnabled = true;
+    for (const t of sv.tahrat()) {
+      if (!t.kanvas || !t.kanvas.width || !t.kanvas.height) continue;
+      if (ohita && Math.hypot(t.x - ohita.x, t.y - ohita.y) < 1.2) continue;
+      for (const o of laskeTahranPalat(k, t, vasen, yla, s)) {
+        cx.save();
+        cx.transform(o.a, o.b, o.c, o.d, o.e, o.f);
+        cx.drawImage(t.kanvas, o.sx, o.sy, o.sw, o.sh, 0, 0, o.sw, o.sh);
+        cx.restore();
+      }
+    }
+    cx.restore();
+  };
+
   // Draws isometric close-up background (3D pre-rendered ISO_KAMERA with coffins, or sand fallback)
   const piirraIsoTausta = (fx, fy, zoom) => {
     const k = ISO_KAMERA;
@@ -2448,6 +2983,7 @@ return (function (root) {
     if (k.taustaValmis) {
       cx.imageSmoothingEnabled = true;
       cx.drawImage(k.taustaValmis, vasen, yla, vw, vh, 0, 0, W, H);
+      piirraTahratMaahan(k, vasen, yla, s);
     } else {
       piirraHiekkaLattia(k.look[0], k.look[1], 1.2);
     }
@@ -2613,11 +3149,27 @@ return (function (root) {
     const k = haeKamera('nukke_taka');
     lataaKamera(k);
     tila.kamera = k.nimi;
-    const kenttaIdt = hahmot.filter(onkoNukenKentalla).map((q) => q.id);
-    const vilk = vilkuilu.paivita(kenttaIdt, nytMs, silmaTila.lukittuId);
-    const lukkoTavoite = laskeNukkeSilmatLukko(k, hahmot, silmaTila.lukittuId);
-    const tavoite = lukkoTavoite.lukittu ? lukkoTavoite : laskeKatseKohde(k, hahmot, vilk.katseId);
+    const esi = liikeToisto.haeKohde(hahmot);
+    const lukkoEsi = laskeNukkeSilmatLukko(k, esi.hahmot, esi.aktiivinenId);
+    const kameraPerilla = lukkoEsi.lukittu
+      ? (!nukkeSilmatKamera || onkoKameraPerilla(nukkeSilmatKamera, lukkoEsi))
+      : (!nukkeSilmatKamera);
+    const toistoTila = liikeToisto.paivitaToisto(hahmot, nytMs, kameraPerilla);
+    const piirtoHahmot = liikeToisto.rakennaHahmot(hahmot);
+    const kenttaIdt = piirtoHahmot.filter(onkoNukenKentalla).map((q) => q.id);
+    const vilk = vilkuilu.paivita(kenttaIdt, nytMs, toistoTila.aktiivinenId);
+    // The camera stays where the clip began, so a step is seen as movement across the picture.
+    const patka = toistoTila.aktiivinenId === null ? null : liikeToisto.haePatka(toistoTila.aktiivinenId);
+    const lukkoTavoite = laskeNukkeSilmatLukko(k, laskeKameranKohde(piirtoHahmot, patka), toistoTila.aktiivinenId);
+    const tavoite = lukkoTavoite.lukittu ? lukkoTavoite : laskeKatseKohde(k, piirtoHahmot, vilk.katseId);
     tila.katseId = lukkoTavoite.lukittu ? null : vilk.katseId;
+    tila.lukittuId = toistoTila.aktiivinenId;
+    tila.kohdeId = toistoTila.aktiivinenId;
+    tila.toistoId = toistoTila.aktiivinenId;
+    tila.toistoMatka = patka ? Math.round(Math.hypot(patka.viimX - patka.naytteet[0].x, patka.viimY - patka.naytteet[0].y) * 100) / 100 : null;
+    tila.toistoMs = toistoTila.toistoMs === null || toistoTila.alkuMs === null
+      ? null
+      : Math.round(toistoTila.toistoMs - toistoTila.alkuMs);
     if (!nukkeSilmatKamera) {
       nukkeSilmatKamera = { fx: tavoite.fx, fy: tavoite.fy, zoom: tavoite.zoom };
       vilkuiluLahto = null;
@@ -2639,17 +3191,19 @@ return (function (root) {
     }
     const rajaus = laskeRajaus(k, nukkeSilmatKamera.fx, nukkeSilmatKamera.fy, nukkeSilmatKamera.zoom);
     const { s, vasen, yla, vw, vh } = rajaus;
-    const liikkujatSet = new Set(silmaTila.liikkujat || []);
-    if (!tavoite.lukittu) nukkeSilmatPerilla = null;
-    else if (nukkeSilmatPerilla !== tavoite.kohdeId) nukkeSilmatPerilla = onkoKameraPerilla(nukkeSilmatKamera, tavoite) ? tavoite.kohdeId : null;
+    const punaisetSet = new Set(toistoTila.punaiset || []);
+    nukkeSilmatPerilla = toistoTila.naytaPalkki ? toistoTila.aktiivinenId : null;
 
     const avain = [
-      'doll_eyes', lueAikaS(), nukkeAvain, k.taustaValmis ? 1 : 0, k.savy ? 1 : 0,
+      'doll_eyes', lueAikaS(), nukkeAvain, tahraAvain(), k.taustaValmis ? 1 : 0, k.savy ? 1 : 0,
       Math.round(rajaus.vasen), Math.round(rajaus.yla), Math.round(rajaus.s * 50),
-      silmaTila.lukittuId === null ? '' : silmaTila.lukittuId, nukkeSilmatPerilla === null ? '' : 1,
+      toistoTila.aktiivinenId === null ? '' : toistoTila.aktiivinenId, toistoTila.naytaPalkki ? 1 : '',
       tila.katseId === null ? '' : tila.katseId,
-      (silmaTila.liikkujat || []).join(','),
-      ...hahmot.map((q) => [q.id, Math.round(q.x * 10), Math.round(q.y * 10), q.vis._posture, q.vis._avatarImage && q.vis._avatarImage._mainDirection].join(',')),
+      (toistoTila.punaiset || []).join(','),
+      ...piirtoHahmot.map((q) => {
+        const ai = q.vis && q.vis._avatarImage;
+        return [q.id, Math.round(q.x * 100), Math.round(q.y * 100), q.vis._posture, ai && ai._mainDirection, ai && ai._headDirection, q.vis._posture === 'mv' && ai ? ai._frameCounter : ''].join(',');
+      }),
     ].join('|');
     if (avain === viimePiirtoAvain) return false;
     viimePiirtoAvain = avain;
@@ -2658,20 +3212,21 @@ return (function (root) {
     if (k.taustaValmis) {
       cx.imageSmoothingEnabled = true;
       cx.drawImage(k.taustaValmis, vasen, yla, vw, vh, 0, 0, W, H);
+      piirraTahratMaahan(k, vasen, yla, s);
     } else {
       piirraHiekkaLattia(k.look[0], k.look[1], 1.2);
     }
 
     const piirrettavat = [];
     let lukittu = false;
-    for (const q of hahmot) {
+    for (const q of piirtoHahmot) {
       const r = kuvaan(k, q.x, q.y, q.z);
       if (r.w <= 0 || !nakyykoNukenSilmin(q, r.etaisyys)) continue;
       const makaa = q.vis._posture === 'lay';
       const hRaw = mallinKuva(q.m, q.vis, laskeKierto(k, q.x, q.y), makaa);
       if (!hRaw) continue;
       const kentalla = onkoNukenKentalla(q);
-      const onPunainen = kentalla && liikkujatSet.has(q.id);
+      const onPunainen = kentalla && punaisetSet.has(q.id);
       const h = kentalla ? haeAariviiva(q.m, hRaw, onPunainen ? 'red' : 'green') : hRaw;
       const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, jalkaZ(q), !k.taustaValmis);
       if (!pala) continue;
@@ -2684,7 +3239,7 @@ return (function (root) {
         pala.aw *= kerroin;
         pala.ah *= kerroin;
       }
-      if (silmaTila.lukittuId !== null && q.id === silmaTila.lukittuId && nukkeSilmatPerilla === q.id) {
+      if (toistoTila.naytaPalkki && q.id === toistoTila.aktiivinenId) {
         lukittu = true;
       }
       piirrettavat.push({ pala, etaisyys: r.etaisyys, alpha: makaa ? 0.55 : 1 });
@@ -2767,10 +3322,10 @@ return (function (root) {
   let nukkeRajaus = null;
   let nukkeRajausKamera = null;
   // Returns true if big screen master canvas was redrawn
-  const piirraLive = (hahmot, nytMs) => {
+  const piirraLive = (hahmot, nytMs, nukkeKatsooArg, silmaTilaArg) => {
     const peliVaihe = luePeliVaihe();
-    const nukkeKatsoo = lueNukkeKatsoo();
-    const silmaTila = nukkeSilmat.paivita(hahmot, nytMs, nukkeKatsoo);
+    const nukkeKatsoo = nukkeKatsooArg !== undefined ? nukkeKatsooArg : lueNukkeKatsoo();
+    const silmaTila = silmaTilaArg || nukkeSilmat.paivita(hahmot, nytMs, nukkeKatsoo);
     const valinta = liveOhjaaja.valitse(hahmot, nytMs, { vaihe: peliVaihe, nukkeKatsoo });
     tila.tila = 'live';
     tila.vaihe = valinta.tila;
@@ -2783,26 +3338,31 @@ return (function (root) {
     if (kaannos || valinta.kamera === KOHTI_KAMERA) {
       const piirretty = piirraKohti(kaannos ? kaannos.kasvot : nukkeKatsoo);
       if (piirretty !== null) {
+        liikeToisto.keskeyta();
         nollaaNukkeSilmatKamera();
         tila.vaihe = KOHTI_KAMERA;
         tila.kohdeId = null;
         tila.seurattuId = null;
         tila.katseId = null;
         tila.lukittuId = null;
+        tila.toistoId = null;
+        tila.toistoMs = null;
+        tila.toistoMatka = null;
         tila.liikkujat = [];
         return piirretty;
       }
     }
 
     if (valinta.tila === 'doll_eyes') {
-      tila.lukittuId = silmaTila.lukittuId;
       tila.liikkujat = silmaTila.liikkujat;
-      tila.kohdeId = silmaTila.lukittuId;
       return piirraDollEyes(hahmot, nytMs, silmaTila);
     }
     nollaaNukkeSilmatKamera();
     tila.katseId = null;
     tila.lukittuId = null;
+    tila.toistoId = null;
+    tila.toistoMs = null;
+    tila.toistoMatka = null;
     tila.liikkujat = [];
 
     if (valinta.tila === 'follow' && valinta.kohde) {
@@ -3024,6 +3584,7 @@ return (function (root) {
     const { s, vasen, yla, vw, vh } = laskeRajaus(k, focus.x, focus.y, zoom);
     cx.imageSmoothingEnabled = true;
     cx.drawImage(k.taustaValmis, vasen, yla, vw, vh, 0, 0, W, H);
+    piirraTahratMaahan(k, vasen, yla, s, kohdePos);
 
     const ennen = interpoloiPolku(polku, toistoT - 150);
     const kohdeLiikkuu = Boolean(ennen) && Math.hypot(kohdePos.x - ennen.x, kohdePos.y - ennen.y) > 0.05;
@@ -3199,11 +3760,19 @@ return (function (root) {
       const hahmot = lueHuoneHahmot();
       const nyt = Date.now();
       tarkistaTaustat(nyt);
+      const nukkeKatsoo = lueNukkeKatsoo();
+      const silmaTila = nukkeSilmat.paivita(hahmot, nyt, nukkeKatsoo);
+      liikeToisto.syota(hahmot, nyt, nukkeKatsoo, silmaTila.liikkujat);
+      // A new round starts live: kill cams left over from the previous round are dropped.
+      const vaiheNyt = luePeliVaihe();
+      if (vaiheNyt === 2 && viimePeliVaihe === 0) jono.tyhjenna();
+      if (vaiheNyt !== null) viimePeliVaihe = vaiheNyt;
       const kc = jono.hae(nyt);
       tila.jonossa = jono.koko();
+      if (kc) liikeToisto.keskeyta();
       const piirretty = kc
         ? piirraKillCam(kc, nyt - kc.alku, hahmot, jono.haeAjat())
-        : piirraLive(hahmot, nyt);
+        : piirraLive(hahmot, nyt, nukkeKatsoo, silmaTila);
       for (const slot of slotit) if (piirretty || nukkeMuuttui || !slot.synced) kopioiRuutuun(slot);
       naytaKerros(true);
     } catch (err) {
@@ -3245,9 +3814,13 @@ return (function (root) {
     jono.tyhjenna();
     liveOhjaaja.nollaa();
     nukkeSilmat.nollaa();
+    liikeToisto.nollaa();
     nollaaNukkeSilmatKamera();
     tila.katseId = null;
     tila.lukittuId = null;
+    tila.toistoId = null;
+    tila.toistoMs = null;
+    tila.toistoMatka = null;
     tila.liikkujat = [];
     for (const id of [...mallit.keys()]) poistaMalli(id);
     for (const k of [...KAMERAT, ISO_KAMERA]) {
@@ -3286,7 +3859,7 @@ return (function (root) {
   };
 
   const api = window.tv1369 = Object.assign({
-    versio: 'huone-1369-tv-13',
+    versio: 'huone-1369-tv-14',
     pura: pois,
     // Vanha 1369-peli.js kutsuu tv1369.pois():ta omassa purussaan, ja moottori purkaa sen vasta tämän käynnistyttyä.
     pois: () => {},
