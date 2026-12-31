@@ -5576,6 +5576,7 @@ const pois = () => {
   poistaSniperKuuntelija();
   poistaEfektiKuuntelijat();
   poistaEfektiCanvas();
+  asetaKuplatLapi(false); // muuten puhekuplien klikkaus jäisi pois päältä muissakin huoneissa
   poistaAsuKoukku();
   poistaSijaintiKoukku();
   palautaKaikkiMakaavat();
