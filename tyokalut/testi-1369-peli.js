@@ -472,9 +472,9 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   kello.advance(1500);
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 1);
-  // Yksi NPC-sniperi nousi tähtäämään
+  // Kaikki vartijat pitävät kiväärin ylhäällä punaisesta vihreään
   const tahtaavat = peli.SNIPERIT.filter((id) => c1.furnit.get(id).getState() === peli.SNIPERI_AMP);
-  assert.equal(tahtaavat.length, 1);
+  assert.equal(tahtaavat.length, peli.SNIPERIT.length);
 
   // Tähtäys ohi (TAHTAYS_MIN_MS = 1500 ms) -> laukaus + veri + Mikko jää makaamaan ('squid-kaadu')
   kello.advance(1500);

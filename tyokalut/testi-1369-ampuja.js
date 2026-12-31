@@ -454,7 +454,7 @@ function luoSelainYmp({
   };
 }
 
-test('1. ase pysyy ylhäällä laukauksen jälkeen seuraavaan punaiseen tai pelin loppuun', () => {
+test('1. ase pysyy ylhäällä laukauksen jälkeen, ja punaisella kaikki vartijat nostavat kiväärin', () => {
   const k = luoKello();
   const ydin = luoYdin({ kello: k.nyt, arpa: () => 0 });
   const p1 = luoYhteys(ydin);
@@ -499,12 +499,12 @@ test('1. ase pysyy ylhäällä laukauksen jälkeen seuraavaan punaiseen tai peli
   assert.ok(ydin.tila().sniperit.includes(nostettu), 'tila.sniperit ei pidä asetta ylhäällä');
   assert.ok(ydin.tila().sniperKohteet && ydin.tila().sniperKohteet[nostettu], 'tila.sniperKohteet puuttuu');
 
-  // Kun seuraava punainen alkaa, ase laskee
+  // Seuraavalla punaisella kaikki nostavat kiväärin ilman vanhaa kohdetta
   while (ydin.tila().vaihe === 2) k.etene(100, ydin);
   assert.strictEqual(ydin.tila().vaihe, 3);
-  const lepotPunaisella = katsoja.kaikki('sniperit').filter((m) => m.tila === 'lepo');
-  assert.ok(lepotPunaisella.length >= 1, 'ase ei laskenut seuraavan punaisen alkaessa');
-  assert.strictEqual(ydin.tila().sniperit.length, 0);
+  assert.strictEqual(katsoja.kaikki('sniperit').filter((m) => m.tila === 'lepo').length, 0);
+  assert.strictEqual(ydin.tila().sniperit.length, 14);
+  assert.deepStrictEqual(ydin.tila().sniperKohteet, {});
 });
 
 test('2. laukaus piirtää suoran luotijuovan ja suuliekin (NPC ja pelaaja-ampuja) yhdellä tasaisella häivytyksellä', () => {
@@ -683,7 +683,8 @@ test('4. kaukoputki-tähtäin avautuu työpöydällä, puuttuu kosketusnäytölt
   const cK = ympK.body.children.find((el) => el.getAttribute('data-squid1369') === 'tahtain');
   assert.ok(cK, 'merkkicanvas puuttuu kosketusnäytöllä');
   assert.strictEqual(cK.dataset.tahtain, '0');
-  assert.ok(cK._ctx.ops.some((o) => o[0] === 'strokeRect'), 'kohdemerkki puuttuu kosketusnäytöllä');
+  assert.ok(cK._ctx.ops.filter((o) => o[0] === 'fillRect').length > 50, 'kallomerkki puuttuu kosketusnäytöllä');
+  assert.ok(!cK._ctx.ops.some((o) => o[0] === 'strokeRect'), 'punaista kehystä ei piirretä');
   ympK.pois();
 });
 
@@ -1891,4 +1892,46 @@ test('24. isku: osuma roiskii ja merkki näkyy vain ampujalle, ohi nostaa hiekka
   assert.ok(muun.varit.includes('#b3121d') && muun.viivoja === 0);
   assert.ok(ohi.varit.length > 0 && !ohi.varit.includes('#b3121d') && ohi.viivoja === 0);
   assert.strictEqual(piirra(puhdas.ISKU_MS, { oma: true }).varit.length, 0);
+});
+
+test('25. oikea nappi avaa ja sulkee kaukoputken myös ammunnan ulkopuolella, eikä silloin ammuta', () => {
+  const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+  g._nimi = 'Vartija';
+  const r = luoHahmo(2, 'R', 15, 25, 0);
+  r._nimi = 'R';
+  const ymp = luoSelainYmp({ hahmot: [g, r], omaIdx: 1 });
+  const tila = (vartija, auki) => ymp.ws.viesti({
+    t: 'tila', vaihe: auki ? 1 : 2, nukke: auki ? 1 : 0, sniperIkkuna: auki, ikkunaMs: auki ? 8000 : 0, sniperit: [],
+    pelaajat: [{ id: 1, nimi: 'Vartija', vartija, alue: 'parveke' }, { id: 2, nimi: 'R', alue: 'kentta' }],
+  });
+  const putki = () => ymp.body.children.some((el) => el.getAttribute('data-squid1369') === 'kaukoputki');
+  const nappi = (button) => {
+    let estetty = 0;
+    ymp.win.lahetaWinTapahtuma('mousedown', { type: 'mousedown', button, clientX: 400, clientY: 300, preventDefault() { estetty++; } });
+    ymp.win.lahetaWinTapahtuma('mouseup', { type: 'mouseup', button });
+    return estetty;
+  };
+  ymp.ws.viesti({ t: 'sinut', id: 1 });
+  tila(false, false);
+  nappi(2);
+  assert.strictEqual(putki(), false, 'muu kuin vartija ei saa kaukoputkea');
+  tila(true, false);
+  assert.strictEqual(putki(), false);
+  assert.ok(nappi(2) > 0);
+  assert.strictEqual(putki(), true, 'oikea nappi avaa vihreällä');
+  tila(true, false);
+  assert.strictEqual(putki(), true, 'pysyy auki tilaviestin yli');
+  nappi(0);
+  assert.strictEqual(ymp.lahetetytWs.filter((m) => m.t === 'ammu' || m.t === 'ohilaukaus').length, 0, 'vihreällä ei ammuta');
+  nappi(2);
+  assert.strictEqual(putki(), false, 'oikea nappi sulkee');
+  tila(true, false); // ammunnan ulkopuolella sulkeminen unohtuu
+  tila(true, true);
+  assert.strictEqual(putki(), true, 'ammunnan alussa aukeaa itse');
+  nappi(2);
+  tila(true, true);
+  assert.strictEqual(putki(), false, 'suljettu pysyy kiinni ammunnan aikana');
+  nappi(2);
+  assert.strictEqual(putki(), true, 'ja aukeaa uudestaan');
+  ymp.pois();
 });
