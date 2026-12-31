@@ -103,6 +103,14 @@ const paivitetty = (vis, s) => {
   if (vis && vis.updateSpriteCounter !== undefined) vis.updateSpriteCounter++;
 };
 
+// Mallin arvo voi olla vanha 0 (skripti päivittyi piilotuksen aikana), eikä pysäytetty kaluste lue sitä.
+// Viipale näkyy siksi aina, paitsi kun oma kaukoputki on auki.
+const asetaAlfa = (vis) => {
+  const s = vis && vis.sprites && vis.sprites[0];
+  const a = w.squid1369Peli && w.squid1369Peli.kaukoputki ? 0 : 255;
+  if (s && s.alpha !== a) { s.alpha = a; paivitetty(vis, s); }
+};
+
 // ---- piirtokoukut ja yhteiset tekstuurit (sama malli kuin 1369-veri.js)
 const koukut = new Map();           // visualization -> { alku, oma, jalki, seis, scale, orig }
 function koukuta(vis, jalkeen) {
@@ -117,6 +125,7 @@ function koukuta(vis, jalkeen) {
       try { k.seis = k.jalki(this, scale, k.orig) === true; k.scale = scale; }
       catch (err) { k.jalki = null; }
     }
+    if (k.jalki) asetaAlfa(this);
   };
   vis.update = k.oma;
   koukut.set(vis, k);
@@ -136,6 +145,7 @@ function irrota(vis) {
     s.flipH = o.flipH;
     s.flipV = o.flipV;
     s.relativeDepth = o.relativeDepth;
+    s.alpha = o.alpha;
     paivitetty(vis, s);
   }
   k.orig.clear();
@@ -184,6 +194,7 @@ function talletaAlkup(orig, s) {
       flipH: s.flipH,
       flipV: s.flipV,
       relativeDepth: s.relativeDepth,
+      alpha: s.alpha,
     });
   }
 }
@@ -247,6 +258,7 @@ function kasitteleMuurinPalikat() {
       if (k && k.jalki) {
         k.seis = k.jalki(vis, scale, k.orig) === true;
         k.scale = scale;
+        asetaAlfa(vis);
       }
       viipalePalikat.add(vis);
     }

@@ -9,7 +9,7 @@ const vm = require('vm');
 
 const SKRIPTI = fs.readFileSync(path.join(__dirname, '..', 'huoneet', '1369-muuri.js'), 'utf8');
 
-function teeTestiYmp() {
+function teeTestiYmp(ekaAlfa = 1) {
   const luodutKankaat = [];
   const luodutTekstuurit = [];
   const ajastimet = new Map();
@@ -65,6 +65,7 @@ function teeTestiYmp() {
       flipH: false,
       flipV: false,
       relativeDepth: 0.5,
+      alpha: alpha * 255,
       updateCounter: 0,
       increaseUpdateCounter() { this.updateCounter++; },
     };
@@ -106,7 +107,7 @@ function teeTestiYmp() {
   };
 
   const palikat = [
-    teePalikka(1, 0, 11, 7.5),           // vasen reuna (vartija 1,12 edessä)
+    teePalikka(1, 0, 11, 7.5, 'bc_block_1', ekaAlfa),           // vasen reuna (vartija 1,12 edessä)
     teePalikka(2, 0, 12, 7.5),           // vasen reuna viereinen
     teePalikka(3, 11, 0, 7.5),           // oikea reuna (vartija 12,1 edessä)
     teePalikka(4, 12, 0, 7.5),           // oikea reuna viereinen
@@ -266,6 +267,24 @@ ok('ei jatkuvaa työtä samalla zoomilla, skaalautuu kun zoom muuttuu', () => {
   p.visualization.update({ scale: 128 });
   assert.strictEqual(p.s0.offsetX, -32);
   assert.strictEqual(p.s0.offsetY, -142);
+});
+
+ok('viipale näkyy, vaikka mallissa on vanha 0, ja piiloutuu vain kaukoputken ajaksi', () => {
+  const toinen = teeTestiYmp(0);
+  const p = toinen.palikat[0];
+  assert.strictEqual(p.getAlpha(), 0);
+  assert.strictEqual(p.s0.alpha, 255);
+  toinen.ikkuna.squid1369Peli = { kaukoputki: true };
+  p.visualization.update({ scale: 64 });
+  assert.strictEqual(p.s0.alpha, 0);
+  toinen.ikkuna.squid1369Peli.kaukoputki = false;
+  p.visualization.update({ scale: 64 });
+  assert.strictEqual(p.s0.alpha, 255);
+  const n = p.s0.updateCounter;
+  p.visualization.update({ scale: 64 });
+  assert.strictEqual(p.s0.updateCounter, n);
+  toinen.pura();
+  assert.strictEqual(p.s0.alpha, 0);
 });
 
 ok('siivous palauttaa palikat, irrottaa koukut, vapauttaa tekstuurit ja ajastimet', () => {

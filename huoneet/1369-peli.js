@@ -4934,6 +4934,7 @@ const pois = () => {
 const tila = window.squid1369Peli = {
   versio: 'huone-1369-peli',
   get yhteysAuki() { return yhteysAuki; },
+  get kaukoputki() { return Boolean(putkiKierto); },
   vaihe: () => (palvelinTila ? palvelinTila.vaihe : null),
   tila: () => palvelinTila,
   ammu: (kohde) => lahetaPalvelimelle(rakennaAmmuViesti(kohde)),
