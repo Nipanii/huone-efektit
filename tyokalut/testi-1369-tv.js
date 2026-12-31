@@ -223,6 +223,46 @@ test('5. otosten järjestys ja leikkaukset: shooter/replay -> victim -> down, pe
   assert.strictEqual(tv.samaAmpuja({ ampuja: 'npc' }, { ampuja: 'pelaaja', ampujaId: 1 }), false);
 });
 
+test('uusinta: viimeiset 2 s oikealla nopeudella, lyhyt lyhyempänä, ja saman ampujan toinen osuma näyttää tähtäyksensä', () => {
+  const osuma = (kohdeId, alku, loppu) => ({
+    ampuja: 'pelaaja', ampujaId: 7, ampujaNimi: 'P', kohdeId, kohdeNimi: 'K' + kohdeId,
+    uusinta: { tahtays: [{ t: alku, x: 1, y: 1 }, { t: loppu, x: 2, y: 2 }], kohdePolku: [{ t: 0, x: 1, y: 1 }] },
+  });
+  // Pitkä tähtäys: 5 s nauhasta näkyy 3000-5000 ms, ei puristettuna.
+  const pitka = osuma(1, 0, 5000);
+  const aPitka = tv.laskeKillCamAjat(pitka);
+  assert.strictEqual(aPitka.shooterMs, 2000);
+  assert.strictEqual(tv.uusinnanHetki(pitka.uusinta, 0), 3000);
+  assert.strictEqual(tv.uusinnanHetki(pitka.uusinta, 500), 3500);
+  assert.strictEqual(tv.uusinnanHetki(pitka.uusinta, 2000), 5000);
+  // Lyhyt tähtäys lyhyempänä.
+  const lyhyt = osuma(2, 5000, 5700);
+  assert.strictEqual(tv.laskeKillCamAjat(lyhyt).shooterMs, 700);
+  assert.strictEqual(tv.uusinnanHetki(lyhyt.uusinta, 300), 5300);
+
+  // Kaksi osumaa nopeasti peräkkäin: molemmat saavat tähtäyskuvan.
+  const j = tv.luoKillCamJono();
+  j.lisaa(pitka, 1000);
+  j.lisaa(lyhyt, 1700);
+  assert.strictEqual(j.hae(1000).kohdeNimi, 'K1');
+  assert.strictEqual(j.haeAjat().ampujaTyyppi, 'replay');
+  const t = 1000 + j.haeAjat().kestoMs;
+  assert.strictEqual(j.hae(t).kohdeNimi, 'K2');
+  assert.strictEqual(j.haeAjat().ampujaTyyppi, 'replay', 'toisen osuman tähtäys jäi pois');
+  assert.strictEqual(j.haeAjat().shooterMs, 700);
+
+  // Kaksi osumaa kaukana toisistaan: jono ehtii tyhjentyä.
+  const j2 = tv.luoKillCamJono();
+  j2.lisaa(pitka, 1000);
+  assert.strictEqual(j2.hae(1000 + j2.haeAjat().kestoMs), null);
+  j2.lisaa(lyhyt, 9000);
+  assert.strictEqual(j2.hae(9000).kohdeNimi, 'K2');
+  assert.strictEqual(j2.haeAjat().shooterMs, 700);
+
+  // Ruuhka ennallaan: ei tähtäyskuvaa.
+  assert.strictEqual(tv.laskeKillCamAjat(pitka, { jatkoa: true, onSeuraava: true, jonoPituus: 7 }).shooterMs, 0);
+});
+
 test('6. rajaus ja zoom pysyvät kamerakuvan sisällä', () => {
   const k = tv.KAMERAT[2];
   const r1 = tv.laskeRajaus(k, 0, 0, 2);

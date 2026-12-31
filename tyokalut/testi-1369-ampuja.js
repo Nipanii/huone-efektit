@@ -1023,13 +1023,136 @@ test('11. kill cam -uusinta: tähtäys huonekoordinaatteina, validointi, kohdePo
   const laukaus = k.viim('laukaus');
   assert.ok(laukaus, 'laukaus puuttuu');
   assert.ok(laukaus.uusinta, 'uusinta puuttuu');
-  assert.deepStrictEqual(laukaus.uusinta.tahtays, nauhoite);
+  assert.deepStrictEqual(laukaus.uusinta.tahtays.map(({ x, y }) => ({ x, y })), nauhoite.map(({ x, y }) => ({ x, y })));
   assert.ok(Array.isArray(laukaus.uusinta.kohdePolku) && laukaus.uusinta.kohdePolku.length >= 2, 'kohdePolku puuttuu');
 
   // Clientin kill cam -piirto toimii ampujan silmin ilman poikkeuksia.
   const ctx = luoMockCtx();
   puhdas.piirraKillCamKuva(ctx, 320, 230, { ampujaNimi: 'V', kohdeNimi: 'K', ax: 0, ay: 20, kx: 11, ky: 29, uusinta: laukaus.uusinta }, 1000);
   assert.ok(ctx.ops.some((o) => o[0] === 'fillText' && o[1] === 'AMPUJAN SILMIN'));
+});
+
+// Kaukoputki auki: kellon ja kameran ohjaus, laukaus ristikon keskeltä.
+const ajaTahtays = (fn) => {
+  const oikeaNow = Date.now;
+  let nyt = oikeaNow();
+  Date.now = () => nyt;
+  let ymp = null;
+  try {
+    const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+    g._nimi = 'Vartija';
+    const hahmot = { R: luoHahmo(2, 'R', 15, 25, 0), S: luoHahmo(3, 'S', 22, 33, 0) };
+    hahmot.R._nimi = 'R';
+    hahmot.S._nimi = 'S';
+    ymp = luoSelainYmp({ hahmot: [g, hahmot.R, hahmot.S], omaIdx: 1, kosketus: false });
+    ymp.win.innerWidth = 800;
+    ymp.win.innerHeight = 600;
+    const cv = ymp.engine.getRoomInstanceRenderingCanvas();
+    Object.assign(cv, { scale: 1, _scale: 1, width: 800, _width: 800, height: 600, _height: 600 });
+    const tila = (ikkunaMs, vaihe = ikkunaMs ? 1 : 2) => {
+      ymp.ws.viesti({
+        t: 'tila', vaihe, nukke: 1, sniperIkkuna: ikkunaMs > 0, ikkunaMs, sniperit: [],
+        pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }, { id: 2, nimi: 'R', alue: 'kentta' }, { id: 3, nimi: 'S', alue: 'kentta' }],
+      });
+      if (ikkunaMs) ymp.ws.viesti({ t: 'kohteet', idt: [2, 3] });
+    };
+    const putki = () => ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki');
+    const kohdista = (nimi) => {
+      const sp = cv.geometry.getScreenPosition(hahmot[nimi].getLocation());
+      const x = -sp.x;
+      const y = puhdas.KOHDE_KEHYS_K / 2 - sp.y;
+      Object.assign(cv, { screenOffsetX: x, _screenOffsetX: x, screenOffsetY: y, _screenOffsetY: y });
+    };
+    const ammu = (nimi) => {
+      if (nimi) kohdista(nimi);
+      else Object.assign(cv, { screenOffsetX: 350, _screenOffsetX: 350, screenOffsetY: 250, _screenOffsetY: 250 });
+      ymp.win.lahetaWinTapahtuma('pointerup', { type: 'pointerup', button: 0, pointerType: 'mouse' });
+      ymp.win.lahetaWinTapahtuma('mouseup', { type: 'mouseup', button: 0 });
+      for (const type of ['pointerdown', 'mousedown', 'click']) {
+        for (const f of putki()._listeners.get(type) || []) f({ type, _s1369Test: true, button: 0, pointerType: 'mouse', stopPropagation() {}, stopImmediatePropagation() {}, preventDefault() {} });
+      }
+    };
+    const laukaukset = () => ymp.lahetetytWs.filter((m) => m.t === 'ammu');
+    fn({ ymp, tila, putki, ammu, laukaukset, etene: (ms) => { nyt += ms; } });
+  } finally {
+    if (ymp) ymp.pois();
+    Date.now = oikeaNow;
+  }
+};
+const kesto = (m) => m.tahtays[m.tahtays.length - 1].t - m.tahtays[0].t;
+
+test('uusinta: toisen laukauksen tallenne alkaa edellisestä omasta laukauksesta, myös ohilaukauksesta', () => {
+  ajaTahtays(({ tila, ammu, laukaukset, etene }) => {
+    tila(8000);
+    etene(4000);
+    ammu('R');
+    etene(700);
+    ammu('S');
+    assert.deepStrictEqual(laukaukset().map((m) => m.kohde), ['R', 'S']);
+    assert.strictEqual(kesto(laukaukset()[0]), 4000);
+    assert.strictEqual(kesto(laukaukset()[1]), 700, 'toinen tallenne sisältää ensimmäisen tähtäyksen');
+  });
+  ajaTahtays(({ tila, ammu, laukaukset, etene }) => {
+    tila(8000);
+    etene(3000);
+    ammu(null);
+    etene(900);
+    ammu('R');
+    assert.strictEqual(kesto(laukaukset()[0]), 900);
+  });
+});
+
+test('uusinta: ennen ikkunaa auki ollut kiikari ei siirrä kelloa eikä palvelin hylkää tallennetta', () => {
+  const { tarkistaTahtaysTallenne } = require(YDIN_POLKU);
+  ajaTahtays(({ ymp, tila, putki, ammu, laukaukset, etene }) => {
+    tila(0, 3);
+    ymp.win.lahetaWinTapahtuma('mousedown', { type: 'mousedown', button: 2, clientX: 400, clientY: 300, preventDefault() {} });
+    ymp.win.lahetaWinTapahtuma('mouseup', { type: 'mouseup', button: 2 });
+    assert.ok(putki(), 'kiikari ei auennut ennen ikkunaa');
+    etene(12000);
+    tila(8000);
+    etene(3000);
+    ammu('R');
+    const m = laukaukset()[0];
+    assert.strictEqual(m.tahtays[0].t, 0);
+    assert.strictEqual(kesto(m), 3000);
+    assert.ok(tarkistaTahtaysTallenne(m.tahtays), 'palvelin hylkää tallenteen');
+    // Seuraava ikkuna samalla kiikarilla alkaa alusta.
+    tila(0, 3);
+    etene(20000);
+    tila(8000);
+    etene(1500);
+    ammu('S');
+    assert.strictEqual(kesto(laukaukset()[1]), 1500);
+  });
+});
+
+test('uusinta: palvelin siirtää tähtäyksen kohteen kelloon, ja kohde seisoo ennen askelta', () => {
+  const kello = luoKello(1000);
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.nyt, arpa: () => 0.1 });
+  const v = luoYhteys(ydin);
+  const k = luoYhteys(ydin);
+  v.laheta({ t: 'hei', nimi: 'V', x: 10, y: 54, d: 0 });
+  k.laheta({ t: 'hei', nimi: 'K', x: 10, y: 54, d: 0 });
+  kello.etene(16000, ydin);
+  v.laheta({ t: 'sijainti', x: 10, y: 9, d: 0 });
+  v.laheta({ t: 'sijainti', x: 48, y: 4, d: 0 });
+  v.laheta({ t: 'vartija', paalla: true });
+  v.laheta({ t: 'sijainti', x: 0, y: 20, d: 0 });
+  k.laheta({ t: 'sijainti', x: 10, y: 30, d: 0 });
+  while (ydin.tila().vaihe === 2) kello.etene(100, ydin);
+  kello.etene(1000, ydin);
+  k.laheta({ t: 'sijainti', x: 10, y: 29, d: 0 });
+  while (ydin.tila().vaihe === 3) kello.etene(100, ydin);
+  const jo = 8000 - ydin.tila().ikkunaMs;
+  kello.etene(4000, ydin);
+  k.laheta({ t: 'sijainti', x: 11, y: 29, d: 0 });
+  kello.etene(1000, ydin);
+  v.laheta({ t: 'ammu', kohde: 'K', tahtays: [{ t: 0, x: 10, y: 29 }, { t: 700, x: 11, y: 29 }] });
+  const u = k.viim('laukaus').uusinta;
+  assert.deepStrictEqual(u.tahtays.map((n) => n.t), [jo + 4300, jo + 5000]);
+  assert.strictEqual(puhdas.interpoloiPolku(u.kohdePolku, jo + 3000).x, 10, 'kohde liukuu ennen askelta');
+  assert.strictEqual(puhdas.interpoloiPolku(u.kohdePolku, jo + 4000).x, 11);
 });
 
 test('11b. virheellinen tähtäysnauhoite hylätään, mutta laukaus menee silti perille', () => {

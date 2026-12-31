@@ -2712,14 +2712,23 @@ const tallennaTahtaysNayte = (nyt = Date.now(), pakota = false) => {
   const pt = ruudustaHuoneeksi(sx, sy);
   if (!pt) return;
   const t = Math.max(0, Math.round(nyt - tahtaysAlkuAt));
+  // Näyte tulee vain liikkeestä: paikallaan pidetty tähtäin ei saa näkyä uusinnassa hitaana liukumana.
+  const ed = tahtaysTallenne[tahtaysTallenne.length - 1];
+  if (ed && t - ed.t > 2 * TAHTAYS_VALI_MS) tahtaysTallenne.push({ t: t - TAHTAYS_VALI_MS, x: ed.x, y: ed.y });
   tahtaysViimAt = nyt;
-  if (tahtaysTallenne.length >= TAHTAYS_MAX_NAYTE) tahtaysTallenne.shift();
+  while (tahtaysTallenne.length >= TAHTAYS_MAX_NAYTE) tahtaysTallenne.shift();
   tahtaysTallenne.push({ t, x: pt.x, y: pt.y });
+};
+// Jokainen pätkä alkaa ampumaikkunan alusta tai edellisestä omasta laukauksesta (kp 31.12.2026 18:12).
+const aloitaTahtaysTallenne = () => {
+  nollaaTahtaysTallenne();
+  if (putkiCanvas) tallennaTahtaysNayte(Date.now(), true);
 };
 const rakennaAmmuViesti = (kohde) => {
   tallennaTahtaysNayte(Date.now(), true);
   const viesti = { t: 'ammu', kohde: String(kohde) };
   if (tahtaysTallenne.length > 0) viesti.tahtays = tahtaysTallenne.slice();
+  aloitaTahtaysTallenne();
   return viesti;
 };
 const pidaKeskella = (cv, V, k) => {
@@ -3464,6 +3473,7 @@ const ammuPisteesta = (px, py, { kaukoputki = false } = {}) => {
   const pt = putki3dAuki && putki3dOhjain ? putki3dOhjain.ruudustaHuoneeksi(px, py, true) : ruudustaHuoneeksi(px, py);
   if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
     lahetaPalvelimelle({ t: 'ohilaukaus', x: pt.x, y: pt.y });
+    aloitaTahtaysTallenne();
     omatOdotettavatOhilaukaukset.push({ x: pt.x, y: pt.y });
     lisaaOhilaukausEfekti({ ampujaId: omaPalvelinId, x: pt.x, y: pt.y, z: pt.z });
     omaLaukausTuntu();
@@ -3617,7 +3627,6 @@ const avaaKaukoputki = () => {
   }
   putkiSeina = laskeMuuriSuunta(omaLoc.x, omaLoc.y).seina;
   nollaaTahtaysTallenne();
-  tahtaysAlkuAt = Date.now();
 
   const c = document.createElement('canvas');
   c.setAttribute('data-squid1369', 'kaukoputki');
@@ -4324,7 +4333,11 @@ const kasittelePalvelinViesti = (m) => {
     }
     if (m.vaihe !== 3) viimSuuntaPunaisella = false;
     if (m.sniperIkkuna && m.vaihe === 1) {
-      sniperIkkunaLoppuuAt = nyt + (Number(m.ikkunaMs) || 0);
+      const uusiLoppu = nyt + (Number(m.ikkunaMs) || 0);
+      // Saman ikkunan loppuhetki heittää vain verkon viiveen verran.
+      const uusiIkkuna = !sniperIkkunaLoppuuAt || uusiLoppu - sniperIkkunaLoppuuAt > 1000;
+      sniperIkkunaLoppuuAt = uusiLoppu;
+      if (uusiIkkuna) aloitaTahtaysTallenne();
     } else {
       sniperIkkunaLoppuuAt = 0;
       kohdeIdt.clear();

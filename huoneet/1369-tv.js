@@ -389,6 +389,18 @@ return (function (root) {
     return true;
   };
 
+  // Uusinta näyttää tallenteen viimeiset KC_UUSINTA_MAX_MS oikealla nopeudella, lyhyemmän sellaisenaan.
+  const uusinnanAika = (tahtays) => {
+    const eka = Number(tahtays[0].t) || 0;
+    const loppuT = Number(tahtays[tahtays.length - 1].t) || eka;
+    const kestoMs = Math.max(0, Math.min(KC_UUSINTA_MAX_MS, loppuT - eka));
+    return { alkuT: loppuT - kestoMs, kestoMs };
+  };
+  const uusinnanHetki = (uusinta, ms) => {
+    const { alkuT, kestoMs } = uusinnanAika(uusinta.tahtays);
+    return alkuT + Math.max(0, Math.min(kestoMs, Number(ms) || 0));
+  };
+
   // Pure timing table for a hit (ms).
   const laskeKillCamAjat = (laukaus, opts = {}) => {
     const jatkoa = Boolean(opts.jatkoa);
@@ -399,19 +411,17 @@ return (function (root) {
     const tahtays = laukaus && laukaus.ampuja === 'pelaaja' && laukaus.uusinta && Array.isArray(laukaus.uusinta.tahtays)
       ? laukaus.uusinta.tahtays
       : null;
-    const onUusinta = Boolean(tahtays && tahtays.length > 0);
+    const uusintaMs = tahtays && tahtays.length > 0 ? uusinnanAika(tahtays).kestoMs : 0;
 
     let shooterMs = 0;
     let ampujaTyyppi = null;
     // Konevartijat ovat samannäköisiä: ampuja näytetään vain, kun hän on nimetty pelaaja.
-    if (!jatkoa && !ruuhka && laukaus && laukaus.ampuja === 'pelaaja' && laukaus.ampujaNimi) {
-      if (onUusinta) {
-        const alkuT = Number(tahtays[0].t) || 0;
-        const loppuT = Number(tahtays[tahtays.length - 1].t) || alkuT;
-        const raaka = loppuT - alkuT;
-        shooterMs = raaka > 0 ? Math.min(KC_UUSINTA_MAX_MS, raaka) : KC_UUSINTA_MAX_MS;
+    // Saman ampujan seuraava osuma näyttää oman tähtäyksensä, mutta ei ampujan lähikuvaa uudestaan.
+    if (!ruuhka && laukaus && laukaus.ampuja === 'pelaaja' && laukaus.ampujaNimi) {
+      if (uusintaMs > 0) {
+        shooterMs = uusintaMs;
         ampujaTyyppi = 'replay';
-      } else {
+      } else if (!jatkoa) {
         shooterMs = KC_AMPUJA_MS;
         ampujaTyyppi = 'shooter';
       }
@@ -1382,6 +1392,7 @@ return (function (root) {
     valitseKillCamKamera,
     samaAmpuja,
     laskeKillCamAjat,
+    uusinnanHetki,
     killCamVaihe,
     valitseLiveKamera,
     valitseSeurattava,
@@ -2665,10 +2676,7 @@ return (function (root) {
     const polku = uusinta && Array.isArray(uusinta.kohdePolku) && uusinta.kohdePolku.length > 0
       ? uusinta.kohdePolku
       : [{ t: 0, x: Number(laukaus.kx) || 19, y: Number(laukaus.ky) || 30 }];
-    const alkuT = uusinta ? Number(uusinta.tahtays[0].t) || 0 : 0;
-    const loppuT = uusinta ? Number(uusinta.tahtays[uusinta.tahtays.length - 1].t) || alkuT : 0;
-    const kestoT = Math.max(1, loppuT - alkuT);
-    const toistoT = alkuT + Math.min(1, info.osuus) * kestoT;
+    const toistoT = uusinta ? uusinnanHetki(uusinta, ikaMs) : 0;
     const kohdePos = interpoloiPolku(polku, toistoT) || { x: Number(laukaus.kx) || 19, y: Number(laukaus.ky) || 30 };
 
     // SHOT: Shooter close-up (NPC guard furni or player guard avatar facing camera)
