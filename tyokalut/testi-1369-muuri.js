@@ -111,7 +111,7 @@ function teeTestiYmp(ekaAlfa = 1) {
     teePalikka(2, 0, 12, 7.5),           // vasen reuna viereinen
     teePalikka(3, 11, 0, 7.5),           // oikea reuna (vartija 12,1 edessä)
     teePalikka(4, 12, 0, 7.5),           // oikea reuna viereinen
-    teePalikka(5, 0, 0, 7.5),            // nurkka -> piilo
+    teePalikka(5, 0, 0, 7.5),            // nurkka -> kulmapala
     teePalikka(6, 22, 1, 7.5),           // portaat -> piilo
     teePalikka(7, 23, 1, 1.0),           // portaat alempi -> piilo
     teePalikka(8, 36, 0, 7.5),           // silta (x > 32) -> ei kosketa
@@ -167,21 +167,22 @@ ok('luokittelePalikka erottaa vasemman, oikean, piilon ja ulkopuoliset', () => {
   assert.strictEqual(muuri.luokittelePalikka({ x: 0, y: 54, z: 7.5 }), 'vasen');
   assert.strictEqual(muuri.luokittelePalikka({ x: 0, y: 55, z: 7.5 }), null);
   assert.strictEqual(muuri.luokittelePalikka({ x: 1, y: 0, z: 7.5 }), 'oikea');
-  assert.strictEqual(muuri.luokittelePalikka({ x: 31, y: 0, z: 7.5 }), 'oikea');
+  assert.strictEqual(muuri.luokittelePalikka({ x: 30, y: 0, z: 7.5 }), 'oikea');
+  assert.strictEqual(muuri.luokittelePalikka({ x: 31, y: 0, z: 7.5 }), 'paa');
   assert.strictEqual(muuri.luokittelePalikka({ x: 32, y: 0, z: 7.5 }), null); // sillan pää jää näkyviin
   assert.strictEqual(muuri.luokittelePalikka({ x: 33, y: 0, z: 7.5 }), null);
-  assert.strictEqual(muuri.luokittelePalikka({ x: 0, y: 0, z: 7.5 }), 'piilo');
+  assert.strictEqual(muuri.luokittelePalikka({ x: 0, y: 0, z: 7.5 }), 'kulma');
   assert.strictEqual(muuri.luokittelePalikka({ x: 22, y: 1, z: 7.5 }), 'piilo');
   assert.strictEqual(muuri.luokittelePalikka({ x: 23, y: 1, z: 0 }), 'piilo');
   assert.strictEqual(muuri.luokittelePalikka({ x: 0, y: 10, z: 6.9 }), null);
   assert.strictEqual(muuri.luokittelePalikka({ x: 3, y: 10, z: 7.5 }), null);
 });
 
-ok('vain reunapalikot saavat viipaleen, portaat/nurkka piilotetaan, silta ja muut ennallaan', () => {
-  assert.strictEqual(muuri.maara(), 4);
-  assert.strictEqual(muuri.piilotettuja(), 3);
-  for (let i = 0; i < 4; i++) assert.strictEqual(palikat[i].getAlpha(), 1);
-  for (let i = 4; i < 7; i++) assert.strictEqual(palikat[i].getAlpha(), 0);
+ok('vain reunapalikot saavat viipaleen, portaat piilotetaan, silta ja muut ennallaan', () => {
+  assert.strictEqual(muuri.maara(), 5);
+  assert.strictEqual(muuri.piilotettuja(), 2);
+  for (let i = 0; i < 5; i++) assert.strictEqual(palikat[i].getAlpha(), 1);
+  for (let i = 5; i < 7; i++) assert.strictEqual(palikat[i].getAlpha(), 0);
   for (let i = 7; i < 10; i++) {
     assert.strictEqual(palikat[i].getAlpha(), 1);
     assert.strictEqual(palikat[i].s0.texture, palikat[i].origTex);
@@ -194,14 +195,14 @@ ok('viipaleen sijainti ja offset osuvat seinän reunaan 1 px tarkkuudella', () =
   assert.strictEqual(muuri.paksuus, 36);
   assert.strictEqual(muuri.korkeus, 53);
   assert.strictEqual(muuri.ox, -16);
-  assert.strictEqual(muuri.oy, -71);
+  assert.strictEqual(muuri.oy, -65);
 
   const vasen = palikat[0];
   const oikea = palikat[2];
   assert.strictEqual(vasen.s0.offsetX, -16);
-  assert.strictEqual(vasen.s0.offsetY, -71);
+  assert.strictEqual(vasen.s0.offsetY, -65);
   assert.strictEqual(oikea.s0.offsetX, -16);
-  assert.strictEqual(oikea.s0.offsetY, -71);
+  assert.strictEqual(oikea.s0.offsetY, -65);
   assert.strictEqual(vasen.s0.visible, true);
   assert.strictEqual(vasen.s1.visible, false);
 
@@ -235,6 +236,17 @@ ok('viipaleen porrastus, värit ja peilisymmetria täsmäävät', () => {
   assert.deepStrictEqual(luePikseli(cV, 31, 3), [234, 242, 242, 255]);
 });
 
+ok('kulmapala jatkaa molempien seinien reunaa ilman pykälää', () => {
+  const cV = palikat[0].s0.texture.src;
+  const cK = palikat[4].s0.texture.src;
+  for (let y = 0; y < 53; y++) {
+    for (let x = 0; x < 16; x++) {
+      assert.deepStrictEqual(luePikseli(cK, x, y), luePikseli(cV, x, y));
+      assert.deepStrictEqual(luePikseli(cK, 31 - x, y), luePikseli(cV, x, y));
+    }
+  }
+});
+
 ok('syvyysjärjestys on vartijan ja pelaajan edessä mutta kellon takana', () => {
   const d = muuri.syvyys;
   assert.strictEqual(palikat[0].s0.relativeDepth, d);
@@ -258,7 +270,7 @@ ok('ei jatkuvaa työtä samalla zoomilla, skaalautuu kun zoom muuttuu', () => {
   p.visualization.update({ scale: 32 });
   assert.strictEqual(p.visualization.alkuKutsuja, alkuEnnen + 1);
   assert.strictEqual(p.s0.offsetX, -8);
-  assert.strictEqual(p.s0.offsetY, -35); // Math.round(-71 * 32 / 64) === Math.round(-35.5) === -35
+  assert.strictEqual(p.s0.offsetY, -32); // Math.round(-32.5)
   // Toinen kehys samalla zoomilla ei tee työtä.
   p.visualization.update({ scale: 32 });
   assert.strictEqual(p.visualization.alkuKutsuja, alkuEnnen + 1);
@@ -266,7 +278,7 @@ ok('ei jatkuvaa työtä samalla zoomilla, skaalautuu kun zoom muuttuu', () => {
   // Zoom sisään 2x (scale 128)
   p.visualization.update({ scale: 128 });
   assert.strictEqual(p.s0.offsetX, -32);
-  assert.strictEqual(p.s0.offsetY, -142);
+  assert.strictEqual(p.s0.offsetY, -130);
 });
 
 ok('viipale näkyy, vaikka mallissa on vanha 0, ja piiloutuu vain kaukoputken ajaksi', () => {

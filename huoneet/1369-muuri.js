@@ -13,13 +13,13 @@ const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && k
 if (!e || huone !== HUONE) return () => {};
 if (w.squidMuuri && typeof w.squidMuuri.pois === 'function') w.squidMuuri.pois();
 
-const VERSIO = '1369-muuri-1';
+const VERSIO = '1369-muuri-2';
 const MUURI_PALIKKA = 'bc_block_1';
 const VIIPALE_LEVEYS = 32;
 const VIIPALE_PAKSUUS = 36;           // peittää NPC-vartijan jalat (21-22 px) ja pelaajan jalat (29-30 px)
 const KANVAS_KORKEUS = 17 + VIIPALE_PAKSUUS; // 17 px nousu + 36 px seinää = 53 px
 const VIIPALE_OX = -16;               // keskitetty palikan ruutupisteeseen [-16, +16)
-const VIIPALE_OY = -71;               // mitattu seina-live.png:stä (0 px ero molemmilla seinillä, scale 64)
+const VIIPALE_OY = -65;               // mitattu 31.12.2026 kuvista viipaleilla ja ilman: -71 oli 6 px seinän reunan yläpuolella
 const SYVYYS_VIIPALE = -4.5;          // NPC-vartijan kohdalla on 4 ruutua taaemman palikan viipale: ero 3,98 (mitattu kankaalta); kello -5
 const TARKISTUS_MS = 2000;            // sama väli kuin aiemmassa palikoiden piilotuksessa
 
@@ -33,7 +33,7 @@ const VARI_VALK  = [234, 242, 242, 255];  // #eaf2f2
 let suljettu = false;
 let ajastin = null;
 
-// Palauttaa 'vasen' | 'oikea' | 'piilo' | null.
+// Palauttaa 'vasen' | 'oikea' | 'kulma' | 'paa' (viimeinen ennen siltaa) | 'piilo' | null.
 const luokittelePalikka = (l) => {
   if (!l) return null;
   const x = Math.round(l.x);
@@ -41,8 +41,9 @@ const luokittelePalikka = (l) => {
   const z = Number(l.z);
   if (z >= 7) {
     if (x === 0 && y >= 1 && y <= 54) return 'vasen';
-    if (y === 0 && x >= 1 && x <= 31) return 'oikea';
-    if (x === 0 && y === 0) return 'piilo';
+    if (y === 0 && x >= 1 && x <= 30) return 'oikea';
+    if (y === 0 && x === 31) return 'paa';
+    if (x === 0 && y === 0) return 'kulma';
   }
   if (y === 1 && (x === 22 || x === 23)) return 'piilo';
   return null;
@@ -73,16 +74,20 @@ const teeViipaleKangas = (puoli) => {
     const img = g.createImageData(VIIPALE_LEVEYS, KANVAS_KORKEUS);
     const d = img.data;
     for (let dx = 0; dx < VIIPALE_LEVEYS; dx++) {
-      const top = 17 - ((dx + 1) >> 1);
+      const tx = puoli === 'oikea' || puoli === 'paa' ? (VIIPALE_LEVEYS - 1 - dx) : dx;
+      // Kulmassa vasen puolikas nousee ja oikea laskee.
+      const nousu = puoli === 'kulma' ? Math.min(dx, VIIPALE_LEVEYS - 1 - dx) : dx;
+      const top = 17 - ((nousu + 1) >> 1);
+      // Sillan yläpinta alkaa viimeisen viipaleen puolivälistä ja nousee oikealle.
+      const ala = puoli === 'paa' && tx >= 16 ? 45 - ((tx - 15) >> 1) : KANVAS_KORKEUS;
       for (let k = 0; k < VIIPALE_PAKSUUS; k++) {
         const dy = top + k;
-        if (dy < 0 || dy >= KANVAS_KORKEUS) continue;
+        if (dy < 0 || dy >= ala) continue;
         let v;
         if (k === 0) v = VARI_REUNA;
-        else if (k === 1) v = (dx & 1) ? VARI_KESKI : VARI_REUNA;
+        else if (k === 1) v = (nousu & 1) ? VARI_KESKI : VARI_REUNA;
         else if (k === 2) v = VARI_VALK;
-        else v = (((dx + dy * 2) & 3) === 3) ? VARI_PISTE : VARI_POHJA;
-        const tx = puoli === 'oikea' ? (VIIPALE_LEVEYS - 1 - dx) : dx;
+        else v = (((nousu + dy * 2) & 3) === 3) ? VARI_PISTE : VARI_POHJA;
         const i = (dy * VIIPALE_LEVEYS + tx) * 4;
         d[i] = v[0]; d[i + 1] = v[1]; d[i + 2] = v[2]; d[i + 3] = v[3];
       }
@@ -96,6 +101,8 @@ const teeViipaleKangas = (puoli) => {
 const viipaleKankaat = {
   vasen: teeViipaleKangas('vasen'),
   oikea: teeViipaleKangas('oikea'),
+  kulma: teeViipaleKangas('kulma'),
+  paa: teeViipaleKangas('paa'),
 };
 
 const paivitetty = (vis, s) => {
@@ -227,7 +234,7 @@ function vaihdaKuva(vis, scale, c, ox, oy, syvyys, orig) {
   return true;
 }
 
-// Piilotetut (ei-reunaviipaleet: portaat ja nurkka) ja koukutetut reunapalat.
+// Piilotetut (portaat) ja koukutetut reunapalat.
 const piilotetutPalikat = new Map();
 const viipalePalikat = new Set();
 
