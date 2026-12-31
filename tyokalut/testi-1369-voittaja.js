@@ -600,6 +600,15 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   c1.omaHahmo.move(49, 4);
   c1.ajaIntervalit();
   assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, true, 'viereinen koppi vaihtaa vartijaksi');
+  // Vartijan kopista lähtevä kulkee vasemman kopin läpi: rooli säilyy
+  c1.omaHahmo.model.setValue('figure_posture', 'mv');
+  c1.omaHahmo.move(48, 4);
+  c1.ajaIntervalit();
+  assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, true, 'kopin läpi kävely ei riisu vartijaa');
+  c1.omaHahmo.move(49, 4);
+  c1.ajaIntervalit();
+  c1.omaHahmo.model.setValue('figure_posture', 'std');
+  c1.ajaIntervalit();
   assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').verkkarit, false);
   c1.omaHahmo.move(48, 4);
   c1.ajaIntervalit();

@@ -2107,10 +2107,12 @@ const tarkistaVoittajaRuudut = (s) => {
   if (!s) return;
   asetaKuplatLapi(luoPelaajanAlue(s.x, s.y) === 'parveke');
   const omaT = omaPalvelinTila();
-  // Kopit ovat vierekkäin: suora siirtyminen toiseen koppiin on uusi käynti.
+  // Kopit ovat vierekkäin: suora siirtyminen toiseen koppiin on uusi käynti, mutta kopin läpi kävely ei vaihda mitään.
   const kopissa = onkoPukukoppi(s.x, s.y) && Math.round(s.x) + ',' + Math.round(s.y);
+  const hahmo = kopissa ? omaHahmo() : null;
+  const kavelee = Boolean(hahmo && hahmo.model && typeof hahmo.model.getValue === 'function' && hahmo.model.getValue('figure_posture') === 'mv');
   const nyt = Date.now();
-  if (kopissa && kopissa !== viimKopissa) {
+  if (kopissa && !kavelee && kopissa !== viimKopissa) {
     if (omaT && omaT.voittaja && onkoVerkkarikoppi(s.x, s.y)) {
       lahetaPalvelimelle({ t: 'verkkarit', paalla: !omaT.verkkarit });
       asetaViesti(viestiTila, omaT.verkkarit ? VERKKARIT_RIISU_VIESTI : VERKKARIT_PUE_VIESTI, nyt);
@@ -2130,7 +2132,7 @@ const tarkistaVoittajaRuudut = (s) => {
       }
     }
   }
-  viimKopissa = kopissa;
+  if (!kavelee) viimKopissa = kopissa;
 
   const paluulla = onkoPaluu(s.x, s.y);
   if (paluulla) {
