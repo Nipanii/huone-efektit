@@ -1,0 +1,238 @@
+'use strict';
+// Unit tests for huoneet/1369-putki3d.js (3D sniper scope math, hitboxes, bounds, fallback, cleanup).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const p3d = require('../huoneet/1369-putki3d.js');
+
+const VW = 1280;
+const VH = 720;
+const R = 160;
+
+test('camera position comes from shooter tile with eye height z + 1.5', () => {
+  const c1 = p3d.laskeKameranPaikka({ x: 0, y: 30, z: 8.5 });
+  assert.deepEqual(c1, { x: 0.5, y: 10.0, z: 30.5 });
+
+  const c2 = p3d.laskeKameranPaikka({ x: 28, y: 0, z: 8.5 });
+  assert.deepEqual(c2, { x: 28.5, y: 10.0, z: 0.5 });
+
+  // Lower or missing z defaults to wall walk level 8.5 + 1.5 = 10.0
+  const c3 = p3d.laskeKameranPaikka({ x: 10, y: 0, z: 0 });
+  assert.equal(c3.y, 10.0);
+});
+
+test('own wall blocks are filtered out', () => {
+  assert.equal(p3d.onOmaMuuriPalikka(0, 12, 7.5), true);
+  assert.equal(p3d.onOmaMuuriPalikka(15, 0, 7.0), true);
+  assert.equal(p3d.onOmaMuuriPalikka(0, 0, 8.5), true);
+  assert.equal(p3d.onOmaMuuriPalikka(15, 25, 0), false);
+  assert.equal(p3d.onOmaMuuriPalikka(0, 12, 3.0), false);
+});
+
+test('projection and unprojection round-trip to the exact same ground point', () => {
+  const shooters = [
+    { x: 0, y: 9, z: 8.5 },
+    { x: 0, y: 30, z: 8.5 },
+    { x: 0, y: 50, z: 8.5 },
+    { x: 10, y: 0, z: 8.5 },
+    { x: 28, y: 0, z: 8.5 },
+  ];
+  const targets = [
+    { x: 20, y: 30 },
+    { x: 12, y: 18 },
+    { x: 30, y: 44 },
+    { x: 8, y: 50 },
+    { x: 32, y: 12 },
+  ];
+
+  for (const s of shooters) {
+    const camPos = p3d.laskeKameranPaikka(s);
+    for (const t of targets) {
+      const [lx, ly, lz] = p3d.maailmaan(t.x, t.y, 0);
+      const m = p3d.rakennaKameraMatriisit(camPos, { x: lx, y: ly, z: lz }, p3d.PUTKI_FOV, 1);
+      const sp = p3d.projisoiPiste(lx, ly, lz, m, VW, VH, R);
+      assert.ok(sp, 'target must project in front of camera');
+      assert.ok(Math.abs(sp.x - VW / 2) < 1e-6, 'lookAt X must be at reticle center');
+      assert.ok(Math.abs(sp.y - VH / 2) < 1e-6, 'lookAt Y must be at reticle center');
+
+      const back = p3d.kaanteisprojisoiMaahan(sp.x, sp.y, m, VW, VH, R);
+      assert.ok(back, 'unprojection must hit ground plane');
+      assert.ok(Math.abs(back.x - t.x) < 0.02, `expected x=${t.x}, got ${back.x}`);
+      assert.ok(Math.abs(back.y - t.y) < 0.02, `expected y=${t.y}, got ${back.y}`);
+
+      // Also test off-center point (offset within scope circle)
+      const [ox, oy, oz] = p3d.maailmaan(t.x + 1.5, t.y - 1.25, 0);
+      const sp2 = p3d.projisoiPiste(ox, oy, oz, m, VW, VH, R);
+      assert.ok(sp2);
+      const back2 = p3d.kaanteisprojisoiMaahan(sp2.x, sp2.y, m, VW, VH, R);
+      assert.ok(back2);
+      assert.ok(Math.abs(back2.x - (t.x + 1.5)) < 0.02);
+      assert.ok(Math.abs(back2.y - (t.y - 1.25)) < 0.02);
+    }
+  }
+});
+
+test('click hits avatar head, torso, and feet, and misses adjacent point', () => {
+  const camPos = p3d.laskeKameranPaikka({ x: 0, y: 30, z: 8.5 });
+  const lookAt = p3d.maailmaan(20, 30, 0);
+  const m = p3d.rakennaKameraMatriisit(camPos, { x: lookAt[0], y: lookAt[1], z: lookAt[2] }, p3d.PUTKI_FOV, 1);
+
+  const hahmot = [
+    { id: 1, nimi: 'PlayerA', objectId: 101, x: 20, y: 30, z: 0 },
+    { id: 2, nimi: 'PlayerB', objectId: 102, x: 18, y: 27, z: 0 },
+    { id: 3, nimi: 'PlayerC', objectId: 103, x: 23, y: 32, z: 0 },
+  ];
+  const boxes = hahmot.map((h) => p3d.laskeHahmoLaatikko(h, m, VW, VH, R));
+  for (const b of boxes) {
+    assert.ok(b, 'box must project');
+    const cx = b.x + b.w / 2;
+    const headY = b.y + b.h * 0.1;
+    const torsoY = b.y + b.h * 0.5;
+    const feetY = b.y + b.h * 0.92;
+
+    assert.equal(p3d.haeOsumaLaatikosta(cx, headY, boxes)?.id, b.id, `head miss for ${b.nimi}`);
+    assert.equal(p3d.haeOsumaLaatikosta(cx, torsoY, boxes)?.id, b.id, `torso miss for ${b.nimi}`);
+    assert.equal(p3d.haeOsumaLaatikosta(cx, feetY, boxes)?.id, b.id, `feet miss for ${b.nimi}`);
+
+    // Just outside left/right/top/bottom misses
+    assert.notEqual(p3d.haeOsumaLaatikosta(b.x - 2, torsoY, boxes)?.id, b.id);
+    assert.notEqual(p3d.haeOsumaLaatikosta(b.x + b.w + 2, torsoY, boxes)?.id, b.id);
+    assert.notEqual(p3d.haeOsumaLaatikosta(cx, b.y - 2, boxes)?.id, b.id);
+    assert.notEqual(p3d.haeOsumaLaatikosta(cx, b.y + b.h + 2, boxes)?.id, b.id);
+  }
+});
+
+test('overlapping avatars hit the frontmost one', () => {
+  const camPos = p3d.laskeKameranPaikka({ x: 0, y: 30, z: 8.5 });
+  const lookAt = p3d.maailmaan(20, 30, 0);
+  const m = p3d.rakennaKameraMatriisit(camPos, { x: lookAt[0], y: lookAt[1], z: lookAt[2] }, p3d.PUTKI_FOV, 1);
+
+  const far = p3d.laskeHahmoLaatikko({ id: 10, nimi: 'Far', objectId: 201, x: 25, y: 30, z: 0 }, m, VW, VH, R);
+  const near = p3d.laskeHahmoLaatikko({ id: 20, nimi: 'Near', objectId: 202, x: 18, y: 30, z: 0 }, m, VW, VH, R);
+  assert.ok(near.syvyys < far.syvyys);
+
+  // Even when passed far-first, haeOsumaLaatikosta must pick near (frontmost)
+  const cx = near.x + near.w / 2;
+  const cy = near.y + near.h / 2;
+  assert.equal(p3d.haeOsumaLaatikosta(cx, cy, [far, near])?.id, 20);
+  assert.equal(p3d.haeOsumaLaatikosta(cx, cy, [near, far])?.id, 20);
+});
+
+test('transparent pixels in alpha mask pass through to avatar behind', () => {
+  const back = { id: 1, x: 100, y: 100, w: 50, h: 100, syvyys: 20 };
+  const front = {
+    id: 2, x: 100, y: 100, w: 50, h: 100, syvyys: 10,
+    alfa: (u, v) => (v > 0.3 ? 255 : 0),
+  };
+  // Top transparent pixel passes through to back
+  assert.equal(p3d.haeOsumaLaatikosta(125, 110, [back, front])?.id, 1);
+  // Solid lower pixel hits front
+  assert.equal(p3d.haeOsumaLaatikosta(125, 160, [back, front])?.id, 2);
+});
+
+test('bounds clamping and immediate edge turn-back', () => {
+  const [x0, y0, x1, y1] = p3d.PUTKI_RAJAT;
+  assert.deepEqual(p3d.rajaaFokus(-10, -10), { x: x0, y: y0 });
+  assert.deepEqual(p3d.rajaaFokus(99, 99), { x: x1, y: y1 });
+
+  const camPos = p3d.laskeKameranPaikka({ x: 0, y: 30, z: 8.5 });
+  const lookAt = p3d.maailmaan(x1, 30, 0);
+  const m = p3d.rakennaKameraMatriisit(camPos, { x: lookAt[0], y: lookAt[1], z: lookAt[2] }, p3d.PUTKI_FOV, 1);
+
+  // Pushing further past the edge stays clamped
+  const pushed = p3d.panoroiFokus({ x: x1, y: 30 }, 0, -500, camPos, m, VW, VH, R);
+  assert.equal(pushed.x, x1);
+
+  // Turning back immediately moves inside the field
+  const back = p3d.panoroiFokus(pushed, 0, 50, camPos, m, VW, VH, R);
+  assert.ok(back.x < x1, `expected immediate response inside bound, got x=${back.x}`);
+});
+
+test('same avatar from two different wall positions projects differently and hits accurately', () => {
+  const target = { id: 7, nimi: 'Runner', objectId: 701, x: 20, y: 30, z: 0 };
+  const look = p3d.maailmaan(20, 30, 0);
+
+  const camA = p3d.laskeKameranPaikka({ x: 0, y: 15, z: 8.5 });
+  const mA = p3d.rakennaKameraMatriisit(camA, { x: look[0], y: look[1], z: look[2] }, p3d.PUTKI_FOV, 1);
+  const boxA = p3d.laskeHahmoLaatikko(target, mA, VW, VH, R);
+
+  const camB = p3d.laskeKameranPaikka({ x: 0, y: 45, z: 8.5 });
+  const mB = p3d.rakennaKameraMatriisit(camB, { x: look[0], y: look[1], z: look[2] }, p3d.PUTKI_FOV, 1);
+  const boxB = p3d.laskeHahmoLaatikko(target, mB, VW, VH, R);
+
+  // Use a second reference object to verify perspective angle shifts significantly
+  const ref = { id: 8, nimi: 'Ref', objectId: 702, x: 26, y: 30, z: 0 };
+  const refA = p3d.laskeHahmoLaatikko(ref, mA, VW, VH, R);
+  const refB = p3d.laskeHahmoLaatikko(ref, mB, VW, VH, R);
+  assert.ok(Math.abs((refA.x - boxA.x) - (refB.x - boxB.x)) > 15, 'moving along wall must visibly change parallax');
+
+  // Hitboxes still hit accurately from both cameras
+  assert.equal(p3d.haeOsumaLaatikosta(boxA.x + boxA.w / 2, boxA.y + boxA.h / 2, [boxA, refA])?.id, 7);
+  assert.equal(p3d.haeOsumaLaatikosta(boxB.x + boxB.w / 2, boxB.y + boxB.h / 2, [boxB, refB])?.id, 7);
+});
+
+test('fallback when WebGL or Three.js fails and cleanup releases everything', () => {
+  // Missing Three.js returns false cleanly
+  const ohjNoThree = p3d.luoPutki3dOhjain({});
+  assert.equal(ohjNoThree.onValmis(), false);
+  assert.equal(ohjNoThree.avaa({ omaLoc: { x: 0, y: 30, z: 8.5 } }), false);
+  assert.equal(ohjNoThree.onAuki(), false);
+  ohjNoThree.pois();
+
+  // Failing WebGLRenderer constructor falls back cleanly without throwing
+  const origDoc = global.document;
+  global.document = { body: { appendChild() {} }, createElement: () => ({ width: 0, height: 0, getContext: () => null, style: {}, setAttribute() {}, remove() {} }) };
+  try {
+    const fakeThree = {
+      WebGLRenderer: function () { throw new Error('WebGL unavailable'); },
+    };
+    const ohjFail = p3d.luoPutki3dOhjain({ THREE: fakeThree });
+    assert.equal(ohjFail.avaa({ omaLoc: { x: 0, y: 30, z: 8.5 } }), false);
+    assert.equal(ohjFail.onAuki(), false);
+    assert.match(ohjFail.haeTila().virhe, /WebGL unavailable/);
+    ohjFail.pois();
+
+    // Cleanup path: dispose, forceContextLoss, canvas removal
+    let disposed = false;
+    let contextLost = false;
+    let removed = false;
+    const domEl = {
+      width: 320, height: 320, style: {},
+      setAttribute() {},
+      remove() { removed = true; },
+    };
+    const cleanThree = {
+      WebGLRenderer: function () {
+        this.domElement = domEl;
+        this.setClearColor = () => {};
+        this.setPixelRatio = () => {};
+        this.setSize = () => {};
+        this.render = () => {};
+        this.dispose = () => { disposed = true; };
+        this.forceContextLoss = () => { contextLost = true; };
+      },
+      Scene: function () { this.add = () => {}; this.remove = () => {}; this.background = null; },
+      Color: function () {},
+      PerspectiveCamera: function () { this.position = { set() {} }; this.lookAt = () => {}; this.updateMatrixWorld = () => {}; },
+      PlaneGeometry: function () { this.dispose = () => {}; },
+      BoxGeometry: function () { this.dispose = () => {}; },
+      MeshBasicMaterial: function () { this.dispose = () => {}; this.clone = () => new cleanThree.MeshBasicMaterial(); },
+      Mesh: function (g, m) { this.geometry = g; this.material = m; this.rotation = { x: 0 }; this.position = { set() {}, y: 0 }; this.lookAt = () => {}; },
+      CanvasTexture: function () { this.dispose = () => {}; },
+      RepeatWrapping: 0, ClampToEdgeWrapping: 0, NearestFilter: 0, DoubleSide: 0,
+    };
+    const ohjOk = p3d.luoPutki3dOhjain({ THREE: cleanThree });
+    assert.equal(ohjOk.avaa({ omaLoc: { x: 0, y: 30, z: 8.5 }, leveys: 1280, korkeus: 720, sade: 160 }), true);
+    assert.equal(ohjOk.onAuki(), true);
+    ohjOk.sulje();
+    assert.equal(ohjOk.onAuki(), false);
+    assert.equal(disposed, true);
+    assert.equal(contextLost, true);
+    assert.equal(removed, true);
+    assert.equal(domEl.width, 0);
+    assert.equal(domEl.height, 0);
+    ohjOk.pois();
+  } finally {
+    if (origDoc === undefined) delete global.document;
+    else global.document = origDoc;
+  }
+});
