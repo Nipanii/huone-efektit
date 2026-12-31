@@ -302,7 +302,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   dualEnv.win.tv1369.paivita();
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.pieni, true);
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.iso, true);
-  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-9');
+  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-10');
   const kerros = dualEnv.bodyChildren[0];
   assert.strictEqual(kerros.children.length, 2, 'two screen canvases inside overlay');
   const pieniC = kerros.children[0];
@@ -492,7 +492,6 @@ test('12. maaliviivan sivukamera: live-käyttö maalin lähellä ja tappokuvassa
 test('13. nukkekamera: oletuskuva laulun aikana ja dynaaminen rajaus mahtuu ruutuun', () => {
   const k = tv.haeKamera('nukke_etu');
   assert.strictEqual(k.nimi, 'nukke_etu');
-  assert.strictEqual(k.kierto, 4);
 
   const pelaajat = [
     { id: 1, x: 12, y: 18, z: 0 },
@@ -540,4 +539,34 @@ test('14. vaihe-pohjainen live-ohjaus: nuken esineen tila, vuorottelu ja kuvakoo
   const tauko = tv.valitseLiveKameraVaihe({ vaihe: 0, nukkeKatsoo: false, hahmot: pelaajat, edellinen: null, edellinenKoko: null, kierrosIdx: 0 });
   assert.strictEqual(tauko.kamera, 'nukke_etu');
   for (const vaihe of [0, 2]) assert.strictEqual(tv.valitseLiveKameraVaihe({ vaihe, hahmot: [], edellinen: 'a1', edellinenKoko: 'wide', kierrosIdx: 1 }).kamera, 'a1');
+});
+
+test('hahmon kuvasuunta lasketaan kameran paikasta: kohti kameraa 3, poispäin 7, vasemmalle 5, oikealle 1', () => {
+  // Ilmansuunnat: 0 = -y, 2 = +x, 4 = +y, 6 = -x
+  const askel = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
+  const mod = (n) => ((n % 8) + 8) % 8;
+  for (const k of tv.KAMERAT) {
+    for (const [hx, hy] of [[k.look[0], k.look[1]], [8, 20], [30, 20], [20, 40]]) {
+      const dx = hx - k.pos[0];
+      const dy = hy - k.pos[1];
+      const katselu = mod(Math.round(Math.atan2(dx, -dy) / (Math.PI / 4)));
+      const kierto = tv.laskeKierto(k, hx, hy);
+      const kuva = (suunta) => mod(suunta + kierto);
+      const nimi = `${k.nimi} ${hx},${hy}`;
+      assert.strictEqual(kuva(katselu + 4), 3, nimi + ' kohti kameraa');
+      assert.strictEqual(kuva(katselu), 7, nimi + ' poispäin');
+      assert.strictEqual(kuva(katselu + 6), 5, nimi + ' vasemmalle');
+      assert.strictEqual(kuva(katselu + 2), 1, nimi + ' oikealle');
+      // Sama todetaan kameran omasta projektiosta: suunta, joka vie kuvassa vasemmalle, on 4-6.
+      const a = tv.kuvaan(k, hx, hy, 0);
+      if (a.w <= 0) continue;
+      for (const s of [mod(katselu + 6), mod(katselu + 2)]) {
+        const b = tv.kuvaan(k, hx + askel[s][0] * 0.2, hy + askel[s][1] * 0.2, 0);
+        assert.strictEqual(b.x < a.x, kuva(s) === 5, nimi + ' projektio suunta ' + s);
+      }
+    }
+  }
+  assert.strictEqual(tv.laskeKierto(tv.haeKamera('nukke_etu'), 20, 32), 3);
+  assert.strictEqual(tv.laskeKierto(tv.haeKamera('maali_sivu'), 21, 8.5), 5);
+  assert.strictEqual(tv.laskeKierto(tv.haeKamera('a1'), 18, 28), 0);
 });
