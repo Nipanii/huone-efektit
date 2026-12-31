@@ -46,6 +46,13 @@
     return { x: wx, y: wy, z: wz };
   };
 
+  // Zoom etäisyyden mukaan: seisova hahmo on putkessa yhtä iso läheltä ja kaukaa (noin kolmannes halkaisijasta).
+  const laskeFov = (camPos, kohde) => {
+    const d = Math.hypot(kohde.x - camPos.x, kohde.y - camPos.y, kohde.z - camPos.z);
+    const fov = (Math.atan((HAHMO_KORKEUS_OLETUS * 1.5) / Math.max(1, d)) * 360) / Math.PI;
+    return Math.max(4, Math.min(PUTKI_FOV, fov));
+  };
+
   const rajaaFokus = (fx, fy, rajat = PUTKI_RAJAT) => {
     const [x0, y0, x1, y1] = rajat;
     const x = Number.isFinite(Number(fx)) ? Number(fx) : (x0 + x1) / 2;
@@ -798,8 +805,13 @@
       camera.position.set(viimCamPos.x, viimCamPos.y, viimCamPos.z);
       camera.lookAt(lookAt.x, lookAt.y, lookAt.z);
       camera.updateMatrixWorld();
+      const fov = laskeFov(viimCamPos, lookAt);
+      if (camera.fov !== fov) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
 
-      viimMatriisit = rakennaKameraMatriisit(viimCamPos, lookAt, PUTKI_FOV, 1, PUTKI_NEAR, PUTKI_FAR);
+      viimMatriisit = rakennaKameraMatriisit(viimCamPos, lookAt, fov, 1, PUTKI_NEAR, PUTKI_FAR);
 
       // Nukke kääntyy kameraan.
       for (const m of kaantyvat) m.lookAt(viimCamPos.x, m.position.y, viimCamPos.z);
@@ -1063,6 +1075,7 @@
     KAMERA_SILMA_NOSTO,
     MUURI_Z_OLETUS,
     PUTKI_FOV,
+    laskeFov,
     PUTKI_RAJAT,
     maailmaan,
     onOmaMuuriPalikka,

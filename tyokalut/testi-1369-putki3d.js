@@ -20,6 +20,16 @@ test('camera position comes from shooter tile raised above the wall', () => {
   assert.equal(c3.y, 20.5);
 });
 
+test('zoom keeps a standing character the same size near and far', () => {
+  const osuus = [[15, 54], [15, 30]].map(([x, y]) => {
+    const cam = p3d.laskeKameranPaikka({ x: 25, y: 0, z: 8.5 });
+    const kohde = { x: x + 0.5, y: 0, z: y + 0.5 };
+    const d = Math.hypot(kohde.x - cam.x, cam.y, kohde.z - cam.z);
+    return 2.45 / (2 * d * Math.tan((p3d.laskeFov(cam, kohde) * Math.PI) / 360));
+  });
+  for (const o of osuus) assert.ok(Math.abs(o - 1 / 3) < 0.01, String(o));
+});
+
 test('own wall blocks are filtered out', () => {
   assert.equal(p3d.onOmaMuuriPalikka(0, 12, 7.5), true);
   assert.equal(p3d.onOmaMuuriPalikka(15, 0, 7.0), true);

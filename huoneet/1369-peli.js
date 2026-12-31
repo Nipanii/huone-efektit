@@ -88,8 +88,8 @@ const TAHTAIN_TUMMENNUS = 0.58;     // EHDOTUS (30.12.2026): tähtäimen ulkopuo
 const KAUKOPUTKI_ZOOM = 2;          // EHDOTUS (31.12.2026): kaukoputken suurennos (sama oletus kuin huoneet/kaukoputki-kierto.js:22)
 const KAUKOPUTKI_MIN_SADE = 90;     // EHDOTUS (31.12.2026): sama kuin huoneet/kaukoputki-kierto.js:173
 const KAUKOPUTKI_MAX_SADE = 170;    // EHDOTUS (31.12.2026): sama kuin huoneet/kaukoputki-kierto.js:173
-const KAUKOPUTKI_OHI_MIN = 4;       // EHDOTUS (31.12.2026): kaukoputki aukeaa näin monen ruudun päähän kohteesta
-const KAUKOPUTKI_OHI_MAX = 6;       // EHDOTUS (31.12.2026)
+const KAUKOPUTKI_OHI_MIN = 1.2;       // EHDOTUS (31.12.2026): kaukoputki aukeaa näin monen ruudun päähän kohteesta
+const KAUKOPUTKI_OHI_MAX = 2.2;       // EHDOTUS (31.12.2026)
 const KAUKOPUTKI_OLETUS_KOHDE = { x: 20, y: 30, z: 0 }; // kentän keskikohta, jos merkittyä ei vielä löydy
 const KAUKOPUTKI_MYKKA_LIPPU = 6;  // huoneet/kaukoputki-kierto.js:120 (figure_is_muted IGNORED 2 | HIDDEN 4)
 const KILL_CAM_TV_ID = 1034154;     // voittajien loungen TV (tv_flat, 43,4)
@@ -2255,7 +2255,7 @@ const lueKentanEsineet = () => {
     const avain = `${o.type}|${d ? d.x : 0}|${typeof o.getState === 'function' ? o.getState(0) : 0}`;
     if (!kuvat.has(avain)) kuvat.set(avain, kokoaKalusteKuva(o));
     const q = kuvat.get(avain);
-    if (q) ulos.push({ avain, x: l.x, y: l.y, z: l.z, ...q });
+    if (q) ulos.push({ avain, id: o.id, tyyppi: String(o.type), suunta: d ? d.x : 0, tila: typeof o.getState === 'function' ? Number(o.getState(0)) || 0 : 0, x: l.x, y: l.y, z: l.z, ...q });
   }
   return ulos;
 };
@@ -2297,7 +2297,8 @@ const luePutki3dHahmot = () => {
     }
   }
   for (const o of e.getRoomObjects(huone, KAT_HAHMOT) || []) {
-    if (!o || o.type !== 'user' || o.id === omaObjId || typeof o.getLocation !== 'function') continue;
+    // Miinus-id on 1369-veri.js:n näkymätön apuhahmo: se ei saa piirtyä pelaajan päälle eikä napata osumaa.
+    if (!o || o.type !== 'user' || o.id < 0 || o.id === omaObjId || typeof o.getLocation !== 'function') continue;
     const l = o.getLocation();
     if (!l || !Number.isFinite(l.x) || !Number.isFinite(l.y)) continue;
     const u = ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(o.id) : null;
@@ -3189,13 +3190,24 @@ const poistaPutkiKuuntelijat = () => {
   document.removeEventListener('keydown', kasittelePutkiNappain, true);
   putkiKuuntelijatAsennettu = false;
 };
+// Käsin avattu putki aukeaa lähimmän kentällä seisovan pelaajan viereen eikä tyhjään hiekkaan.
+const lahinKentalla = (omaLoc) => {
+  let paras = null;
+  let matka = Infinity;
+  for (const h of luePutki3dHahmot()) {
+    if (h.makaako || h.z > 3 || h.x < 1 || h.x > 36 || h.y < 1 || h.y > 56) continue;
+    const m = Math.hypot(h.x - omaLoc.x, h.y - omaLoc.y);
+    if (m < matka) { matka = m; paras = { x: h.x, y: h.y, z: h.z }; }
+  }
+  return paras;
+};
 const avaaKaukoputki = () => {
   if (!paalla || putkiCanvas || putkiEscSuljettu || onKosketusnaytto()) return false;
   if (typeof document === 'undefined' || !document.body) return false;
   const omaLoc = lueSijainti();
   if (!omaLoc) return false;
   const ensi = kohteenViereen(haeEnsimmainenMerkittySijainti());
-  const fokus = ensi || KAUKOPUTKI_OLETUS_KOHDE;
+  const fokus = ensi || kohteenViereen(lahinKentalla(omaLoc)) || KAUKOPUTKI_OLETUS_KOHDE;
   putkiKeskelleAlustettu = Boolean(ensi);
   const w = Math.max(1, Number(window.innerWidth) || 800);
   const h = Math.max(1, Number(window.innerHeight) || 600);
