@@ -4298,6 +4298,14 @@ const kasitteleEleet = (parser) => {
   }
 };
 
+// Sama viesti tulee koukulle kahdesti (mitattu 31.12.2026): ilman tätä !scope avasi putken ja sulki sen heti.
+let viimeKomento = { nimi: '', aika: -Infinity };
+const onkoToistoKomento = (nimi, nyt) => {
+  const toisto = nimi === viimeKomento.nimi && nyt - viimeKomento.aika < 500;
+  viimeKomento = { nimi, aika: nyt };
+  return toisto;
+};
+
 const asennaKoukku = () => {
   const c = yhteys();
   if (!c || typeof c.handleMessages !== 'function') return null;
@@ -4325,7 +4333,7 @@ const asennaKoukku = () => {
           const vaiheNyt = palvelinTila ? palvelinTila.vaihe : null;
           // Vain puhujan oma selain lähettää: komento koskee puhujaa itseään.
           const testikomento = omaIdx != null && p.roomIndex === omaIdx ? tulkkaaTestikomento(p.message, haeKayttajaId(p.roomIndex)) : null;
-          if (testikomento) {
+          if (testikomento && !onkoToistoKomento(testikomento, Date.now())) {
             if (testikomento === 'scope') vaihdaVapaaPutki();
             else lahetaPalvelimelle({ t: 'komento', nimi: testikomento });
             loki.push({ testikomento });
