@@ -16,6 +16,11 @@ return (function (root) {
   const PIKSELI = 1 / 39; // avatar pixel in room tiles (matches 1167-3d-nakyma.js SC)
   const RAKO = 0.1;
   const KAVELY = 4;
+  const ASKEL_KUVA_MS = 90; // one walk picture
+  const ASKEL_TAUKO_MS = 160; // still walking this long after the last position change
+  const ASKEL_TAUKO_MV_MS = 600; // same while the room says walking: a hidden character may move one whole step at a time
+  const ELE_KUVA_MS = 120;
+  const ELE_KUVIA = 8;
   // Kill cam shot timings (ms)
   const KC_AMPUJA_MS = 700;
   const KC_AMPUJA_REKYYLI_MS = 350;
@@ -54,10 +59,10 @@ return (function (root) {
   const TOISTO_ENNEN_MS = 300; // clip start offset before detection
   const TOISTO_LOPPU_MS = 200; // stop recording after idle for this long
   const TOISTO_LIIKE_MAX_MS = 1200; // max recording duration for movement
-  const TOISTO_PITO_MIN_MS = 250; // minimum hold time under queue pressure
-  const NUKKE_KATSE_ARVIO_MS = 4000; // estimated doll gaze duration from turn
-  const TOISTO_KAMERA_VARA = 1; // tiles the replayed player may move before the camera follows
-  const TOISTO_YKSI_MS = 1100; // camera move + one step replay, reserved for each waiting mover
+  const TOISTO_PALKKI_MS = 400; // bar and red outline stay this long after the movement has ended
+  const TOISTO_LYHYT_MATKA = 0.5; // a turn or a tiny shuffle: replayed twice so that it is noticed
+  const TOISTO_HAHMO_PX = 215; // standing height while a movement is replayed
+  const TOISTO_JALKAVARA = 14; // canvas px between the feet and the bar
   const TOISTO_KAMERA_TIMEOUT_MS = 500; // start replay even if camera hasn't arrived
   const NUKKE_SILMAT_LIIKE_RAJA = 0.05; // tile distance threshold for movement
   const NUKKE_SILMAT_ZOOM = 1; // sweep zoom: readable + multiple players
@@ -725,6 +730,40 @@ return (function (root) {
     }
     return true;
   };
+  // Animation phase of a character from its real movement and the clock. The room's own frame counter is not used:
+  // it restarts on every posture change and stands still for characters the room does not draw.
+  const askelVaiheet = new WeakMap(); // live vis -> phase, null = standing still
+  const lueAskel = (vis) => {
+    if (!vis) return null;
+    if (vis._askel !== undefined) return vis._askel;
+    const v = askelVaiheet.get(vis);
+    return v === undefined ? null : v;
+  };
+  const luoAskelKello = () => {
+    const map = new Map();
+    const paivita = (p, nytMs = 0) => {
+      const nyt = Number(nytMs) || 0;
+      const vis = p.vis || {};
+      let q = map.get(p.id);
+      if (!q) { map.set(p.id, (q = { x: p.x, y: p.y, liikeMs: -Infinity, alkuMs: nyt })); }
+      const matka = Math.hypot(p.x - q.x, p.y - q.y);
+      if (matka > 1e-3) {
+        if (matka < 3) {
+          if (nyt - q.liikeMs > ASKEL_TAUKO_MV_MS) q.alkuMs = nyt;
+          q.liikeMs = nyt;
+        } else q.liikeMs = -Infinity; // teleport
+        q.x = p.x;
+        q.y = p.y;
+      }
+      if (vis._posture === 'lay' || vis._posture === 'sit') return null;
+      if (nyt - q.liikeMs < (vis._posture === 'mv' ? ASKEL_TAUKO_MV_MS : ASKEL_TAUKO_MS)) return Math.floor((nyt - q.alkuMs) / ASKEL_KUVA_MS) % KAVELY;
+      return onEleKesken(p) ? Math.floor(nyt / ELE_KUVA_MS) % ELE_KUVIA : null;
+    };
+    return { paivita, siivoa: (idt) => { for (const id of [...map.keys()]) if (!idt.has(id)) map.delete(id); }, nollaa: () => map.clear() };
+  };
+  // Walking = the position really changes, whatever posture the room happens to report.
+  const onKavely = (vis) => lueAskel(vis) !== null && !onEleKesken({ vis });
+
   // Shallow pose snapshot reusing unchanged _actions array (and whole object) for cache hits.
   const kopioiAsento = (vis, edellinen = null) => {
     if (!vis) return null;
@@ -749,6 +788,7 @@ return (function (root) {
       && vis._expression === edellinen._expression
       && vis._dance === edellinen._dance
       && vis._sign === edellinen._sign
+      && lueAskel(vis) === edellinen._askel
     ) {
       return edellinen;
     }
@@ -774,6 +814,7 @@ return (function (root) {
       _expression: vis._expression,
       _dance: vis._dance,
       _sign: vis._sign,
+      _askel: lueAskel(vis),
       _avatarImage: avatarKorvike,
     };
   };
@@ -823,13 +864,6 @@ return (function (root) {
     return { lisaa, hae, haeAlkaen, nollaa, koko: () => map.size };
   };
 
-  // Pure hold duration calculation under queue pressure.
-  const laskeLiikePitoMs = (kulunutKatseMs, odottavia = 0, yksinMs = NUKKE_SILMAT_LUKKO_MS) => {
-    if (!(odottavia > 0)) return Math.max(0, yksinMs);
-    const jaljella = NUKKE_KATSE_ARVIO_MS - kulunutKatseMs - odottavia * TOISTO_YKSI_MS;
-    return Math.max(TOISTO_PITO_MIN_MS, Math.min(yksinMs, jaljella / (odottavia + 1)));
-  };
-
   // Interpolates position linearly between samples; pose comes from the earlier sample.
   const nayteHetkella = (naytteet, tMs) => {
     if (!Array.isArray(naytteet) || !naytteet.length) return null;
@@ -854,16 +888,37 @@ return (function (root) {
     return { x: viim.x, y: viim.y, z: viim.z, asento: viim.asento };
   };
 
-  // Pure: character list for the lock-on camera. The target is held at the clip's first spot until it is over TOISTO_KAMERA_VARA tiles away.
-  const laskeKameranKohde = (hahmot, patka) => {
-    if (!patka || !patka.naytteet.length) return hahmot;
-    const eka = patka.naytteet[0];
-    return hahmot.map((q) => {
-      if (!q || q.id !== patka.id) return q;
-      const matka = Math.hypot(q.x - eka.x, q.y - eka.y);
-      const osuus = matka > TOISTO_KAMERA_VARA ? 1 - TOISTO_KAMERA_VARA / matka : 0;
-      return Object.assign({}, q, { x: eka.x + (q.x - eka.x) * osuus, y: eka.y + (q.y - eka.y) * osuus });
-    });
+  // Pure: fixed camera for a replayed movement. The whole path fits between the top and the bar, feet included,
+  // so the player crosses the picture while the camera stands still.
+  const laskeToistoKamera = (k, patka) => {
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, koko = 0;
+    for (const n of patka ? patka.naytteet : []) {
+      const j = kuvaan(k, n.x, n.y, n.z);
+      if (j.w <= 1e-5) continue;
+      const h = HAHMO_PX * j.koko;
+      x0 = Math.min(x0, j.x - h * 0.35);
+      x1 = Math.max(x1, j.x + h * 0.35);
+      y0 = Math.min(y0, j.y - h * 1.08);
+      y1 = Math.max(y1, j.y);
+      koko = Math.max(koko, h);
+    }
+    if (!koko) return null;
+    const ala = H - NUKKE_SILMAT_PALKKI - TOISTO_JALKAVARA;
+    const zoom = Math.max(W / k.w, H / k.h, Math.min(6, TOISTO_HAHMO_PX / Math.max(24, koko), (ala - 12) / (y1 - y0), (W - 40) / (x1 - x0)));
+    return {
+      tyhja: false,
+      lukittu: true,
+      fx: Math.max(0, Math.min(k.w, (x0 + x1) / 2)),
+      fy: Math.max(0, Math.min(k.h, y1 - (ala - H / 2) / zoom)),
+      zoom,
+      kohdeId: patka.id,
+    };
+  };
+
+  // A turn or a shuffle of less than half a tile. A gesture lasts long enough to be seen once.
+  const onLyhytLiike = (clip) => {
+    const a = clip.naytteet[0];
+    return !clip.ele && clip.naytteet.every((n) => Math.hypot(n.x - a.x, n.y - a.y) < TOISTO_LYHYT_MATKA);
   };
 
   // Pure movement clip recorder and replay queue for doll_eyes.
@@ -871,7 +926,6 @@ return (function (root) {
     const historia = luoLiikeHistoria();
     const patkat = new Map();
     const jono = [];
-    const naytetytPunaiset = new Set();
     let katsoo = false;
     let kaantoMs = 0;
     let aktiivinenId = null;
@@ -888,7 +942,6 @@ return (function (root) {
       historia.nollaa();
       patkat.clear();
       jono.length = 0;
-      naytetytPunaiset.clear();
       katsoo = false;
       kaantoMs = 0;
       aktiivinenId = null;
@@ -954,7 +1007,8 @@ return (function (root) {
           viimEle: p ? lueEleAvain(p) : '0|0|',
           tallennetaan: true,
           liikeLoppuMs: null,
-          punainenNaytetty: false,
+          toistoja: 0,
+          ele: Boolean(p && onEleKesken(p)),
         };
         patkat.set(id, clip);
         jono.push(id);
@@ -975,7 +1029,8 @@ return (function (root) {
         const muuttui = Math.hypot(p.x - clip.viimX, p.y - clip.viimY) > 1e-4
           || Math.abs(z - clip.viimZ) > 1e-4
           || suunta !== clip.viimSuunta
-          || ele !== clip.viimEle;
+          || ele !== clip.viimEle
+          || onEleKesken(p);
         if (muuttui) {
           clip.viimX = p.x;
           clip.viimY = p.y;
@@ -1087,7 +1142,7 @@ return (function (root) {
           alkuMs: null,
           perilla: false,
           naytaPalkki: false,
-          punaiset: Array.from(naytetytPunaiset),
+          punaiset: [],
           jonossa: jono.length,
         };
       }
@@ -1105,16 +1160,18 @@ return (function (root) {
         toistoMs = Math.min(viimT, (toistoMs === null ? clip.alkuMs : toistoMs) + dt);
       }
 
-      if (perilla && toistoMs >= clip.tunnistusMs) {
-        clip.punainenNaytetty = true;
-        naytetytPunaiset.add(clip.id);
-      }
+      // Bar and red outline belong to the movement itself, not to the pose after it.
+      const punainen = perilla && toistoMs >= clip.tunnistusMs && toistoMs + (pitoAlkuMs === null ? 0 : nyt - pitoAlkuMs) <= clip.muuttuiMs + TOISTO_PALKKI_MS;
 
       if (!clip.tallennetaan && perilla && toistoMs >= viimT) {
         if (pitoAlkuMs === null) pitoAlkuMs = nyt;
-        const jalkeenTunnistuksen = Math.max(0, viimT - clip.tunnistusMs);
-        const pitoKesto = laskeLiikePitoMs(pitoAlkuMs - kaantoMs, jono.length, NUKKE_SILMAT_LUKKO_MS - jalkeenTunnistuksen);
-        if (nyt - pitoAlkuMs >= pitoKesto) {
+        const pitoKesto = Math.max(0, TOISTO_PALKKI_MS - (viimT - clip.muuttuiMs));
+        const uudelleen = clip.toistoja === 0 && jono.length <= 1 && onLyhytLiike(clip);
+        if (nyt - pitoAlkuMs >= pitoKesto && uudelleen) {
+          clip.toistoja++;
+          toistoMs = clip.alkuMs;
+          pitoAlkuMs = null;
+        } else if (nyt - pitoAlkuMs >= pitoKesto) {
           edellinenId = aktiivinenId;
           edellinenAlkuMs = nyt;
           if (jono.length) {
@@ -1134,8 +1191,8 @@ return (function (root) {
         toistoMs: aktiivinenId !== null ? toistoMs : null,
         alkuMs: aktClip ? aktClip.alkuMs : null,
         perilla: aktiivinenId !== null ? perilla : false,
-        naytaPalkki: Boolean(aktClip && perilla && aktClip.punainenNaytetty),
-        punaiset: Array.from(naytetytPunaiset),
+        naytaPalkki: Boolean(aktClip && perilla && punainen),
+        punaiset: aktClip && perilla && punainen ? [aktiivinenId] : [],
         jonossa: jono.length,
       };
     };
@@ -1148,7 +1205,6 @@ return (function (root) {
       jonossa: jono.slice(),
       patkia: patkat.size,
       historiaKoko: historia.koko(),
-      punaiset: Array.from(naytetytPunaiset),
     });
 
     return { syota, paivitaToisto, rakennaHahmot, haeKohde, keskeyta, nollaa, haeTila, haeHistoria: () => historia, haePatka: (id) => patkat.get(id) || null };
@@ -2018,20 +2074,18 @@ return (function (root) {
     TOISTO_ENNEN_MS,
     TOISTO_LOPPU_MS,
     TOISTO_LIIKE_MAX_MS,
-    TOISTO_PITO_MIN_MS,
-    NUKKE_KATSE_ARVIO_MS,
     TOISTO_KAMERA_TIMEOUT_MS,
-    TOISTO_YKSI_MS,
     NUKKE_SILMAT_ZOOM,
     onkoNukenKentalla,
     nakyykoNukenSilmin,
     luoNukkeSilmat,
     luoLiikeHistoria,
     luoLiikeToisto,
-    laskeLiikePitoMs,
     laskeTahranPalat,
-    laskeKameranKohde,
-    TOISTO_KAMERA_VARA,
+    laskeToistoKamera,
+    luoAskelKello,
+    TOISTO_PALKKI_MS,
+    TOISTO_JALKAVARA,
     nayteHetkella,
     kopioiAsento,
     luoVilkuilu,
@@ -2444,7 +2498,10 @@ return (function (root) {
   // pakko: true = makaa, 'std' tai 'mv' = seisoo tai kävelee, vaikka hahmo makaisi jo huoneessa
   const mallinKuva = (m, vis, kierto, pakko = false) => {
     const pakotaMakuu = pakko === true;
-    const pakkoAsento = pakotaMakuu ? 'lay' : (pakko || '');
+    const askel = lueAskel(vis);
+    // Moving but reported as standing, or the other way round: the picture follows the real movement.
+    const korjattu = pakko || vis._posture === 'lay' || vis._posture === 'sit' ? '' : onKavely(vis) ? (vis._posture === 'mv' ? '' : 'mv') : vis._posture === 'mv' ? 'std' : '';
+    const pakkoAsento = pakotaMakuu ? 'lay' : (pakko || korjattu);
     const a = vis && vis._avatarImage;
     if (!a || !a._actions || (a.isPlaceholder && a.isPlaceholder())) return null;
     const asu = vis._figure + '|' + vis._gender;
@@ -2465,8 +2522,8 @@ return (function (root) {
     const runko = pakotaMakuu && katse !== 2 && katse !== 4 ? (katse === 3 || katse === 5 || katse === 0 ? 4 : 2) : katse;
     const paa = pakotaMakuu ? runko : (a._headDirection + kierto + 8) % 8;
     const vaihe = pakkoAsento
-      ? (pakkoAsento === 'mv' ? Math.floor(Date.now() / 90) % KAVELY : 0)
-      : (vis._posture === 'mv' ? a._frameCounter % KAVELY : 0);
+      ? (pakkoAsento === 'mv' ? (askel !== null ? askel : Math.floor(Date.now() / ASKEL_KUVA_MS) % KAVELY) : 0)
+      : (askel !== null ? askel : 0);
     const avain = runko + '|' + paa + '|' + vaihe + '|' + (pakkoAsento ? '!' + pakkoAsento : vis._posture);
     if ((pakkoAsento || m.toiminnot === a._actions) && m.avain === avain && m.kuva) return m.kuva;
 
@@ -2897,8 +2954,10 @@ return (function (root) {
     return true;
   };
 
+  const askelKello = luoAskelKello();
   const lueHuoneHahmot = () => {
     const lista = [];
+    const nytMs = Date.now();
     const objs = e.getRoomObjects(HUONE, 100) || [];
     const maavartijat = (e.getRoomObjects(HUONE, 10) || [])
       .filter((o) => o && o.type === 'SG_Yvess5_Figurine1' && o.getLocation)
@@ -2912,11 +2971,13 @@ return (function (root) {
       if (o.id < 0 && !(window.squid1369Testi && window.squid1369Testi.onBotti && window.squid1369Testi.onBotti(o.id))) continue;
       let m = mallit.get(o.id);
       if (!m) mallit.set(o.id, (m = { avatar: null, asu: '', toiminnot: null, avain: '', kuvat: new Map(), aariviivat: new Map(), kuva: null, peite: null, omaKangas: null }));
+      askelVaiheet.set(vis, askelKello.paivita({ id: o.id, x: L.x, y: L.y, vis }, nytMs));
       lista.push({ id: o.id, o, x: L.x, y: L.y, z: L.z, L, vis, m, peitossa: onPeitossa(L, maavartijat) });
     }
     for (const id of [...mallit.keys()]) {
       if (!lista.some((q) => q.id === id)) poistaMalli(id);
     }
+    askelKello.siivoa(new Set(lista.map((q) => q.id)));
     return lista;
   };
 
@@ -3150,7 +3211,7 @@ return (function (root) {
     lataaKamera(k);
     tila.kamera = k.nimi;
     const esi = liikeToisto.haeKohde(hahmot);
-    const lukkoEsi = laskeNukkeSilmatLukko(k, esi.hahmot, esi.aktiivinenId);
+    const lukkoEsi = (esi.aktiivinenId !== null && laskeToistoKamera(k, liikeToisto.haePatka(esi.aktiivinenId))) || laskeNukkeSilmatLukko(k, esi.hahmot, esi.aktiivinenId);
     const kameraPerilla = lukkoEsi.lukittu
       ? (!nukkeSilmatKamera || onkoKameraPerilla(nukkeSilmatKamera, lukkoEsi))
       : (!nukkeSilmatKamera);
@@ -3158,9 +3219,8 @@ return (function (root) {
     const piirtoHahmot = liikeToisto.rakennaHahmot(hahmot);
     const kenttaIdt = piirtoHahmot.filter(onkoNukenKentalla).map((q) => q.id);
     const vilk = vilkuilu.paivita(kenttaIdt, nytMs, toistoTila.aktiivinenId);
-    // The camera stays where the clip began, so a step is seen as movement across the picture.
     const patka = toistoTila.aktiivinenId === null ? null : liikeToisto.haePatka(toistoTila.aktiivinenId);
-    const lukkoTavoite = laskeNukkeSilmatLukko(k, laskeKameranKohde(piirtoHahmot, patka), toistoTila.aktiivinenId);
+    const lukkoTavoite = (patka && laskeToistoKamera(k, patka)) || laskeNukkeSilmatLukko(k, piirtoHahmot, toistoTila.aktiivinenId);
     const tavoite = lukkoTavoite.lukittu ? lukkoTavoite : laskeKatseKohde(k, piirtoHahmot, vilk.katseId);
     tila.katseId = lukkoTavoite.lukittu ? null : vilk.katseId;
     tila.lukittuId = toistoTila.aktiivinenId;
@@ -3202,7 +3262,7 @@ return (function (root) {
       (toistoTila.punaiset || []).join(','),
       ...piirtoHahmot.map((q) => {
         const ai = q.vis && q.vis._avatarImage;
-        return [q.id, Math.round(q.x * 100), Math.round(q.y * 100), q.vis._posture, ai && ai._mainDirection, ai && ai._headDirection, q.vis._posture === 'mv' && ai ? ai._frameCounter : ''].join(',');
+        return [q.id, Math.round(q.x * 100), Math.round(q.y * 100), q.vis._posture, ai && ai._mainDirection, ai && ai._headDirection, lueAskel(q.vis)].join(',');
       }),
     ].join('|');
     if (avain === viimePiirtoAvain) return false;
@@ -3388,7 +3448,7 @@ return (function (root) {
         Math.round(keski.fx * 20),
         Math.round(keski.fy * 20),
         Math.round(seurantaRajaus.zoom * 50),
-        ...hahmot.map((q) => [q.id, Math.round(q.x * 10), Math.round(q.y * 10), q.vis._posture, q.vis._avatarImage && q.vis._avatarImage._mainDirection].join(',')),
+        ...hahmot.map((q) => [q.id, Math.round(q.x * 10), Math.round(q.y * 10), q.vis._posture, q.vis._avatarImage && q.vis._avatarImage._mainDirection, lueAskel(q.vis)].join(',')),
       ].join('|');
       if (avain === viimePiirtoAvain) return false;
       viimePiirtoAvain = avain;
@@ -3412,7 +3472,7 @@ return (function (root) {
     const avain = [
       'live', lueAikaS(), nukkeAvain, k.nimi, k.taustaValmis ? 1 : 0, k.savy ? 1 : 0,
       rajaus ? [Math.round(rajaus.vasen), Math.round(rajaus.yla), Math.round(rajaus.s * 50)].join(',') : '',
-      ...hahmot.map((q) => [q.id, Math.round(q.x * 10), Math.round(q.y * 10), q.vis._posture, q.vis._avatarImage && q.vis._avatarImage._mainDirection].join(',')),
+      ...hahmot.map((q) => [q.id, Math.round(q.x * 10), Math.round(q.y * 10), q.vis._posture, q.vis._avatarImage && q.vis._avatarImage._mainDirection, lueAskel(q.vis)].join(',')),
     ].join('|');
     if (avain === viimePiirtoAvain) return false;
     viimePiirtoAvain = avain;
@@ -3859,7 +3919,7 @@ return (function (root) {
   };
 
   const api = window.tv1369 = Object.assign({
-    versio: 'huone-1369-tv-14',
+    versio: 'huone-1369-tv-15',
     pura: pois,
     // Vanha 1369-peli.js kutsuu tv1369.pois():ta omassa purussaan, ja moottori purkaa sen vasta tämän käynnistyttyä.
     pois: () => {},

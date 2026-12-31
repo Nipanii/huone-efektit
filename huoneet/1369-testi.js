@@ -12,9 +12,10 @@ const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && k
 if (!e || huone !== HUONE) return () => {};
 if (w.squid1369Testi && typeof w.squid1369Testi.pois === 'function') w.squid1369Testi.pois();
 
-const VERSIO = '1369-testi-2';
+const VERSIO = '1369-testi-3';
 const ID_ALKU = -13690001; // Oma alue: erillään oikeista (>= 0), 1369-veri.js (-960001) ja 1161-naytos.js (-19161161)
 const OLETUS_FIGURE = 'hr-115-42.hd-180-1.ch-255-1208.lg-275-1208.sh-290-62';
+const KAVELY_PITO_MS = 200; // tilaviestejä tulee noin 100 ms välein, välillä myöhässä
 const HYPPY_RAJA = 5; // Jos etäisyys uuteen paikkaan ylittää tämän (esim. palautus lähtöön), siirrytään suoraan
 // Elekoodit samat kuin huoneet/1369-peli.js (ELE_NIMET / EXPRESSION_MAP) ja AvatarAction.ts.
 const ELE_KOODIT = {
@@ -134,9 +135,10 @@ const askel = () => {
     const p = b.liikkuu ? Math.max(0, Math.min(1, (nyt - b.alkuMs) / kesto)) : 1;
     const x = b.px + (b.tx - b.px) * p;
     const y = b.py + (b.ty - b.py) * p;
-    const asento = b.makaa ? 'lay' : (b.liikkuu && p < 1 ? 'mv' : 'std');
-    piirraBotti(b, x, y, asento, b.tavoiteD, b.ele);
-    if (b.liikkuu && p < 1 && !b.makaa) liikkuvia = true;
+    // Kävelyasento pysyy tilaviestien välin yli: jokainen vaihto std <-> mv nollaisi askelkuvan ja hahmo liukuisi.
+    const kavelee = b.liikkuu && !b.makaa && nyt - b.alkuMs < kesto + KAVELY_PITO_MS;
+    piirraBotti(b, x, y, b.makaa ? 'lay' : kavelee ? 'mv' : 'std', b.tavoiteD, b.ele);
+    if (kavelee) liikkuvia = true;
     else b.liikkuu = false;
   }
   if (liikkuvia && !suljettu) kaynnistaSilmukka();
@@ -211,7 +213,9 @@ const paivita = (tila) => {
       b.sex = sex;
       b.ele = ele;
       b.makaa = makaa;
-      if (matka > HYPPY_RAJA || makaa || matka < 1e-3) {
+      if (matka < 1e-3 && b.liikkuu && !makaa) {
+        // Sama paikka uudelleen kesken kävelyn: silmukka lopettaa kävelyn itse.
+      } else if (matka > HYPPY_RAJA || makaa || matka < 1e-3) {
         b.px = tx;
         b.py = ty;
         b.tx = tx;

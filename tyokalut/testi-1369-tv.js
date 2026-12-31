@@ -366,7 +366,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   dualEnv.win.tv1369.paivita();
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.pieni, true);
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.iso, true);
-  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-14');
+  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-15');
   const kerros = dualEnv.bodyChildren[0];
   assert.strictEqual(kerros.children.length, 2, 'two screen canvases inside overlay');
   const pieniC = kerros.children[0];
@@ -1287,12 +1287,7 @@ test('25. liikkeentoisto: kolme liikkujaa samassa ruudussa järjestyksessä ja j
   }
 });
 
-test('26. liikkeentoisto: 10 liikkujan jono lyhentää pitoa mutta ei liikettä', () => {
-  assert.strictEqual(tv.laskeLiikePitoMs(500, 1), tv.NUKKE_SILMAT_LUKKO_MS);
-  assert.ok(tv.laskeLiikePitoMs(500, 10) < tv.NUKKE_SILMAT_LUKKO_MS);
-  assert.ok(tv.laskeLiikePitoMs(500, 10) >= tv.TOISTO_PITO_MIN_MS);
-  assert.strictEqual(tv.laskeLiikePitoMs(5000, 10), tv.TOISTO_PITO_MIN_MS);
-
+test('26. liikkeentoisto: 10 liikkujan jonossa jokaisen liike näkyy kokonaan', () => {
   const teeVis = () => ({
     _figure: 'hr-100', _gender: 'M', _data: null, _posture: 'std', _postureOffset: 0,
     _expression: 0, _dance: 0, _sign: null,
@@ -1444,7 +1439,7 @@ test('29. liikkeentoisto: 16/100 ms piirtoväli, suoja, jäädytetty vis, pois()
     _avatarImage: { _actions: actions, _mainDirection: 0, _headDirection: 0, _frameCounter: 0, isPlaceholder: () => false },
   });
 
-  // 16 ms vs 100 ms frame interval produce same replay duration (±100 ms)
+  // 16 ms vs 100 ms frame interval produce same replay duration (two waits, each rounded to a frame)
   const ajaValilla = (vali) => {
     const s = tv.luoNukkeSilmat();
     const t = tv.luoLiikeToisto();
@@ -1464,7 +1459,7 @@ test('29. liikkeentoisto: 16/100 ms piirtoväli, suoja, jäädytetty vis, pois()
   };
   const d16 = ajaValilla(16);
   const d100 = ajaValilla(100);
-  assert.ok(Math.abs(d16 - d100) <= 100, `kestoerotus liian iso: 16ms=${d16} 100ms=${d100}`);
+  assert.ok(Math.abs(d16 - d100) <= 200, `kestoerotus liian iso: 16ms=${d16} 100ms=${d100}`);
 
   // Protected mover does not enter queue
   const sp = tv.luoNukkeSilmat();
@@ -1518,7 +1513,7 @@ test('29. liikkeentoisto: 16/100 ms piirtoväli, suoja, jäädytetty vis, pois()
   assert.strictEqual(env.win.tv1369, undefined);
 });
 
-test('30. liikkeentoisto: edellinen kohde vapautuu, kun kamera on lähtenyt tai hänet on ammuttu, ja jono ei pidennä pitoa', () => {
+test('30. liikkeentoisto: edellinen kohde vapautuu, kun kamera on lähtenyt tai hänet on ammuttu', () => {
   const vis = (posture = 'std') => ({
     _figure: 'hr-100', _gender: 'M', _data: null, _posture: posture, _postureOffset: 0, _expression: 0, _dance: 0, _sign: null,
     _avatarImage: { _actions: [], _mainDirection: 0, _headDirection: 0, _frameCounter: 0, isPlaceholder: () => false },
@@ -1548,12 +1543,6 @@ test('30. liikkeentoisto: edellinen kohde vapautuu, kun kamera on lähtenyt tai 
     if (paattyi !== null && q >= paattyi + 200) assert.strictEqual(t2.haeTila().edellinenId, null);
   }
   assert.ok(paattyi !== null);
-  for (const n of [1, 2, 3, 9]) {
-    for (const kulunut of [600, 1500, 3000, 6000]) {
-      assert.ok(tv.laskeLiikePitoMs(kulunut, n, 700) <= tv.laskeLiikePitoMs(kulunut, 0, 700));
-      assert.ok(tv.laskeLiikePitoMs(kulunut, n, 700) >= tv.TOISTO_PITO_MIN_MS);
-    }
-  }
 });
 
 test('31. tappokuvat: edellisen kierroksen jono hylätään uuden kierroksen alkaessa, saman kierroksen vihreällä ei', () => {
@@ -1618,26 +1607,86 @@ test('32. veri nuken silmissä: tahra on hiekalla samassa kohdassa kuin huoneess
   assert.strictEqual(tv.laskeTahranPalat(k, Object.assign({}, t, { x: 6, y: 50 }), raj.vasen, raj.yla, raj.s).length, 0);
 });
 
-test('33. liikkeentoisto: kamera pysyy lähtöpaikassa yhden askeleen ajan ja seuraa vasta pidempää kävelyä', () => {
-  const patka = { id: 1, naytteet: [{ t: 0, x: 19, y: 30, z: 0 }] };
-  const h = (y) => [{ id: 1, x: 19, y, z: 0 }, { id: 2, x: 10, y: 20, z: 0 }];
-  assert.strictEqual(tv.laskeKameranKohde(h(30), patka)[0].y, 30);
-  assert.strictEqual(tv.laskeKameranKohde(h(29), patka)[0].y, 30);
-  assert.ok(Math.abs(tv.laskeKameranKohde(h(27), patka)[0].y - (27 + tv.TOISTO_KAMERA_VARA)) < 1e-9);
-  assert.strictEqual(tv.laskeKameranKohde(h(29), patka)[1].x, 10);
-  const lista = h(29);
-  assert.strictEqual(tv.laskeKameranKohde(lista, null), lista);
-  // One step keeps the whole player in the picture.
+test('33. liikkeentoisto: koko askel jalkoineen on kuvassa palkin yläpuolella ja hahmo kulkee paikallaan olevassa kuvassa', () => {
   const k = tv.haeKamera('nukke_taka');
   for (const y of [14, 30, 50]) {
-    const tav = tv.laskeNukkeSilmatLukko(k, [{ id: 1, x: 19, y, z: 0 }], 1);
-    const raj = tv.laskeRajaus(k, tav.fx, tav.fy, tav.zoom);
-    for (const [dx, dy] of [[0, -1], [1, 0], [-1, 0], [0, 1]]) {
-      const j = tv.kuvaan(k, 19 + dx, y + dy, 0);
-      const jx = (j.x - raj.vasen) * raj.s;
-      const paa = (j.y - 68 * j.koko - raj.yla) * raj.s;
-      assert.ok(jx > 20 && jx < tv.W - 20, `y ${y} ${dx},${dy}: x ${jx}`);
-      assert.ok(paa > -10, `y ${y} ${dx},${dy}: pää ${paa}`);
+    for (const [dx, dy] of [[0, -1], [1, 0], [-1, 0], [0, 1], [0, -2], [1, -1]]) {
+      const naytteet = Array.from({ length: 11 }, (_, i) => ({ t: i * 50, x: 19 + dx * i / 10, y: y + dy * i / 10, z: 0 }));
+      const kam = tv.laskeToistoKamera(k, { id: 1, naytteet });
+      const raj = tv.laskeRajaus(k, kam.fx, kam.fy, kam.zoom);
+      const ruutu = naytteet.map((n) => {
+        const j = tv.kuvaan(k, n.x, n.y, n.z);
+        return { x: (j.x - raj.vasen) * raj.s, jalat: (j.y - raj.yla) * raj.s, paa: (j.y - 68 * j.koko - raj.yla) * raj.s };
+      });
+      for (const q of ruutu) {
+        assert.ok(q.jalat <= tv.H - tv.NUKKE_SILMAT_PALKKI - 8, `y ${y} ${dx},${dy}: jalat ${q.jalat}`);
+        assert.ok(q.paa >= 0, `y ${y} ${dx},${dy}: pää ${q.paa}`);
+        assert.ok(q.x > 15 && q.x < tv.W - 15, `y ${y} ${dx},${dy}: x ${q.x}`);
+      }
+      const a = ruutu[0], b = ruutu[10];
+      assert.ok(Math.hypot(a.x - b.x, a.jalat - b.jalat) >= 5, `y ${y} ${dx},${dy}: siirtymä ${Math.hypot(a.x - b.x, a.jalat - b.jalat)}`);
+      assert.ok(a.jalat - a.paa >= tv.H * 0.35, `y ${y} ${dx},${dy}: hahmo ${a.jalat - a.paa}`);
     }
   }
+});
+
+test('34. liikkeentoisto: palkki vain liikkeen aikana ja hetken sen jälkeen, kääntyminen näytetään kahdesti', () => {
+  const vis = (d) => ({
+    _figure: 'hr-100', _gender: 'M', _data: null, _posture: 'std', _postureOffset: 0, _expression: 0, _dance: 0, _sign: null,
+    _avatarImage: { _actions: [], _mainDirection: d, _headDirection: d, _frameCounter: 0, isPlaceholder: () => false },
+  });
+  const aja = (tee) => {
+    const s = tv.luoNukkeSilmat(), toisto = tv.luoLiikeToisto();
+    const jaksot = [];
+    let paalla = false;
+    for (let t = 0; t <= 6000; t += 20) {
+      const h = [tee(t)];
+      toisto.syota(h, t, true, s.paivita(h, t, true).liikkujat);
+      const tr = toisto.paivitaToisto(h, t, true);
+      assert.deepStrictEqual(tr.punaiset, tr.naytaPalkki ? [1] : []);
+      if (tr.naytaPalkki && !paalla) jaksot.push({ alku: t, paikat: [], suunnat: new Set() });
+      paalla = tr.naytaPalkki;
+      if (paalla) {
+        const p = toisto.rakennaHahmot(h)[0], j = jaksot[jaksot.length - 1];
+        j.loppu = t;
+        j.paikat.push(p.y);
+        j.suunnat.add(p.vis._avatarImage._mainDirection);
+      }
+    }
+    return jaksot;
+  };
+  const askel = aja((t) => ({ id: 1, x: 19, y: 30 - Math.max(0, Math.min(1, (t - 700) / 500)), z: 0, vis: vis(0) }));
+  assert.strictEqual(askel.length, 1);
+  assert.ok(askel[0].paikat[0] > 29.9 && askel[0].paikat[askel[0].paikat.length - 1] < 29.01, 'askel alkaa ja päättyy palkin aikana');
+  const paikallaan = askel[0].paikat.filter((y) => y < 29.001).length * 20;
+  assert.ok(paikallaan <= tv.TOISTO_PALKKI_MS + 60, 'palkki pysähdyksen jälkeen ' + paikallaan + ' ms');
+  const kaanto = aja((t) => ({ id: 1, x: 19, y: 30, z: 0, o: { getDirection: () => ({ x: t < 700 ? 0 : 90 }) }, vis: vis(t < 700 ? 0 : 2) }));
+  assert.strictEqual(kaanto.length, 2, 'kääntyminen näkyy kahdesti');
+  for (const j of kaanto) assert.ok(j.loppu - j.alku <= tv.TOISTO_PALKKI_MS + 60);
+});
+
+test('35. askelkuva tulee oikeasta liikkeestä ja kellosta, ei huoneen asennosta tai laskurista', () => {
+  const vis = (posture, extra = {}) => Object.assign({ _posture: posture, _expression: 0, _dance: 0, _sign: null, _avatarImage: { _frameCounter: 0 } }, extra);
+  const aja = (tee, ms = 1500, vali = 16) => {
+    const kello = tv.luoAskelKello(), nahty = [];
+    for (let t = 0; t <= ms; t += vali) nahty.push(kello.paivita(Object.assign({ id: 1 }, tee(t)), t));
+    return nahty;
+  };
+  // Test player: the posture flips between std and mv and the room's frame counter never leaves 0.
+  const botti = aja((t) => ({ x: 19, y: 50 - Math.floor(t / 50) * 0.08, vis: vis(t % 100 < 60 ? 'mv' : 'std') }));
+  assert.deepStrictEqual([...new Set(botti.slice(5))].sort(), [0, 1, 2, 3]);
+  assert.ok(!botti.slice(5).includes(null), 'ei seisovia kuvia kesken kävelyn');
+  // Hidden character moving a whole tile at a time.
+  const piilossa = aja((t) => ({ x: 19, y: 50 - Math.floor(t / 500), vis: vis('mv') }), 3000);
+  assert.ok(!piilossa.slice(35).includes(null));
+  // Standing still, also when the room still says walking.
+  assert.ok(aja(() => ({ x: 19, y: 50, vis: vis('std') })).every((v) => v === null));
+  assert.ok(aja(() => ({ x: 19, y: 50, vis: vis('mv') })).every((v) => v === null));
+  // Stops soon after the last step, a teleport is not a walk, a lying player never walks.
+  const pysahtyi = aja((t) => ({ x: 19, y: 50 - Math.min(1, t / 500), vis: vis(t < 500 ? 'mv' : 'std') }), 1000, 20);
+  assert.ok(pysahtyi.slice(35).every((v) => v === null));
+  assert.ok(aja((t) => ({ x: 19, y: t < 500 ? 54 : 20, vis: vis('std') })).every((v) => v === null));
+  assert.ok(aja((t) => ({ x: 19, y: 50 - t / 500, vis: vis('lay') })).every((v) => v === null));
+  // A gesture is animated on the spot.
+  assert.ok(new Set(aja(() => ({ x: 19, y: 50, vis: vis('std', { _expression: 1 }) }))).size > 3);
 });

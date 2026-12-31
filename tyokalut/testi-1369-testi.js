@@ -18,6 +18,7 @@ function luoYmp({ huone = 1369 } = {}) {
   const oliot = new Map();
   const loki = [];
   const ajastimet = new Set();
+  const ruudut = new Map(); // requestAnimationFrame-kutsut
   let seuraavaTimer = 1;
   let nytMs = 1000;
 
@@ -89,6 +90,7 @@ function luoYmp({ huone = 1369 } = {}) {
     requestAnimationFrame: (fn) => {
       const id = seuraavaTimer++;
       ajastimet.add(id);
+      ruudut.set(id, fn);
       return id;
     },
     cancelAnimationFrame: (id) => { ajastimet.delete(id); },
@@ -105,6 +107,15 @@ function luoYmp({ huone = 1369 } = {}) {
     ajastimet,
     pois,
     etene: (ms) => { nytMs += ms; },
+    // Kello ja piirtoruudut 16 ms välein.
+    eteneAika: (ms) => {
+      for (let t = 0; t < ms; t += 16) {
+        nytMs += 16;
+        const ajo = [...ruudut].filter(([id]) => ajastimet.has(id));
+        ruudut.clear();
+        for (const [id, fn] of ajo) { ajastimet.delete(id); fn(nytMs); }
+      }
+    },
   };
 }
 
@@ -236,6 +247,25 @@ testi('eleet välitetään figure_dance- ja figure_expression-arvoilla ja nollat
   assert.strictEqual(ymp.oliot.get(id).actions.figure_dance, 0, 'kaatuessa ei tanssita');
   assert.strictEqual(ymp.oliot.get(id).actions.figure_expression, 0, 'kaatuessa ei elehditä');
   ymp.pois();
+});
+
+testi('kävelyasento ei katkea, kun tilaviesti myöhästyy tai toistaa saman paikan', () => {
+  const ymp = luoYmp();
+  const tila = (y) => ({ pelaajat: [{ id: 2, nimi: 'Pelaaja 067', botti: true, x: 10, y, d: 0, figure: 'hr-115-42', sex: 'M', makaa: false }] });
+  ymp.api.paivita(tila(50));
+  const id = ymp.api.idt()[0];
+  let y = 50;
+  const vaihdot = () => ymp.loki.filter((l) => l.t === 'posture' && l.id === id).map((l) => l.posture);
+  for (const vali of [100, 100, 160, 100, 230, 100]) {
+    y -= 0.2;
+    ymp.api.paivita(tila(y));
+    ymp.eteneAika(vali / 2);
+    ymp.api.paivita(tila(y));
+    ymp.eteneAika(vali / 2);
+  }
+  assert.deepStrictEqual(vaihdot(), ['mv'], 'yksi yhtenäinen kävely');
+  ymp.eteneAika(600);
+  assert.deepStrictEqual(vaihdot(), ['mv', 'std'], 'pysähtyy');
 });
 
 console.log(`\nKAIKKI ${lapaisseet} TESTIÄ LÄPI`);
