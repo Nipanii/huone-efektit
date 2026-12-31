@@ -887,30 +887,42 @@ test('8. kaukoputki: eri kuvakulma vasemmalla ja takaseinällä, suurennos ja t�
   ymp.pois();
 });
 
-test('9. kill cam TV: ei tee mitään ilman televisiota; TV:n kanssa näyttää pelaajalaukauksen uusinnan siirtämättä kameraa', () => {
+test('9. kill cam TV: ei tee mitään ilman televisiota; TV:n kanssa välittää pelaajalaukauksen tv1369:lle siirtämättä kameraa', () => {
   const g = luoHahmo(1, 'Vartija', 0, 20, 0);
   g._nimi = 'Vartija';
   const r = luoHahmo(2, 'R', 15, 25, 0);
   r._nimi = 'R';
 
-  // Ilman televisiota -> ei DOM-elementtiä
+  // Ilman televisiota -> ei kutsua tv1369:lle
   const ympIlman = luoSelainYmp({ hahmot: [g, r], omaIdx: 1 });
+  const kutsutIlman = [];
+  ympIlman.win.tv1369 = { naytaLaukaus: (m) => kutsutIlman.push(m), asetaTv: () => {}, pois: () => {} };
   ympIlman.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'R', ampuja: 'pelaaja', ampujaId: 1, ampujaNimi: 'Vartija', sniperit: [], x: 15, y: 25 });
-  assert.strictEqual(ympIlman.body.children.find((el) => el.getAttribute('data-squid1369') === 'killcam'), undefined);
+  assert.strictEqual(kutsutIlman.length, 0);
   ympIlman.pois();
 
-  // TV huoneessa -> kill cam -ruutu piirtyy TV-esineen päälle, kamera ei siirry
+  // TV huoneessa -> pelaajalaukaus välittyy tv1369:lle, ohilaukaus ei, kamera ei siirry, pois() siivoaa
   const ympTv = luoSelainYmp({ hahmot: [g, r], omaIdx: 1 });
+  const kutsut = [];
+  let asetetut = null;
+  let poisKutsuja = 0;
+  ympTv.win.tv1369 = {
+    asetaTv: (c) => { asetetut = c; },
+    naytaLaukaus: (m) => kutsut.push(m),
+    pois: () => { poisKutsuja++; },
+  };
   ympTv.kalusteet.set(999111, luoKaluste(999111, 42, 6, 0, 0));
   ympTv.win.S1369_KILL_CAM_TV_ID = 999111;
   let camMoved = 0;
   ympTv.engine.setRoomInstanceRenderingCanvasOffset = () => { camMoved++; };
   ympTv.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'R', ampuja: 'pelaaja', ampujaId: 1, ampujaNimi: 'Vartija', sniperit: [], x: 15, y: 25 });
-  const kc = ympTv.body.children.find((el) => el.getAttribute('data-squid1369') === 'killcam');
-  assert.ok(kc && kc.style.display === 'block', 'kill cam ei näy kun TV on huoneessa');
+  assert.strictEqual(kutsut.length, 1, 'tv1369.naytaLaukaus ei kutsuttu');
+  assert.strictEqual(asetetut && asetetut.id, 999111, 'TV-id ei välittynyt');
   assert.strictEqual(camMoved, 0, 'kill cam ei saa siirtää kameraa');
+  ympTv.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'R', ampuja: 'pelaaja', ampujaId: 1, ampujaNimi: 'Vartija', ohi: true, sniperit: [], x: 15, y: 25 });
+  assert.strictEqual(kutsut.length, 1, 'ohilaukaus ei saa käynnistää kill camia');
   ympTv.pois();
-  assert.strictEqual(ympTv.body.children.find((el) => el.getAttribute('data-squid1369') === 'killcam'), undefined);
+  assert.ok(poisKutsuja >= 1, 'pois() ei kutsunut tv1369.pois()');
 });
 
 test('10. äänenvoimakkuus pyydetään alussa GET_SOUND_SETTINGS-viestillä, kun soundManager puuttuu', () => {

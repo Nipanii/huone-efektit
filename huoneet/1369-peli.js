@@ -3067,7 +3067,7 @@ const suljeKaukoputki = () => {
   putkiKeskelleAlustettu = false;
 };
 
-// Kill cam TV (ei tee mitään, jos TV-esinettä ei ole huoneessa)
+// Kill cam TV: delegated to huoneet/1369-tv.js (window.tv1369).
 const poistaKillCam = () => {
   if (killCamRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(killCamRaf);
   killCamRaf = 0;
@@ -3081,67 +3081,22 @@ const poistaKillCam = () => {
     else if (killCamKerros.parentNode && typeof killCamKerros.parentNode.removeChild === 'function') killCamKerros.parentNode.removeChild(killCamKerros);
     killCamKerros = null;
   }
-};
-const luoKillCam = () => {
-  if (killCamKerros || typeof document === 'undefined' || !document.body) return killCamKerros;
-  const d = document.createElement('div');
-  d.setAttribute('data-squid1369', 'killcam');
-  d.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none;z-index:2;display:none;';
-  const c = document.createElement('canvas');
-  c.width = KILL_CAM_LEVEYS;
-  c.height = KILL_CAM_KORKEUS;
-  c.style.cssText = 'position:absolute;left:0;top:0;transform-origin:0 0;';
-  if (typeof d.appendChild === 'function') d.appendChild(c);
-  document.body.appendChild(d);
-  killCamKerros = d;
-  killCamCanvas = c;
-  return d;
-};
-const piirraKillCamNyt = (nyt = Date.now()) => {
-  if (!killCamLaukaus) return false;
-  const tv = haeKillCamTvObjekti();
-  if (!tv || typeof tv.getLocation !== 'function') {
-    poistaKillCam();
-    return false;
-  }
-  const ika = nyt - killCamLaukaus.alku;
-  if (ika >= KILL_CAM_KESTO_MS) {
-    killCamLaukaus = null;
-    if (killCamKerros) killCamKerros.style.display = 'none';
-    return false;
-  }
-  const pt = ruutuKohta(tv.getLocation());
-  if (!pt) return false;
-  const k = luoKillCam();
-  if (!k || !killCamCanvas) return false;
-  const sk = pt.sk;
-  const rx = pt.x + KILL_CAM_TV_RUUTU.x * sk;
-  const ry = pt.y + KILL_CAM_TV_RUUTU.y * sk;
-  const rw = KILL_CAM_TV_RUUTU.w * sk;
-  const rh = KILL_CAM_TV_RUUTU.h * sk;
-  k.style.left = `${Math.round(rx)}px`;
-  k.style.top = `${Math.round(ry)}px`;
-  k.style.width = `${Math.max(1, Math.round(rw))}px`;
-  k.style.height = `${Math.max(1, Math.round(rh))}px`;
-  k.style.transformOrigin = '0 0';
-  k.style.transform = `matrix(1,${KILL_CAM_TV_RUUTU.kalle || 0},0,1,0,0)`;
-  k.style.display = 'block';
-  killCamCanvas.style.width = `${Math.max(1, Math.round(rw))}px`;
-  killCamCanvas.style.height = `${Math.max(1, Math.round(rh))}px`;
-  const ctx = typeof killCamCanvas.getContext === 'function' ? killCamCanvas.getContext('2d') : null;
-  if (ctx) piirraKillCamKuva(ctx, KILL_CAM_LEVEYS, KILL_CAM_KORKEUS, killCamLaukaus, ika);
-  return true;
-};
-const killCamSilmukka = () => {
-  killCamRaf = 0;
-  if (!paalla) return;
-  if (piirraKillCamNyt(Date.now()) && typeof requestAnimationFrame === 'function') {
-    killCamRaf = requestAnimationFrame(killCamSilmukka);
-  }
+  const tvApi = typeof window !== 'undefined' ? window.tv1369 : null;
+  if (tvApi && typeof tvApi.pois === 'function') tvApi.pois();
 };
 const naytaKillCamLaukaus = (m) => {
-  if (!paalla || !m || m.ampuja !== 'pelaaja') return;
-  if (!haeKillCamTvObjekti()) return;
+  if (!paalla || !m || m.ampuja !== 'pelaaja' || m.ohi) return;
+  const onPieniTv = Boolean(haeKillCamTvObjekti());
+  let onIsoTv = false;
+  if (!onPieniTv && e && typeof e.getRoomObjects === 'function') {
+    try {
+      const objs = e.getRoomObjects(HUONE, 10) || [];
+      onIsoTv = objs.some((o) => o && o.type === 'cine_screen');
+    } catch (err) {
+      onIsoTv = false;
+    }
+  }
+  if (!onPieniTv && !onIsoTv) return;
   let ax = 0;
   let ay = 0;
   const ampObj = etsiVartijaObjekti(m);
@@ -3149,18 +3104,24 @@ const naytaKillCamLaukaus = (m) => {
     const l = ampObj.getLocation();
     if (l && Number.isFinite(l.x) && Number.isFinite(l.y)) { ax = l.x; ay = l.y; }
   }
-  killCamLaukaus = {
+  const laukaus = {
     alku: Date.now(),
-    ampujaNimi: m.ampujaNimi || 'Vartija',
-    kohdeNimi: m.kohdeNimi || 'Pelaaja',
+    ampuja: m.ampuja,
+    ampujaId: m.ampujaId,
+    ampujaNimi: m.ampujaNimi || 'Guard',
+    kohdeId: m.kohdeId,
+    kohdeNimi: m.kohdeNimi || 'Player',
     ax,
     ay,
     kx: Number(m.x) || 0,
     ky: Number(m.y) || 0,
+    ohi: Boolean(m.ohi),
     uusinta: m.uusinta && Array.isArray(m.uusinta.tahtays) ? m.uusinta : null,
   };
-  if (piirraKillCamNyt(killCamLaukaus.alku) && !killCamRaf && typeof requestAnimationFrame === 'function') {
-    killCamRaf = requestAnimationFrame(killCamSilmukka);
+  const tvApi = typeof window !== 'undefined' ? window.tv1369 : null;
+  if (tvApi && typeof tvApi.naytaLaukaus === 'function') {
+    if (typeof tvApi.asetaTv === 'function') tvApi.asetaTv({ id: haeKillCamTvId(), ruutu: KILL_CAM_TV_RUUTU });
+    tvApi.naytaLaukaus(laukaus);
   }
 };
 
