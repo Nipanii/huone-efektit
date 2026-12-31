@@ -596,6 +596,14 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').verkkarit, true);
   assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, false);
   assert.equal(c1.omaHahmo.model.getValue('figure'), VERKKARIASU);
+  // Suoraan kopista toiseen: oikea koppi antaa vartijan, vasen takaisin verkkarit
+  c1.omaHahmo.move(49, 4);
+  c1.ajaIntervalit();
+  assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, true, 'viereinen koppi vaihtaa vartijaksi');
+  assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').verkkarit, false);
+  c1.omaHahmo.move(48, 4);
+  c1.ajaIntervalit();
+  assert.equal(c1.omaHahmo.model.getValue('figure'), VERKKARIASU);
   c1.omaHahmo.move(48, 5);
   c1.ajaIntervalit();
   c1.omaHahmo.move(48, 4);

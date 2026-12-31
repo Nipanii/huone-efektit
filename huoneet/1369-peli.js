@@ -2107,9 +2107,10 @@ const tarkistaVoittajaRuudut = (s) => {
   if (!s) return;
   asetaKuplatLapi(luoPelaajanAlue(s.x, s.y) === 'parveke');
   const omaT = omaPalvelinTila();
-  const kopissa = onkoPukukoppi(s.x, s.y);
+  // Kopit ovat vierekkäin: suora siirtyminen toiseen koppiin on uusi käynti.
+  const kopissa = onkoPukukoppi(s.x, s.y) && Math.round(s.x) + ',' + Math.round(s.y);
   const nyt = Date.now();
-  if (kopissa && !viimKopissa) {
+  if (kopissa && kopissa !== viimKopissa) {
     if (omaT && omaT.voittaja && onkoVerkkarikoppi(s.x, s.y)) {
       lahetaPalvelimelle({ t: 'verkkarit', paalla: !omaT.verkkarit });
       asetaViesti(viestiTila, omaT.verkkarit ? VERKKARIT_RIISU_VIESTI : VERKKARIT_PUE_VIESTI, nyt);
