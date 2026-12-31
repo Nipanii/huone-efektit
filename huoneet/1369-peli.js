@@ -90,7 +90,7 @@ const KAUKOPUTKI_MIN_SADE = 90;     // EHDOTUS (31.12.2026): sama kuin huoneet/k
 const KAUKOPUTKI_MAX_SADE = 170;    // EHDOTUS (31.12.2026): sama kuin huoneet/kaukoputki-kierto.js:173
 const KAUKOPUTKI_OHI_MIN = 1.2;       // EHDOTUS (31.12.2026): kaukoputki aukeaa näin monen ruudun päähän kohteesta
 const KAUKOPUTKI_OHI_MAX = 2.2;       // EHDOTUS (31.12.2026)
-const KAUKOPUTKI_OLETUS_KOHDE = { x: 20, y: 30, z: 0 }; // kentän keskikohta, jos merkittyä ei vielä löydy
+const KAUKOPUTKI_OLETUS_KOHDE = { x: 20, y: 50, z: 0 }; // lähtöviivan edusta, josta pelaajat tulevat, jos ketään ei ole kentällä
 const KAUKOPUTKI_MYKKA_LIPPU = 6;  // huoneet/kaukoputki-kierto.js:120 (figure_is_muted IGNORED 2 | HIDDEN 4)
 const KILL_CAM_TV_ID = 1034154;     // voittajien loungen TV (tv_flat, 43,4)
 const KILL_CAM_TV_RUUTU = { x: -15, y: -56, w: 55, h: 40, kalle: 0.5 }; // tv_flat suunta 0: lasin vasen yläkulma ja koko, kalle = laskeva reuna (mitattu kuvasta 31.12.2026)
@@ -2302,7 +2302,7 @@ const lueKentanEsineet = (oma = null) => {
   for (const o of e.getRoomObjects(huone, KAT_LATTIA) || []) {
     if (!o || o.id === PUTKI3D_NUKKE_ID || typeof o.getLocation !== 'function' || PUTKI3D_POIS.test(String(o.type || ''))) continue;
     const l = o.getLocation();
-    if (!l || l.x < 1 || l.x > 36 || l.y < 1 || l.y > 56 || l.z >= 7) continue;
+    if (!l || l.x < 1 || l.x >= 36 || l.y < 1 || l.y > 56 || l.z >= 7) continue;
     const d = typeof o.getDirection === 'function' ? o.getDirection() : null;
     const sallitut = o.model && typeof o.model.getValue === 'function' ? o.model.getValue('furniture_allowed_directions') : null;
     const kulma = oma && d && Array.isArray(sallitut) && sallitut.length >= 4 ? katselukulma(String(o.type), d.x, oma.x, oma.y, l.x, l.y) : (d ? d.x : 0);
@@ -2317,7 +2317,127 @@ const vapautaPutki3dVarasto = () => {
   const v = putki3dVarasto;
   putki3dVarasto = null;
   if (!v) return;
-  for (const c of new Set([v.hiekka, ...v.esineet.map((q) => q.kanvas)])) { if (c) { try { c.width = 0; c.height = 0; } catch (err) {} } }
+  for (const c of new Set([v.hiekka, ...v.esineet.map((q) => q.kanvas), ...Object.values(v.seinat || {})])) { if (c) { try { c.width = 0; c.height = 0; } catch (err) {} } }
+};
+const luePikselit = (kanvas) => {
+  const ctx = kanvas && typeof kanvas.getContext === 'function' ? kanvas.getContext('2d') : null;
+  return ctx && typeof ctx.getImageData === 'function' ? ctx.getImageData(0, 0, kanvas.width, kanvas.height) : null;
+};
+const teeKanvas = (w, h) => {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return c;
+};
+// Hiekkalevyn 2:1-vinoneliö (2x2 ruutua) suoristettuna neliöksi: x oikealle, y alas, kuten huoneen ruudut.
+const HIEKKA_PX = 128;
+const suoristaHiekka = (h) => {
+  let lahde = null;
+  try {
+    lahde = teeKanvas(h.w, h.h);
+    lahde.getContext('2d').drawImage(h.resource, h.x, h.y, h.w, h.h, 0, 0, h.w, h.h);
+    const a = luePikselit(lahde);
+    const ulos = teeKanvas(HIEKKA_PX, HIEKKA_PX);
+    const uctx = ulos.getContext('2d');
+    if (!a || !uctx || typeof uctx.createImageData !== 'function') return null;
+    const b = uctx.createImageData(HIEKKA_PX, HIEKKA_PX);
+    const REUNA = 5; // tumma reunaviiva pois: reunan pikselit otetaan hieman sisempää
+    const raja = (v) => Math.min(HIEKKA_PX - REUNA, Math.max(REUNA, v + 0.5));
+    for (let y = 0; y < HIEKKA_PX; y++) {
+      for (let x = 0; x < HIEKKA_PX; x++) {
+        const u = raja(x);
+        const v = raja(y);
+        const sx = Math.min(h.w - 1, Math.max(0, Math.floor(h.w / 2 + (u - v) / 2)));
+        const sy = Math.min(h.h - 1, Math.max(0, Math.floor((u + v) / 4 + 1)));
+        const i = (sy * h.w + sx) * 4;
+        const j = (y * HIEKKA_PX + x) * 4;
+        for (let k = 0; k < 3; k++) b.data[j + k] = a.data[i + k];
+        b.data[j + 3] = 255;
+      }
+    }
+    uctx.putImageData(b, 0, 0);
+    return ulos;
+  } catch (err) {
+    return null;
+  } finally {
+    if (lahde) { lahde.width = 0; lahde.height = 0; }
+  }
+};
+// Maalattu muuripala (4 ruutua leveä) suoristettuna: jokainen pystyrivi siirretään samalle yläreunalle.
+const SEINA_TYYPPI = 'SG_Hohenheim_MurBle';
+const SEINA_PX_W = 128;
+const SEINA_PX_H = 284;
+const suoristaSeina = (o) => {
+  const q = kokoaKalusteKuva(o);
+  if (!q) return null;
+  try {
+    const a = luePikselit(q.kanvas);
+    const ulos = teeKanvas(SEINA_PX_W, SEINA_PX_H);
+    const uctx = ulos.getContext('2d');
+    if (!a || !uctx || typeof uctx.createImageData !== 'function') return null;
+    const b = uctx.createImageData(SEINA_PX_W, SEINA_PX_H);
+    const w = q.kanvas.width;
+    const h = q.kanvas.height;
+    for (let x = 0; x < SEINA_PX_W; x++) {
+      // Vasemmassa laidassa on palan tumma syrjä: se jää pois.
+      const sx = Math.max(0, w - SEINA_PX_W + x);
+      let y0 = 0;
+      while (y0 < h && a.data[(y0 * w + sx) * 4 + 3] < 200) y0++;
+      for (let y = 0; y < SEINA_PX_H; y++) {
+        const i = (Math.min(h - 1, y0 + 2 + y) * w + sx) * 4;
+        const j = (y * SEINA_PX_W + x) * 4;
+        for (let k = 0; k < 4; k++) b.data[j + k] = a.data[i + k];
+      }
+    }
+    uctx.putImageData(b, 0, 0);
+    return ulos;
+  } catch (err) {
+    return null;
+  } finally {
+    q.kanvas.width = 0; q.kanvas.height = 0;
+  }
+};
+// Kentän neljä seinää kaukoputkeen, kuvat vasemmalta oikealle kentältä katsottuna. Vastakkaiset sivut (lounge ja
+// lähtöpää) saavat saman kuvan: huoneessa niillä ei ole seinää, vain putki piirtää sen.
+const lueSeinaKuvat = (oma = null) => {
+  const palat = new Map();
+  try {
+    const vasen = [];
+    const taka = [];
+    for (const o of e.getRoomObjects(huone, KAT_LATTIA) || []) {
+      if (!o || o.type !== SEINA_TYYPPI || typeof o.getLocation !== 'function') continue;
+      const l = o.getLocation();
+      const d = o.getDirection();
+      const tila = typeof o.getState === 'function' ? Number(o.getState(0)) || 0 : 0;
+      if (!l || !d || l.z > 1) continue; // ylempi rivi on pelkkää taivasta
+      if (d.x === 90 && l.x === 4) {
+        vasen.push({ kohta: l.y, tila });
+        if (!palat.has(tila)) palat.set(tila, suoristaSeina(o));
+      } else if (d.x === 180 && l.y === 4) taka.push({ kohta: l.x, tila });
+    }
+    // Yksi pala lisää ampujan omaan nurkkaan (ruudut 0..3): hänen muurinsa takapuoli on näkymätön, joten siihen jäisi aukko.
+    if (oma && oma.x < 4) taka.push({ kohta: 0, tila: 2 });
+    else if (oma && oma.y < 4) vasen.push({ kohta: 0, tila: 2 });
+    const kokoa = (lista, peili) => {
+      if (!lista.length || lista.some((q) => !palat.get(q.tila))) return null;
+      const c = teeKanvas(lista.length * SEINA_PX_W, SEINA_PX_H);
+      const ctx = c.getContext('2d');
+      lista.forEach((q, i) => {
+        ctx.save();
+        ctx.translate((i + (peili ? 1 : 0)) * SEINA_PX_W, 0);
+        if (peili) ctx.scale(-1, 1); // hotelli piirtää takaseinän palat samoin päin
+        ctx.drawImage(palat.get(q.tila), 0, 0);
+        ctx.restore();
+      });
+      return c;
+    };
+    const v = kokoa(vasen.sort((p, q) => q.kohta - p.kohta), false);
+    const t = kokoa(taka.sort((p, q) => p.kohta - q.kohta), true);
+    return v && t ? { vasen: v, taka: t } : null;
+  } catch (err) {
+    return null;
+  } finally {
+    for (const c of palat.values()) { if (c) { c.width = 0; c.height = 0; } }
+  }
 };
 const luePutki3dKuvat = () => {
   const kuvat = { hiekka: null, nukke: null, esineet: [] };
@@ -2332,11 +2452,12 @@ const luePutki3dKuvat = () => {
   try {
     const h = haeHiekkaKuva(haeHuoneInstanssi());
     if (h) {
-      kuvat.hiekka = luoHiekkaLaatta(h);
+      kuvat.hiekka = suoristaHiekka(h) || luoHiekkaLaatta(h);
       if (h.luettu) { h.luettu.width = 0; h.luettu.height = 0; }
     }
     kuvat.esineet = lueKentanEsineet(oma);
-    if (kuvat.hiekka && kuvat.esineet.length) putki3dVarasto = { hiekka: kuvat.hiekka, esineet: kuvat.esineet, paikka };
+    kuvat.seinat = lueSeinaKuvat(oma);
+    if (kuvat.hiekka && kuvat.esineet.length) putki3dVarasto = { hiekka: kuvat.hiekka, esineet: kuvat.esineet, seinat: kuvat.seinat, paikka };
     kuvat.nukke = kokoaKalusteKuva(e.getRoomObject(huone, PUTKI3D_NUKKE_ID, KAT_LATTIA));
   } catch (err) {}
   return kuvat;
@@ -2359,6 +2480,7 @@ const luePutki3dHahmot = () => {
     if (!o || o.type !== 'user' || (o.id < 0 && !onTestiBotti(o.id)) || o.id === omaObjId || typeof o.getLocation !== 'function') continue;
     const l = o.getLocation();
     if (!l || !Number.isFinite(l.x) || !Number.isFinite(l.y)) continue;
+    if (l.x >= 36) continue; // lounge on putken seinän takana: ei piirretä eikä voi tähdätä
     const u = haeHahmoTieto(ud, o.id);
     const nimi = u && u.name ? String(u.name) : '';
     const d = typeof o.getDirection === 'function' ? o.getDirection() : null;
@@ -3232,6 +3354,12 @@ const kasittelePutkiKlikki = (ev) => {
     }
   }
 };
+const kasittelePutkiRulla = (ev) => {
+  if (!putkiCanvas || !putki3dOhjain || typeof putki3dOhjain.zoomaa !== 'function') return;
+  if (typeof ev.preventDefault === 'function') ev.preventDefault();
+  if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  putki3dOhjain.zoomaa(ev.deltaMode === 1 ? ev.deltaY * 33 : ev.deltaY);
+};
 const asennaPutkiKuuntelijat = () => {
   if (putkiKuuntelijatAsennettu || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
   document.addEventListener('pointermove', kasittelePutkiLiike, true);
@@ -3239,6 +3367,7 @@ const asennaPutkiKuuntelijat = () => {
   document.addEventListener('pointerlockchange', kasittelePutkiLukko);
   document.addEventListener('pointerlockerror', kasittelePutkiLukkoVirhe);
   document.addEventListener('keydown', kasittelePutkiNappain, true);
+  document.addEventListener('wheel', kasittelePutkiRulla, { capture: true, passive: false });
   putkiKuuntelijatAsennettu = true;
 };
 const poistaPutkiKuuntelijat = () => {
@@ -3248,6 +3377,7 @@ const poistaPutkiKuuntelijat = () => {
   document.removeEventListener('pointerlockchange', kasittelePutkiLukko);
   document.removeEventListener('pointerlockerror', kasittelePutkiLukkoVirhe);
   document.removeEventListener('keydown', kasittelePutkiNappain, true);
+  document.removeEventListener('wheel', kasittelePutkiRulla, true);
   putkiKuuntelijatAsennettu = false;
 };
 // Käsin avattu putki aukeaa lähimmän kentällä seisovan pelaajan viereen eikä tyhjään hiekkaan.

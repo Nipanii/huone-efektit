@@ -4,16 +4,20 @@
 (function () {
   'use strict';
 
-  const VERSIO = '1369-putki3d-1';
-  const KAMERA_SILMA_NOSTO = 12;       // silmien korkeudelta (1.5) kentän takaosa näkyi lähes vaakaan, kp 31.12.2026
+  const VERSIO = '1369-putki3d-2';
+  const KAMERA_SILMA_NOSTO = 1.5;      // silmien korkeus muurin kävelytasosta: korkeampi kamera (12) kadotti ampujan paikan ja seinät näkymästä
   const MUURI_Z_OLETUS = 8.5;          // muurin kävelytason korkeus huoneessa 1369
-  const PUTKI_FOV = 22;                // teleobjektiivin näkökenttä asteina
+  const PUTKI_FOV = 55;                // teleobjektiivin näkökenttä asteina
+  const RAJAUS_OLETUS = 3.4;           // kuvan korkeus = 2 x tämä x hahmon korkeus: sivuseinä tai kulma mahtuu kuvaan, joten oma paikka muurilla näkyy
+  const RAJAUS_MIN = 1.2;              // rulla lähentää tähän
+  const RAJAUS_MAX = 9;                // rulla loitontaa tähän
   const PUTKI_NEAR = 0.2;
   const PUTKI_FAR = 200;
   const NUKEN_ALUE_Y = 16;             // nukke, puu ja kiviaskelmat ovat tätä lähempänä takamuuria
-  const PUTKI_RAJAT = [2, 2, 48, 72];  // tähtäyspiste on maassa: lähtöviivalla seisovan päähän tähdätessä se on monta ruutua hänen takanaan
+  const PUTKI_RAJAT = [2, 2, 70, 100];  // tähtäyspiste on maassa: lähtöviivalla seisovan päähän tähdätessä se on monta ruutua hänen takanaan
   const SEINA_KORKEUS = 8.5;           // muurin yläreuna (kamera 10.0 katsoo yli)
   const SEINA_PAKSUUS = 1.0;
+  const SEINA_TAIVAS = 0xa7cccc;       // maalatun seinän taivaan väri
   const KENTTA_X0 = 4;
   const KENTTA_X1 = 36;
   const KENTTA_Y0 = 4;
@@ -46,10 +50,10 @@
     return { x: wx, y: wy, z: wz };
   };
 
-  // Zoom etäisyyden mukaan: seisova hahmo on putkessa yhtä iso läheltä ja kaukaa (noin kolmannes halkaisijasta).
-  const laskeFov = (camPos, kohde) => {
+  // Zoom etäisyyden mukaan: seisova hahmo on putkessa yhtä iso läheltä ja kaukaa. Rajaus muuttuu hiiren rullalla.
+  const laskeFov = (camPos, kohde, rajaus = RAJAUS_OLETUS) => {
     const d = Math.hypot(kohde.x - camPos.x, kohde.y - camPos.y, kohde.z - camPos.z);
-    const fov = (Math.atan((HAHMO_KORKEUS_OLETUS * 1.5) / Math.max(1, d)) * 360) / Math.PI;
+    const fov = (Math.atan((HAHMO_KORKEUS_OLETUS * rajaus) / Math.max(1, d)) * 360) / Math.PI;
     return Math.max(4, Math.min(PUTKI_FOV, fov));
   };
 
@@ -61,6 +65,16 @@
       x: Math.max(x0, Math.min(x1, x)),
       y: Math.max(y0, Math.min(y1, y)),
     };
+  };
+
+  // Tähtäyspiste saa mennä seinien taakse (niin seinän yläosaankin voi katsoa), mutta ei ampujan oman muurin taakse:
+  // siellä kamera kääntyisi ympäri. Takamuurilta raja aukeaa vasemmalle, vasemmalta muurilta taakse.
+  const rajatKameralle = (camPos) => {
+    const [x0, y0, x1, y1] = PUTKI_RAJAT;
+    if (!camPos) return PUTKI_RAJAT;
+    const taka = camPos.z < 1 && camPos.x > 4;
+    const vasen = camPos.x < 1 && camPos.z > 4;
+    return [taka ? -30 : x0, vasen ? -30 : y0, x1, y1];
   };
 
   const norm3 = (x, y, z) => {
@@ -315,6 +329,7 @@
     let viimVh = 600;
     let viimSade = 140;
     let viimFokus = { x: 20, y: 30 };
+    let viimRajaus = RAJAUS_OLETUS;
     let viimCamPos = laskeKameranPaikka({ x: 0, y: 30, z: MUURI_Z_OLETUS });
     let viimRenderMs = 0;
     let viimAika = 0;
@@ -358,11 +373,13 @@
     const teeHiekkaTekstuuri = (T, laatta) => {
       if (typeof document === 'undefined') return null;
       if (laatta && laatta.width > 0 && laatta.height > 0) {
-        // Pelin oma hiekka: laatta on noin 0,8 ruutua leveä.
+        // Pelin oma hiekka: suoristettu laatta (128 px) on 2x2 ruutua, varalaatta noin 0,8 ruutua.
+        const ruutuPx = laatta.width === 128 && laatta.height === 128 ? 64 : 32;
         const tex = teeTekstuuri(T, laatta);
         tex.wrapS = T.RepeatWrapping;
         tex.wrapT = T.RepeatWrapping;
-        tex.repeat.set((KENTTA_X1 - KENTTA_X0) * 32 / laatta.width, (KENTTA_Y1 - KENTTA_Y0) * 32 / laatta.height);
+        tex.repeat.set((KENTTA_X1 - KENTTA_X0) * ruutuPx / laatta.width, (KENTTA_Y1 - KENTTA_Y0) * ruutuPx / laatta.height);
+        tex.anisotropy = 8;
         matkallaTekstuureihin.push(tex);
         return tex;
       }
@@ -481,20 +498,19 @@
       floor.position.set(KENTTA_X0 + wField / 2, 0, KENTTA_Y0 + hField / 2);
       lisaaStaattinen(floor);
 
-      // Maaliviiva (y = 9) ja lähtöalue (y = 53..54).
-      const lineG = new T.PlaneGeometry(31, 0.35);
-      const lineM = new T.MeshBasicMaterial({ color: 0xe84855 });
-      const goalLine = new T.Mesh(lineG, lineM);
-      goalLine.rotation.x = -Math.PI / 2;
-      goalLine.position.set(20.5, 0.03, 9.5);
-      lisaaStaattinen(goalLine);
-
+      // Lähtöalue (y = 53..54).
       const startG = new T.PlaneGeometry(31, 0.25);
       const startM = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 });
       const startLine = new T.Mesh(startG, startM);
       startLine.rotation.x = -Math.PI / 2;
       startLine.position.set(20.5, 0.03, 52.5);
       lisaaStaattinen(startLine);
+
+      // Maaliviiva (y = 9).
+      const goalLine = new T.Mesh(new T.PlaneGeometry(31, 0.35), new T.MeshBasicMaterial({ color: 0xe84855 }));
+      goalLine.rotation.x = -Math.PI / 2;
+      goalLine.position.set(20.5, 0.03, 9.5);
+      lisaaStaattinen(goalLine);
 
       // Lasiporttirivi (y = 52).
       const gateG = new T.BoxGeometry(32, 0.4, 0.5);
@@ -536,6 +552,44 @@
       const sideBack = new T.Mesh(new T.BoxGeometry(37, 0.08, 3), sidePadM.clone());
       sideBack.position.set(18.5, 0.04, 2.5);
       lisaaStaattinen(sideBack);
+
+      // Maalattu seinä kentän joka sivulla. Taso näkyy vain kentän puolelta, joten ampujan oma muuri ei peitä kuvaa.
+      const seinat = kuvat.seinat;
+      if (seinat && seinat.vasen && seinat.taka) {
+        const korkeus = seinat.vasen.height * SPRITE_SCALE;
+        // Seinät ja hiekka jatkuvat ruutuun 0 asti, jotta ampujan puoleisiin kulmiin ei jää aukkoa.
+        const wVasen = seinat.vasen.width * SPRITE_SCALE;
+        const wTaka = seinat.taka.width * SPRITE_SCALE;
+        const kx = KENTTA_X1 - wTaka / 2;
+        const ky = KENTTA_Y1 - wVasen / 2;
+        const mat = (kanvas) => {
+          const t = teeTekstuuri(T, kanvas);
+          t.anisotropy = 8;
+          t.repeat.y = 1 - 4 / kanvas.height; // muurin yläreunan vaalea viiva pois
+          matkallaTekstuureihin.push(t);
+          return new T.MeshBasicMaterial({ map: t });
+        };
+        const mVasen = mat(seinat.vasen);
+        const mTaka = mat(seinat.taka);
+        for (const [m, w, x, z, kierto] of [
+          [mVasen, wVasen, KENTTA_X0, ky, Math.PI / 2],
+          [mVasen, wVasen, KENTTA_X1, ky, -Math.PI / 2],
+          [mTaka, wTaka, kx, KENTTA_Y0, 0],
+          [mTaka, wTaka, kx, KENTTA_Y1, Math.PI],
+        ]) {
+          const seina = new T.Mesh(new T.PlaneGeometry(w, korkeus), m);
+          seina.position.set(x, korkeus / 2, z);
+          seina.rotation.y = kierto;
+          lisaaStaattinen(seina);
+        }
+        // Seinän yli näkyy vain samaa taivasta, ei ulkopuolen maata.
+        floor.geometry.dispose();
+        floor.geometry = new T.PlaneGeometry(KENTTA_X1, KENTTA_Y1);
+        floor.position.set(KENTTA_X1 / 2, 0, KENTTA_Y1 / 2);
+        if (floorTex) floorTex.repeat.set(floorTex.repeat.x * KENTTA_X1 / wField, floorTex.repeat.y * KENTTA_Y1 / hField);
+        for (const m of [apron, leftWall, backWall, rightRim, southRim, sideLeft, sideBack]) m.visible = false;
+        if (scene) scene.background = new T.Color(SEINA_TAIVAS);
+      }
 
       // Nuken koroke (african_stage x 15..23, y 4..6).
       const esineet = Array.isArray(kuvat.esineet) ? kuvat.esineet : [];
@@ -815,14 +869,14 @@
       }
 
       if (opt.omaLoc) viimCamPos = laskeKameranPaikka(opt.omaLoc);
-      if (opt.fokus) viimFokus = rajaaFokus(opt.fokus.x, opt.fokus.y);
+      if (opt.fokus) viimFokus = rajaaFokus(opt.fokus.x, opt.fokus.y, rajatKameralle(viimCamPos));
 
       const [lx, ly, lz] = maailmaan(viimFokus.x, viimFokus.y, 0);
       const lookAt = { x: lx, y: ly, z: lz };
       camera.position.set(viimCamPos.x, viimCamPos.y, viimCamPos.z);
       camera.lookAt(lookAt.x, lookAt.y, lookAt.z);
       camera.updateMatrixWorld();
-      const fov = laskeFov(viimCamPos, lookAt);
+      const fov = laskeFov(viimCamPos, lookAt, viimRajaus);
       if (camera.fov !== fov) {
         camera.fov = fov;
         camera.updateProjectionMatrix();
@@ -1014,12 +1068,19 @@
 
     const panoroi = (dxPx, dyPx) => {
       if (!auki || !viimMatriisit) return viimFokus;
-      viimFokus = panoroiFokus(viimFokus, dxPx, dyPx, viimCamPos, viimMatriisit, viimVw, viimVh, viimSade, PUTKI_RAJAT);
+      viimFokus = panoroiFokus(viimFokus, dxPx, dyPx, viimCamPos, viimMatriisit, viimVw, viimVh, viimSade, rajatKameralle(viimCamPos));
       return viimFokus;
     };
 
+    // Rulla eteen lähentää, taakse loitontaa.
+    const zoomaa = (dy) => {
+      const askel = Math.max(-1, Math.min(1, (Number(dy) || 0) / 100));
+      viimRajaus = Math.max(RAJAUS_MIN, Math.min(RAJAUS_MAX, viimRajaus * Math.pow(1.15, askel)));
+      return viimRajaus;
+    };
+
     const asetaFokus = (fx, fy) => {
-      viimFokus = rajaaFokus(fx, fy, PUTKI_RAJAT);
+      viimFokus = rajaaFokus(fx, fy, rajatKameralle(viimCamPos));
       return viimFokus;
     };
 
@@ -1073,6 +1134,7 @@
       haeLaatikot: () => viimLaatikot.slice(),
       panoroi,
       asetaFokus,
+      zoomaa,
       haeFokus: () => ({ x: viimFokus.x, y: viimFokus.y }),
       ruudustaHuoneeksi,
       haeTila: () => ({
@@ -1099,6 +1161,7 @@
     onOmaMuuriPalikka,
     laskeKameranPaikka,
     rajaaFokus,
+    rajatKameralle,
     laskeKameranKanta,
     rakennaKameraMatriisit,
     projisoiPiste,

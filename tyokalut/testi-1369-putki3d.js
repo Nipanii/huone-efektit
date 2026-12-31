@@ -10,14 +10,14 @@ const R = 160;
 
 test('camera position comes from shooter tile raised above the wall', () => {
   const c1 = p3d.laskeKameranPaikka({ x: 0, y: 30, z: 8.5 });
-  assert.deepEqual(c1, { x: 0.5, y: 20.5, z: 30.5 });
+  assert.deepEqual(c1, { x: 0.5, y: 10, z: 30.5 });
 
   const c2 = p3d.laskeKameranPaikka({ x: 28, y: 0, z: 8.5 });
-  assert.deepEqual(c2, { x: 28.5, y: 20.5, z: 0.5 });
+  assert.deepEqual(c2, { x: 28.5, y: 10, z: 0.5 });
 
-  // Lower or missing z defaults to wall walk level 8.5 + 12
+  // Lower or missing z defaults to wall walk level 8.5 + 1.5
   const c3 = p3d.laskeKameranPaikka({ x: 10, y: 0, z: 0 });
-  assert.equal(c3.y, 20.5);
+  assert.equal(c3.y, 10);
 });
 
 test('zoom keeps a standing character the same size near and far', () => {
@@ -27,7 +27,7 @@ test('zoom keeps a standing character the same size near and far', () => {
     const d = Math.hypot(kohde.x - cam.x, cam.y, kohde.z - cam.z);
     return 2.45 / (2 * d * Math.tan((p3d.laskeFov(cam, kohde) * Math.PI) / 360));
   });
-  for (const o of osuus) assert.ok(Math.abs(o - 1 / 3) < 0.01, String(o));
+  for (const o of osuus) assert.ok(Math.abs(o - 1 / 6.8) < 0.01, String(o));
 });
 
 test('own wall blocks are filtered out', () => {
@@ -139,10 +139,19 @@ test('transparent pixels in alpha mask pass through to avatar behind', () => {
   assert.equal(p3d.haeOsumaLaatikosta(125, 160, [back, front])?.id, 2);
 });
 
+test('aim may go past the far walls but never behind the shooter', () => {
+  const taka = p3d.rajatKameralle(p3d.laskeKameranPaikka({ x: 25, y: 0, z: 8.5 }));
+  const vasen = p3d.rajatKameralle(p3d.laskeKameranPaikka({ x: 0, y: 30, z: 8.5 }));
+  const kulma = p3d.rajatKameralle(p3d.laskeKameranPaikka({ x: 0, y: 0, z: 8.5 }));
+  assert.ok(taka[0] < 0 && taka[1] > 1);
+  assert.ok(vasen[1] < 0 && vasen[0] > 1);
+  assert.ok(kulma[0] > 1 && kulma[1] > 1);
+});
+
 test('bounds clamping and immediate edge turn-back', () => {
   const [x0, y0, x1, y1] = p3d.PUTKI_RAJAT;
   assert.deepEqual(p3d.rajaaFokus(-10, -10), { x: x0, y: y0 });
-  assert.deepEqual(p3d.rajaaFokus(99, 99), { x: x1, y: y1 });
+  assert.deepEqual(p3d.rajaaFokus(999, 999), { x: x1, y: y1 });
 
   const camPos = p3d.laskeKameranPaikka({ x: 0, y: 30, z: 8.5 });
   const lookAt = p3d.maailmaan(x1, 30, 0);
@@ -245,4 +254,15 @@ test('fallback when WebGL or Three.js fails and cleanup releases everything', ()
     if (origDoc === undefined) delete global.document;
     else global.document = origDoc;
   }
+});
+
+test('mouse wheel zooms the scope in and out within limits', () => {
+  const o = p3d.luoPutki3dOhjain();
+  const alku = o.zoomaa(0);
+  assert.ok(o.zoomaa(-100) < alku);
+  for (let i = 0; i < 40; i++) o.zoomaa(-100);
+  const lahin = o.zoomaa(-100);
+  assert.ok(lahin > 1 && lahin < alku, String(lahin));
+  for (let i = 0; i < 40; i++) o.zoomaa(100);
+  assert.ok(o.zoomaa(100) > alku);
 });
