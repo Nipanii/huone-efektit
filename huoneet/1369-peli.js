@@ -3347,6 +3347,17 @@ const poistaKillCam = () => {
   const tvApi = typeof window !== 'undefined' ? window.tv1369 : null;
   if (tvApi && typeof tvApi.pois === 'function') tvApi.pois();
 };
+const haeHahmonObjektiId = (nimi) => {
+  const s = istunto();
+  const ud = s && s.userDataManager;
+  if (!nimi || !e || typeof e.getRoomObjects !== 'function') return null;
+  for (const o of e.getRoomObjects(HUONE, KAT_HAHMOT) || []) {
+    if (!o || o.type !== 'user') continue;
+    const u = ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(o.id) : null;
+    if (u && String(u.name) === String(nimi)) return o.id;
+  }
+  return null;
+};
 const naytaKillCamLaukaus = (m) => {
   if (!paalla || !m || m.ampuja !== 'pelaaja' || m.ohi) return;
   const onPieniTv = Boolean(haeKillCamTvObjekti());
@@ -3372,7 +3383,7 @@ const naytaKillCamLaukaus = (m) => {
     ampuja: m.ampuja,
     ampujaId: m.ampujaId,
     ampujaNimi: m.ampujaNimi || 'Guard',
-    kohdeId: m.kohdeId,
+    kohdeId: haeHahmonObjektiId(m.kohdeNimi), // televisio etsii hahmon huoneesta, palvelimen numero on eri
     kohdeNimi: m.kohdeNimi || 'Player',
     ax,
     ay,

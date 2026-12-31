@@ -1022,6 +1022,8 @@
       const L = o && o.getLocation && o.getLocation();
       const vis = o && o.visualization;
       if (!L || !vis || !vis._data || !vis._data.createAvatarImage) continue;
+      // Miinus-id on 1369-veri.js:n apuhahmo, ellei se ole testipelaaja.
+      if (o.id < 0 && !(window.squid1369Testi && window.squid1369Testi.onBotti && window.squid1369Testi.onBotti(o.id))) continue;
       let m = mallit.get(o.id);
       if (!m) mallit.set(o.id, (m = { avatar: null, asu: '', toiminnot: null, avain: '', kuvat: new Map(), kuva: null, peite: null, omaKangas: null }));
       lista.push({ id: o.id, o, x: L.x, y: L.y, z: L.z, L, vis, m });
