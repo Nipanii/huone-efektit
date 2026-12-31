@@ -1232,7 +1232,7 @@
           let maa = null;
           let syvKanvas = null;
           try {
-            const kaantyvatJaNukke = kohde.kaantyvat.concat(kohde.nukkeMesh ? [kohde.nukkeMesh] : []);
+            const kaantyvatJaNukke = kohde.kaantyvat.concat([kohde.nukkeMesh, kohde.puuMesh].filter(Boolean));
             for (const q of kaantyvatJaNukke) {
               rot.push([q, q.quaternion.clone()]);
               if (k.orto) {
@@ -1245,7 +1245,7 @@
             const kaikki = kaantyvatJaNukke.concat(kohde.mallit3d);
             for (const q of kaikki) {
               vis.push([q, q.visible]);
-              q.visible = q !== kohde.nukkeMesh
+              q.visible = q.visible && q !== kohde.nukkeMesh
                 && !((nimi === 'a3' || nimi === 'a4') && q.position.z < 8)
                 && !(/_/.test(nimi) && Math.hypot(q.position.x - cx, q.position.z - cz) < 4)
                 && !(nimi === 'nukke_taka' && q.position.z < 8);
