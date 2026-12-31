@@ -48,6 +48,8 @@ return (function (root) {
   const PUOLI_YLA_OSUUS = 0.08; // 8% headroom (within 6-10%)
   const PUOLI_TAYTTO_OSUUS = 0.85; // 85% height fill (within 75-90%)
   const NUKKE_ID = 1031889;
+  const NUKKE_PAIKKA = { x: 19, y: 5, z: 2.65 }; // feet on top of the pedestal
+  const NUKKE_KAMERAT = ['a1', 'a2', 'maali_sivu'];
   const NUKKE_YLA_PX = 70; // doll head + shoulders crop height
   const VARTIJA_YLA_PX = 62; // guard furni head + shoulders crop height
   const ISO_RUUTU_W = 32;
@@ -59,7 +61,7 @@ return (function (root) {
   const ISO_RUUTU = { x: -32, y: -170, w: 192, h: 138, kalle: 0.5 };
   // Same screen on the left wall (direction 90): horizontally flipped sprite, edge rises to the right.
   const ISO_RUUTU_VASEN = { x: -160, y: -74, w: 192, h: 138, kalle: -0.5 };
-  const NUKKE_KULMA = { w: 92, h: 104, vara: 10 }; // doll picture-in-picture, top right corner
+  const NUKKE_KULMA = { w: 138, h: 150, vara: 10 }; // doll picture-in-picture, top right corner
   const PIENI_ID_OLETUS = 1034154;
   const PIENI_RUUTU_OLETUS = { x: -15, y: -56, w: 55, h: 40, kalle: 0.5 };
 
@@ -166,20 +168,6 @@ return (function (root) {
       look: [20, 32, 0.5],
       syvyys: [4.5, 56.5],
       pv: [-1.6318861, 0, 0, 0, 0, 1.6031007, -0.3968431, -0.3965258, 0, 1.0907719, 0.8748569, 0.8741573, 33.4536649, -30.8473066, 0.9391958, 1.3382848],
-    },
-    {
-      nimi: 'nukke_kasvot',
-      rooli: 'doll_face',
-      w: 800,
-      h: 580,
-      dw: 400,
-      dh: 290,
-      kierto: 0,
-      fov: 40,
-      pos: [19.5, 14, 7.4],
-      look: [19.5, 5, 6.6],
-      syvyys: [-56.5, -4.5],
-      pv: [1.9919211, 0, 0, 0, 0, 2.2344957, -0.0723503, -0.0722924, 0, -0.2432611, -0.9968698, -0.9960726, -39.8384226, -13.0079822, 14.5898445, 14.9780173],
     },
     {
       nimi: 'nukke_taka',
@@ -636,12 +624,9 @@ return (function (root) {
       return lista[aloitusIdx % n];
     };
 
-    // 1. Doll turn reaction (ONLY after doll furni actually switched pose in the room)
+    // 1. Doll turn: the field from the doll's side; the corner picture shows the doll itself (ONLY after doll furni actually switched pose in the room)
     if (nukkeKatsoo) {
-      if (idx === 0) {
-        return { tila: 'doll_face', kamera: 'nukke_kasvot', koko: 'close', kestoMs: LIVE_NUKKE_KASVOT_MS };
-      }
-      if (idx === 1) {
+      if (idx === 0 && edellinen !== 'nukke_taka') {
         return { tila: 'doll_back', kamera: 'nukke_taka', koko: 'wide', kestoMs: LIVE_NUKKE_TAKA_MS };
       }
     }
@@ -1550,6 +1535,12 @@ return (function (root) {
       cx.fillRect(0, 0, W, H);
       cx.imageSmoothingEnabled = true;
       cx.drawImage(k.taustaValmis, vasen, yla, W / zoom, H / zoom, 0, 0, W, H);
+      if (nukkeKuva) {
+        const np = isoKuvaan(NUKKE_PAIKKA.x, NUKKE_PAIKKA.y, NUKKE_PAIKKA.z, fx, fy, zoom);
+        const kv = nukkeKuva.kanvas;
+        cx.imageSmoothingEnabled = false;
+        cx.drawImage(kv, np.x - (kv.width / 2) * zoom, np.y - kv.height * zoom, kv.width * zoom, kv.height * zoom);
+      }
       cx.restore();
       return { k, vasen, yla, on3d: true };
     }
@@ -1669,14 +1660,7 @@ return (function (root) {
     const g = nukkeCtx;
     const pw = nukkeKangas.width;
     const ph = nukkeKangas.height;
-    if (typeof g.createLinearGradient === 'function') {
-      const bg = g.createLinearGradient(0, 0, 0, ph);
-      bg.addColorStop(0, '#6db7ee');
-      bg.addColorStop(1, '#b5e2fa');
-      g.fillStyle = bg;
-    } else {
-      g.fillStyle = '#7ec4f2';
-    }
+    g.fillStyle = '#a6cdcc'; // same as the room's painted wall
     g.fillRect(0, 0, pw, ph);
     if (nukkeKuva && nukkeKuva.kanvas && nukkeKuva.kanvas.width > 0) {
       const src = nukkeKuva.kanvas;
@@ -1779,19 +1763,15 @@ return (function (root) {
       cx.drawImage(k.taustaValmis, vasen, yla, vw, vh, 0, 0, W, H);
     } else {
       piirraHiekkaLattia(k.look[0], k.look[1], 1.2);
-      if (k.nimi === 'nukke_kasvot') {
-        const nk = haeKalusteKuva(NUKKE_ID);
-        if (nk && nk.kanvas && nk.kanvas.width > 0) {
-          const src = nk.kanvas;
-          const cropH = Math.min(src.height, NUKKE_YLA_PX);
-          const sc = Math.min((H * 0.85) / cropH, (W * 0.72) / src.width);
-          const dw = Math.round(src.width * sc);
-          const dh = Math.round(cropH * sc);
-          cx.imageSmoothingEnabled = false;
-          cx.drawImage(src, 0, 0, src.width, cropH, Math.round((W - dw) / 2), Math.round(H * 0.08), dw, dh);
-          cx.imageSmoothingEnabled = true;
-          vapautaKangas(nk);
-        }
+    }
+    // The doll is not baked into the backgrounds: it is drawn in its real current pose.
+    if (k.taustaValmis && nukkeKuva && NUKKE_KAMERAT.includes(k.nimi)) {
+      const r = kuvaan(k, NUKKE_PAIKKA.x, NUKKE_PAIKKA.y, NUKKE_PAIKKA.z);
+      if (r.w > 0) {
+        const m = r.koko * s;
+        const kv = nukkeKuva.kanvas;
+        cx.imageSmoothingEnabled = m < 1;
+        cx.drawImage(kv, (r.x - vasen) * s - (kv.width / 2) * m, (r.y - yla) * s - kv.height * m, kv.width * m, kv.height * m);
       }
     }
 
@@ -1865,7 +1845,7 @@ return (function (root) {
       rajaus = laskeRajaus(k, nukkeRajaus.fx, nukkeRajaus.fy, nukkeRajaus.zoom);
     }
     const avain = [
-      'live', k.nimi, k.taustaValmis ? 1 : 0, k.savy ? 1 : 0,
+      'live', nukkeAvain, k.nimi, k.taustaValmis ? 1 : 0, k.savy ? 1 : 0,
       rajaus ? [Math.round(rajaus.vasen), Math.round(rajaus.yla), Math.round(rajaus.s * 50)].join(',') : '',
       ...hahmot.map((q) => [q.id, Math.round(q.x * 10), Math.round(q.y * 10), q.vis._posture, q.vis._avatarImage && q.vis._avatarImage._mainDirection].join(',')),
     ].join('|');
@@ -2135,15 +2115,16 @@ return (function (root) {
     } else {
       g.drawImage(kuva, 0, 0, W, H, 0, 0, dw, dh);
     }
-    // The doll is always visible in the corner, unless the shot itself is of the doll.
-    if (nukkeKuva && !/^nukke/.test(String(tila.kamera || ''))) {
+    // The doll is always visible in the corner.
+    if (nukkeKuva) {
       const q = NUKKE_KULMA;
       const sx = dw / W;
       const sy = dh / H;
       const x = (W - q.w - q.vara) * sx;
       const y = q.vara * sy;
-      g.fillStyle = '#ffffff';
-      g.fillRect(x - 3 * sx, y - 3 * sy, (q.w + 6) * sx, (q.h + 6) * sy);
+      // Frame follows the doll's real pose in the room: red = watching, green = turned away.
+      g.fillStyle = lueNukkeKatsoo() ? '#e8303c' : '#3fc46a';
+      g.fillRect(x - 6 * sx, y - 6 * sy, (q.w + 12) * sx, (q.h + 12) * sy);
       g.drawImage(nukkeKangas, 0, 0, nukkeKangas.width, nukkeKangas.height, x, y, q.w * sx, q.h * sy);
     }
     slot.synced = true;
@@ -2287,7 +2268,7 @@ return (function (root) {
   };
 
   const api = window.tv1369 = Object.assign({
-    versio: 'huone-1369-tv-6',
+    versio: 'huone-1369-tv-7',
     pura: pois,
     // Vanha 1369-peli.js kutsuu tv1369.pois():ta omassa purussaan, ja moottori purkaa sen vasta tämän käynnistyttyä.
     pois: () => {},

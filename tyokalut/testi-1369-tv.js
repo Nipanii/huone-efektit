@@ -90,7 +90,7 @@ function luoSelainMock(opts = {}) {
 }
 
 test('1. projektio: tunnettu huonepiste osuu kuvan sisään kaikilla kameroilla', () => {
-  assert.strictEqual(tv.KAMERAT.length, 11);
+  assert.strictEqual(tv.KAMERAT.length, 10);
   for (const k of tv.KAMERAT) {
     const [lx, ly, lz] = k.look;
     const p = tv.kuvaan(k, lx, ly, lz);
@@ -302,7 +302,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   dualEnv.win.tv1369.paivita();
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.pieni, true);
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.iso, true);
-  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-6');
+  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-7');
   const kerros = dualEnv.bodyChildren[0];
   assert.strictEqual(kerros.children.length, 2, 'two screen canvases inside overlay');
   const pieniC = kerros.children[0];
@@ -513,19 +513,15 @@ test('13. nukkekamera: oletuskuva laulun aikana ja dynaaminen rajaus mahtuu ruut
 test('14. vaihe-pohjainen live-ohjaus: nuken esineen tila, vuorottelu ja kuvakoot', () => {
   const pelaajat = [{ id: 1, x: 18, y: 30 }, { id: 2, x: 22, y: 38 }];
 
-  // Red server phase with doll NOT turned yet must NOT cut to doll face
+  // Red server phase with doll NOT turned yet must NOT react to the turn
   const eiPaljasta = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: false, hahmot: pelaajat, edellinen: 'nukke_etu', edellinenKoko: 'wide', kierrosIdx: 0 });
-  assert.notStrictEqual(eiPaljasta.kamera, 'nukke_kasvot');
   assert.strictEqual(eiPaljasta.kamera, 'iso-follow');
 
-  // Once doll furni switched pose (nukkeKatsoo: true): face -> reverse back shot -> red zoom
-  const kasvot = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: true, hahmot: pelaajat, edellinen: 'nukke_etu', edellinenKoko: 'wide', kierrosIdx: 0 });
-  assert.strictEqual(kasvot.kamera, 'nukke_kasvot');
-  assert.strictEqual(kasvot.koko, 'close');
-  const taka = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: true, hahmot: pelaajat, edellinen: kasvot.kamera, edellinenKoko: kasvot.koko, kierrosIdx: 1 });
+  // Once doll furni switched pose (nukkeKatsoo: true): field from the doll's side -> red zoom (doll itself is in the corner)
+  const taka = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: true, hahmot: pelaajat, edellinen: 'nukke_etu', edellinenKoko: 'wide', kierrosIdx: 0 });
   assert.strictEqual(taka.kamera, 'nukke_taka');
   assert.strictEqual(taka.koko, 'wide');
-  const zoom = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: true, hahmot: pelaajat, edellinen: taka.kamera, edellinenKoko: taka.koko, kierrosIdx: 2 });
+  const zoom = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: true, hahmot: pelaajat, edellinen: taka.kamera, edellinenKoko: taka.koko, kierrosIdx: 1 });
   assert.strictEqual(zoom.kamera, 'iso-follow');
   assert.strictEqual(zoom.koko, 'close');
 
