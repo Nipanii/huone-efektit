@@ -110,7 +110,7 @@ const etsiAvainHuoneesta = () => {
                 const avain = etsiAvainObjektista(obj);
                 if (avain) {
                     // Kaluste ilman kuvaa näkyy harmaana laatikkona huoneen takana.
-                    try { obj.model.setValue('furniture_alpha_multiplier', 0); } catch {}
+                    try { obj.model.setValue('furniture_branding_alpha', 0); } catch {}
                     return avain;
                 }
             }
