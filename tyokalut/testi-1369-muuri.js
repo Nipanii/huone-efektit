@@ -9,7 +9,7 @@ const vm = require('vm');
 
 const SKRIPTI = fs.readFileSync(path.join(__dirname, '..', 'huoneet', '1369-muuri.js'), 'utf8');
 
-function teeTestiYmp(ekaAlfa = 1) {
+function teeTestiYmp(ekaAlfa = 1, optiot = {}) {
   const luodutKankaat = [];
   const luodutTekstuurit = [];
   const ajastimet = new Map();
@@ -23,14 +23,35 @@ function teeTestiYmp(ekaAlfa = 1) {
       getContext() {
         return {
           imageSmoothingEnabled: true,
+          translate() {},
+          scale() {},
           createImageData(cw, ch) {
             return { width: cw, height: ch, data: new Uint8ClampedArray(cw * ch * 4) };
           },
           putImageData(img) {
             c._data = new Uint8ClampedArray(img.data);
           },
+          getImageData(sx, sy, sw, sh) {
+            const out = new Uint8ClampedArray(sw * sh * 4);
+            if (c._data) {
+              for (let y = 0; y < sh; y++) {
+                for (let x = 0; x < sw; x++) {
+                  const si = ((sy + y) * c.width + (sx + x)) * 4;
+                  const di = (y * sw + x) * 4;
+                  out[di] = c._data[si];
+                  out[di + 1] = c._data[si + 1];
+                  out[di + 2] = c._data[si + 2];
+                  out[di + 3] = c._data[si + 3];
+                }
+              }
+            }
+            return { width: sw, height: sh, data: out };
+          },
           drawImage(src) {
             c._src = src;
+            if (src && src._data) {
+              c._data = new Uint8ClampedArray(src._data);
+            }
           },
         };
       },
@@ -118,12 +139,43 @@ function teeTestiYmp(ekaAlfa = 1) {
     teePalikka(9, 0, 5, 2.0),            // matala (z < 7) -> ei kosketa
     teePalikka(10, 0, 10, 7.5, 'muu'),   // eri tyyppi -> ei kosketa
   ];
+  if (optiot.lisaaPaa) palikat.push(teePalikka(11, 31, 0, 7.5)); // sillan pääruutu -> ei aukkoa
+
+  const hahmot = optiot.hahmot || [];
+  let vaihe = optiot.vaihe !== undefined ? optiot.vaihe : 0;
 
   const roomEngine = {
     activeRoomId: 1369,
-    getRoomObjects: (r, kat) => (kat === 10 ? palikat : []),
+    getRoomObjects: (r, kat) => (kat === 10 ? palikat : kat === 100 ? hahmot : []),
     getRoomInstanceGeometry: () => ({ scale: nykyScale }),
   };
+
+  class FakeImage {
+    constructor() {
+      this.width = 64;
+      this.height = 129;
+      this.onload = null;
+      this._src = '';
+    }
+    set src(val) {
+      this._src = val;
+      if (optiot.lataaReiat && typeof this.onload === 'function') {
+        const d = new Uint8ClampedArray(64 * 129 * 4);
+        if (val.includes('reika-8.png')) {
+          // Aseen piippu reika-8:n ja reika-6:n erona (sama alue kuin tee2.py)
+          for (let y = 78; y <= 84; y++) {
+            for (let x = 8; x <= 24; x++) {
+              const i = (y * 64 + x) * 4;
+              d[i] = 60; d[i + 1] = 60; d[i + 2] = 60; d[i + 3] = 255;
+            }
+          }
+        }
+        this._data = d;
+        this.onload();
+      }
+    }
+    get src() { return this._src; }
+  }
 
   const ikkuna = {
     NitroDevTools: { roomEngine },
@@ -132,6 +184,8 @@ function teeTestiYmp(ekaAlfa = 1) {
     setInterval: (fn) => { const id = seuraavaAjastin++; ajastimet.set(id, fn); return id; },
     clearInterval: (id) => { ajastimet.delete(id); },
   };
+  if (optiot.lataaReiat) ikkuna.Image = FakeImage;
+  if (optiot.peli) ikkuna.squid1369Peli = { vaihe: () => vaihe };
   ikkuna.window = ikkuna;
 
   const pura = vm.runInNewContext('(function(){' + SKRIPTI + '})()', ikkuna);
@@ -140,10 +194,12 @@ function teeTestiYmp(ekaAlfa = 1) {
     muuri: ikkuna.squidMuuri,
     pura,
     palikat,
+    hahmot,
     luodutKankaat,
     luodutTekstuurit,
     ajastimet,
     setScale: (sc) => { nykyScale = sc; },
+    setVaihe: (v) => { vaihe = v; },
   };
 }
 
@@ -324,6 +380,211 @@ ok('siivous palauttaa palikat, irrottaa koukut, vapauttaa tekstuurit ja ajastime
     assert.strictEqual(t.destroyed, 1);
   }
   for (const c of luodutKankaat) {
+    assert.strictEqual(c.width, 0);
+    assert.strictEqual(c.height, 0);
+  }
+});
+
+function teeHahmo(x, y, z, posture = 'std') {
+  const vals = new Map([['figure_posture', posture]]);
+  return {
+    getLocation: () => ({ x, y, z }),
+    setLocation: (nx, ny, nz) => { x = nx; y = ny; z = nz; },
+    model: {
+      getValue: (k) => vals.get(k),
+      setValue: (k, v) => vals.set(k, v),
+    },
+  };
+}
+
+ok('pelaajan aukko avautuu pysähtyneelle ja sulkeutuu lähtiessä, kävelevälle ei aukkoa', () => {
+  const h = teeHahmo(11, 0, 8.5, 'mv'); // kävelee
+  const p = teeTestiYmp(1, { hahmot: [h] });
+  const m = p.muuri.pelaajaMitat;
+  const palikka = p.palikat[2]; // (11, 0, 7.5) oikea
+
+  // Kävelevä -> normaali viipale
+  assert.strictEqual(p.muuri.pelaajia(), 0);
+  assert.strictEqual(palikka.s0.texture.src.width, 32);
+  assert.strictEqual(palikka.s1.visible, false);
+
+  // Kesken askeleen (ei kokonaisluku) vaikka asento ei 'mv' -> ei aukkoa
+  h.model.setValue('figure_posture', 'std');
+  h.setLocation(11.4, 0, 8.5);
+  p.muuri.paivita();
+  assert.strictEqual(p.muuri.pelaajia(), 0);
+  assert.strictEqual(palikka.s0.texture.src.width, 32);
+
+  // Pysähtyy ruudussa -> aukko avautuu
+  h.setLocation(11, 0, 8.5);
+  p.muuri.paivita();
+  assert.strictEqual(p.muuri.pelaajia(), 1);
+  assert.strictEqual(palikka.s0.texture.src.width, m.leveys);
+  assert.strictEqual(palikka.s0.texture.src.height, m.korkeus);
+  assert.strictEqual(palikka.s0.offsetX, m.ox);
+  assert.strictEqual(palikka.s0.offsetY, m.oy);
+  assert.strictEqual(palikka.s0.relativeDepth, p.muuri.syvyys);
+  // Taustasprite hahmon takana (relativeDepth 0) ja tumma aukon alueella
+  assert.strictEqual(palikka.s1.visible, true);
+  assert.strictEqual(palikka.s1.relativeDepth, 0);
+  assert.strictEqual(palikka.s1.offsetX, m.ox);
+  assert.strictEqual(palikka.s1.offsetY, m.oy);
+
+  // Aukon keskikohta on seinäpalassa läpinäkyvä ja taustassa tumma
+  const cx = Math.floor((m.x0 + m.x1) / 2);
+  const cy = m.y0 + ((cx - m.x0) >> 1) + (m.kork >> 1);
+  assert.strictEqual(luePikseli(palikka.s0.texture.src, cx, cy)[3], 0);
+  assert.deepStrictEqual(luePikseli(palikka.s1.texture.src, cx, cy), [12, 15, 19, 255]);
+
+  // Seinäkuvio jatkuu samassa vaiheessa kuin viipaleessa (ei saumaa)
+  const viipaleO = p.palikat[3].s0.texture.src; // (12, 0, 7.5) viipale
+  for (let tx = 0; tx < 32; tx++) {
+    const px = tx + m.x0 - 2; // sama ruutukoordinaatti PALA:ssa
+    const py = 128;     // reilusti aukon ja kehyksen alapuolella, viipaleen sisällä
+    const dySlice = py + (m.oy - p.muuri.oy);
+    assert.deepStrictEqual(luePikseli(palikka.s0.texture.src, px, py), luePikseli(viipaleO, tx, dySlice));
+  }
+
+  // Muuttumaton tila ei tee työtä
+  const uEnnen = palikka.s0.updateCounter;
+  const kEnnen = p.luodutKankaat.length;
+  p.muuri.paivita();
+  palikka.visualization.update({ scale: 64 });
+  assert.strictEqual(palikka.s0.updateCounter, uEnnen);
+  assert.strictEqual(p.luodutKankaat.length, kEnnen);
+
+  // Lähtee liikkeelle -> viipale palaa heti
+  h.model.setValue('figure_posture', 'mv');
+  p.muuri.paivita();
+  assert.strictEqual(p.muuri.pelaajia(), 0);
+  assert.strictEqual(palikka.s0.texture.src.width, 32);
+  assert.strictEqual(palikka.s0.offsetX, -16);
+  assert.strictEqual(palikka.s0.offsetY, -65);
+  assert.strictEqual(palikka.s1.visible, false);
+
+  p.pura();
+});
+
+ok('piippu näkyy punaisella ja ammunnassa', () => {
+  const h = teeHahmo(11, 0, 8.5, 'std');
+  const p = teeTestiYmp(1, { hahmot: [h], lataaReiat: true, peli: true, vaihe: 0 });
+  const m = p.muuri.pelaajaMitat;
+  const palikka = p.palikat[2];
+  const gx = m.x0 - 8, gy = 80 + (m.y0 - 36); // ase-pikselin sijainti PALA-kankaassa
+
+  // Vaihe 0: ei piippua (seinän ulkopuolella aukon vasemman alareunan vieressä on vain seinää/läpinäkyvää)
+  assert.notDeepStrictEqual(luePikseli(palikka.s0.texture.src, gx, gy), [60, 60, 60, 255]);
+
+  // Vaihe 1: piippu tulee ulos
+  p.setVaihe(1);
+  p.muuri.paivita();
+  assert.deepStrictEqual(luePikseli(palikka.s0.texture.src, gx, gy), [60, 60, 60, 255]);
+
+  // Vaihe 3 (punainen): piippu on ulkona kuten kalustevartijoilla
+  p.setVaihe(3);
+  p.muuri.paivita();
+  assert.deepStrictEqual(luePikseli(palikka.s0.texture.src, gx, gy), [60, 60, 60, 255]);
+
+  // Vaihe 2: piippu piiloutuu taas
+  p.setVaihe(2);
+  p.muuri.paivita();
+  assert.notDeepStrictEqual(luePikseli(palikka.s0.texture.src, gx, gy), [60, 60, 60, 255]);
+
+  p.pura();
+});
+
+ok('vasen seinä on peilikuva takaseinästä (aukko, tausta ja piippu)', () => {
+  const hO = teeHahmo(11, 0, 8.5, 'std');
+  const hV = teeHahmo(0, 11, 8.5, 'std');
+  const p = teeTestiYmp(1, { hahmot: [hO, hV], lataaReiat: true, peli: true, vaihe: 1 });
+  const m = p.muuri.pelaajaMitat;
+  const cO = p.palikat[2].s0.texture.src; // oikea (11, 0)
+  const cV = p.palikat[0].s0.texture.src; // vasen (0, 11)
+  const tO = p.palikat[2].s1.texture.src;
+  const tV = p.palikat[0].s1.texture.src;
+
+  for (let y = 0; y < m.korkeus; y++) {
+    for (let x = 0; x < m.leveys; x++) {
+      assert.deepStrictEqual(luePikseli(cV, x, y), luePikseli(cO, m.leveys - 1 - x, y));
+      assert.deepStrictEqual(luePikseli(tV, x, y), luePikseli(tO, m.leveys - 1 - x, y));
+    }
+  }
+  p.pura();
+});
+
+ok('kulmaruutu 0,0 ja sillan pääruutu 31,0 jäävät ilman aukkoa', () => {
+  const hK = teeHahmo(0, 0, 8.5, 'std');
+  const hP = teeHahmo(31, 0, 8.5, 'std');
+  const p = teeTestiYmp(1, { hahmot: [hK, hP], lisaaPaa: true });
+  assert.strictEqual(p.muuri.pelaajia(), 0);
+  const kulma = p.palikat[4];
+  const paa = p.palikat[p.palikat.length - 1];
+  assert.strictEqual(kulma.s0.texture.src.width, 32);
+  assert.strictEqual(kulma.s1.visible, false);
+  assert.strictEqual(paa.s0.texture.src.width, 32);
+  assert.strictEqual(paa.s1.visible, false);
+  p.pura();
+});
+
+ok('molemmat zoomit (32 ja 64) toimivat pelaajan aukolle ja taustalle', () => {
+  const h = teeHahmo(11, 0, 8.5, 'std');
+  const p = teeTestiYmp(1, { hahmot: [h] });
+  const m = p.muuri.pelaajaMitat;
+  const palikka = p.palikat[2];
+
+  assert.strictEqual(palikka.s0.offsetX, m.ox);
+  assert.strictEqual(palikka.s0.offsetY, m.oy);
+  assert.strictEqual(palikka.s1.offsetX, m.ox);
+  assert.strictEqual(palikka.s1.offsetY, m.oy);
+
+  palikka.visualization.update({ scale: 32 });
+  assert.strictEqual(palikka.s0.offsetX, Math.round(m.ox / 2));
+  assert.strictEqual(palikka.s0.offsetY, Math.round(m.oy / 2));
+  assert.strictEqual(palikka.s1.offsetX, Math.round(m.ox / 2));
+  assert.strictEqual(palikka.s1.offsetY, Math.round(m.oy / 2));
+  assert.strictEqual(palikka.s0.texture.src.width, Math.round(m.leveys / 2));
+  assert.strictEqual(palikka.s0.texture.src.height, Math.round(m.korkeus / 2));
+
+  palikka.visualization.update({ scale: 64 });
+  assert.strictEqual(palikka.s0.offsetX, m.ox);
+  assert.strictEqual(palikka.s0.offsetY, m.oy);
+  p.pura();
+});
+
+ok('vierekkäiset pelaajat eivät peitä toistensa aukkoja ja jaetut kankaat uudelleenkäytetään', () => {
+  const h1 = teeHahmo(11, 0, 8.5, 'std');
+  const h2 = teeHahmo(12, 0, 8.5, 'std');
+  const p = teeTestiYmp(1, { hahmot: [h1, h2] });
+  const m = p.muuri.pelaajaMitat;
+  const p1 = p.palikat[2]; // (11, 0)
+  const p2 = p.palikat[3]; // (12, 0)
+
+  // p1:n oikealla reunalla (x = 50..63) osuu p2:n aukko siirrettynä (+32, +16) -> p1:n oltava läpinäkyvä siellä
+  const nx1 = m.x0 + 32; // p2:n paikallinen x = 50 - 32 = 18 = REIKA_X0
+  const ny1 = m.y0 + 16 + 10; // selvästi p2:n aukon sisällä
+  assert.strictEqual(luePikseli(p1.s0.texture.src, nx1, ny1)[3], 0);
+
+  // p2:n vasemmalla reunalla (x = 0..15) osuu p1:n aukko siirrettynä (-32, -16) -> p2:n oltava läpinäkyvä siellä
+  const nx2 = m.x1 - 32; // p1:n paikallinen x = 15 + 32 = 47 = REIKA_X1
+  const ny2 = m.y0 + ((m.x1 - m.x0) >> 1) - 16 + 10; // p1:n aukon sisällä
+  assert.strictEqual(luePikseli(p2.s0.texture.src, nx2, ny2)[3], 0);
+
+  // Taustakangas on jaettu molemmille saman seinän pelaajille
+  assert.strictEqual(p1.s1.texture.src, p2.s1.texture.src);
+
+  // Siivous palauttaa molemmat spritet alkuperäisiin ja tuhoaa tekstuurit
+  const texEnnen = [...p.luodutTekstuurit];
+  p.pura();
+  for (const pl of [p1, p2]) {
+    assert.strictEqual(pl.visualization.update, pl.visualization.alkuUpdate);
+    assert.strictEqual(pl.s0.texture, pl.origTex);
+    assert.strictEqual(pl.s0.offsetX, -34);
+    assert.strictEqual(pl.s0.offsetY, -52);
+    assert.strictEqual(pl.s1.visible, true);
+    assert.strictEqual(pl.s1.relativeDepth, 0.7);
+  }
+  for (const t of texEnnen) assert.strictEqual(t.destroyed, 1);
+  for (const c of p.luodutKankaat) {
     assert.strictEqual(c.width, 0);
     assert.strictEqual(c.height, 0);
   }
