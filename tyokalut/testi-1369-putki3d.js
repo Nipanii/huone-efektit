@@ -440,3 +440,14 @@ test('kuvaaTaustat releases resources on error and on cancellation', async () =>
   assert.equal(cMock.stats.contextLost, 1);
   ohjCancel.pois();
 });
+
+test('hutipiste taivaalle ja seinään jää palvelimen rajoihin säteen suunnassa', () => {
+  const camPos = p3d.laskeKameranPaikka({ x: 0, y: 30, z: 10 });
+  const [lx, ly, lz] = p3d.maailmaan(20, 30, 14);
+  const m = p3d.rakennaKameraMatriisit(camPos, { x: lx, y: ly, z: lz }, p3d.PUTKI_FOV, 1);
+  assert.equal(p3d.kaanteisprojisoiMaahan(400, 300, m, 800, 600, 200), null);
+  const h = p3d.kaanteisprojisoiMaahan(400, 300, m, 800, 600, 200, true);
+  assert.ok(h.x > 20 && h.x <= 80 && h.y >= -10 && h.y <= 80, JSON.stringify(h));
+  const s = p3d.projisoiPiste(...p3d.maailmaan(h.x, h.y, h.z), m, 800, 600, 200);
+  assert.ok(Math.abs(s.x - 400) < 1 && Math.abs(s.y - 300) < 1, JSON.stringify(s));
+});

@@ -1256,6 +1256,7 @@ return (function (root) {
     const apiPeli = window.squid1369Peli;
     if (!apiPeli) return false;
     if (apiPeli.kaukoputki) return false;
+    if (typeof apiPeli.vaihe === 'function' && apiPeli.vaihe() !== 0) return false; // vain tauolla: kuvaus vie hetken laitteen tehoa
     if (typeof apiPeli.putki3dOhjain !== 'function' || typeof apiPeli.taustaKuvat !== 'function') return false;
     const ohj = apiPeli.putki3dOhjain();
     if (!ohj || typeof ohj.kuvaaTaustat !== 'function') return false;
@@ -2482,7 +2483,7 @@ return (function (root) {
   };
 
   const api = window.tv1369 = Object.assign({
-    versio: 'huone-1369-tv-10',
+    versio: 'huone-1369-tv-11',
     pura: pois,
     // Vanha 1369-peli.js kutsuu tv1369.pois():ta omassa purussaan, ja moottori purkaa sen vasta tämän käynnistyttyä.
     pois: () => {},

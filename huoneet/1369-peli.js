@@ -2497,6 +2497,7 @@ const luePutki3dHahmot = () => {
       figure: u && u.figure ? String(u.figure) : '',
       sex: u && u.sex ? String(u.sex) : 'M',
       makaako: posture === 'lay' || makaavatIndeksit.has(o.id),
+      kavelee: posture === 'mv',
     });
   }
   return ulos;
@@ -3195,8 +3196,30 @@ const kasittelePutkiLukkoVirhe = () => {
   // Pointer lock hylättiin (esim. automaattiavaus ilman käyttäjän elettä): pysytään auki hiiriseurannalla.
   putkiOliLukittu = false;
 };
+// Chatti toimii myös kaukoputkessa: kenttä näkyy putken päällä ja kirjoitus menee siihen ilman klikkausta.
+const CHAT_KENTTA = 'input#darkui-chat-input, .nitro-chat-input-container input';
+const haeChatKentta = () => (typeof document !== 'undefined' && typeof document.querySelector === 'function' ? document.querySelector(CHAT_KENTTA) : null);
+const onTekstikentta = (el) => Boolean(el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable));
+const pidaChatAktiivisena = (kentta) => {
+  if (kentta && document.activeElement !== kentta && typeof kentta.focus === 'function') kentta.focus({ preventScroll: true });
+};
+const nostaChatPutkenPaalle = () => {
+  const kentta = haeChatKentta();
+  let palkki = null;
+  for (let el = kentta; el && el !== document.body; el = el.parentElement) {
+    if (typeof getComputedStyle === 'function' && getComputedStyle(el).position === 'absolute') palkki = el;
+  }
+  if (palkki && typeof palkki.setAttribute === 'function') palkki.setAttribute('data-squid1369-chat', '1');
+};
+const laskeChatAlas = () => {
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+  document.querySelectorAll('[data-squid1369-chat]').forEach((el) => el.removeAttribute('data-squid1369-chat'));
+};
 const kasittelePutkiNappain = (ev) => {
   if (!putkiCanvas || !ev) return;
+  if (typeof ev.key === 'string' && ev.key.length === 1 && ev.key !== ' ' && !ev.ctrlKey && !ev.metaKey && !onTekstikentta(document.activeElement)) {
+    pidaChatAktiivisena(haeChatKentta());
+  }
   if (ev.key === 'Escape') {
     if (typeof ev.preventDefault === 'function') ev.preventDefault();
     putkiEscSuljettu = true;
@@ -3272,7 +3295,7 @@ const lisaaOhilaukausEfekti = (m) => {
   const l = o && typeof o.getLocation === 'function' ? o.getLocation() : null;
   const ampujaPos = kopioiSijainti(l);
   if (!ampujaPos) return;
-  aktiivisetJuovat.push({ ampujaPos: { ...ampujaPos, pelaaja: true }, kohdePos: { x, y, z: 0 }, alku: Date.now(), ohi: true });
+  aktiivisetJuovat.push({ ampujaPos: { ...ampujaPos, pelaaja: true }, kohdePos: { x, y, z: Number(m.z) || 0 }, alku: Date.now(), ohi: true, oma: onOmaLaukaus(m) });
   varmistaEfektiSilmukka();
 };
 
@@ -3290,11 +3313,11 @@ const ammuPisteesta = (px, py, { kaukoputki = false } = {}) => {
     loki.push({ sniperAmmu: kohdeNimi, objectId: osuma.objectId, kaukoputki: Boolean(kaukoputki), anteeksiantava: !kaukoputki });
     return 'osuma';
   }
-  const pt = ruudustaHuoneeksi(px, py);
+  const pt = putki3dAuki && putki3dOhjain ? putki3dOhjain.ruudustaHuoneeksi(px, py, true) : ruudustaHuoneeksi(px, py);
   if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
     lahetaPalvelimelle({ t: 'ohilaukaus', x: pt.x, y: pt.y });
     omatOdotettavatOhilaukaukset.push({ x: pt.x, y: pt.y });
-    lisaaOhilaukausEfekti({ ampujaId: omaPalvelinId, x: pt.x, y: pt.y });
+    lisaaOhilaukausEfekti({ ampujaId: omaPalvelinId, x: pt.x, y: pt.y, z: pt.z });
     omaLaukausTuntu();
     soitaLaukaus();
     loki.push({ sniperOhi: true, x: pt.x, y: pt.y, kaukoputki: Boolean(kaukoputki) });
@@ -3348,7 +3371,9 @@ const kasittelePutkiKlikki = (ev) => {
       if (MouseCtor) {
         try {
           putkiPainallusValitetty = true;
+          const kirjoitti = onTekstikentta(document.activeElement) ? document.activeElement : null;
           alla.dispatchEvent(new MouseCtor('click', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0 }));
+          pidaChatAktiivisena(kirjoitti);
         } catch (err) {}
       }
     }
@@ -3460,11 +3485,14 @@ const avaaKaukoputki = () => {
   if (document.head && typeof document.head.appendChild === 'function') {
     const st = document.createElement('style');
     st.setAttribute('data-squid1369', 'kaukoputki-tyyli');
-    st.textContent = '.bubble-container,.nitro-infostand-container,.nitro-infostand{visibility:hidden!important}canvas{cursor:none!important}';
+    st.textContent = '.bubble-container,.nitro-infostand-container,.nitro-infostand{visibility:hidden!important}canvas{cursor:none!important}'
+      + '[data-squid1369-chat]{z-index:99995!important;visibility:hidden!important;pointer-events:none!important}'
+      + '[data-squid1369-chat] .nitro-chat-input-container,[data-squid1369-chat] .nitro-chat-input-container *{visibility:visible!important;pointer-events:auto!important}';
     document.head.appendChild(st);
     putkiTyyli = st;
   }
 
+  nostaChatPutkenPaalle();
   putkiOmaPiiloon(true);
   asennaPutkiKuuntelijat();
   putkiPanoroi();
@@ -3500,6 +3528,7 @@ const suljeKaukoputki = () => {
     if (typeof c.remove === 'function') c.remove();
     else if (c.parentNode && typeof c.parentNode.removeChild === 'function') c.parentNode.removeChild(c);
   }
+  laskeChatAlas();
   putkiOliLukittu = false;
   putkiPainallusOsui = false;
   putkiPainallusValitetty = false;

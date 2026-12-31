@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  const VERSIO = '1369-putki3d-2';
+  const VERSIO = '1369-putki3d-3';
   const KAMERA_SILMA_NOSTO = 1.5;      // silmien korkeus muurin kävelytasosta: korkeampi kamera (12) kadotti ampujan paikan ja seinät näkymästä
   const MUURI_Z_OLETUS = 8.5;          // muurin kävelytason korkeus huoneessa 1369
   const PUTKI_FOV = 55;                // teleobjektiivin näkökenttä asteina
@@ -169,7 +169,10 @@
   };
 
   // Käänteisprojektio ruutupisteestä (sx, sy) kentän tasolle (z = 0, maailman wy = 0).
-  const kaanteisprojisoiMaahan = (sx, sy, m, vw, vh, sade) => {
+  // Palvelin hyväksyy hutipisteet väliltä -10..80.
+  const HUTI_MIN = -8;
+  const HUTI_MAX = 78;
+  const kaanteisprojisoiMaahan = (sx, sy, m, vw, vh, sade, kauas = false) => {
     if (!m || !m.camPos || !m.forward || !m.right || !m.up) return null;
     const halfW = (Number(vw) || 800) / 2;
     const halfH = (Number(vh) || 600) / 2;
@@ -181,14 +184,21 @@
     const rx = m.forward[0] + m.right[0] * ndcX * tanHalf * aspect + m.up[0] * ndcY * tanHalf;
     const ry = m.forward[1] + m.right[1] * ndcX * tanHalf * aspect + m.up[1] * ndcY * tanHalf;
     const rz = m.forward[2] + m.right[2] * ndcX * tanHalf * aspect + m.up[2] * ndcY * tanHalf;
-    if (!Number.isFinite(ry) || Math.abs(ry) < 1e-6) return null;
-    const t = -m.camPos.y / ry;
+    if (!Number.isFinite(ry)) return null;
+    let t = ry < -1e-6 ? -m.camPos.y / ry : Infinity;
+    if (kauas) {
+      // Taivas tai kaukainen seinä: piste rajataan kentän ympärille säteen suunnassa.
+      for (const [alku, suunta] of [[m.camPos.x, rx], [m.camPos.z, rz]]) {
+        if (Math.abs(suunta) > 1e-6) t = Math.min(t, ((suunta > 0 ? HUTI_MAX : HUTI_MIN) - alku) / suunta);
+      }
+    }
     if (!(t > 0) || !Number.isFinite(t)) return null;
     const hitX = m.camPos.x + rx * t;
     const hitZ = m.camPos.z + rz * t;
     return {
       x: Math.round((hitX - 0.5) * 100) / 100,
       y: Math.round((hitZ - 0.5) * 100) / 100,
+      ...(kauas ? { z: Math.max(0, m.camPos.y + ry * t) } : {}),
     };
   };
 
@@ -719,9 +729,13 @@
       return null;
     };
 
-    const pyydaHahmoKuva = (e, huone, figure, sex, asento, suunta) => {
+    // Kävelyssä neljä kuvaa, muissa asennoissa yksi.
+    const KAVELYKUVIA = 4;
+    const KAVELYKUVA_MS = 90;
+    const hahmoAvain = (figure, sex, asento, suunta, vaihe) => [figure, sex || 'M', asento, suunta].join('|') + (vaihe ? '|' + vaihe : '');
+    const pyydaHahmoKuva = (e, huone, figure, sex, asento, suunta, vaihe = 0) => {
       if (!figure) return null;
-      const avain = [figure, sex || 'M', asento, suunta].join('|');
+      const avain = hahmoAvain(figure, sex, asento, suunta, vaihe);
       let q = hahmoKuvat.get(avain);
       if (q && (q.valmis || q.url || Date.now() < q.uusiAt)) return q;
       q = { uusiAt: Date.now() + 700, avain, url: '', kanvas: null, w: 0, h: 0, valmis: false, odottaa: true };
@@ -738,6 +752,7 @@
           k.appendAction('posture', asento);
           k.endActionAppends();
         }
+        if (vaihe && typeof k.updateAnimationByFrames === 'function') k.updateAnimationByFrames(vaihe);
         const url = typeof k.processAsImageUrl === 'function' ? k.processAsImageUrl('full', 1) : '';
         if (!url || typeof Image !== 'function') return q;
         q.url = url;
@@ -1157,9 +1172,15 @@
         }
 
         const makaako = Boolean(h.makaako);
-        const asento = makaako ? 'lay' : 'std';
+        const kavelee = !makaako && Boolean(h.kavelee);
+        const asento = makaako ? 'lay' : kavelee ? 'mv' : 'std';
         const dir = kuvanSuunta(Number(h.suunta) || 0, viimCamPos.x - 0.5, viimCamPos.z - 0.5, entry.sx, entry.sy);
-        const imgQ = pyydaHahmoKuva(e, huone, h.figure, h.sex, asento, makaako ? 2 : dir);
+        let imgQ = pyydaHahmoKuva(e, huone, h.figure, h.sex, asento, makaako ? 2 : dir, kavelee ? Math.floor(Date.now() / KAVELYKUVA_MS) % KAVELYKUVIA : 0);
+        if (kavelee && !(imgQ && imgQ.valmis)) {
+          // Askelkuva vielä latautumassa: näytetään seisova, ettei hahmo katoa hetkeksi.
+          const seisova = pyydaHahmoKuva(e, huone, h.figure, h.sex, 'std', dir);
+          if (seisova && seisova.valmis) imgQ = seisova;
+        }
 
         let bw = makaako ? MAKAA_LEVEYS_OLETUS : HAHMO_LEVEYS_OLETUS;
         let bh = makaako ? MAKAA_KORKEUS_OLETUS : HAHMO_KORKEUS_OLETUS;
@@ -1251,10 +1272,14 @@
         if (!h || !h.figure) continue;
         const asento = h.makaako ? 'lay' : 'std';
         const dir = h.makaako ? 2 : kuvanSuunta(Number(h.suunta) || 0, cam.x - 0.5, cam.z - 0.5, h.x, h.y);
-        const ennen = hahmoKuvat.get([h.figure, h.sex || 'M', asento, dir].join('|'));
-        if (ennen && (ennen.valmis || ennen.url || nyt < ennen.uusiAt)) continue;
-        pyydaHahmoKuva(e, huone, h.figure, h.sex, asento, dir);
-        return;
+        const lista = [[asento, 0]];
+        if (!h.makaako) for (let i = 0; i < KAVELYKUVIA; i++) lista.push(['mv', i]);
+        for (const [as, vaihe] of lista) {
+          const ennen = hahmoKuvat.get(hahmoAvain(h.figure, h.sex, as, dir, vaihe));
+          if (ennen && (ennen.valmis || ennen.url || nyt < ennen.uusiAt)) continue;
+          pyydaHahmoKuva(e, huone, h.figure, h.sex, as, dir, vaihe);
+          return;
+        }
       }
     };
 
@@ -1307,9 +1332,9 @@
       return viimFokus;
     };
 
-    const ruudustaHuoneeksi = (sx, sy) => {
+    const ruudustaHuoneeksi = (sx, sy, kauas = false) => {
       if (!auki || !viimMatriisit) return null;
-      return kaanteisprojisoiMaahan(sx, sy, viimMatriisit, viimVw, viimVh, viimSade);
+      return kaanteisprojisoiMaahan(sx, sy, viimMatriisit, viimVw, viimVh, viimSade, kauas);
     };
 
     const sulje = () => {
