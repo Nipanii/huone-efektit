@@ -4149,7 +4149,8 @@ const kasittelePalvelinViesti = (m) => {
     }
     if (edVaihe === 0 && m.vaihe === 2) {
       nollaaKuolemaIlmoitukset();
-      if (window.squid1369 && typeof window.squid1369.tyhjenna === 'function') {
+      // Verimoduuli siivoaa omat verensä 15 min iässä; vain varalätäköt pyyhitään kierroksen alussa.
+      if (!window.squidVeri && window.squid1369 && typeof window.squid1369.tyhjenna === 'function') {
         window.squid1369.tyhjenna();
       }
     }

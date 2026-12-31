@@ -10,7 +10,7 @@ const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && k
 if (!e || huone !== HUONE) return () => {};
 if (w.squidVeri && typeof w.squidVeri.pois === 'function') w.squidVeri.pois();
 
-const VERSIO = '1369-veri-4';
+const VERSIO = '1369-veri-5';
 const KUVAPOLKU = (() => {
   const b = w.SQUID_VERIKUVAT || 'https://nipanii.github.io/huone-efektit/kuvat/1369/';
   return b.endsWith('/') ? b : b + '/';
@@ -37,6 +37,11 @@ const aktiiviset = new Map();       // avain -> { g, vis, x, y, z, kuva, syvyys,
 const varasto = new Map();          // syvyys -> [{ g, vis }]
 const hpVeret = new Set();          // fallback hp_blood kaluste-idt
 const laajenevat = new Set();       // aktiiviset leviämis-hitit
+// Veri jää maahan kierrosten yli ja katoaa itsestään, kun osumasta on kulunut VERI_KESTO_MS.
+const VERI_KESTO_MS = 15 * 60 * 1000;
+const SIIVOUSVALI_MS = 30 * 1000;
+const syntyi = new Map();            // osuman id -> aika
+let siivous = null;
 let ajastin = null;
 let viimeLammikko = null;
 let viimeRoiske = null;
@@ -420,12 +425,34 @@ function osuma(x, y, z, suunta) {
     tyyppi: 'lammikko', nimi: lammikkoNimi, vaihe: 0,
   });
   laajenevat.add(lammikko);
+  syntyi.set(id, Date.now());
+  if (siivous === null) siivous = setInterval(siivoaVanhat, SIIVOUSVALI_MS);
   kaynnistaAjastin();
   return { id, roiske, lammikko };
 }
 
+function pysaytaSiivous() {
+  if (siivous !== null) {
+    clearInterval(siivous);
+    siivous = null;
+  }
+}
+
+function siivoaVanhat() {
+  const raja = Date.now() - VERI_KESTO_MS;
+  for (const [id, aika] of syntyi) {
+    if (aika > raja) continue;
+    poistaVale('r:' + id);
+    poistaVale('l:' + id);
+    syntyi.delete(id);
+  }
+  if (!syntyi.size) pysaytaSiivous();
+}
+
 function tyhjenna() {
   pysaytaAjastin();
+  pysaytaSiivous();
+  syntyi.clear();
   laajenevat.clear();
   for (const avain of [...aktiiviset.keys()]) poistaVale(avain);
   for (const id of hpVeret) {

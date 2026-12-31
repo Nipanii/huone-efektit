@@ -174,6 +174,8 @@ function luoYmparisto({ huone = 1369, scale = 64, puuttuvaKuva = null } = {}) {
   const oliot = new Map();
   const kalusteet = [];
   const ajastimet = new Map();
+  const toistot = new Map();
+  const kello = { nyt: 1000000 };
   const fetchKutsut = [];
   let nextTimerId = 1;
 
@@ -334,6 +336,13 @@ function luoYmparisto({ huone = 1369, scale = 64, puuttuvaKuva = null } = {}) {
       return id;
     },
     clearTimeout: (id) => { ajastimet.delete(id); },
+    setInterval: (fn, ms) => {
+      const id = nextTimerId++;
+      toistot.set(id, { fn, ms });
+      return id;
+    },
+    clearInterval: (id) => { toistot.delete(id); },
+    Date: { now: () => kello.nyt },
     console,
     Math, Number, Object, Array, String, JSON, Map, Set, WeakMap, Uint8ClampedArray,
   };
@@ -360,6 +369,8 @@ function luoYmparisto({ huone = 1369, scale = 64, puuttuvaKuva = null } = {}) {
     kalusteet,
     ajastimet,
     suoritaAjastin,
+    toistot,
+    kello,
     setScale: (s) => { scale = s; },
     aja: (src = code) => vm.runInNewContext('(function(){' + src + '})()', sandbox, { filename: '1369-veri.js' }),
   };
@@ -458,6 +469,30 @@ function ajaTestit(src, nimi = 'normaali') {
       assert.strictEqual(t.destroyCalls, 1, `tekstuuri ${t.uid} destroy kutsuttu ${t.destroyCalls} kertaa (odotus 1)`);
     }
     assert.strictEqual(env.sandbox.squidVeri, undefined, 'window.squidVeri jäi pois():n jälkeen');
+  });
+
+  // d2) veri säilyy kierrosten yli ja katoaa 15 minuutin iässä, vanhin ensin
+  aja('d2', () => {
+    const env = luoYmparisto();
+    env.aja(src);
+    const v = env.sandbox.squidVeri;
+    const siivoa = () => { for (const t of [...env.toistot.values()]) t.fn(); };
+    v.osuma(5, 5, 0, { dx: 1, dy: 0 });
+    env.kello.nyt += 10 * 60 * 1000;
+    v.osuma(6, 7, 0, { dx: 0, dy: 1 });
+    assert.strictEqual(env.toistot.size, 1, 'siivousajastimia pitää olla yksi');
+    siivoa();
+    assert.strictEqual(v.maara(), 4, 'veri katosi liian aikaisin');
+    env.kello.nyt += 5 * 60 * 1000;
+    siivoa();
+    assert.strictEqual(v.maara(), 2, 'vanhin veri ei kadonnut 15 minuutissa');
+    env.kello.nyt += 10 * 60 * 1000;
+    siivoa();
+    assert.strictEqual(v.maara(), 0, 'toinen veri ei kadonnut');
+    assert.strictEqual(env.toistot.size, 0, 'siivousajastin jäi päälle');
+    v.osuma(5, 5, 0, null);
+    v.pois();
+    assert.strictEqual(env.toistot.size, 0, 'pois jätti siivousajastimen');
   });
 
   // e) 100 osumaa: jaettujen tekstuurien määrä ei kasva (enintään 24 lammikko- + 16 roisketekstuuria)
