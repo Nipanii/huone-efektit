@@ -1287,7 +1287,7 @@ test('13. Tilastot-taulu: kuvake mykistyksen vieressä, oletuksena kiinni, avaus
   assert.ok(tekstit.some((t) => t.includes('12,34 s')), 'oma/listan aika puuttuu');
   assert.strictEqual(nappi.title, 'Tilastot');
   assert.ok(tekstit.includes('Tilastot') && !tekstit.some((t) => /ennäty/i.test(t)), 'taulun nimi on Tilastot');
-  assert.ok(tekstit.includes('Läpi päässeet') && tekstit.includes('12 / 87'), 'koko huoneen luku puuttuu');
+  assert.ok(tekstit.includes('Läpi päässeet / yrittäneet') && tekstit.includes('12 / 87'), 'koko huoneen luku puuttuu');
   assert.ok(!tekstit.some((t) => /kuolem|kuolleet/i.test(t)), 'kuolemia ei näytetä taulussa');
   assert.ok(!tekstit.some((t) => t.includes('B')), 'kuolleen nimi ei saa näkyä taulussa');
 

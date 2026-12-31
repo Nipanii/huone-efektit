@@ -5190,10 +5190,10 @@ const paivitaTauluSisalto = () => {
   const h = tilastotData.huone;
   if (h) {
     const rivi = document.createElement('div');
-    if (rivi.style) rivi.style.cssText = 'display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:700;color:#fff;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,0.12);';
+    if (rivi.style) rivi.style.cssText = 'display:flex;justify-content:space-between;gap:6px;font-size:12px;color:#fff;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,0.12);';
     rivi.title = 'Koko huoneen kaikki kierrokset: maaliin päässeet / yrittäneet';
-    lisaaTauluTeksti(rivi, 'span', 'Läpi päässeet');
-    lisaaTauluTeksti(rivi, 'span', `${h.lapi} / ${h.yritykset}`, 'color:#a8e6c1;white-space:nowrap;');
+    lisaaTauluTeksti(rivi, 'span', 'Läpi päässeet / yrittäneet', 'white-space:nowrap;');
+    lisaaTauluTeksti(rivi, 'span', `${h.lapi} / ${h.yritykset}`, 'color:#a8e6c1;font-weight:700;white-space:nowrap;');
     tauluSisalto.appendChild(rivi);
   }
   lisaaTauluTeksti(
