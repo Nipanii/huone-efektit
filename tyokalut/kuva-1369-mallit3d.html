@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="utf-8">
+  <title>1369 3D-mallien esikatselu</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #1e1e22; color: #eee; font-family: monospace; overflow: hidden; }
+    canvas { display: block; }
+    #virhe { padding: 16px; color: #ff8080; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <canvas id="arkki" width="1280" height="960"></canvas>
+  <div id="virhe"></div>
+  <script src="../huoneet/1167-3d-three.js"></script>
+  <script src="../huoneet/1369-mallit3d.js"></script>
+  <script>
+    (function () {
+      const T = window.THREE;
+      const api = window.__squid1369Mallit3d;
+      const virheEl = document.getElementById('virhe');
+      if (!T || !api) {
+        virheEl.textContent = 'THREE tai __squid1369Mallit3d puuttuu.';
+        return;
+      }
+
+      const params = new URLSearchParams(window.location.search);
+      const tyyppi = params.get('malli') || 'SG_Hohenheim_Cercueil';
+      const suunta = Number(params.get('suunta') || 0);
+      const tila = Number(params.get('tila') || 0);
+
+      const meta = api.REKISTERI && api.REKISTERI[tyyppi];
+      const obj = api.malli(T, tyyppi, suunta, tila);
+      if (!obj) {
+        virheEl.textContent = 'Tuntematon malli: ' + tyyppi;
+        return;
+      }
+
+      // Laske kolmiomäärä ja rajalaatikko
+      let kolmiot = 0;
+      obj.traverse((o) => {
+        if (!o.isMesh || !o.geometry) return;
+        const g = o.geometry;
+        if (g.index) kolmiot += g.index.count / 3;
+        else if (g.attributes && g.attributes.position) kolmiot += g.attributes.position.count / 3;
+      });
+
+      const bbox = new T.Box3().setFromObject(obj);
+      const center = new T.Vector3();
+      const size = new T.Vector3();
+      bbox.getCenter(center);
+      bbox.getSize(size);
+      const maxDim = Math.max(size.x, size.y, size.z, 1);
+
+      const scene = new T.Scene();
+      scene.background = new T.Color(0xdec996); // pelin hiekkakentän sävy
+
+      // Pieni pohjalaatta-ruudukko jalanjäljen hahmottamiseksi
+      const n = meta ? api.nakyma(suunta, meta.mitat) : { sx: 1, sy: 1 };
+      const gridG = new T.PlaneGeometry(1, 1);
+      const anchorM = new T.MeshBasicMaterial({ color: 0xc2aa76, side: T.DoubleSide });
+      const tileM = new T.MeshBasicMaterial({ color: 0xd0ba86, side: T.DoubleSide });
+      const lineM = new T.LineBasicMaterial({ color: 0x8f7a4e });
+      const edgesG = new T.EdgesGeometry(gridG);
+      for (let gx = 0; gx < n.sx; gx++) {
+        for (let gy = 0; gy < n.sy; gy++) {
+          const isAnchor = gx === 0 && gy === 0;
+          const tile = new T.Mesh(gridG, isAnchor ? anchorM : tileM);
+          tile.rotation.x = -Math.PI / 2;
+          tile.position.set(gx, -0.002, gy);
+          scene.add(tile);
+          const edges = new T.LineSegments(edgesG, lineM);
+          edges.rotation.x = -Math.PI / 2;
+          edges.position.set(gx, -0.001, gy);
+          scene.add(edges);
+        }
+      }
+
+      scene.add(obj);
+
+      const cellW = 420;
+      const cellH = 300;
+      const offscreen = document.createElement('canvas');
+      offscreen.width = cellW;
+      offscreen.height = cellH;
+
+      const renderer = new T.WebGLRenderer({ canvas: offscreen, antialias: true, preserveDrawingBuffer: true });
+      renderer.setSize(cellW, cellH, false);
+      renderer.setPixelRatio(1);
+
+      const arkki = document.getElementById('arkki');
+      const ctx = arkki.getContext('2d');
+      ctx.fillStyle = '#26262a';
+      ctx.fillRect(0, 0, arkki.width, arkki.height);
+
+      // Otsikkorivi
+      ctx.fillStyle = '#f2f2f2';
+      ctx.font = 'bold 18px monospace';
+      ctx.fillText(
+        `${tyyppi}  ·  suunta ${suunta}°  ·  tila ${tila}  ·  ${kolmiot} kolmiota  ·  koko ${size.x.toFixed(2)}×${size.y.toFixed(2)}×${size.z.toFixed(2)}`,
+        16,
+        28
+      );
+
+      // 8 perspektiivikuvakulmaa (45° välein)
+      const pCam = new T.PerspectiveCamera(34, cellW / cellH, 0.1, 100);
+      const dist = maxDim * 2.15 + 0.9;
+      const elev = Math.PI * 0.22; // ~40° ylhäältä viistosti
+
+      for (let i = 0; i < 8; i++) {
+        const deg = i * 45;
+        const rad = (deg * Math.PI) / 180;
+        const x = center.x + Math.cos(rad) * Math.cos(elev) * dist;
+        const y = center.y + Math.sin(elev) * dist;
+        const z = center.z + Math.sin(rad) * Math.cos(elev) * dist;
+        pCam.position.set(x, y, z);
+        pCam.lookAt(center);
+        renderer.render(scene, pCam);
+
+        const col = i % 3;
+        const row = Math.floor(i / 3);
+        const dx = 10 + col * (cellW + 4);
+        const dy = 42 + row * (cellH + 4);
+        ctx.drawImage(offscreen, dx, dy);
+
+        ctx.fillStyle = 'rgba(0,0,0,0.65)';
+        ctx.fillRect(dx + 6, dy + 6, 82, 22);
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 13px monospace';
+        ctx.fillText(`${deg}°`, dx + 14, dy + 22);
+      }
+
+      // 9. ruutu: täsmälleen hotellin isometrinen kuvakulma (ortografinen kamera, säde suuntaan (1,1,1))
+      const aspect = cellW / cellH;
+      const half = maxDim * 0.85 + 0.35;
+      const oCam = new T.OrthographicCamera(-half * aspect, half * aspect, half, -half, 0.1, 100);
+      const od = maxDim * 4 + 4;
+      oCam.position.set(center.x + od, center.y + od, center.z + od);
+      oCam.lookAt(center);
+      renderer.render(scene, oCam);
+
+      const dx = 10 + 2 * (cellW + 4);
+      const dy = 42 + 2 * (cellH + 4);
+      ctx.drawImage(offscreen, dx, dy);
+      ctx.fillStyle = 'rgba(0,0,0,0.75)';
+      ctx.fillRect(dx + 6, dy + 6, 178, 22);
+      ctx.fillStyle = '#ffd87a';
+      ctx.font = 'bold 13px monospace';
+      ctx.fillText('Hotellin orto (1,1,1)', dx + 12, dy + 22);
+
+      // Siivoa resurssit lopuksi
+      gridG.dispose();
+      edgesG.dispose();
+      anchorM.dispose();
+      tileM.dispose();
+      lineM.dispose();
+      api.vapauta();
+      renderer.dispose();
+      window.__VALMIS = true;
+    })();
+  </script>
+</body>
+</html>
