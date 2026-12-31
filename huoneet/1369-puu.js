@@ -4,8 +4,8 @@ const w = window;
 const HUONE = 1369, PUU = 'BW_PlatanoPicchiatore';
 const KUVA = 'https://nipanii.github.io/huone-efektit/kuvat/1369/puu.png?v=1';
 const KOKO = 0.8; // latva jää kellotaulun taakse, kuten mallissa
-const OX = -230 * KOKO - 10, OY = -438 * KOKO; // kuvan vasen yläkulma puun juuresta, 64-skaalan pikseleinä; -10: runko, nukke ja kello samalle keskilinjalle
-const NUKKE = 'SG_Hohenheim_123SoleilPoupee', NUKKE_SIIRTO = 12; // nuken kuva kellon keskilinjalle (kaluste liikkuu vain 32 px askelin)
+const OX = -230 * KOKO, OY = -438 * KOKO; // kuvan vasen yläkulma puun juuresta, 64-skaalan pikseleinä
+const NUKKE = 'SG_Hohenheim_123SoleilPoupee', NUKKE_SIIRTO = 0; // nuken kuvan hienosäätö (kaluste liikkuu vain 32 px askelin)
 const e = w.NitroDevTools && w.NitroDevTools.roomEngine;
 const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && kupla.roomId()) || (e && e.activeRoomId) || 0);
 if (!e || huone !== HUONE) return () => {};
