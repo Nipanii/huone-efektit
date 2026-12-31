@@ -566,6 +566,9 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   assert.ok(ymp.mouseEventsBlocked.length > blockEnnen, 'kävely klikkauksesta estettiin');
   assert.ok(ymp.dispatchedEvents.filter((ev) => ev.type === 'REOE_DESELECTED').length > deselectEnnen, 'infotaulu suljettiin');
   assert.equal(c2.chatLahetetyt.at(-1).teksti, 'squid-kaadu', 'ammuttu jää makaamaan ja lukitaan');
+  // Nukke tuijottaa hetken laukauksen jälkeen ennen kuin kääntyy pois.
+  kello.advance(2500);
+  ydin.tikki();
   assert.equal(ydin.tila().vaihe, 2, 'peli palasi vihreälle');
 
   // Roolista luopuminen koppiin astumalla palauttaa hotellin päivittämän uuden asun

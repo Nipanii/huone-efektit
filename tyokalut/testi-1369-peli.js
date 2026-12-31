@@ -493,6 +493,9 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   assert.equal(c2.chatLahetetyt.filter((m) => m.teksti === 'squid-kaadu').length, 1);
   assert.equal(c1.floorAdded.size, 4, 'c1 piirsi 4 verilätäkköä laukaus-viestistä');
   assert.equal(c2.floorAdded.size, 4, 'c2 piirsi 4 verilätäkköä laukaus-viestistä');
+  // Nukke tuijottaa hetken laukauksen jälkeen ennen kuin kääntyy pois.
+  kello.advance(2500);
+  ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 2, 'Peli palasi vihreälle');
 
   // Aino ja Sara maaliin -> jäävät maaliin odottamaan (eivät teleporttaa heti loungeen)

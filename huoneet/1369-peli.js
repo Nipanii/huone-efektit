@@ -1958,8 +1958,23 @@ const paivitaVartijaAsut = () => {
 let viimKopissa = false;
 let viimPaluu = false;
 
+// Puhekuplat osuvat ruudulla juuri muurin päälle ja söivät kävelyklikkaukset (omistaja 31.12.2026 05:33):
+// muurilla seisovalle klikkaus menee kuplan läpi.
+const KUPLA_TYYLI_ID = 'squid1369-kuplat';
+const asetaKuplatLapi = (lapi) => {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+  const vanha = document.getElementById(KUPLA_TYYLI_ID);
+  if (!lapi) { if (vanha) vanha.remove(); return; }
+  if (vanha || !document.head) return;
+  const tyyli = document.createElement('style');
+  tyyli.id = KUPLA_TYYLI_ID;
+  tyyli.textContent = '.nitro-chat-widget .bubble-container,.nitro-chat-widget .bubble-container *{pointer-events:none!important}';
+  document.head.appendChild(tyyli);
+};
+
 const tarkistaVoittajaRuudut = (s) => {
   if (!s) return;
+  asetaKuplatLapi(luoPelaajanAlue(s.x, s.y) === 'parveke');
   const omaT = omaPalvelinTila();
   const kopissa = onkoPukukoppi(s.x, s.y);
   const nyt = Date.now();
