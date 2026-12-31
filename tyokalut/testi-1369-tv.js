@@ -541,10 +541,16 @@ test('14. vaihe-pohjainen live-ohjaus: nuken esineen tila, vuorottelu ja kuvakoo
     edKoko = p.koko;
   }
 
-  // Pause phase: overview cropped to the players, empty field falls back to a1
+  // Pause phase: overview cropped to the players, straight-on doll shot, also with an empty field
   const tauko = tv.valitseLiveKameraVaihe({ vaihe: 0, nukkeKatsoo: false, hahmot: pelaajat, edellinen: null, edellinenKoko: null, kierrosIdx: 0 });
-  assert.strictEqual(tauko.kamera, 'nukke_etu');
-  for (const vaihe of [0, 2]) assert.strictEqual(tv.valitseLiveKameraVaihe({ vaihe, hahmot: [], edellinen: 'a1', edellinenKoko: 'wide', kierrosIdx: 1 }).kamera, 'a1');
+  assert.strictEqual(tauko.kamera, 'nukke_kohti');
+  assert.strictEqual(tv.valitseLiveKameraVaihe({ vaihe: 0, hahmot: [] }).kamera, 'nukke_kohti');
+  assert.strictEqual(tv.valitseLiveKameraVaihe({ vaihe: 0, hahmot: pelaajat, edellinen: 'nukke_kohti', edellinenKoko: 'wide', kierrosIdx: 1 }).kamera, 'iso-follow');
+  assert.deepStrictEqual(tv.kohtiKaannos(0), { kasvot: false });
+  assert.deepStrictEqual(tv.kohtiKaannos(tv.KOHTI_SELKA_MS), { kasvot: true });
+  assert.strictEqual(tv.kohtiKaannos(tv.KOHTI_KAANTO_MS), null);
+  assert.strictEqual(tv.kohtiKaannos(Infinity), null);
+  for (const vaihe of [2]) assert.strictEqual(tv.valitseLiveKameraVaihe({ vaihe, hahmot: [], edellinen: 'a1', edellinenKoko: 'wide', kierrosIdx: 1 }).kamera, 'a1');
 });
 
 test('15. taustat: huoneTiiviste jättää tilan huomiotta ja havaitsee muuttuneet esineet', () => {

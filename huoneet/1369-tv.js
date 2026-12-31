@@ -34,6 +34,10 @@ return (function (root) {
   const REKYYLI_KOURA_MS = 180;
   const LIVE_LAAJA_KESTO_MS = 5500;
   const LIVE_SEURANTA_KESTO_MS = 6500;
+  // Straight-on doll shot (composed picture, no 3D camera): pause, and the moment the doll turns.
+  const KOHTI_KAMERA = 'nukke_kohti';
+  const KOHTI_KAANTO_MS = 1300; // shown this long after the doll turned, then the doll's own view takes over
+  const KOHTI_SELKA_MS = 300; // the back of the head is seen first, so the turn itself is visible
   const LIVE_LIIKE_IKKUNA_MS = 6000;
   const LIVE_PAIKALLAAN_MS = 1500;
   const LAAJA_HAHMO_MIN_PX = 62; // smallest standing player in wide shots, canvas px (about 25 px on the wall)
@@ -793,6 +797,16 @@ return (function (root) {
     { kamera: 'nukke_etu', koko: 'wide', kestoMs: LIVE_LAAJA_KESTO_MS },
     { kamera: 'iso-follow', koko: 'close', kestoMs: LIVE_SEURANTA_KESTO_MS },
   ];
+  const TAUKO_VUOROT = [
+    { kamera: KOHTI_KAMERA, koko: 'wide', kestoMs: LIVE_LAAJA_KESTO_MS },
+    { kamera: 'iso-follow', koko: 'close', kestoMs: LIVE_SEURANTA_KESTO_MS },
+  ];
+
+  // Straight-on shot right after the doll turned: null = not now, otherwise whether the face is already visible.
+  const kohtiKaannos = (kulunutMs) => {
+    if (!Number.isFinite(kulunutMs) || kulunutMs < 0 || kulunutMs >= KOHTI_KAANTO_MS) return null;
+    return { kasvot: kulunutMs >= KOHTI_SELKA_MS };
+  };
 
   const valitseLiveKameraVaihe = ({
     vaihe = null,
@@ -854,9 +868,9 @@ return (function (root) {
 
     // 5. Pause / lobby (vaihe === 0) or unknown
     if (vaihe === 0) {
-      if (!kentalla.length) return { tila: 'wide', kamera: 'a1', koko: 'wide', kestoMs: LIVE_LAAJA_KESTO_MS };
-      const val = vaihto(LAULU_VUOROT, idx);
-      return { tila: val.kamera === 'iso-follow' ? 'follow' : 'wide', kamera: val.kamera, koko: val.koko, kestoMs: val.kestoMs };
+      if (!kentalla.length) return { tila: KOHTI_KAMERA, kamera: KOHTI_KAMERA, koko: 'wide', kestoMs: LIVE_LAAJA_KESTO_MS };
+      const val = vaihto(TAUKO_VUOROT, idx);
+      return { tila: val.kamera === 'iso-follow' ? 'follow' : val.kamera, kamera: val.kamera, koko: val.koko, kestoMs: val.kestoMs };
     }
 
     // Fallback when server phase is unknown: alternate wide/follow calmly
@@ -1331,6 +1345,10 @@ return (function (root) {
     valitseSeurattava,
     onPeitossa,
     luoLiveOhjaaja,
+    TAUKO_VUOROT,
+    kohtiKaannos,
+    KOHTI_KAANTO_MS,
+    KOHTI_SELKA_MS,
     laskeTahtaysKorkeus,
     interpoloiPolku,
     laskeRajaus,
@@ -2430,6 +2448,66 @@ return (function (root) {
     return true;
   };
 
+  // Straight-on doll: painted background + the doll picture of the current pose + a big clock over its head.
+  const kohtiKuvat = new Map(); // nimi -> Image, valmis = im.kohtiValmis
+  const haeKohtiKuva = (nimi) => {
+    let im = kohtiKuvat.get(nimi);
+    if (!im) {
+      im = new Image();
+      im.crossOrigin = 'anonymous';
+      im.onload = () => { if (!paalla) return; im.kohtiValmis = true; viimePiirtoAvain = ''; };
+      im.src = nimi === 'tausta'
+        ? KUVAT + KOHTI_KAMERA + '.webp?v=' + TAUSTA_VERSIO
+        : KUVAT.replace(/1369-tv-$/, '1369/nukke/') + nimi + '.png';
+      kohtiKuvat.set(nimi, im);
+    }
+    return im.kohtiValmis ? im : null;
+  };
+  const KOHTI_NUMEROT = ['abcdef', 'bc', 'abged', 'abgcd', 'fgbc', 'afgcd', 'afgedc', 'abc', 'abcdefg', 'abcdfg'];
+  const KOHTI_PALAT = { a: [4, 0, 16, 5], b: [19, 2, 5, 17], c: [19, 21, 5, 17], d: [4, 35, 16, 5], e: [0, 21, 5, 17], f: [0, 2, 5, 17], g: [4, 17, 16, 5] };
+  const piirraKohtiKello = (aikaS) => {
+    const x0 = W / 2 - 87, y0 = 2;
+    cx.fillStyle = '#100e0e';
+    cx.fillRect(x0, y0, 174, 70);
+    cx.strokeStyle = '#7cc3ee';
+    cx.lineWidth = 4;
+    cx.strokeRect(x0 + 10, y0 + 10, 154, 50);
+    const sek = aikaS === null ? null : Math.min(aikaS, 99 * 60 + 59);
+    const merkit = sek === null ? '' : String(Math.floor(sek / 60)).padStart(2, '0') + String(sek % 60).padStart(2, '0');
+    [0, 1, 2, 3].forEach((i) => {
+      const x = x0 + 25 + i * 30 + (i > 1 ? 10 : 0);
+      const lit = merkit ? KOHTI_NUMEROT[Number(merkit[i])] : '';
+      for (const pala of Object.keys(KOHTI_PALAT)) {
+        const [px, py, pw, ph] = KOHTI_PALAT[pala];
+        cx.fillStyle = lit.includes(pala) ? '#f4572f' : '#2a1a17';
+        cx.fillRect(x + px, y0 + 15 + py, pw, ph);
+      }
+    });
+    cx.fillStyle = merkit ? '#f4572f' : '#2a1a17';
+    cx.fillRect(W / 2 - 3, y0 + 24, 5, 5);
+    cx.fillRect(W / 2 - 3, y0 + 40, 5, 5);
+  };
+  const piirraKohti = (kasvot) => {
+    const tausta = haeKohtiKuva('tausta');
+    const edesta = haeKohtiKuva('s-000-suora');
+    const selka = haeKohtiKuva('s-000-kaannetty');
+    if (!tausta || !edesta || !selka) return null; // not loaded yet: the caller keeps its normal shot
+    tila.kamera = KOHTI_KAMERA;
+    const aikaS = lueAikaS();
+    const avain = [KOHTI_KAMERA, aikaS, kasvot ? 1 : 0].join('|');
+    if (avain === viimePiirtoAvain) return false;
+    viimePiirtoAvain = avain;
+    tila.piirrot++;
+    cx.imageSmoothingEnabled = true;
+    cx.drawImage(tausta, 0, 0, W, H);
+    cx.drawImage(kasvot ? edesta : selka, W / 2 - 95.5, 108, 200, 200);
+    piirraKohtiKello(aikaS);
+    piirraTekstiLaatta('LIVE', 12, 28, 34, '#5df08a', 'left');
+    return true;
+  };
+
+  let kohtiKatsoi = false;
+  let kohtiAlkoiMs = -Infinity;
   let seurantaRajaus = null;
   let nukkeRajaus = null;
   let nukkeRajausKamera = null;
@@ -2443,6 +2521,22 @@ return (function (root) {
     tila.vaihe = valinta.tila;
     tila.kohdeId = valinta.kohde ? valinta.kohde.id : null;
     tila.seurattuId = valinta.kohde ? valinta.kohde.id : null;
+
+    if (nukkeKatsoo && !kohtiKatsoi) kohtiAlkoiMs = nytMs;
+    kohtiKatsoi = nukkeKatsoo;
+    const kaannos = nukkeKatsoo ? kohtiKaannos(nytMs - kohtiAlkoiMs) : null;
+    if (kaannos || valinta.kamera === KOHTI_KAMERA) {
+      const piirretty = piirraKohti(kaannos ? kaannos.kasvot : nukkeKatsoo);
+      if (piirretty !== null) {
+        nukkeSilmatKamera = null;
+        tila.vaihe = KOHTI_KAMERA;
+        tila.kohdeId = null;
+        tila.seurattuId = null;
+        tila.lukittuId = null;
+        tila.liikkujat = [];
+        return piirretty;
+      }
+    }
 
     if (valinta.tila === 'doll_eyes') {
       tila.lukittuId = silmaTila.lukittuId;
@@ -2902,6 +2996,8 @@ return (function (root) {
       k.etaisyydet = null;
       vapautaKameraKangas(k);
     }
+    for (const im of kohtiKuvat.values()) { im.onload = null; im.src = ''; }
+    kohtiKuvat.clear();
     veriLammikko = null;
     veriRoiske = null;
     hiekkaKuva = null;
