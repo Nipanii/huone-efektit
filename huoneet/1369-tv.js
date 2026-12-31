@@ -36,7 +36,8 @@ return (function (root) {
   const LIVE_SEURANTA_KESTO_MS = 6500;
   const LIVE_LIIKE_IKKUNA_MS = 6000;
   const LIVE_PAIKALLAAN_MS = 1500;
-  const LIVE_NUKKE_KASVOT_MS = 1400;
+  const LAAJA_HAHMO_MIN_PX = 62; // smallest standing player in wide shots, canvas px (about 25 px on the wall)
+  const HAHMO_PX = 68; // standing avatar height in sprite px
   const LIVE_NUKKE_TAKA_MS = 2200;
   const MAALI_Y_MIN = 5;
   const MAALI_Y_MAX = 14; // finish line y 8-9 + 5 tiles ahead
@@ -55,6 +56,7 @@ return (function (root) {
   const ISO_RUUTU_W = 32;
   const ISO_RUUTU_H = 16;
   const VERI_KUVAPOLKU_OLETUS = 'https://nipanii.github.io/huone-efektit/kuvat/1369/';
+  const TAUSTA_VERSIO = 3; // bump when the background images are rendered again, browsers cache them
   const KUVAT_OLETUS = 'https://nipanii.github.io/huone-efektit/kuvat/1369-tv-';
 
   const ISO_TYYPPI = 'cine_screen';
@@ -530,7 +532,7 @@ return (function (root) {
   // Smooth dynamic framing for the doll-front camera so both leader and trailer fit.
   const laskeNukkeRajaus = (k, hahmot, nyky = null) => {
     const minZoom = Math.max(W / k.w, H / k.h);
-    const maxZoom = minZoom * 2.1;
+    const maxZoom = minZoom * 4;
     const kentalla = (Array.isArray(hahmot) ? hahmot : []).filter((p) => {
       if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
       const makaa = p.makaa || (p.vis && p.vis._posture === 'lay');
@@ -583,14 +585,10 @@ return (function (root) {
   // - Never pick the same camera twice in a row when alternatives exist.
   // - Alternate shot sizes (wide / medium / close) whenever possible.
   // - During singing (vaihe === 2), doll_front ('nukke_etu') is the default shot.
+  // Only shots where a player is big enough to read on the wall: cropped overview and close-up.
   const LAULU_VUOROT = [
     { kamera: 'nukke_etu', koko: 'wide', kestoMs: LIVE_LAAJA_KESTO_MS },
-    { kamera: 'juoksija_matala', koko: 'medium', kestoMs: LIVE_SEURANTA_KESTO_MS },
     { kamera: 'iso-follow', koko: 'close', kestoMs: LIVE_SEURANTA_KESTO_MS },
-    { kamera: 'nukke_etu', koko: 'wide', kestoMs: LIVE_LAAJA_KESTO_MS },
-    { kamera: 'juoksija_sivu', koko: 'medium', kestoMs: LIVE_SEURANTA_KESTO_MS },
-    { kamera: 'iso-follow', koko: 'close', kestoMs: LIVE_SEURANTA_KESTO_MS },
-    { kamera: 'a1', koko: 'wide', kestoMs: LIVE_LAAJA_KESTO_MS },
   ];
 
   const valitseLiveKameraVaihe = ({
@@ -650,6 +648,7 @@ return (function (root) {
 
     // 4. Singing / Green light (vaihe === 2): doll_front default, alternating angles & sizes
     if (vaihe === 2) {
+      if (!kentalla.length) return { tila: 'wide', kamera: 'a1', koko: 'wide', kestoMs: LIVE_LAAJA_KESTO_MS };
       const val = vaihto(LAULU_VUOROT, idx);
       return {
         tila: val.kamera === 'iso-follow' ? 'follow' : (val.kamera === 'a1' ? 'wide' : val.kamera),
@@ -661,12 +660,9 @@ return (function (root) {
 
     // 5. Pause / lobby (vaihe === 0) or unknown
     if (vaihe === 0) {
-      const taukoLista = [
-        { kamera: 'a1', koko: 'wide', kestoMs: LIVE_LAAJA_KESTO_MS },
-        { kamera: 'a2', koko: 'medium', kestoMs: LIVE_LAAJA_KESTO_MS },
-      ];
-      const val = vaihto(taukoLista, idx);
-      return { tila: 'wide', kamera: val.kamera, koko: val.koko, kestoMs: val.kestoMs };
+      if (!kentalla.length) return { tila: 'wide', kamera: 'a1', koko: 'wide', kestoMs: LIVE_LAAJA_KESTO_MS };
+      const val = vaihto(LAULU_VUOROT, idx);
+      return { tila: val.kamera === 'iso-follow' ? 'follow' : 'wide', kamera: val.kamera, koko: val.koko, kestoMs: val.kestoMs };
     }
 
     // Fallback when server phase is unknown: alternate wide/follow calmly
@@ -1004,7 +1000,6 @@ return (function (root) {
     LIVE_LAAJA_KESTO_MS,
     LIVE_SEURANTA_KESTO_MS,
     LIVE_PAIKALLAAN_MS,
-    LIVE_NUKKE_KASVOT_MS,
     LIVE_NUKKE_TAKA_MS,
     MAALI_Y_MIN,
     MAALI_Y_MAX,
@@ -1182,7 +1177,7 @@ return (function (root) {
     im.onerror = () => {
       if (paalla) k[prop] = null;
     };
-    im.src = KUVAT + k.nimi + (tyyppi === 'syv' ? '-syvyys' : '') + '.webp';
+    im.src = KUVAT + k.nimi + (tyyppi === 'syv' ? '-syvyys' : '') + '.webp?v=' + TAUSTA_VERSIO;
     k[prop] = im;
   };
 
@@ -1803,7 +1798,18 @@ return (function (root) {
       const h = mallinKuva(q.m, q.vis, k.kierto, q.vis._posture === 'lay');
       if (!h) continue;
       const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, jalkaZ(q), !k.taustaValmis);
-      if (pala) piirrettavat.push({ pala, etaisyys: r.etaisyys });
+      if (!pala) continue;
+      // Far players would be 5-12 px tall on the wall: keep them readable, feet stay on the true spot.
+      const kerroin = Math.max(1, LAAJA_HAHMO_MIN_PX / (HAHMO_PX * r.koko * s));
+      if (kerroin > 1) {
+        const jx = (r.x - vasen) * s;
+        const jy = (r.y - yla) * s;
+        pala.ax = jx + (pala.ax - jx) * kerroin;
+        pala.ay = jy + (pala.ay - jy) * kerroin;
+        pala.aw *= kerroin;
+        pala.ah *= kerroin;
+      }
+      piirrettavat.push({ pala, etaisyys: r.etaisyys });
     }
     piirrettavat.sort((a, b) => b.etaisyys - a.etaisyys);
     cx.imageSmoothingEnabled = false;
@@ -1813,6 +1819,7 @@ return (function (root) {
 
   let seurantaRajaus = null;
   let nukkeRajaus = null;
+  let nukkeRajausKamera = null;
   // Returns true if big screen master canvas was redrawn
   const piirraLive = (hahmot, nytMs) => {
     const peliVaihe = luePeliVaihe();
@@ -1861,7 +1868,9 @@ return (function (root) {
     lataaKamera(k);
     tila.kamera = k.nimi;
     let rajaus = null;
-    if (k.nimi === 'nukke_etu') {
+    if (k.nimi === 'nukke_etu' || k.nimi === 'nukke_taka') {
+      if (nukkeRajausKamera !== k.nimi) nukkeRajaus = null;
+      nukkeRajausKamera = k.nimi;
       nukkeRajaus = laskeNukkeRajaus(k, hahmot, nukkeRajaus);
       rajaus = laskeRajaus(k, nukkeRajaus.fx, nukkeRajaus.fy, nukkeRajaus.zoom);
     }
@@ -2289,7 +2298,7 @@ return (function (root) {
   };
 
   const api = window.tv1369 = Object.assign({
-    versio: 'huone-1369-tv-8',
+    versio: 'huone-1369-tv-9',
     pura: pois,
     // Vanha 1369-peli.js kutsuu tv1369.pois():ta omassa purussaan, ja moottori purkaa sen vasta tämän käynnistyttyä.
     pois: () => {},

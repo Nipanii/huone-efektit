@@ -302,7 +302,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   dualEnv.win.tv1369.paivita();
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.pieni, true);
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.iso, true);
-  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-8');
+  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-9');
   const kerros = dualEnv.bodyChildren[0];
   assert.strictEqual(kerros.children.length, 2, 'two screen canvases inside overlay');
   const pieniC = kerros.children[0];
@@ -536,7 +536,8 @@ test('14. vaihe-pohjainen live-ohjaus: nuken esineen tila, vuorottelu ja kuvakoo
     edKoko = p.koko;
   }
 
-  // Pause phase: wide overview (a1/a2)
+  // Pause phase: overview cropped to the players, empty field falls back to a1
   const tauko = tv.valitseLiveKameraVaihe({ vaihe: 0, nukkeKatsoo: false, hahmot: pelaajat, edellinen: null, edellinenKoko: null, kierrosIdx: 0 });
-  assert.ok(tauko.kamera === 'a1' || tauko.kamera === 'a2');
+  assert.strictEqual(tauko.kamera, 'nukke_etu');
+  for (const vaihe of [0, 2]) assert.strictEqual(tv.valitseLiveKameraVaihe({ vaihe, hahmot: [], edellinen: 'a1', edellinenKoko: 'wide', kierrosIdx: 1 }).kamera, 'a1');
 });
