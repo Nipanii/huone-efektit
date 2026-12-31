@@ -1814,6 +1814,52 @@ const asennaAsuKoukku = () => {
   e.updateRoomObjectUserFigure = asuKaare;
 };
 
+// Pelipuvun päällä ei näy pelaajan omaa tehostetta: se piilotetaan paikallisesti ja palautetaan oman asun kanssa.
+const piilotetutTehosteet = new Map(); // roomIndex -> pelaajan oma tehoste
+let tehosteAlkup = null;
+let tehosteKaare = null;
+let tehosteOmaOminaisuus = false;
+const asetaTehoste = (roomIndex, tehoste) => {
+  const fn = tehosteAlkup || e.updateRoomObjectUserEffect;
+  if (typeof fn !== 'function') return;
+  try { fn.call(e, huone, roomIndex, tehoste, 0); } catch (err) {}
+};
+const asennaTehosteKoukku = () => {
+  if (tehosteKaare || typeof e.updateRoomObjectUserEffect !== 'function') return;
+  tehosteAlkup = e.updateRoomObjectUserEffect;
+  tehosteOmaOminaisuus = Object.prototype.hasOwnProperty.call(e, 'updateRoomObjectUserEffect');
+  tehosteKaare = function (roomId, objectId, tehoste) {
+    if (paalla && roomId === huone && onkoVartijaIndeksi(objectId)) {
+      piilotetutTehosteet.set(objectId, Number(tehoste) || 0);
+      return tehosteAlkup.call(this, roomId, objectId, 0, 0);
+    }
+    return tehosteAlkup.apply(this, arguments);
+  };
+  e.updateRoomObjectUserEffect = tehosteKaare;
+};
+const piilotaTehoste = (o) => {
+  let nyt = 0;
+  try { nyt = Number(o.model && typeof o.model.getValue === 'function' ? o.model.getValue('figure_effect') : 0) || 0; } catch (err) {}
+  if (nyt <= 0) return;
+  piilotetutTehosteet.set(o.id, nyt);
+  asetaTehoste(o.id, 0);
+};
+const palautaTehoste = (roomIndex) => {
+  const oma = piilotetutTehosteet.get(roomIndex);
+  piilotetutTehosteet.delete(roomIndex);
+  if (oma > 0) asetaTehoste(roomIndex, oma);
+};
+const poistaTehosteKoukku = () => {
+  for (const roomIndex of [...piilotetutTehosteet.keys()]) palautaTehoste(roomIndex);
+  if (tehosteKaare && e.updateRoomObjectUserEffect === tehosteKaare) {
+    if (tehosteOmaOminaisuus) e.updateRoomObjectUserEffect = tehosteAlkup;
+    else delete e.updateRoomObjectUserEffect;
+  }
+  tehosteAlkup = null;
+  tehosteKaare = null;
+  tehosteOmaOminaisuus = false;
+};
+
 const palautaKaikkiAsut = () => {
   for (const [roomIndex, orig] of vartijaAlkuperaiset) {
     if (orig && orig.figure && e.getRoomObject(huone, roomIndex, KAT_HAHMOT)) {
@@ -1944,6 +1990,7 @@ const kaannaVartija = (m) => {
 };
 
 const poistaAsuKoukku = () => {
+  poistaTehosteKoukku();
   palautaKaikkiAsut();
   if (asuKaare && e.updateRoomObjectUserFigure === asuKaare) {
     if (asuOmaOminaisuus) e.updateRoomObjectUserFigure = asuAlkup;
@@ -1963,7 +2010,7 @@ const paivitaVartijaAsut = () => {
       if (laji && p.nimi) vartijaNimet.set(String(p.nimi), laji);
     }
   }
-  if (vartijaNimet.size > 0) asennaAsuKoukku();
+  if (vartijaNimet.size > 0) { asennaAsuKoukku(); asennaTehosteKoukku(); }
 
   const s = istunto();
   const ud = s && s.userDataManager;
@@ -1985,7 +2032,9 @@ const paivitaVartijaAsut = () => {
       if (nytFig !== asu) {
         asetaPaikallinenAsu(o.id, asu, orig.gender, orig.subType, orig.isRiding);
       }
+      piilotaTehoste(o);
     } else if (vartijaAlkuperaiset.has(o.id)) {
+      palautaTehoste(o.id);
       const orig = vartijaAlkuperaiset.get(o.id);
       vartijaAlkuperaiset.delete(o.id);
       if (orig && orig.figure) {
@@ -1994,7 +2043,7 @@ const paivitaVartijaAsut = () => {
     }
   }
   for (const [roomIndex] of [...vartijaAlkuperaiset]) {
-    if (!nakyvat.has(roomIndex)) vartijaAlkuperaiset.delete(roomIndex);
+    if (!nakyvat.has(roomIndex)) { vartijaAlkuperaiset.delete(roomIndex); piilotetutTehosteet.delete(roomIndex); }
   }
 };
 

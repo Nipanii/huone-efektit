@@ -170,6 +170,11 @@ function luoHuoneYmp({ ydin, kello }) {
       paivitaAsu(rid, oid, fig, gen, sub, riding);
     };
 
+    const clientAlkupTehoste = (rid, oid, tehoste) => {
+      const o = hahmoOliot.get(oid);
+      if (rid === peli.HUONE && o) o.model.setValue('figure_effect', tehoste);
+    };
+
     const roomEngine = {
       activeRoomId: peli.HUONE,
       moveBlocked: false,
@@ -185,6 +190,7 @@ function luoHuoneYmp({ ydin, kello }) {
         },
       },
       updateRoomObjectUserFigure: clientAlkupFigure,
+      updateRoomObjectUserEffect: clientAlkupTehoste,
       getRoomObject: (rid, id, cat) => {
         if (rid !== peli.HUONE) return null;
         if (cat === 10) return furnit.get(id) || null;
@@ -527,6 +533,9 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
     c.roomEngine.updateRoomObjectUserFigure(peli.HUONE, 1, 'hd-180-1.ch-999-9', 'M', null, false);
   }
   assert.equal(c1.omaHahmo.model.getValue('figure'), VARTIJA_ASU, 'vartija-asu ei vilahda pois hotellin päivityksessä');
+  // Oma tehoste ei näy vartijan asun päällä, mutta se palaa oman asun mukana.
+  c1.roomEngine.updateRoomObjectUserEffect(peli.HUONE, 1, 236, 0);
+  assert.equal(c1.omaHahmo.model.getValue('figure_effect'), 0);
 
   // Punainen valo -> Juoksija (c2) liikkuu, Paikallaan (c3) ei
   kello.advance(VAKIOT.VIHREA_MIN_MS);
@@ -675,6 +684,9 @@ test('asu palautuu pelaajan lähtiessä ja pois() poistaa kuuntelijat, elementit
   assert.equal(c1.omaHahmo.model.getValue('figure'), VARTIJA_ASU);
   assert.equal(c1.haeKuuntelijaMaara('ROE_MOUSE_CLICK'), 1);
 
+  c1.roomEngine.updateRoomObjectUserEffect(peli.HUONE, 1, 236, 0);
+  assert.equal(c1.omaHahmo.model.getValue('figure_effect'), 0, 'tehoste piilossa puvun päällä');
+
   // c2 purkaa skriptin -> kuuntelijat ja elementit poistuvat, updateRoomObjectUserFigure palautuu, asu palautuu
   c2.window.squid1369Peli.pois();
   assert.equal(c2.haeKuuntelijaMaara('ROE_MOUSE_CLICK'), 0);
@@ -685,6 +697,7 @@ test('asu palautuu pelaajan lähtiessä ja pois() poistaa kuuntelijat, elementit
 
   // c1 lähtee (drop) -> c1 pois() siivoaa kaiken
   c1.window.squid1369Peli.pois();
+  assert.equal(c1.omaHahmo.model.getValue('figure_effect'), 236, 'oma tehoste palautui');
   assert.equal(c1.haeKuuntelijaMaara('ROE_MOUSE_CLICK'), 0);
   assert.equal(c1.haeKoppiUi(), null);
   assert.equal(c1.ajastimet.size, 0);
