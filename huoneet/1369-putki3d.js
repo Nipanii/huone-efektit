@@ -182,6 +182,14 @@
     return [taka ? -30 : x0, vasen ? -30 : y0, x1, y1];
   };
 
+  // Takaseinän yli tähdätessä katse nousee maasta ylös, jotta ajastin nuken yläpuolella näkyy. Kentällä piste on maassa.
+  const KATSEEN_NOUSU = 0.45; // ruutua ylös jokaista takaseinän yli mentyä ruutua kohti
+  const KATSEEN_NOUSU_VAUHTI = 0.5; // sama hiiren liike kääntää ylhäällä puolet hitaammin, muuten katse karkaisi
+  const katseenKohde = (fokus) => {
+    const [x, y, z] = maailmaan(fokus.x, fokus.y, 0);
+    return { x, y: y + Math.max(0, -fokus.y) * KATSEEN_NOUSU, z };
+  };
+
   const norm3 = (x, y, z) => {
     const l = Math.hypot(x, y, z) || 1;
     return [x / l, y / l, z / l];
@@ -331,7 +339,7 @@
     // Pystysuora liike maatasolla kompensoituna katselukulmalla (sin pitch).
     const pitchSin = Math.max(0.25, Math.abs(m.forward[1]));
     const moveRight = dx * perPx;
-    const moveFwd = (-dy * perPx) / pitchSin;
+    const moveFwd = ((-dy * perPx) / pitchSin) * (f.y < 0 ? KATSEEN_NOUSU_VAUHTI : 1);
 
     const nx = f.x + rightXZ[0] * moveRight + fwdXZ[0] * moveFwd;
     const ny = f.y + rightXZ[2] * moveRight + fwdXZ[2] * moveFwd;
@@ -892,6 +900,7 @@
         if (!q || !q.kanvas || !q.kanvas.width) continue;
         const tyyppiStr = String(q.tyyppi || '');
         const oikaistu = oikaiseEsineSijainti(q) || { x: q.x, y: q.y, z: q.z };
+        if (tyyppiStr === KELLO_TAUSTA_TYYPPI && Number(q.y) === KELLO_TAUSTA_Y) continue; // ajastimen taululla on oma tausta; nämä peittivät numeroita
         if (tyyppiStr === PUU_TYYPPI) continue; // puu piirretään omasta kuvastaan koossa PUU_KOKO
         if (Number(q.id) === KELLO_ID || tyyppiStr === KELLO_TYYPPI) {
           kelloSijainti = oikaistu;
@@ -1475,8 +1484,7 @@
       if (opt.omaLoc) viimCamPos = laskeKameranPaikka(opt.omaLoc);
       if (opt.fokus) viimFokus = rajaaFokus(opt.fokus.x, opt.fokus.y, rajatKameralle(viimCamPos));
 
-      const [lx, ly, lz] = maailmaan(viimFokus.x, viimFokus.y, 0);
-      const lookAt = { x: lx, y: ly, z: lz };
+      const lookAt = katseenKohde(viimFokus);
       camera.position.set(viimCamPos.x, viimCamPos.y, viimCamPos.z);
       camera.lookAt(lookAt.x, lookAt.y, lookAt.z);
       camera.updateMatrixWorld();
@@ -1874,6 +1882,7 @@
     laskeKameranPaikka,
     rajaaFokus,
     rajatKameralle,
+    katseenKohde,
     laskeKameranKanta,
     rakennaKameraMatriisit,
     projisoiPiste,

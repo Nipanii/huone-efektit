@@ -622,3 +622,15 @@ test('scope doll uses fallback when images fail and disposes all preloaded textu
     global.Image = origImg;
   }
 });
+
+test('aiming past the back wall lifts the view so the timer is in the picture', () => {
+  assert.equal(p3d.katseenKohde({ x: 20, y: 30 }).y, 0);
+  assert.equal(p3d.katseenKohde({ x: 20, y: 0 }).y, 0);
+  const cam = p3d.laskeKameranPaikka({ x: 0, y: 44, z: 8.5 });
+  const kohde = p3d.katseenKohde(p3d.rajaaFokus(34, -30, p3d.rajatKameralle(cam)));
+  const m = p3d.rakennaKameraMatriisit(cam, kohde, p3d.laskeFov(cam, kohde));
+  const k = p3d.KELLO_OLETUS_SIJAINTI;
+  const [x, y, z] = p3d.maailmaan(k.x, k.y, k.z);
+  const q = p3d.projisoiPiste(x, y, z, m, VW, VH, R);
+  assert.ok(Math.hypot(q.ndcX, q.ndcY) < 0.9, `timer at ${q.ndcX}, ${q.ndcY}`);
+});
