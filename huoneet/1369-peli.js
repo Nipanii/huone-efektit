@@ -3386,8 +3386,7 @@ const poistaKillCam = () => {
     else if (killCamKerros.parentNode && typeof killCamKerros.parentNode.removeChild === 'function') killCamKerros.parentNode.removeChild(killCamKerros);
     killCamKerros = null;
   }
-  const tvApi = typeof window !== 'undefined' ? window.tv1369 : null;
-  if (tvApi && typeof tvApi.pois === 'function') tvApi.pois();
+  // window.tv1369 on oma skriptinsä: moottori käynnistää ja purkaa sen. Jos peli purkaa sen, TV jää pimeäksi.
 };
 const haeHahmonObjektiId = (nimi) => {
   const s = istunto();

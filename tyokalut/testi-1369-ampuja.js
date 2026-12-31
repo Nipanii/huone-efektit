@@ -902,7 +902,7 @@ test('9. kill cam TV: ei tee mitään ilman televisiota; TV:n kanssa välittää
   assert.strictEqual(kutsutIlman.length, 0);
   ympIlman.pois();
 
-  // TV huoneessa -> pelaajalaukaus välittyy tv1369:lle, ohilaukaus ei, kamera ei siirry, pois() siivoaa
+  // TV huoneessa -> pelaajalaukaus välittyy tv1369:lle, ohilaukaus ei, kamera ei siirry
   const ympTv = luoSelainYmp({ hahmot: [g, r], omaIdx: 1 });
   const kutsut = [];
   let asetetut = null;
@@ -922,8 +922,10 @@ test('9. kill cam TV: ei tee mitään ilman televisiota; TV:n kanssa välittää
   assert.strictEqual(camMoved, 0, 'kill cam ei saa siirtää kameraa');
   ympTv.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'R', ampuja: 'pelaaja', ampujaId: 1, ampujaNimi: 'Vartija', ohi: true, sniperit: [], x: 15, y: 25 });
   assert.strictEqual(kutsut.length, 1, 'ohilaukaus ei saa käynnistää kill camia');
+  ympTv.ws.close();
+  assert.strictEqual(poisKutsuja, 0, 'yhteyskatko ei saa purkaa TV:tä');
   ympTv.pois();
-  assert.ok(poisKutsuja >= 1, 'pois() ei kutsunut tv1369.pois()');
+  assert.strictEqual(poisKutsuja, 0, 'pelin pois() ei saa purkaa TV:tä');
 });
 
 test('10. äänenvoimakkuus pyydetään alussa GET_SOUND_SETTINGS-viestillä, kun soundManager puuttuu', () => {

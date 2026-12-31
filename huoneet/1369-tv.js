@@ -1417,6 +1417,7 @@
   };
 
   const api = window.tv1369 = Object.assign({
+    versio: 'huone-1369-tv-2',
     pois,
     tila,
     naytaLaukaus,
