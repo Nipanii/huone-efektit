@@ -10,6 +10,7 @@
   const PUTKI_FOV = 22;                // teleobjektiivin näkökenttä asteina
   const PUTKI_NEAR = 0.2;
   const PUTKI_FAR = 200;
+  const NUKEN_ALUE_Y = 16;             // nukke, puu ja kiviaskelmat ovat tätä lähempänä takamuuria
   const PUTKI_RAJAT = [2, 2, 48, 72];  // tähtäyspiste on maassa: lähtöviivalla seisovan päähän tähdätessä se on monta ruutua hänen takanaan
   const SEINA_KORKEUS = 8.5;           // muurin yläreuna (kamera 10.0 katsoo yli)
   const SEINA_PAKSUUS = 1.0;
@@ -803,6 +804,10 @@
       // Nukke kääntyy kameraan.
       for (const m of kaantyvat) m.lookAt(viimCamPos.x, m.position.y, viimCamPos.z);
       if (nukkeMesh) nukkeMesh.lookAt(viimCamPos.x, nukkeMesh.position.y, viimCamPos.z);
+      // Takamuurin vartija ampuu nuken ja puun yli: ne eivät saa tulla linssin eteen (kp 31.12.2026).
+      const takamuurilta = viimCamPos.z < 1 && viimCamPos.x > 1;
+      for (const m of kaantyvat) m.visible = !(takamuurilta && m.position.z < NUKEN_ALUE_Y);
+      if (nukkeMesh) nukkeMesh.visible = !takamuurilta;
       // Portti näkyy kiinni/auki.
       if (porttiMesh) porttiMesh.visible = opt.porttiAuki !== true;
 
