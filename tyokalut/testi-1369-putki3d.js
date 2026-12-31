@@ -546,6 +546,40 @@ test('clock formatting and front/back visibility', () => {
   assert.equal(p3d.nakyykoKelloEdesta(0, 5), false);
 });
 
+test('scope picture covers the opening through the whole recoil kick without changing scale or centre', () => {
+  const peli = require('fs').readFileSync(require('path').join(__dirname, '../huoneet/1369-peli.js'), 'utf8');
+  const kehys = [...peli.matchAll(/transform: 'translateY\((-?\d+)px\) scale\(([\d.]+)\)'/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  assert.ok(kehys.length >= 2, 'recoil keyframes found');
+  const origDoc = global.document;
+  global.document = { body: { appendChild() {} }, createElement: () => ({ width: 0, height: 0, getContext: () => null, style: {}, setAttribute() {}, remove() {} }) };
+  try {
+    for (const R of [80, 160, 277]) {
+      const { T } = luoMockThree();
+      const Kamera = T.PerspectiveCamera;
+      let nakyma = null;
+      let kanvas = null;
+      T.PerspectiveCamera = function () { Kamera.call(this); this.setViewOffset = (...q) => { nakyma = q; }; };
+      const Piirrin = T.WebGLRenderer;
+      T.WebGLRenderer = function () { Piirrin.call(this); kanvas = this.domElement; };
+      const ohj = p3d.luoPutki3dOhjain({ THREE: T });
+      assert.equal(ohj.avaa({ omaLoc: { x: 0, y: 30, z: 8.5 }, leveys: 1280, korkeus: 720, sade: R }), true);
+      const koko = parseFloat(kanvas.style.width);
+      const x = parseFloat(kanvas.style.left) + koko / 2;
+      const y = parseFloat(kanvas.style.top) + koko / 2;
+      assert.ok(Math.abs(x - 640) <= 1 && Math.abs(y - 360) <= 1, 'centre stays');
+      for (const [dy, k] of kehys) assert.ok(koko / 2 >= R * k + Math.abs(dy), `R ${R}: gap at ${dy}px ${k}`);
+      const [fw, fh, ox, oy, w, h] = nakyma;
+      assert.equal(fw, 2 * R); assert.equal(fh, 2 * R); // same scale as the hit test
+      assert.equal(w, koko); assert.equal(h, koko);
+      assert.equal(ox, (fw - w) / 2); assert.equal(oy, (fh - h) / 2);
+      ohj.pois();
+    }
+  } finally {
+    if (origDoc === undefined) delete global.document;
+    else global.document = origDoc;
+  }
+});
+
 test('scope doll uses fallback when images fail and disposes all preloaded textures on close', () => {
   const origDoc = global.document;
   const origImg = global.Image;

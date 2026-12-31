@@ -2394,7 +2394,7 @@ let killCamLaukaus = null;
 let killCamRaf = 0;
 
 // Tilastot (ennätykset ja kuolemalaskuri)
-let tilastotData = { ennatykset: [], kuolemat: [], ampumiset: [], oma: { ms: null, kuolemat: 0, ampumiset: 0 } };
+let tilastotData = { ennatykset: [], kuolemat: [], ampumiset: [], huone: null, oma: { ms: null, kuolemat: 0, ampumiset: 0 } };
 
 const rad = (a) => (a / 180) * Math.PI;
 const samaVektori = (a, b) => a && b && a.x === b.x && a.y === b.y && a.z === b.z;
@@ -4655,6 +4655,7 @@ const kasittelePalvelinViesti = (m) => {
       ennatykset: Array.isArray(m.ennatykset) ? m.ennatykset : [],
       kuolemat: Array.isArray(m.kuolemat) ? m.kuolemat : [],
       ampumiset: Array.isArray(m.ampumiset) ? m.ampumiset : [],
+      huone: m.huone && Number.isFinite(m.huone.lapi) && Number.isFinite(m.huone.yritykset) ? { lapi: m.huone.lapi, yritykset: m.huone.yritykset } : null,
       oma: m.oma && typeof m.oma === 'object' ? {
         ms: Number.isFinite(m.oma.ms) ? m.oma.ms : null,
         kuolemat: Number.isFinite(m.oma.kuolemat) ? m.oma.kuolemat : 0,
@@ -5166,7 +5167,7 @@ const poistaAaniNappi = () => {
   aaniNappiMykka = null;
 };
 
-// ---- Ennätykset-taulu ja avauskuvake (mykistyskuvakkeen vieressä, oletuksena kiinni)
+// ---- Tilastot-taulu ja avauskuvake (mykistyskuvakkeen vieressä, oletuksena kiinni)
 
 let tauluNappi = null;
 let tauluPaneeli = null;
@@ -5186,6 +5187,15 @@ const paivitaTauluSisalto = () => {
   if (!tauluSisalto || typeof document === 'undefined') return;
   tauluSisalto.innerHTML = '';
   const oma = tilastotData.oma || { ms: null, kuolemat: 0, ampumiset: 0 };
+  const h = tilastotData.huone;
+  if (h) {
+    const rivi = document.createElement('div');
+    if (rivi.style) rivi.style.cssText = 'display:flex;justify-content:space-between;gap:8px;font-size:13px;font-weight:700;color:#fff;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,0.12);';
+    rivi.title = 'Koko huoneen kaikki kierrokset: maaliin päässeet / yrittäneet';
+    lisaaTauluTeksti(rivi, 'span', 'Läpi päässeet');
+    lisaaTauluTeksti(rivi, 'span', `${h.lapi} / ${h.yritykset}`, 'color:#a8e6c1;white-space:nowrap;');
+    tauluSisalto.appendChild(rivi);
+  }
   lisaaTauluTeksti(
     tauluSisalto,
     'div',
@@ -5264,9 +5274,9 @@ const luoTauluUi = () => {
   nappi.type = 'button';
   nappi.className = 's1369-ennatykset-nappi';
   nappi.innerHTML = TAULU_KUVA;
-  nappi.title = 'Ennätykset';
+  nappi.title = 'Tilastot';
   if (typeof nappi.setAttribute === 'function') {
-    nappi.setAttribute('aria-label', 'Ennätykset');
+    nappi.setAttribute('aria-label', 'Tilastot');
     nappi.setAttribute('aria-expanded', 'false');
   }
   const vw = Math.max(1, Number(typeof window !== 'undefined' && window.innerWidth) || 800);
@@ -5292,7 +5302,7 @@ const luoTauluUi = () => {
 
   const ylarivi = document.createElement('div');
   if (ylarivi.style) ylarivi.style.cssText = 'display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;';
-  lisaaTauluTeksti(ylarivi, 'div', 'Ennätykset', 'font-size:14px;font-weight:700;color:#fff;');
+  lisaaTauluTeksti(ylarivi, 'div', 'Tilastot', 'font-size:14px;font-weight:700;color:#fff;');
   const sulje = document.createElement('button');
   sulje.type = 'button';
   sulje.textContent = '×';

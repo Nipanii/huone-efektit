@@ -1255,14 +1255,14 @@ test('12. ennätykset ja kuolemalaskuri: vihreä aika ilman punaista, yksi kuole
   }
 });
 
-test('13. Ennätykset-taulu: kuvake mykistyksen vieressä, oletuksena kiinni, avaus/sulku, sisällöt ja pois()', () => {
+test('13. Tilastot-taulu: kuvake mykistyksen vieressä, oletuksena kiinni, avaus/sulku, sisällöt ja pois()', () => {
   const g = luoHahmo(1, 'A', 10, 50, 0);
   g._nimi = 'A';
   const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
   const nappi = ymp.body.children.find((el) => el.className === 's1369-ennatykset-nappi');
   const paneeli = ymp.body.children.find((el) => el.className === 's1369-ennatykset');
-  assert.ok(nappi, 'Ennätykset-kuvake puuttuu');
-  assert.ok(paneeli, 'Ennätykset-paneeli puuttuu');
+  assert.ok(nappi, 'Tilastot-kuvake puuttuu');
+  assert.ok(paneeli, 'Tilastot-paneeli puuttuu');
   assert.strictEqual(paneeli.style.display, 'none', 'Taulun pitää olla kiinni oletuksena');
   assert.strictEqual(nappi.getAttribute('aria-expanded'), 'false');
 
@@ -1270,6 +1270,7 @@ test('13. Ennätykset-taulu: kuvake mykistyksen vieressä, oletuksena kiinni, av
     t: 'tilastot',
     ennatykset: [{ nimi: 'A', ms: 12340 }],
     kuolemat: [{ nimi: 'B', maara: 4 }],
+    huone: { yritykset: 87, lapi: 12 },
     oma: { ms: 12340, kuolemat: 1 },
   });
 
@@ -1284,6 +1285,9 @@ test('13. Ennätykset-taulu: kuvake mykistyksen vieressä, oletuksena kiinni, av
   };
   keraa(paneeli);
   assert.ok(tekstit.some((t) => t.includes('12,34 s')), 'oma/listan aika puuttuu');
+  assert.strictEqual(nappi.title, 'Tilastot');
+  assert.ok(tekstit.includes('Tilastot') && !tekstit.some((t) => /ennäty/i.test(t)), 'taulun nimi on Tilastot');
+  assert.ok(tekstit.includes('Läpi päässeet') && tekstit.includes('12 / 87'), 'koko huoneen luku puuttuu');
   assert.ok(!tekstit.some((t) => /kuolem|kuolleet/i.test(t)), 'kuolemia ei näytetä taulussa');
   assert.ok(!tekstit.some((t) => t.includes('B')), 'kuolleen nimi ei saa näkyä taulussa');
 

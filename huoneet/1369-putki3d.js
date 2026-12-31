@@ -1427,12 +1427,16 @@
       }
     };
 
+    // Rekyyli siirtää kaukoputken aukkoa 16 px ja suurentaa sitä 7 % (omaLaukausTuntu): kuva ulottuu sen verran aukon yli.
+    const rekyyliVara = (sade) => Math.ceil(16 + sade * 0.07) + 2;
     const sijoitaKanvas = (vw, vh, sade) => {
       if (!canvas || !renderer) return;
       const dpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2);
-      const koko = Math.max(2, Math.round(sade * 2));
-      const left = Math.round(vw / 2 - sade);
-      const top = Math.round(vh / 2 - sade);
+      const nakyma = Math.max(2, Math.round(sade * 2));
+      const vara = camera && typeof camera.setViewOffset === 'function' ? rekyyliVara(sade) : 0;
+      const koko = nakyma + 2 * vara;
+      const left = Math.round(vw / 2 - sade) - vara;
+      const top = Math.round(vh / 2 - sade) - vara;
       canvas.style.left = left + 'px';
       canvas.style.top = top + 'px';
       canvas.style.width = koko + 'px';
@@ -1441,6 +1445,8 @@
         renderer.setPixelRatio(dpr);
         renderer.setSize(koko, koko, false);
       }
+      // Reunavara näyttää lisää maisemaa: kuvan mittakaava ja keskipiste eivät muutu.
+      if (vara) camera.setViewOffset(nakyma, nakyma, -vara, -vara, koko, koko);
     };
 
     const avaa = (opt = {}) => {
