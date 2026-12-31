@@ -25,7 +25,8 @@
   const NUKKE_SIJAINTI = { x: 19, y: 7, z: 0 };
   const NUKKE_KULMAT = [0, 45, 90, 135, 180];
   // Välikulmat (esim. 67.5 -> s-067-*.png) otetaan käyttöön, kun kuvat ovat kansiossa. Puuttuva kuva jättää välin pois.
-  const NUKKE_VALIKULMAT = [];
+  const NUKKE_VALIKULMAT = [67.5];
+  const NUKKE_RAJAT = { '45-67.5': 50, '67.5-90': 80 }; // välikuvan vartalo on lähempänä 45 astetta; muut rajat puolivälissä
   const NUKKE_ASENNOT = ['suora', 'kaannetty'];
   const NUKKE_HYSTEREESI_AST = 6;      // rajalle hystereesi, jotta kuva ei vaihtele edestakaisin
   const NUKKE_KORKEUS_OLETUS = 5.2;    // varakorkeuden oletus, jos huoneen nukkespritea ei ole
@@ -97,13 +98,16 @@
 
   const nukkeKulmaStr = (kulma) => String(Math.floor(kulma)).padStart(3, '0');
 
-  const lahinNukkeKulma = (absDeg, kulmat) => kulmat.reduce((a, b) => (Math.abs(b - absDeg) <= Math.abs(a - absDeg) ? b : a));
+  const nukkeRaja = (a, b) => NUKKE_RAJAT[`${a}-${b}`] || (a + b) / 2;
 
-  // Kuvan alue ulottuu puoliväliin naapurikulmaan (+ hystereesi).
+  // kulmat nousevassa järjestyksessä
+  const lahinNukkeKulma = (absDeg, kulmat) => kulmat.find((k, i) => i === kulmat.length - 1 || absDeg < nukkeRaja(k, kulmat[i + 1]));
+
+  // Kuvan alue ulottuu naapurikulman rajaan (+ hystereesi).
   const nukkeKulmaPitaa = (absDeg, kulma, kulmat, h) => {
-    const ala = Math.max(...kulmat.filter((k) => k < kulma), -Infinity);
-    const yla = Math.min(...kulmat.filter((k) => k > kulma), Infinity);
-    return absDeg >= (ala + kulma) / 2 - h && absDeg <= (yla + kulma) / 2 + h;
+    const i = kulmat.indexOf(kulma);
+    return (i === 0 || absDeg >= nukkeRaja(kulmat[i - 1], kulma) - h)
+      && (i === kulmat.length - 1 || absDeg <= nukkeRaja(kulma, kulmat[i + 1]) + h);
   };
 
   // Kulma = nuken etusuunnan (+y, kentälle) ja katsojan suunnan välinen kulma nukesta mitattuna.
@@ -1535,8 +1539,8 @@
         const nukkeVal = laskeNukkeKuva(
           katsojaX,
           katsojaY,
-          NUKKE_SIJAINTI.x,
-          NUKKE_SIJAINTI.y,
+          nukkeMesh.position.x - 0.5,
+          nukkeMesh.position.z - 0.5,
           Boolean(opt.nukkeKatsoo),
           viimNukkeKulma,
           NUKKE_HYSTEREESI_AST,

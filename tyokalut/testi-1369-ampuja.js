@@ -1967,3 +1967,18 @@ test('muurilla selin seisova kaannetaan kentalle, sivuttain katsova jaa ennallee
   assert.equal(puhdas.muuriltaKentalle(20, 0, 225), null);
   assert.equal(puhdas.muuriltaKentalle(14, 25, 0), null);
 });
+
+test('ilman kiikaria osumajalki tulee klikattuun kohtaan kaikilla zoomeilla', () => {
+  for (const sk of [0.5, 1, 1.125, 2, 4]) {
+    const jalka = { x: 700, y: 500, sk };
+    for (const [dx, nosto] of [[0, 10], [-9, 38], [12, 60]]) {
+      const px = jalka.x + dx * sk;
+      const py = jalka.y - nosto * sk;
+      const k = puhdas.klikkausHahmossa(px, py, jalka);
+      const paat = puhdas.laskeJuovaPaat({ x: 0, y: 0 }, { x: jalka.x + k.x * sk, y: jalka.y }, sk, k.nosto);
+      assert.ok(Math.hypot(paat.x2 - px, paat.y2 - py) < 1e-6);
+    }
+    assert.equal(puhdas.klikkausHahmossa(jalka.x, jalka.y - 200 * sk, jalka).nosto, 66);
+  }
+  assert.equal(puhdas.klikkausHahmossa(1, 1, null), null);
+});

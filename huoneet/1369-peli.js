@@ -413,6 +413,15 @@ const onkoTyonnosKaiku = (teksti) => {
   return null;
 };
 
+// Klikkauskohta hahmon jalkapisteestä (skaalalla 1). Rajataan hahmon päälle: kallomerkin klikkaus osuu päähän.
+const klikkausHahmossa = (px, py, jalka) => {
+  if (!jalka || !(jalka.sk > 0) || !Number.isFinite(px) || !Number.isFinite(py)) return null;
+  return {
+    x: Math.max(-16, Math.min(16, (px - jalka.x) / jalka.sk)),
+    nosto: Math.max(4, Math.min(66, (jalka.y - py) / jalka.sk)),
+  };
+};
+
 // Muurilla paikallaan seisova ei saa olla selin kenttään: vasen muuri katsoo +x (90), takamuuri +y (180).
 // null = suunta kelpaa jo tai ruutu ei ole muurilla.
 const muuriltaKentalle = (x, y, asteet) => {
@@ -1132,6 +1141,7 @@ if (typeof module !== 'undefined' && module.exports) {
     laskeMuuriSuunta,
     laskeKaukoputkiSade,
     laskeJuovaPaat,
+    klikkausHahmossa,
     muuriltaKentalle,
     piirraIskuEfekti,
     ISKU_MS,
@@ -3924,8 +3934,10 @@ const lisaaLaukausEfekti = (m) => {
   const tarkka = m.tahtays && putki3dAuki && putki3dOhjain && typeof putki3dOhjain.osumaPiste === 'function'
     ? putki3dOhjain.osumaPiste(m.tahtays.x, m.tahtays.y, kohdePos)
     : null;
+  // Ilman kiikaria jälki tulee klikattuun kohtaan hahmoa, ei aina keskelle vartaloa.
+  const klikki = m.tahtays && !putki3dAuki ? klikkausHahmossa(m.tahtays.x, m.tahtays.y, ruutuKohta(kohdePos)) : null;
   for (const ampujaPos of lahteet) {
-    aktiivisetJuovat.push({ ampujaPos, kohdePos: { ...kohdePos }, tarkka, alku: nyt, oma: onOmaLaukaus(m) });
+    aktiivisetJuovat.push({ ampujaPos, kohdePos: { ...kohdePos }, tarkka, klikki, alku: nyt, oma: onOmaLaukaus(m) });
   }
   if (lahteet.length) varmistaEfektiSilmukka();
 };
@@ -4037,7 +4049,9 @@ const piirraEfektitNyt = (nyt = Date.now()) => {
       : ruutuKohta(j.ampujaPos);
     if (!ampujaPt || !kohdePt) continue;
     const sk = kohdePt.sk;
-    const paat = laskeJuovaPaat(ampujaPt, kohdePt, sk, j.ohi || (in3d && j.tarkka) ? 0 : KOHDE_NOSTO_PX, in3d ? 0 : j.ampujaPos.pelaaja ? PELAAJA_AMPUJA_NOSTO_PX : AMPUJA_NOSTO_PX);
+    const klikki = !in3d && j.klikki;
+    const loppuPt = klikki ? { x: kohdePt.x + klikki.x * sk, y: kohdePt.y } : kohdePt;
+    const paat = laskeJuovaPaat(ampujaPt, loppuPt, sk, j.ohi || (in3d && j.tarkka) ? 0 : klikki ? klikki.nosto : KOHDE_NOSTO_PX, in3d ? 0 : j.ampujaPos.pelaaja ? PELAAJA_AMPUJA_NOSTO_PX : AMPUJA_NOSTO_PX);
     if (paat) {
       piirraLaukausEfekti(ctx, paat, nyt - j.alku);
       piirraIskuEfekti(ctx, paat, nyt - j.alku, j);
