@@ -89,7 +89,8 @@ const KAUKOPUTKI_OHI_MAX = 6;       // EHDOTUS (31.12.2026)
 const KAUKOPUTKI_OLETUS_KOHDE = { x: 20, y: 30, z: 0 }; // kentän keskikohta, jos merkittyä ei vielä löydy
 const KAUKOPUTKI_MYKKA_LIPPU = 6;  // huoneet/kaukoputki-kierto.js:120 (figure_is_muted IGNORED 2 | HIDDEN 4)
 const KILL_CAM_TV_ID = 1034154;     // voittajien loungen TV (tv_flat, 43,4)
-const KILL_CAM_TV_RUUTU = { x: -32, y: -170, w: 192, h: 138 }; // huoneet/1161-tv.js:15 (cine_screen)
+const KILL_CAM_TV_RUUTU = { x: -15, y: -56, w: 55, h: 40, kalle: 0.5 }; // tv_flat suunta 0: lasin vasen yläkulma ja koko, kalle = laskeva reuna (mitattu kuvasta 31.12.2026)
+const MUURI_PALIKKA = 'bc_block_1'; // muurin kävelytaso: joka neljäs palikka piirtyi seinän eteen harmaana kuutiona
 const KILL_CAM_KESTO_MS = 4500;     // EHDOTUS (31.12.2026): kill cam -uusinnan näyttöaika ms
 const KILL_CAM_LEVEYS = 320;        // EHDOTUS (31.12.2026): kill cam -kanvaksen leveys px
 const KILL_CAM_KORKEUS = 230;       // EHDOTUS (31.12.2026): kill cam -kanvaksen korkeus px
@@ -2949,6 +2950,8 @@ const piirraKillCamNyt = (nyt = Date.now()) => {
   k.style.top = `${Math.round(ry)}px`;
   k.style.width = `${Math.max(1, Math.round(rw))}px`;
   k.style.height = `${Math.max(1, Math.round(rh))}px`;
+  k.style.transformOrigin = '0 0';
+  k.style.transform = `matrix(1,${KILL_CAM_TV_RUUTU.kalle || 0},0,1,0,0)`;
   k.style.display = 'block';
   killCamCanvas.style.width = `${Math.max(1, Math.round(rw))}px`;
   killCamCanvas.style.height = `${Math.max(1, Math.round(rh))}px`;
@@ -4505,8 +4508,37 @@ asennaUiResize();
 pyydaHotelliAaniAlkuun();
 luoAaniNappi();
 luoTauluUi();
+// Muurin kävelytason palikat ovat kokonaan seinän takana, mutta osa piirtyy sen eteen. Piilotetaan vain kuva:
+// taso pysyy paikallaan ja klikattavana.
+const piilotetutPalikat = new Map();
+let palikatViimAt = 0;
+const onkoSeinanTakana = (l) => Boolean(l) && ((l.z >= 7 && ((l.x === 0 && l.y <= 54) || (l.y === 0 && l.x <= 32)))
+  || (l.y === 1 && (l.x === 22 || l.x === 23)));
+const piilotaMuurinPalikat = (nyt = Date.now()) => {
+  if (nyt - palikatViimAt < 2000) return;
+  palikatViimAt = nyt;
+  try {
+    const ri = haeHuoneInstanssi();
+    if (!ri || typeof ri.getRoomObjectsForCategory !== 'function') return;
+    for (const o of ri.getRoomObjectsForCategory(KAT_LATTIA) || []) {
+      if (!o || o.type !== MUURI_PALIKKA || !o.model || typeof o.model.setValue !== 'function') continue;
+      if (typeof o.getLocation !== 'function' || !onkoSeinanTakana(o.getLocation())) continue;
+      const a = o.model.getValue('furniture_alpha_multiplier');
+      if (a === 0) continue;
+      piilotetutPalikat.set(o, a);
+      o.model.setValue('furniture_alpha_multiplier', 0);
+    }
+  } catch (err) {}
+};
+const palautaMuurinPalikat = () => {
+  for (const [o, a] of piilotetutPalikat) {
+    try { o.model.setValue('furniture_alpha_multiplier', a == null ? 1 : a); } catch (err) {}
+  }
+  piilotetutPalikat.clear();
+};
 const uiAjastin = setInterval(() => {
   if (!paalla) return;
+  piilotaMuurinPalikat();
   asennaKoukku();
   asennaSniperKuuntelija();
   asennaEfektiKuuntelijat();
@@ -4562,6 +4594,7 @@ const pois = () => {
   poistaTauluUi();
   poistaAaniAsetusKuuntelija();
   suljeKaukoputki();
+  palautaMuurinPalikat();
   poistaKillCam();
   poistaSniperKuuntelija();
   poistaEfektiKuuntelijat();
