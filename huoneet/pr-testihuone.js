@@ -11,12 +11,24 @@ const SALLITUT = new Set([1, 245, 282, 426]);
 const AVAIN_LS = 'kuplaPrTesti.avain';
 const AVAIN_TUNNISTE = 'prtesti:';
 const KATEGORIAT = [10, 20];
-const PAIKKA_LS = 'kuplaPrTesti.tunnistePaikka';
+const PR_NAPPI_PAIKKA_LS = 'kuplaPrTesti.prNappiPaikka';
 const ROOT_ID = 'kupla-pr-testi-root';
 const KEHYS_ID = 'kupla-pr-testi-kehys';
 const KEHYS_NIMI = 'kupla-pr-testi-kehys';
 const KEHYS_SRC = 'https://kupla.cc/robots.txt';
 const ALLOW_ATTR = 'autoplay; clipboard-read; clipboard-write; microphone; camera; display-capture; fullscreen';
+const TILA_VALI_MS = 5000; // Kyselyväli 5 s (omistaja 31.12.2026)
+const PR_LINKKI_ETULIITE = 'https://github.com/0-es/kupla-cc/pull/';
+const VAIHE_TEKSTIT = {
+    jonossa: 'Jonossa',
+    yhdistaa: 'Yhdistetään',
+    rakentaa: 'Rakennetaan',
+    lahettaa: 'Lähetetään palvelimelle',
+    valmis: 'Valmis',
+    ristiriita: 'Ristiriita',
+    virhe: 'Virhe'
+};
+const KESKEN_VAIHEET = new Set(['jonossa', 'yhdistaa', 'rakentaa', 'lahettaa']);
 
 const lsGet = (k) => { try { return window.localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { window.localStorage.setItem(k, v); } catch {} };
@@ -107,7 +119,11 @@ const etsiAvainHuoneesta = () => {
             if (!Array.isArray(oliot)) continue;
             for (const obj of oliot) {
                 const avain = etsiAvainObjektista(obj);
-                if (avain) return avain;
+                if (avain) {
+                    // Kaluste ilman kuvaa näkyy harmaana laatikkona huoneen takana.
+                    try { obj.model.setValue('furniture_branding_alpha', 0); } catch {}
+                    return avain;
+                }
             }
         }
     } catch {}
@@ -118,23 +134,58 @@ const etsiAvainHuoneesta = () => {
 const CSS = `
   :host { all: initial; }
   * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+  .avausnappi,
+  .tunniste-nappi {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1.5px solid #d4a020;
+    border-radius: 999px;
+    background: rgba(23, 23, 27, 0.92);
+    color: #ffd56b;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  }
   .avausnappi {
     position: fixed;
     left: max(8px, env(safe-area-inset-left));
-    bottom: max(8px, env(safe-area-inset-bottom));
+    top: 50%;
+    transform: translateY(-50%);
     z-index: 2147483646;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0 12px;
-    border: 1px solid #d4a020;
-    border-radius: 10px;
-    background: #17171be8;
-    color: #ffd56b;
-    font-size: 14px;
+  }
+  .avausnappi.vetaa,
+  .tunniste.vetaa .tunniste-nappi { cursor: grabbing; }
+  .avausnappi:focus-visible,
+  .tunniste-nappi:focus-visible,
+  .tunniste-valikko button:focus-visible {
+    outline: 2px solid #ffd56b;
+    outline-offset: 2px;
+  }
+  .pr-valmis-merkki {
+    position: absolute;
+    left: calc(100% + 6px);
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 3px 8px;
+    border: 1px solid #ffd56b;
+    border-radius: 999px;
+    background: rgba(23, 23, 27, 0.95);
+    color: #fff;
+    font-size: 11px;
     font-weight: 700;
-    cursor: pointer;
-    touch-action: manipulation;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+    white-space: nowrap;
+    pointer-events: none;
   }
   .tausta {
     position: fixed;
@@ -307,6 +358,330 @@ const CSS = `
     min-height: 48px;
     margin-top: 6px;
   }
+  .rakenna-osio {
+    margin-top: 6px;
+    padding-top: 12px;
+    border-top: 1px solid #2b2b36;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .rakenna-otsikko {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: #ffd56b;
+  }
+  .osio-otsikko {
+    margin: 0 0 8px;
+    font-size: 16px;
+    font-weight: 700;
+    color: #ffd56b;
+  }
+  .kortti-aika {
+    font-size: 12px;
+    color: #b5b5c2;
+  }
+  .build-prt {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .build-pr-kohta {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border: 1px solid #32323e;
+    border-radius: 10px;
+    background: #1a1a22;
+    padding: 8px 10px;
+  }
+  .build-pr-rivi {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-height: 36px;
+  }
+  .build-pr-nimi {
+    flex: 1 1 140px;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 1.35;
+    color: #f4f4f8;
+    word-break: break-word;
+  }
+  .build-pr-toiminnot {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+  .pr-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .pr-kohta {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .pr-rivi {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-height: 44px;
+    padding: 4px 8px 4px 12px;
+    border: 1px solid #3a3a46;
+    border-radius: 10px;
+    background: #202028;
+    color: #f4f4f8;
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  .pr-rivi-valittu {
+    border-color: #d4a020;
+    background: #262319;
+  }
+  .pr-valinta-alue {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 0;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .pr-valinta {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    flex: 0 0 auto;
+    accent-color: #d4a020;
+    cursor: pointer;
+  }
+  .pr-nro {
+    font-weight: 700;
+    color: #ffd56b;
+    white-space: nowrap;
+  }
+  .pr-otsikko {
+    flex: 1 1 auto;
+    min-width: 0;
+    word-break: break-word;
+  }
+  .pr-luonnos {
+    flex: 0 0 auto;
+    padding: 2px 7px;
+    border: 1px solid #484857;
+    border-radius: 999px;
+    color: #c8c8d4;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .pr-tiedot-nappi {
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 6px 10px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .pr-tiedot {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid #32323e;
+    border-radius: 10px;
+    background: #17171f;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #d6d6de;
+  }
+  .pr-tiedot-toiminnot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  .pr-linkki {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid #d4a020;
+    border-radius: 10px;
+    color: #ffd56b;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    touch-action: manipulation;
+  }
+  .pr-runko {
+    margin: 0;
+    padding: 10px;
+    border: 1px solid #2b2b36;
+    border-radius: 8px;
+    background: #0e0e12;
+    color: #e4e4ec;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 12px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-break: break-word;
+    max-height: 320px;
+    overflow-y: auto;
+  }
+  .huomio-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 2px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .huomio-rivi {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 8px 10px;
+    border: 1px solid #32323e;
+    border-radius: 8px;
+    background: #1c1c25;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #f2f2f5;
+  }
+  .huomio-rivi-testaus {
+    border-color: #6b5820;
+    color: #f2e4bd;
+  }
+  .huomio-teksti {
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .huomio-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 11px;
+    color: #b5b5c2;
+  }
+  .huomio-toiminnot {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .huomio-pieni-nappi {
+    min-height: 30px;
+    padding: 4px 8px;
+    border: 1px solid #484857;
+    border-radius: 8px;
+    background: #23232c;
+    color: #e4e4ec;
+    font-size: 12px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .huomio-vaara-nappi {
+    border-color: #b54545;
+    background: #351818;
+    color: #ffd6d6;
+  }
+  .huomio-lomake-alue {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .huomio-lomake {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid #3a3a46;
+    border-radius: 10px;
+    background: #14141c;
+  }
+  .huomio-kentta {
+    width: 100%;
+    min-height: 76px;
+    padding: 10px;
+    border: 1px solid #484857;
+    border-radius: 8px;
+    background: #0e0e12;
+    color: #fff;
+    font-size: 16px;
+    line-height: 1.4;
+    resize: vertical;
+  }
+  .huomio-laji {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid #484857;
+    border-radius: 8px;
+    background: #0e0e12;
+    color: #fff;
+    font-size: 16px;
+  }
+  .huomio-napit {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .rakenna-nappi {
+    width: 100%;
+    min-height: 48px;
+  }
+  .paanappi:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .tyo-tila {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+    border: 1px solid #3a3a46;
+    border-radius: 10px;
+    background: #202028;
+    font-size: 14px;
+    line-height: 1.4;
+    color: #f4f4f8;
+  }
+  .tyo-vaihe {
+    font-weight: 700;
+    color: #ffd56b;
+  }
+  .tyo-aika {
+    font-size: 13px;
+    color: #c8c8d4;
+  }
+  .tyo-ohje {
+    font-size: 13px;
+    color: #b5b5c2;
+  }
+  .ristiriita-lista {
+    margin: 4px 0 0;
+    padding-left: 18px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #ffd6d6;
+  }
+  .avausnappi-valmis {
+    border-color: #ffd56b;
+    color: #fff;
+  }
   .ala {
     display: flex;
     flex-wrap: wrap;
@@ -316,36 +691,59 @@ const CSS = `
   }
   .tunniste {
     position: fixed;
-    top: max(8px, env(safe-area-inset-top));
-    right: max(8px, env(safe-area-inset-right));
+    left: max(8px, env(safe-area-inset-left));
+    top: 50%;
+    transform: translateY(-50%);
     z-index: 2147483647;
     display: inline-flex;
     align-items: center;
     gap: 8px;
     max-width: calc(100vw - 16px);
-    padding: 4px 6px 4px 10px;
-    border: 1px solid #d4a020;
-    border-radius: 999px;
-    background: rgba(20, 20, 26, 0.92);
-    color: #f4f4f8;
-    font-size: 12px;
-    font-weight: 600;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-    cursor: grab;
     touch-action: none;
     user-select: none;
   }
+  .tunniste.tunniste-oikealla {
+    flex-direction: row-reverse;
+  }
   .tunniste.vetaa { cursor: grabbing; }
+  .tunniste-nappi {
+    flex: 0 0 auto;
+  }
+  .tunniste-valikko {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+    max-width: calc(100vw - 68px);
+    padding: 8px 10px;
+    border: 1px solid #d4a020;
+    border-radius: 14px;
+    background: rgba(20, 20, 26, 0.95);
+    color: #f4f4f8;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+  }
+  .tunniste-valikko[hidden] {
+    display: none;
+  }
   .tunniste-nimi {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 52vw;
+    max-width: 100%;
     color: #ffd56b;
   }
-  .tunniste button {
-    min-height: 30px;
-    padding: 0 10px;
+  .tunniste-napit {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tunniste-valikko button {
+    min-height: 36px;
+    padding: 0 12px;
     border: 0;
     border-radius: 999px;
     background: #d4a020;
@@ -355,6 +753,16 @@ const CSS = `
     cursor: pointer;
     touch-action: manipulation;
     white-space: nowrap;
+  }
+  .tunniste-valikko button.tunniste-tiedot,
+  .tunniste-valikko button.tunniste-pienenna {
+    border: 1px solid #d4a020;
+    background: #23232c;
+    color: #ffd56b;
+  }
+  .tunniste-valikko button.tunniste-pienenna {
+    border-color: #484857;
+    color: #e4e4ec;
   }
   .lataus {
     position: fixed;
@@ -519,18 +927,19 @@ rekisteroi(() => {
     if (host.remove) host.remove();
 });
 
-const teeRaahattava = (el) => {
+const teeRaahattava = (el, paikkaAvain, vetoKahva) => {
     const aseta = (x, y) => {
-        const w = el.offsetWidth || 120;
-        const h = el.offsetHeight || 38;
+        const w = el.offsetWidth || 44;
+        const h = el.offsetHeight || 44;
         const nx = Math.min(Math.max(4, x), Math.max(4, window.innerWidth - w - 4));
         const ny = Math.min(Math.max(4, y), Math.max(4, window.innerHeight - h - 4));
         el.style.left = nx + 'px';
         el.style.top = ny + 'px';
         el.style.right = 'auto';
         el.style.bottom = 'auto';
+        el.style.transform = 'none';
     };
-    const tallennettu = lsGet(PAIKKA_LS);
+    const tallennettu = lsGet(paikkaAvain);
     if (tallennettu) {
         try {
             const p = JSON.parse(tallennettu);
@@ -539,19 +948,21 @@ const teeRaahattava = (el) => {
             }
         } catch {}
     }
+    const kahva = vetoKahva || el;
     let veto = null;
     let siirretty = false;
-    kuuntele(el, 'pointerdown', (e) => {
+    kuuntele(kahva, 'pointerdown', (e) => {
         if (e.button !== undefined && e.button !== 0) return;
-        if (e.target && e.target.closest && e.target.closest('button')) return;
+        const nappi = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (nappi && nappi !== kahva) return;
         const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { left: 0, top: 0 };
         veto = { sx: e.clientX, sy: e.clientY, left: r.left, top: r.top };
         siirretty = false;
-        if (el.setPointerCapture && e.pointerId !== undefined) {
-            try { el.setPointerCapture(e.pointerId); } catch {}
+        if (kahva.setPointerCapture && e.pointerId !== undefined) {
+            try { kahva.setPointerCapture(e.pointerId); } catch {}
         }
     });
-    kuuntele(el, 'pointermove', (e) => {
+    kuuntele(kahva, 'pointermove', (e) => {
         if (!veto) return;
         const dx = e.clientX - veto.sx;
         const dy = e.clientY - veto.sy;
@@ -563,19 +974,23 @@ const teeRaahattava = (el) => {
     const lopeta = () => {
         if (veto && siirretty && el.getBoundingClientRect) {
             const r = el.getBoundingClientRect();
-            lsSet(PAIKKA_LS, JSON.stringify({ x: Math.round(r.left), y: Math.round(r.top) }));
+            lsSet(paikkaAvain, JSON.stringify({ x: Math.round(r.left), y: Math.round(r.top) }));
         }
         veto = null;
         if (el.classList) el.classList.remove('vetaa');
     };
-    kuuntele(el, 'pointerup', lopeta);
-    kuuntele(el, 'pointercancel', lopeta);
-    kuuntele(window, 'resize', () => {
+    kuuntele(kahva, 'pointerup', lopeta);
+    kuuntele(kahva, 'pointercancel', lopeta);
+    const rajaaRuudulle = () => {
         if (el.getBoundingClientRect && el.style.left) {
             const r = el.getBoundingClientRect();
             aseta(r.left, r.top);
         }
-    });
+    };
+    kuuntele(window, 'resize', rajaaRuudulle);
+    kuuntele(window, 'orientationchange', rajaaRuudulle);
+    // Vedon jälkeinen click ei saa avata listaa tai valikkoa.
+    return { siirrettiin: () => siirretty, rajaaRuudulle };
 };
 
 const lataaTakaisin = () => {
@@ -586,20 +1001,98 @@ const lataaTakaisin = () => {
     }
 };
 
-const naytaTunniste = (nimiTeksti) => {
+const naytaTunniste = (nimiTeksti, onTiedot) => {
     const vanha = juurisailio.querySelector && juurisailio.querySelector('.tunniste');
     if (vanha && vanha.remove) vanha.remove();
+    const versioOtsikko = nimiTeksti || 'Testiversio';
     const palkki = tee('div', 'tunniste');
-    palkki.title = 'Vedä siirtääksesi tunnistetta';
-    const nimiEl = tee('span', 'tunniste-nimi', nimiTeksti || 'Testiversio');
-    const takaisin = tee('button', '', 'Takaisin');
+    const prNappi = tee('button', 'tunniste-nappi', 'PR');
+    prNappi.type = 'button';
+    prNappi.title = 'Testiversion valikko. Vedä siirtääksesi.';
+    prNappi.setAttribute('aria-label', 'Testiversion valikko: ' + versioOtsikko);
+    prNappi.setAttribute('aria-expanded', 'false');
+
+    const valikko = tee('div', 'tunniste-valikko');
+    valikko.hidden = true;
+    valikko.setAttribute('hidden', '');
+    valikko.setAttribute('role', 'group');
+    valikko.setAttribute('aria-label', 'Testiversion toiminnot');
+
+    const nimiEl = tee('span', 'tunniste-nimi', versioOtsikko);
+    const napit = tee('div', 'tunniste-napit');
+    const tiedotNappi = tee('button', 'tunniste-tiedot', 'Tiedot');
+    tiedotNappi.type = 'button';
+    const takaisin = tee('button', 'tunniste-takaisin', 'Takaisin');
     takaisin.type = 'button';
+    const pienenna = tee('button', 'tunniste-pienenna', 'Pienennä');
+    pienenna.type = 'button';
+    pienenna.setAttribute('aria-label', 'Pienennä');
+
+    let auki = false;
+    let raahaus = null;
+    const asetaAuki = (tila) => {
+        auki = Boolean(tila);
+        prNappi.setAttribute('aria-expanded', auki ? 'true' : 'false');
+        valikko.hidden = !auki;
+        if (auki) {
+            if (typeof valikko.removeAttribute === 'function') valikko.removeAttribute('hidden');
+            else if (valikko.attrs) delete valikko.attrs.hidden;
+            if (palkki.classList && palkki.getBoundingClientRect) {
+                const r = palkki.getBoundingClientRect();
+                if (r.left > window.innerWidth / 2) palkki.classList.add('tunniste-oikealla');
+                else palkki.classList.remove('tunniste-oikealla');
+            }
+            if (raahaus && raahaus.rajaaRuudulle) raahaus.rajaaRuudulle();
+        } else {
+            valikko.setAttribute('hidden', '');
+        }
+    };
+
+    kuuntele(prNappi, 'click', () => {
+        if (raahaus && raahaus.siirrettiin()) return;
+        asetaAuki(!auki);
+    });
+    kuuntele(tiedotNappi, 'click', () => {
+        asetaAuki(false);
+        if (typeof onTiedot === 'function') onTiedot();
+    });
     kuuntele(takaisin, 'click', lataaTakaisin);
-    palkki.appendChild(nimiEl);
-    palkki.appendChild(takaisin);
+    kuuntele(pienenna, 'click', () => {
+        asetaAuki(false);
+        if (typeof prNappi.focus === 'function') {
+            try { prNappi.focus(); } catch {}
+        }
+    });
+
+    if (document && typeof document.addEventListener === 'function') {
+        kuuntele(document, 'pointerdown', (e) => {
+            if (!auki || !palkki.isConnected) return;
+            if (e && typeof e.composedPath === 'function') {
+                if (e.composedPath().includes(palkki)) return;
+            } else if (palkki.contains && e && e.target && palkki.contains(e.target)) {
+                return;
+            }
+            asetaAuki(false);
+        }, true);
+        kuuntele(document, 'keydown', (e) => {
+            if (!auki || !palkki.isConnected || !e || e.key !== 'Escape') return;
+            asetaAuki(false);
+            if (typeof prNappi.focus === 'function') {
+                try { prNappi.focus(); } catch {}
+            }
+        });
+    }
+
+    napit.appendChild(tiedotNappi);
+    napit.appendChild(takaisin);
+    napit.appendChild(pienenna);
+    valikko.appendChild(nimiEl);
+    valikko.appendChild(napit);
+    palkki.appendChild(prNappi);
+    palkki.appendChild(valikko);
     juurisailio.appendChild(palkki);
     liitaHost();
-    teeRaahattava(palkki);
+    raahaus = teeRaahattava(palkki, PR_NAPPI_PAIKKA_LS, prNappi);
     return palkki;
 };
 
@@ -617,7 +1110,13 @@ if (onkoKehyksessa()) {
             window.parent.__kuplaPrTestiPiilotaTunniste();
         }
     } catch {}
-    naytaTunniste(versioNimi);
+    naytaTunniste(versioNimi, () => {
+        try {
+            if (window.parent && typeof window.parent.__kuplaPrTestiAvaaTiedot === 'function') {
+                window.parent.__kuplaPrTestiAvaaTiedot();
+            }
+        } catch {}
+    });
     return pura;
 }
 
@@ -633,15 +1132,252 @@ lsDel(AVAIN_LS);
 let aktiivinenKehys = null;
 let paneeliTausta = null;
 let aktiivinenSisalto = null;
+let aktiivinenVersioOsa = null;
+let aktiivinenRakennaOsa = null;
 let avausNappi = null;
 let latausEl = null;
 let automaattisestiAvattu = false;
 let virheNakyvissa = false;
+let aktiivinenAvain = null;
+let tilaData = null;
+let tilaVirhe = false;
+let tilaHaettu = false;
+let tilaAjastin = null;
+let aikaAjastin = null;
+let tilaOhjain = null;
+let tilaHakuNro = 0;
+let versioHakuNro = 0;
+let rakennaLahetetaan = false;
+let rakennaVirhe = '';
+let valitutPrt = new Set();
+let omaTyoId = null;
+let omaTyo = null;
+let omaTyoAlkoiMs = 0;
+let korostettuVersioId = '';
+let valmisIlmoitus = false;
+let viimeisinVersioLista = null;
+let avatutPrTiedot = new Set();
+let avatutPrRungot = new Set();
+let huomioLomakkeet = new Map();
+let poistoVahvistusId = '';
+let poistoVirheMap = new Map();
+let poistoLahetetaanId = '';
+let viimeisinTilaAvain = '';
+let viimeisinVersioAvain = '';
+let avattuVersio = null;
+let tietoPaneeliTausta = null;
+let tietoPaneeliSisalto = null;
+let tietoPaneeliHuomiot = [];
+let tietoPaneeliLadataan = false;
+let tietoPaneeliVirhe = '';
+
+const apiOsoite = (avain, polku) => PALVELIN + '/pr/' + encodeURIComponent(avain) + '/api/' + polku;
+
+const onkoSallittuPrLinkki = (url) => typeof url === 'string' && url.startsWith(PR_LINKKI_ETULIITE);
+
+const prNimi = (pr) => {
+    if (!pr || typeof pr !== 'object') return '';
+    if (typeof pr.suomeksi === 'string' && pr.suomeksi.trim()) return pr.suomeksi.trim();
+    return typeof pr.otsikko === 'string' ? pr.otsikko : '';
+};
+
+const muotoileAika = (iso) => {
+    if (!iso || typeof iso !== 'string') return '';
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return '';
+    try {
+        const d = new Date(ms);
+        if (typeof d.toLocaleString === 'function') {
+            return d.toLocaleString('fi-FI', {
+                year: 'numeric',
+                month: 'numeric',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit'
+            });
+        }
+        return d.toString();
+    } catch {
+        return '';
+    }
+};
+
+const pysaytaNappaimet = (el) => {
+    for (const tyyppi of ['keydown', 'keyup', 'keypress']) {
+        kuuntele(el, tyyppi, (e) => {
+            if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+        });
+    }
+};
+
+const teePrLinkki = (url, teksti = 'Avaa GitHubissa') => {
+    if (!onkoSallittuPrLinkki(url)) return null;
+    const a = tee('a', 'pr-linkki', teksti);
+    a.href = url;
+    a.setAttribute('href', url);
+    a.target = '_blank';
+    a.setAttribute('target', '_blank');
+    a.rel = 'noopener noreferrer';
+    a.setAttribute('rel', 'noopener noreferrer');
+    return a;
+};
+
+const laskeTilaAvain = (data) => {
+    try {
+        return JSON.stringify(data || null);
+    } catch {
+        return String(Date.now());
+    }
+};
+
+const laskeVersioAvain = (lista, huomiot) => {
+    try {
+        return JSON.stringify({ lista: Array.isArray(lista) ? lista : [], huomiot: Array.isArray(huomiot) ? huomiot : [], korostettuVersioId });
+    } catch {
+        return String(Date.now());
+    }
+};
+
+const haeKaikkiHuomiot = (onOverlay) => {
+    if (onOverlay) return Array.isArray(tietoPaneeliHuomiot) ? tietoPaneeliHuomiot : [];
+    return (tilaData && Array.isArray(tilaData.huomiot)) ? tilaData.huomiot : [];
+};
+
+const haeHuomiotKohteelle = (kohde, laji, onOverlay) => {
+    const lista = haeKaikkiHuomiot(onOverlay);
+    return lista.filter((h) => h && h.kohde === kohde && (!laji || h.laji === laji));
+};
+
+const haeLomakeTila = (lomakeAvain) => {
+    if (!huomioLomakkeet.has(lomakeAvain)) {
+        huomioLomakkeet.set(lomakeAvain, {
+            auki: false,
+            teksti: '',
+            laji: 'huomio',
+            virhe: '',
+            lahetetaan: false
+        });
+    }
+    return huomioLomakkeet.get(lomakeAvain);
+};
+
+const talletaVieritysJaKohdistus = (sailio) => {
+    if (!sailio) return null;
+    let aktiivinen = null;
+    try {
+        if (shadow && shadow.activeElement) aktiivinen = shadow.activeElement;
+        else if (document && document.activeElement) aktiivinen = document.activeElement;
+    } catch {}
+    let lomakeAvain = '';
+    let lajiValinta = false;
+    let selStart = null;
+    let selEnd = null;
+    if (aktiivinen && typeof aktiivinen.getAttribute === 'function') {
+        lomakeAvain = aktiivinen.getAttribute('data-lomake-avain') || '';
+        lajiValinta = aktiivinen.getAttribute('data-lomake-laji') === '1';
+        if (typeof aktiivinen.selectionStart === 'number') selStart = aktiivinen.selectionStart;
+        if (typeof aktiivinen.selectionEnd === 'number') selEnd = aktiivinen.selectionEnd;
+    }
+    return {
+        scrollTop: typeof sailio.scrollTop === 'number' ? sailio.scrollTop : 0,
+        lomakeAvain,
+        lajiValinta,
+        selStart,
+        selEnd
+    };
+};
+
+const palautaVieritysJaKohdistus = (sailio, talletettu) => {
+    if (!sailio || !talletettu) return;
+    if (typeof talletettu.scrollTop === 'number') {
+        sailio.scrollTop = talletettu.scrollTop;
+    }
+    if (!talletettu.lomakeAvain || !sailio.querySelectorAll) return;
+    const tag = talletettu.lajiValinta ? 'select' : 'textarea';
+    const ehdokkaat = sailio.querySelectorAll(tag);
+    for (const el of ehdokkaat) {
+        if (el && typeof el.getAttribute === 'function' && el.getAttribute('data-lomake-avain') === talletettu.lomakeAvain) {
+            if (typeof el.focus === 'function') {
+                try { el.focus(); } catch {}
+            }
+            if (!talletettu.lajiValinta && typeof talletettu.selStart === 'number' && typeof talletettu.selEnd === 'number' && typeof el.setSelectionRange === 'function') {
+                try { el.setSelectionRange(talletettu.selStart, talletettu.selEnd); } catch {}
+            }
+            break;
+        }
+    }
+};
+
+const onkoOmaTyoKesken = () => Boolean(omaTyoId && omaTyo && KESKEN_VAIHEET.has(omaTyo.vaihe));
+
+const muotoileKulunutAika = (alkoiIso, varaMs) => {
+    let alkoiMs = Number.isFinite(varaMs) ? varaMs : 0;
+    if (alkoiIso) {
+        const parsed = Date.parse(alkoiIso);
+        if (Number.isFinite(parsed) && parsed > 0) alkoiMs = parsed;
+    }
+    if (!(alkoiMs > 0)) return '0 s';
+    const sek = Math.max(0, Math.floor((Date.now() - alkoiMs) / 1000));
+    const min = Math.floor(sek / 60);
+    const jaljella = sek % 60;
+    return min > 0 ? (min + ' min ' + jaljella + ' s') : (jaljella + ' s');
+};
+
+const lopetaTilaKysely = () => {
+    if (tilaAjastin !== null) {
+        try { clearInterval(tilaAjastin); } catch {}
+        tilaAjastin = null;
+    }
+    if (tilaOhjain) {
+        try { tilaOhjain.abort(); } catch {}
+        tilaOhjain = null;
+    }
+};
+
+const lopetaAikaAjastin = () => {
+    if (aikaAjastin !== null) {
+        try { clearInterval(aikaAjastin); } catch {}
+        aikaAjastin = null;
+    }
+};
+
+const lopetaKaikkiAjastimet = () => {
+    lopetaTilaKysely();
+    lopetaAikaAjastin();
+};
+
+const paivitaAvausNappiTeksti = () => {
+    if (!avausNappi) return;
+    avausNappi.textContent = 'PR';
+    avausNappi.setAttribute('aria-label', valmisIlmoitus ? 'Avaa PR-testiversiot, uusi versio valmis' : 'Avaa PR-testiversiot');
+    avausNappi.setAttribute('aria-expanded', paneeliTausta ? 'true' : 'false');
+    if (valmisIlmoitus) {
+        avausNappi.appendChild(tee('span', 'pr-valmis-merkki', 'Valmis'));
+    }
+    if (avausNappi.classList) {
+        if (valmisIlmoitus) avausNappi.classList.add('avausnappi-valmis');
+        else avausNappi.classList.remove('avausnappi-valmis');
+    }
+};
+
+const jarjestaVersiot = (lista) => {
+    if (!Array.isArray(lista)) return [];
+    if (!korostettuVersioId) return lista;
+    const osuma = [];
+    const muut = [];
+    for (const v of lista) {
+        if (v && v.id === korostettuVersioId) osuma.push(v);
+        else muut.push(v);
+    }
+    return osuma.concat(muut);
+};
 
 rekisteroi(() => {
+    lopetaKaikkiAjastimet();
     if (aktiivinenKehys && aktiivinenKehys.remove) aktiivinenKehys.remove();
     aktiivinenKehys = null;
     try { delete window.__kuplaPrTestiPiilotaTunniste; } catch {}
+    try { delete window.__kuplaPrTestiAvaaTiedot; } catch {}
 });
 
 window.__kuplaPrTestiPiilotaTunniste = () => {
@@ -684,12 +1420,20 @@ const naytaLatausRuutu = (otsikko, kuvaus) => {
 const avaaVersio = async (avain, versio) => {
     if (avattu) return;
     avattu = true;
+    avattuVersio = versio || null;
+    lopetaKaikkiAjastimet();
     const nimi = versio && versio.nimi ? versio.nimi : (versio && versio.id ? versio.id : 'Testiversio');
     if (paneeliTausta && paneeliTausta.remove) { paneeliTausta.remove(); paneeliTausta = null; }
     if (avausNappi && avausNappi.remove) { avausNappi.remove(); avausNappi = null; }
 
+    window.__kuplaPrTestiAvaaTiedot = () => {
+        void avaaVersioTietoPaneeli();
+    };
+
     naytaLatausRuutu('Avataan testiversiota: ' + nimi, 'Haetaan version sivua...');
-    naytaTunniste(nimi);
+    naytaTunniste(nimi, () => {
+        void avaaVersioTietoPaneeli();
+    });
 
     const pohja = PALVELIN + '/pr/' + encodeURIComponent(avain) + '/' + encodeURIComponent(versio.id) + '/';
     let indexHtml;
@@ -762,118 +1506,1034 @@ const avaaVersio = async (avain, versio) => {
 };
 
 const suljePaneeli = () => {
+    lopetaAikaAjastin();
+    if (!onkoOmaTyoKesken()) {
+        lopetaTilaKysely();
+    }
     if (paneeliTausta && paneeliTausta.remove) {
         paneeliTausta.remove();
         paneeliTausta = null;
     }
     aktiivinenSisalto = null;
+    aktiivinenVersioOsa = null;
+    aktiivinenRakennaOsa = null;
     virheNakyvissa = false;
     if (!avattu) naytaAvausNappi();
 };
 
 const naytaAvausNappi = () => {
-    if (avausNappi && avausNappi.isConnected) return;
-    avausNappi = tee('button', 'avausnappi', 'PR-testi');
+    if (avausNappi && avausNappi.isConnected) {
+        paivitaAvausNappiTeksti();
+        return;
+    }
+    avausNappi = tee('button', 'avausnappi', 'PR');
     avausNappi.type = 'button';
-    avausNappi.title = 'Avaa testiversioiden lista';
+    avausNappi.title = 'Avaa testiversioiden lista. Vedä siirtääksesi.';
+    paivitaAvausNappiTeksti();
+    let raahaus = null;
     kuuntele(avausNappi, 'click', () => {
+        if (raahaus && raahaus.siirrettiin()) return;
         void avaaPaneeli();
     });
     juurisailio.appendChild(avausNappi);
     liitaHost();
+    raahaus = teeRaahattava(avausNappi, PR_NAPPI_PAIKKA_LS);
 };
 
-const naytaListaVirhe = (sisalto) => {
+const naytaListaVirhe = (versioOsa) => {
     virheNakyvissa = true;
-    sisalto.textContent = '';
-    sisalto.appendChild(tee('p', 'virhe', 'Testiversioiden lista ei aukea juuri nyt.'));
+    versioOsa.textContent = '';
+    versioOsa.appendChild(tee('p', 'virhe', 'Testiversioiden lista ei aukea juuri nyt.'));
     const yrita = tee('button', 'paanappi', 'Yritä uudelleen');
     yrita.type = 'button';
     kuuntele(yrita, 'click', () => {
         const avain = etsiAvainHuoneesta();
         if (avain) {
-            void lataaVersiot(sisalto, avain);
+            aktiivinenAvain = avain;
+            void lataaVersiot(versioOsa, avain);
+            if (aktiivinenRakennaOsa) {
+                kaynnistaTilaKysely(avain);
+                void haeTila(avain);
+            }
         } else {
-            naytaListaVirhe(sisalto);
+            naytaListaVirhe(versioOsa);
         }
     });
-    sisalto.appendChild(yrita);
+    versioOsa.appendChild(yrita);
 };
 
-const naytaVersiolista = (sisalto, avain, lista) => {
-    virheNakyvissa = false;
-    sisalto.textContent = '';
-    if (!lista.length) {
-        sisalto.appendChild(tee('p', 'teksti', 'Testiversioita ei ole juuri nyt saatavilla.'));
+const piirraAktiivisetNakyma = (onOverlay) => {
+    if (onOverlay) {
+        piirraVersioTietoPaneeli();
         return;
     }
-    sisalto.appendChild(tee('p', 'teksti', 'Valitse testiversio. Sivun päivitys palauttaa tavallisen version.'));
-    const k = tee('div', 'lista');
-    for (const v of lista) {
-        const kortti = tee('div', 'kortti');
-        kortti.appendChild(tee('span', 'kortti-nimi', v.nimi || v.id));
-        if (v.kuvaus) {
-            kortti.appendChild(tee('span', 'kortti-kuvaus', v.kuvaus));
+    const talletettu = talletaVieritysJaKohdistus(aktiivinenSisalto);
+    if (aktiivinenVersioOsa && viimeisinVersioLista !== null) {
+        naytaVersiolista(aktiivinenVersioOsa, aktiivinenAvain, viimeisinVersioLista, true);
+    }
+    if (aktiivinenRakennaOsa) {
+        piirraRakennaOsio(true);
+    }
+    palautaVieritysJaKohdistus(aktiivinenSisalto, talletettu);
+};
+
+const tallennaHuomio = async (avain, kohde, lomakeAvain, onOverlay) => {
+    const tila = haeLomakeTila(lomakeAvain);
+    if (tila.lahetetaan) return;
+    const teksti = String(tila.teksti || '').trim();
+    if (!teksti) {
+        tila.virhe = 'Kirjoita huomion teksti ennen tallennusta.';
+        piirraAktiivisetNakyma(onOverlay);
+        return;
+    }
+    if (!avain) {
+        tila.virhe = 'Avainta ei löydy huoneesta. Huomiota ei voitu tallentaa.';
+        piirraAktiivisetNakyma(onOverlay);
+        return;
+    }
+    tila.lahetetaan = true;
+    tila.virhe = '';
+    piirraAktiivisetNakyma(onOverlay);
+
+    let res;
+    try {
+        res = await fetch(apiOsoite(avain, 'huomio'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kohde, laji: tila.laji, teksti })
+        });
+    } catch {
+        tila.lahetetaan = false;
+        tila.virhe = 'Huomion tallennus epäonnistui. Tarkista yhteys ja yritä uudelleen.';
+        piirraAktiivisetNakyma(onOverlay);
+        return;
+    }
+
+    let data = null;
+    try { data = await res.json(); } catch {}
+    tila.lahetetaan = false;
+
+    if (!res.ok) {
+        tila.virhe = (data && typeof data.virhe === 'string' && data.virhe.trim())
+            ? data.virhe.trim()
+            : 'Huomion tallennus epäonnistui.';
+        piirraAktiivisetNakyma(onOverlay);
+        return;
+    }
+
+    const uusiId = data && typeof data.id === 'string' ? data.id : '';
+    const uusiHuomio = {
+        id: uusiId || ('local-' + Date.now()),
+        kohde,
+        laji: tila.laji,
+        teksti,
+        aika: new Date().toISOString()
+    };
+    if (onOverlay) {
+        tietoPaneeliHuomiot = Array.isArray(tietoPaneeliHuomiot) ? tietoPaneeliHuomiot.concat([uusiHuomio]) : [uusiHuomio];
+    } else if (tilaData && typeof tilaData === 'object') {
+        tilaData.huomiot = Array.isArray(tilaData.huomiot) ? tilaData.huomiot.concat([uusiHuomio]) : [uusiHuomio];
+        viimeisinTilaAvain = laskeTilaAvain(tilaData);
+    }
+
+    tila.auki = false;
+    tila.teksti = '';
+    tila.virhe = '';
+    piirraAktiivisetNakyma(onOverlay);
+};
+
+const poistaHuomio = async (avain, huomioId, onOverlay) => {
+    if (!huomioId || poistoLahetetaanId === huomioId) return;
+    if (!avain) {
+        poistoVirheMap.set(huomioId, 'Avainta ei löydy huoneesta. Huomiota ei voitu poistaa.');
+        piirraAktiivisetNakyma(onOverlay);
+        return;
+    }
+    poistoLahetetaanId = huomioId;
+    poistoVirheMap.delete(huomioId);
+    piirraAktiivisetNakyma(onOverlay);
+
+    let res;
+    try {
+        res = await fetch(apiOsoite(avain, 'huomio/poista'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: huomioId })
+        });
+    } catch {
+        poistoLahetetaanId = '';
+        poistoVirheMap.set(huomioId, 'Huomion poisto epäonnistui. Tarkista yhteys.');
+        piirraAktiivisetNakyma(onOverlay);
+        return;
+    }
+
+    let data = null;
+    try { data = await res.json(); } catch {}
+    poistoLahetetaanId = '';
+
+    if (!res.ok) {
+        const msg = (data && typeof data.virhe === 'string' && data.virhe.trim())
+            ? data.virhe.trim()
+            : 'Huomion poisto epäonnistui.';
+        poistoVirheMap.set(huomioId, msg);
+        piirraAktiivisetNakyma(onOverlay);
+        return;
+    }
+
+    if (onOverlay) {
+        tietoPaneeliHuomiot = (Array.isArray(tietoPaneeliHuomiot) ? tietoPaneeliHuomiot : []).filter((h) => h && h.id !== huomioId);
+    } else if (tilaData && Array.isArray(tilaData.huomiot)) {
+        tilaData.huomiot = tilaData.huomiot.filter((h) => h && h.id !== huomioId);
+        viimeisinTilaAvain = laskeTilaAvain(tilaData);
+    }
+    poistoVahvistusId = '';
+    poistoVirheMap.delete(huomioId);
+    piirraAktiivisetNakyma(onOverlay);
+};
+
+const piirraHuomioRivi = (h, avain, onOverlay, etuliite) => {
+    const rivi = tee('li', h.laji === 'testaus' ? 'huomio-rivi huomio-rivi-testaus' : 'huomio-rivi');
+    const teksti = etuliite ? (etuliite + ': ' + (h.teksti || '')) : (h.teksti || '');
+    rivi.appendChild(tee('div', 'huomio-teksti', teksti));
+
+    const meta = tee('div', 'huomio-meta');
+    const aikaTeksti = muotoileAika(h.aika);
+    const lajiTeksti = h.laji === 'testaus' ? 'Testausohje' : 'Huomio';
+    meta.appendChild(tee('span', '', aikaTeksti ? (lajiTeksti + ' · ' + aikaTeksti) : lajiTeksti));
+
+    if (h.id) {
+        const toiminnot = tee('div', 'huomio-toiminnot');
+        if (poistoVahvistusId === h.id) {
+            toiminnot.appendChild(tee('span', '', 'Poistetaanko?'));
+            const kylla = tee('button', 'huomio-pieni-nappi huomio-vaara-nappi', poistoLahetetaanId === h.id ? 'Poistetaan...' : 'Kyllä, poista');
+            kylla.type = 'button';
+            kylla.disabled = poistoLahetetaanId === h.id;
+            kuuntele(kylla, 'click', () => {
+                void poistaHuomio(avain, h.id, onOverlay);
+            });
+            const peru = tee('button', 'huomio-pieni-nappi', 'Peruuta');
+            peru.type = 'button';
+            peru.disabled = poistoLahetetaanId === h.id;
+            kuuntele(peru, 'click', () => {
+                poistoVahvistusId = '';
+                poistoVirheMap.delete(h.id);
+                piirraAktiivisetNakyma(onOverlay);
+            });
+            toiminnot.appendChild(kylla);
+            toiminnot.appendChild(peru);
+        } else {
+            const poista = tee('button', 'huomio-pieni-nappi', 'Poista');
+            poista.type = 'button';
+            kuuntele(poista, 'click', () => {
+                poistoVahvistusId = h.id;
+                poistoVirheMap.delete(h.id);
+                piirraAktiivisetNakyma(onOverlay);
+            });
+            toiminnot.appendChild(poista);
         }
-        if (Array.isArray(v.muutokset) && v.muutokset.length) {
-            kortti.appendChild(tee('div', 'kortti-otsikko', 'Mitä muuttui'));
-            const ul = tee('ul', 'muutokset');
-            for (const m of v.muutokset) {
-                ul.appendChild(tee('li', '', m));
-            }
-            kortti.appendChild(ul);
-        }
-        if (Array.isArray(v.testattava) && v.testattava.length) {
-            kortti.appendChild(tee('div', 'kortti-otsikko kortti-otsikko-testaa', 'Mitä testataan'));
+        meta.appendChild(toiminnot);
+    }
+    rivi.appendChild(meta);
+
+    if (h.id && poistoVirheMap.has(h.id)) {
+        rivi.appendChild(tee('div', 'virhe', poistoVirheMap.get(h.id)));
+    }
+    return rivi;
+};
+
+const piirraHuomioLomake = (kohde, lomakeAvain, avain, onOverlay) => {
+    const alue = tee('div', 'huomio-lomake-alue');
+    const tila = haeLomakeTila(lomakeAvain);
+
+    if (!tila.auki) {
+        const avaa = tee('button', 'sivunappi', 'Lisää huomio tai testausohje');
+        avaa.type = 'button';
+        kuuntele(avaa, 'click', () => {
+            tila.auki = true;
+            tila.virhe = '';
+            piirraAktiivisetNakyma(onOverlay);
+        });
+        alue.appendChild(avaa);
+        return alue;
+    }
+
+    const lomake = tee('div', 'huomio-lomake');
+    const kentta = document.createElement('textarea');
+    kentta.className = 'huomio-kentta';
+    kentta.placeholder = 'Kirjoita huomio tai testausohje...';
+    kentta.value = tila.teksti;
+    kentta.setAttribute('data-lomake-avain', lomakeAvain);
+    pysaytaNappaimet(kentta);
+    kuuntele(kentta, 'input', () => {
+        tila.teksti = kentta.value;
+    });
+    lomake.appendChild(kentta);
+
+    const lajiValinta = document.createElement('select');
+    lajiValinta.className = 'huomio-laji';
+    lajiValinta.setAttribute('data-lomake-avain', lomakeAvain);
+    lajiValinta.setAttribute('data-lomake-laji', '1');
+    const optHuomio = document.createElement('option');
+    optHuomio.value = 'huomio';
+    optHuomio.textContent = 'Huomio';
+    const optTestaus = document.createElement('option');
+    optTestaus.value = 'testaus';
+    optTestaus.textContent = 'Testausohje';
+    lajiValinta.appendChild(optHuomio);
+    lajiValinta.appendChild(optTestaus);
+    lajiValinta.value = tila.laji;
+    pysaytaNappaimet(lajiValinta);
+    kuuntele(lajiValinta, 'change', () => {
+        tila.laji = lajiValinta.value === 'testaus' ? 'testaus' : 'huomio';
+    });
+    lomake.appendChild(lajiValinta);
+
+    if (tila.virhe) {
+        lomake.appendChild(tee('div', 'virhe', tila.virhe));
+    }
+
+    const napit = tee('div', 'huomio-napit');
+    const tallenna = tee('button', 'paanappi', tila.lahetetaan ? 'Tallennetaan...' : 'Tallenna');
+    tallenna.type = 'button';
+    tallenna.disabled = tila.lahetetaan;
+    kuuntele(tallenna, 'click', () => {
+        tila.teksti = kentta.value;
+        void tallennaHuomio(avain, kohde, lomakeAvain, onOverlay);
+    });
+    const peruuta = tee('button', 'sivunappi', 'Peruuta');
+    peruuta.type = 'button';
+    peruuta.disabled = tila.lahetetaan;
+    kuuntele(peruuta, 'click', () => {
+        tila.auki = false;
+        tila.virhe = '';
+        piirraAktiivisetNakyma(onOverlay);
+    });
+    napit.appendChild(tallenna);
+    napit.appendChild(peruuta);
+    lomake.appendChild(napit);
+    alue.appendChild(lomake);
+    return alue;
+};
+
+const piirraPrTiedot = (pr, tiedotAvain, avain, onOverlay) => {
+    const laatikko = tee('div', 'pr-tiedot');
+    const nro = Number(pr.nro);
+    const kohde = 'pr-' + nro;
+
+    if (pr.kuvaus) {
+        laatikko.appendChild(tee('div', 'kortti-kuvaus', pr.kuvaus));
+    }
+
+    const testattava = Array.isArray(pr.testattava) ? pr.testattava : [];
+    const testausHuomiot = haeHuomiotKohteelle(kohde, 'testaus', onOverlay);
+    if (testattava.length || testausHuomiot.length) {
+        laatikko.appendChild(tee('div', 'kortti-otsikko kortti-otsikko-testaa', 'Mitä testataan'));
+        if (testattava.length) {
             const ol = tee('ol', 'testattava');
-            for (const t of v.testattava) {
+            for (const t of testattava) {
+                ol.appendChild(tee('li', '', t));
+            }
+            laatikko.appendChild(ol);
+        }
+        if (testausHuomiot.length) {
+            const ul = tee('ul', 'huomio-lista');
+            for (const h of testausHuomiot) {
+                ul.appendChild(piirraHuomioRivi(h, avain, onOverlay, ''));
+            }
+            laatikko.appendChild(ul);
+        }
+    }
+
+    const muutHuomiot = haeHuomiotKohteelle(kohde, 'huomio', onOverlay);
+    if (muutHuomiot.length) {
+        laatikko.appendChild(tee('div', 'kortti-otsikko', 'Huomiot'));
+        const ul = tee('ul', 'huomio-lista');
+        for (const h of muutHuomiot) {
+            ul.appendChild(piirraHuomioRivi(h, avain, onOverlay, ''));
+        }
+        laatikko.appendChild(ul);
+    }
+
+    const toiminnot = tee('div', 'pr-tiedot-toiminnot');
+    const linkki = teePrLinkki(pr.linkki, 'Avaa GitHubissa');
+    if (linkki) toiminnot.appendChild(linkki);
+
+    const runkoTeksti = typeof pr.runko === 'string' ? pr.runko : '';
+    const runkoAvain = tiedotAvain + ':runko';
+    if (runkoTeksti) {
+        const runkoAuki = avatutPrRungot.has(runkoAvain);
+        const runkoNappi = tee('button', 'sivunappi', runkoAuki ? 'Piilota PR-teksti' : 'Näytä koko PR-teksti');
+        runkoNappi.type = 'button';
+        kuuntele(runkoNappi, 'click', () => {
+            if (avatutPrRungot.has(runkoAvain)) avatutPrRungot.delete(runkoAvain);
+            else avatutPrRungot.add(runkoAvain);
+            piirraAktiivisetNakyma(onOverlay);
+        });
+        toiminnot.appendChild(runkoNappi);
+    }
+    if (toiminnot.children.length) {
+        laatikko.appendChild(toiminnot);
+    }
+
+    if (runkoTeksti && avatutPrRungot.has(runkoAvain)) {
+        const pre = tee('pre', 'pr-runko', runkoTeksti);
+        laatikko.appendChild(pre);
+    }
+
+    laatikko.appendChild(piirraHuomioLomake(kohde, tiedotAvain + ':lomake', avain, onOverlay));
+    return laatikko;
+};
+
+const piirraVersioKortti = (v, avain, onOverlay) => {
+    const kortti = tee('div', 'kortti');
+    const versioId = v && v.id ? String(v.id) : '';
+    kortti.appendChild(tee('span', 'kortti-nimi', (v && v.nimi) || versioId));
+
+    const rakennettuTeksti = v && v.rakennettu ? muotoileAika(v.rakennettu) : '';
+    if (rakennettuTeksti) {
+        kortti.appendChild(tee('span', 'kortti-aika', 'Rakennettu: ' + rakennettuTeksti));
+    }
+
+    if (v && v.kuvaus) {
+        kortti.appendChild(tee('span', 'kortti-kuvaus', v.kuvaus));
+    }
+
+    if (v && Array.isArray(v.muutokset) && v.muutokset.length) {
+        kortti.appendChild(tee('div', 'kortti-otsikko', 'Mitä muuttui'));
+        const ul = tee('ul', 'muutokset');
+        for (const m of v.muutokset) {
+            ul.appendChild(tee('li', '', m));
+        }
+        kortti.appendChild(ul);
+    }
+
+    const prt = v && Array.isArray(v.prt) ? v.prt.filter((p) => p && Number.isFinite(Number(p.nro))) : [];
+    const buildTestausHuomiot = versioId ? haeHuomiotKohteelle(versioId, 'testaus', onOverlay) : [];
+    const buildMuutHuomiot = versioId ? haeHuomiotKohteelle(versioId, 'huomio', onOverlay) : [];
+
+    const prTestausRivit = [];
+    const prHuomioRivit = [];
+    for (const pr of prt) {
+        const nro = Number(pr.nro);
+        const prKohde = 'pr-' + nro;
+        for (const h of haeHuomiotKohteelle(prKohde, 'testaus', onOverlay)) {
+            prTestausRivit.push({ h, etuliite: 'PR ' + nro });
+        }
+        for (const h of haeHuomiotKohteelle(prKohde, 'huomio', onOverlay)) {
+            prHuomioRivit.push({ h, etuliite: 'PR ' + nro });
+        }
+    }
+
+    const vTestattava = v && Array.isArray(v.testattava) ? v.testattava : [];
+    if (vTestattava.length || buildTestausHuomiot.length || prTestausRivit.length) {
+        kortti.appendChild(tee('div', 'kortti-otsikko kortti-otsikko-testaa', 'Mitä testataan'));
+        if (vTestattava.length) {
+            const ol = tee('ol', 'testattava');
+            for (const t of vTestattava) {
                 ol.appendChild(tee('li', '', t));
             }
             kortti.appendChild(ol);
         }
+        if (buildTestausHuomiot.length || prTestausRivit.length) {
+            const ul = tee('ul', 'huomio-lista');
+            for (const h of buildTestausHuomiot) ul.appendChild(piirraHuomioRivi(h, avain, onOverlay, ''));
+            for (const r of prTestausRivit) ul.appendChild(piirraHuomioRivi(r.h, avain, onOverlay, r.etuliite));
+            kortti.appendChild(ul);
+        }
+    }
+
+    if (buildMuutHuomiot.length || prHuomioRivit.length) {
+        kortti.appendChild(tee('div', 'kortti-otsikko', 'Huomiot'));
+        const ul = tee('ul', 'huomio-lista');
+        for (const h of buildMuutHuomiot) ul.appendChild(piirraHuomioRivi(h, avain, onOverlay, ''));
+        for (const r of prHuomioRivit) ul.appendChild(piirraHuomioRivi(r.h, avain, onOverlay, r.etuliite));
+        kortti.appendChild(ul);
+    }
+
+    if (prt.length) {
+        const prLista = tee('div', 'build-prt');
+        for (const pr of prt) {
+            const nro = Number(pr.nro);
+            const tiedotAvain = (onOverlay ? 'overlay:' : 'build:') + versioId + ':' + nro;
+            const auki = avatutPrTiedot.has(tiedotAvain);
+            const kohta = tee('div', 'build-pr-kohta');
+            const rivi = tee('div', 'build-pr-rivi');
+            const nimi = prNimi(pr);
+            rivi.appendChild(tee('span', 'build-pr-nimi', nimi ? ('PR ' + nro + ' ' + nimi) : ('PR ' + nro)));
+            if (pr.luonnos) {
+                rivi.appendChild(tee('span', 'pr-luonnos', 'luonnos'));
+            }
+            const toiminnot = tee('div', 'build-pr-toiminnot');
+            const linkki = teePrLinkki(pr.linkki, 'Avaa GitHubissa');
+            if (linkki) toiminnot.appendChild(linkki);
+            const tiedotNappi = tee('button', 'sivunappi pr-tiedot-nappi', auki ? 'Piilota' : 'Tiedot');
+            tiedotNappi.type = 'button';
+            tiedotNappi.setAttribute('aria-expanded', auki ? 'true' : 'false');
+            kuuntele(tiedotNappi, 'click', () => {
+                if (avatutPrTiedot.has(tiedotAvain)) avatutPrTiedot.delete(tiedotAvain);
+                else avatutPrTiedot.add(tiedotAvain);
+                piirraAktiivisetNakyma(onOverlay);
+            });
+            toiminnot.appendChild(tiedotNappi);
+            rivi.appendChild(toiminnot);
+            kohta.appendChild(rivi);
+            if (auki) {
+                kohta.appendChild(piirraPrTiedot(pr, tiedotAvain, avain, onOverlay));
+            }
+            prLista.appendChild(kohta);
+        }
+        kortti.appendChild(prLista);
+    }
+
+    if (versioId) {
+        kortti.appendChild(piirraHuomioLomake(versioId, (onOverlay ? 'overlay:' : 'build:') + versioId + ':lomake', avain, onOverlay));
+    }
+
+    if (!onOverlay) {
         const avaaNappi = tee('button', 'paanappi kortti-avaa', 'Avaa tämä versio');
         avaaNappi.type = 'button';
         kuuntele(avaaNappi, 'click', () => {
             void avaaVersio(avain, v);
         });
         kortti.appendChild(avaaNappi);
-        k.appendChild(kortti);
     }
-    sisalto.appendChild(k);
+
+    return kortti;
 };
 
-const lataaVersiot = async (sisalto, avain) => {
+const suljeVersioTietoPaneeli = () => {
+    if (tietoPaneeliTausta && tietoPaneeliTausta.remove) {
+        tietoPaneeliTausta.remove();
+    }
+    tietoPaneeliTausta = null;
+    tietoPaneeliSisalto = null;
+};
+
+const piirraVersioTietoPaneeli = () => {
+    if (!tietoPaneeliSisalto || !avattuVersio) return;
+    const talletettu = talletaVieritysJaKohdistus(tietoPaneeliSisalto);
+    tietoPaneeliSisalto.textContent = '';
+
+    if (tietoPaneeliLadataan) {
+        tietoPaneeliSisalto.appendChild(tee('p', 'teksti', 'Haetaan huomioita...'));
+    } else if (tietoPaneeliVirhe) {
+        tietoPaneeliSisalto.appendChild(tee('p', 'virhe', tietoPaneeliVirhe));
+    }
+
+    tietoPaneeliSisalto.appendChild(piirraVersioKortti(avattuVersio, aktiivinenAvain, true));
+    palautaVieritysJaKohdistus(tietoPaneeliSisalto, talletettu);
+};
+
+const avaaVersioTietoPaneeli = async () => {
+    if (!avattuVersio) return;
+    if (tietoPaneeliTausta) {
+        suljeVersioTietoPaneeli();
+        return;
+    }
+
+    const tausta = tee('div', 'tausta tieto-tausta');
+    const paneeli = tee('div', 'paneeli tieto-paneeli');
+    const yla = tee('div', 'yla');
+    const otsikko = (avattuVersio && avattuVersio.nimi) ? avattuVersio.nimi : 'Version tiedot';
+    yla.appendChild(tee('h2', '', otsikko));
+    const sulje = tee('button', 'sulje', '×');
+    sulje.type = 'button';
+    sulje.setAttribute('aria-label', 'Sulje');
+    kuuntele(sulje, 'click', suljeVersioTietoPaneeli);
+    yla.appendChild(sulje);
+
+    const sisalto = tee('div', 'sisalto');
+    paneeli.appendChild(yla);
+    paneeli.appendChild(sisalto);
+    tausta.appendChild(paneeli);
+    kuuntele(tausta, 'click', (e) => {
+        if (e.target === tausta) suljeVersioTietoPaneeli();
+    });
+
+    tietoPaneeliTausta = tausta;
+    tietoPaneeliSisalto = sisalto;
+    juurisailio.appendChild(tausta);
+    liitaHost();
+
+    tietoPaneeliHuomiot = (tilaData && Array.isArray(tilaData.huomiot)) ? tilaData.huomiot.slice() : [];
+    tietoPaneeliVirhe = '';
+    if (aktiivinenAvain) {
+        tietoPaneeliLadataan = true;
+        piirraVersioTietoPaneeli();
+        try {
+            const res = await fetch(apiOsoite(aktiivinenAvain, 'tila'), { cache: 'no-store' });
+            if (res.ok) {
+                const data = await res.json();
+                if (data && Array.isArray(data.huomiot)) {
+                    tietoPaneeliHuomiot = data.huomiot;
+                }
+            } else {
+                tietoPaneeliVirhe = 'Huomioiden haku epäonnistui.';
+            }
+        } catch {
+            tietoPaneeliVirhe = 'Huomioiden haku epäonnistui.';
+        }
+        tietoPaneeliLadataan = false;
+    }
+    piirraVersioTietoPaneeli();
+};
+
+const naytaVersiolista = (versioOsa, avain, lista, pakota) => {
     virheNakyvissa = false;
-    sisalto.textContent = '';
-    sisalto.appendChild(tee('p', 'teksti', 'Haetaan testiversioita...'));
+    viimeisinVersioLista = Array.isArray(lista) ? lista.slice() : [];
+    const uusiAvain = laskeVersioAvain(viimeisinVersioLista, haeKaikkiHuomiot(false));
+    if (!pakota && uusiAvain === viimeisinVersioAvain && versioOsa.children.length > 0) {
+        return;
+    }
+    viimeisinVersioAvain = uusiAvain;
+    const talletettu = pakota ? null : talletaVieritysJaKohdistus(aktiivinenSisalto);
+    const jarjestetty = jarjestaVersiot(viimeisinVersioLista);
+    versioOsa.textContent = '';
+    versioOsa.appendChild(tee('h3', 'osio-otsikko', 'Valmiit testiversiot'));
+    if (!jarjestetty.length) {
+        versioOsa.appendChild(tee('p', 'teksti', 'Testiversioita ei ole juuri nyt saatavilla.'));
+        if (talletettu) palautaVieritysJaKohdistus(aktiivinenSisalto, talletettu);
+        return;
+    }
+    versioOsa.appendChild(tee('p', 'teksti', 'Valitse testiversio. Sivun päivitys palauttaa tavallisen version.'));
+    const k = tee('div', 'lista');
+    for (const v of jarjestetty) {
+        k.appendChild(piirraVersioKortti(v, avain, false));
+    }
+    versioOsa.appendChild(k);
+    if (talletettu) palautaVieritysJaKohdistus(aktiivinenSisalto, talletettu);
+};
+
+const lataaVersiot = async (versioOsa, avain) => {
+    const hakuId = ++versioHakuNro;
+    virheNakyvissa = false;
+    if (!viimeisinVersioLista) {
+        versioOsa.textContent = '';
+        versioOsa.appendChild(tee('p', 'teksti', 'Haetaan testiversioita...'));
+    }
     let res;
     try {
         res = await fetch(PALVELIN + '/pr/' + encodeURIComponent(avain) + '/versiot.json', { cache: 'no-store' });
     } catch {
-        naytaListaVirhe(sisalto);
+        if (purettu || avattu || hakuId !== versioHakuNro || versioOsa !== aktiivinenVersioOsa) return;
+        naytaListaVirhe(versioOsa);
         return;
     }
+    if (purettu || avattu || hakuId !== versioHakuNro || versioOsa !== aktiivinenVersioOsa) return;
     if (!res.ok) {
-        naytaListaVirhe(sisalto);
+        naytaListaVirhe(versioOsa);
         return;
     }
     let data;
     try {
         data = await res.json();
     } catch {
-        naytaListaVirhe(sisalto);
+        if (purettu || avattu || hakuId !== versioHakuNro || versioOsa !== aktiivinenVersioOsa) return;
+        naytaListaVirhe(versioOsa);
         return;
     }
+    if (purettu || avattu || hakuId !== versioHakuNro || versioOsa !== aktiivinenVersioOsa) return;
     if (!Array.isArray(data)) {
-        naytaListaVirhe(sisalto);
+        naytaListaVirhe(versioOsa);
         return;
     }
-    naytaVersiolista(sisalto, avain, data);
+    naytaVersiolista(versioOsa, avain, data);
+};
+
+const synkronoiAikaAjastin = () => {
+    if (paneeliTausta && !purettu && !avattu && onkoOmaTyoKesken()) {
+        if (aikaAjastin === null && typeof setInterval === 'function') {
+            aikaAjastin = setInterval(() => {
+                if (purettu || avattu || !paneeliTausta || !onkoOmaTyoKesken()) {
+                    lopetaAikaAjastin();
+                    return;
+                }
+                const aikaEl = aktiivinenRakennaOsa && aktiivinenRakennaOsa.querySelector
+                    ? aktiivinenRakennaOsa.querySelector('.tyo-aika')
+                    : null;
+                if (aikaEl && omaTyo) {
+                    aikaEl.textContent = 'Kulunut aika: ' + muotoileKulunutAika(omaTyo.alkoi, omaTyoAlkoiMs);
+                }
+            }, 1000); // Kello päivittyy kerran sekunnissa kun paneeli on auki ja työ on kesken
+        }
+    } else {
+        lopetaAikaAjastin();
+    }
+};
+
+const kaynnistaTilaKysely = (avain) => {
+    if (purettu || avattu || !avain) return;
+    if (tilaAjastin !== null) return;
+    if (typeof setInterval !== 'function') return;
+    tilaAjastin = setInterval(() => {
+        if (purettu || avattu) {
+            lopetaKaikkiAjastimet();
+            return;
+        }
+        if (!paneeliTausta && !onkoOmaTyoKesken()) {
+            lopetaTilaKysely();
+            return;
+        }
+        const nytAvain = etsiAvainHuoneesta() || aktiivinenAvain;
+        if (!nytAvain) return;
+        void haeTila(nytAvain);
+    }, TILA_VALI_MS);
+};
+
+const rakennaValituista = async (avain) => {
+    if (purettu || avattu || !avain || rakennaLahetetaan) return;
+    const prt = Array.from(valitutPrt).filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+    if (!prt.length) return;
+    if (tilaData && tilaData.kone === false) return;
+
+    rakennaLahetetaan = true;
+    rakennaVirhe = '';
+    valmisIlmoitus = false;
+    paivitaAvausNappiTeksti();
+    piirraRakennaOsio();
+
+    let res;
+    try {
+        res = await fetch(apiOsoite(avain, 'rakenna'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prt })
+        });
+    } catch {
+        rakennaLahetetaan = false;
+        if (purettu || avattu) return;
+        rakennaVirhe = 'Rakennuspyyntö epäonnistui. Tarkista yhteys ja yritä uudelleen.';
+        piirraRakennaOsio();
+        return;
+    }
+
+    let data = null;
+    try { data = await res.json(); } catch {}
+    rakennaLahetetaan = false;
+    if (purettu || avattu) return;
+
+    if (!res.ok) {
+        rakennaVirhe = (data && typeof data.virhe === 'string' && data.virhe.trim())
+            ? data.virhe.trim()
+            : 'Rakennuspyyntö epäonnistui.';
+        piirraRakennaOsio();
+        return;
+    }
+
+    const id = data && typeof data.id === 'string' ? data.id : '';
+    if (!id) {
+        rakennaVirhe = 'Palvelin ei palauttanut rakennustyön tunnistetta.';
+        piirraRakennaOsio();
+        return;
+    }
+
+    omaTyoId = id;
+    omaTyoAlkoiMs = Date.now();
+    omaTyo = {
+        id,
+        prt,
+        vaihe: 'jonossa',
+        alkoi: new Date(omaTyoAlkoiMs).toISOString(),
+        viesti: '',
+        ristiriidat: [],
+        versio: ''
+    };
+    rakennaVirhe = '';
+    synkronoiAikaAjastin();
+    kaynnistaTilaKysely(avain);
+    piirraRakennaOsio();
+};
+
+const piirraTyoLaatikko = (osio, avain) => {
+    const tyo = omaTyo || (tilaData && tilaData.tyo ? tilaData.tyo : null);
+    if (!tyo) return;
+    const onOma = Boolean(omaTyoId && tyo.id === omaTyoId);
+    const vaihe = String(tyo.vaihe || '');
+
+    if (KESKEN_VAIHEET.has(vaihe)) {
+        const laatikko = tee('div', 'tyo-tila');
+        const vaiheNimi = VAIHE_TEKSTIT[vaihe] || vaihe;
+        laatikko.appendChild(tee('div', 'tyo-vaihe', vaiheNimi));
+        laatikko.appendChild(tee('div', 'tyo-aika', 'Kulunut aika: ' + muotoileKulunutAika(tyo.alkoi, onOma ? omaTyoAlkoiMs : 0)));
+        if (tyo.viesti) {
+            laatikko.appendChild(tee('div', 'teksti', tyo.viesti));
+        }
+        laatikko.appendChild(tee('div', 'tyo-ohje', 'Rakentaminen kestää noin neljä minuuttia. Voit sulkea valikon.'));
+        osio.appendChild(laatikko);
+        return;
+    }
+
+    if (vaihe === 'ristiriita') {
+        const laatikko = tee('div', 'virhe');
+        laatikko.appendChild(tee('div', 'tyo-vaihe', 'Ristiriita'));
+        if (tyo.viesti) {
+            laatikko.appendChild(tee('div', '', tyo.viesti));
+        } else {
+            laatikko.appendChild(tee('div', '', 'Valitut PR:t eivät sovi yhteen.'));
+        }
+        const ristiriidat = Array.isArray(tyo.ristiriidat) ? tyo.ristiriidat : [];
+        if (ristiriidat.length) {
+            const ul = tee('ul', 'ristiriita-lista');
+            for (const r of ristiriidat) {
+                const nroTeksti = r && r.nro != null ? ('PR ' + r.nro) : 'PR';
+                const tiedostot = r && Array.isArray(r.tiedostot) ? r.tiedostot.filter(Boolean) : [];
+                const rivi = tiedostot.length ? (nroTeksti + ': ' + tiedostot.join(', ')) : nroTeksti;
+                ul.appendChild(tee('li', '', rivi));
+            }
+            laatikko.appendChild(ul);
+        }
+        osio.appendChild(laatikko);
+        return;
+    }
+
+    if (vaihe === 'virhe') {
+        const laatikko = tee('div', 'virhe');
+        laatikko.appendChild(tee('div', '', tyo.viesti || 'Rakennus epäonnistui.'));
+        osio.appendChild(laatikko);
+        const yrita = tee('button', 'sivunappi', 'Yritä uudelleen');
+        yrita.type = 'button';
+        kuuntele(yrita, 'click', () => {
+            if (!valitutPrt.size && Array.isArray(tyo.prt)) {
+                for (const n of tyo.prt) {
+                    if (Number.isFinite(Number(n))) valitutPrt.add(Number(n));
+                }
+            }
+            omaTyoId = null;
+            omaTyo = null;
+            void rakennaValituista(avain);
+        });
+        osio.appendChild(yrita);
+        return;
+    }
+
+    if (vaihe === 'valmis' && onOma) {
+        const laatikko = tee('div', 'tyo-tila');
+        laatikko.appendChild(tee('div', 'tyo-vaihe', 'Valmis'));
+        laatikko.appendChild(tee('div', 'teksti', tyo.viesti || 'Uusi testiversio on listan ylimpänä.'));
+        osio.appendChild(laatikko);
+    }
+};
+
+const piirraRakennaOsio = (pakota) => {
+    const osio = aktiivinenRakennaOsa;
+    if (!osio || purettu || avattu) return;
+    const talletettu = pakota ? null : talletaVieritysJaKohdistus(aktiivinenSisalto);
+    const avain = etsiAvainHuoneesta() || aktiivinenAvain;
+    osio.textContent = '';
+    osio.appendChild(tee('h3', 'rakenna-otsikko', 'Tee oma testiversio'));
+
+    if (!tilaHaettu && !tilaVirhe) {
+        osio.appendChild(tee('p', 'teksti', 'Haetaan avoimia PR:iä...'));
+        if (talletettu) palautaVieritysJaKohdistus(aktiivinenSisalto, talletettu);
+        return;
+    }
+
+    if (tilaVirhe || !tilaData) {
+        osio.appendChild(tee('p', 'virhe', 'PR-lista ei aukea juuri nyt.'));
+        if (omaTyo || rakennaVirhe) {
+            piirraTyoLaatikko(osio, avain);
+        }
+        if (talletettu) palautaVieritysJaKohdistus(aktiivinenSisalto, talletettu);
+        return;
+    }
+
+    const konePaalla = tilaData.kone !== false;
+    if (!konePaalla) {
+        osio.appendChild(tee('p', 'virhe', 'Rakennuskone ei ole juuri nyt päällä.'));
+    }
+
+    if (rakennaVirhe) {
+        osio.appendChild(tee('p', 'virhe', rakennaVirhe));
+        const yrita = tee('button', 'sivunappi', 'Yritä uudelleen');
+        yrita.type = 'button';
+        kuuntele(yrita, 'click', () => {
+            void rakennaValituista(avain);
+        });
+        osio.appendChild(yrita);
+    }
+
+    piirraTyoLaatikko(osio, avain);
+
+    const avoimet = Array.isArray(tilaData.avoimet) ? tilaData.avoimet : [];
+    let rakennaNappi = null;
+    const paivitaNappi = () => {
+        if (!rakennaNappi) return;
+        const lkm = valitutPrt.size;
+        rakennaNappi.textContent = 'Rakenna valituista (' + lkm + ')';
+        rakennaNappi.disabled = !konePaalla || lkm === 0 || rakennaLahetetaan || onkoOmaTyoKesken();
+    };
+
+    if (!avoimet.length) {
+        osio.appendChild(tee('p', 'teksti', 'Avoimia PR:iä ei ole juuri nyt.'));
+    } else {
+        const lista = tee('div', 'pr-lista');
+        for (const pr of avoimet) {
+            if (!pr || !Number.isFinite(Number(pr.nro))) continue;
+            const nro = Number(pr.nro);
+            const tiedotAvain = 'pr:' + nro;
+            const tiedotAuki = avatutPrTiedot.has(tiedotAvain);
+            const kohta = tee('div', 'pr-kohta');
+            const rivi = tee('div', valitutPrt.has(nro) ? 'pr-rivi pr-rivi-valittu' : 'pr-rivi');
+            const valintaAlue = tee('label', 'pr-valinta-alue');
+            const valinta = document.createElement('input');
+            valinta.type = 'checkbox';
+            valinta.className = 'pr-valinta';
+            valinta.checked = valitutPrt.has(nro);
+            valinta.value = String(nro);
+            kuuntele(valinta, 'change', () => {
+                if (valinta.checked) valitutPrt.add(nro);
+                else valitutPrt.delete(nro);
+                rivi.className = valinta.checked ? 'pr-rivi pr-rivi-valittu' : 'pr-rivi';
+                paivitaNappi();
+            });
+            valintaAlue.appendChild(valinta);
+            valintaAlue.appendChild(tee('span', 'pr-nro', 'PR ' + nro));
+            const nimiTeksti = prNimi(pr);
+            if (nimiTeksti) {
+                valintaAlue.appendChild(tee('span', 'pr-otsikko', nimiTeksti));
+            }
+            if (pr.luonnos) {
+                valintaAlue.appendChild(tee('span', 'pr-luonnos', 'luonnos'));
+            }
+            rivi.appendChild(valintaAlue);
+
+            const tiedotNappi = tee('button', 'sivunappi pr-tiedot-nappi', tiedotAuki ? 'Piilota' : 'Tiedot');
+            tiedotNappi.type = 'button';
+            tiedotNappi.setAttribute('aria-expanded', tiedotAuki ? 'true' : 'false');
+            kuuntele(tiedotNappi, 'click', () => {
+                if (avatutPrTiedot.has(tiedotAvain)) avatutPrTiedot.delete(tiedotAvain);
+                else avatutPrTiedot.add(tiedotAvain);
+                piirraAktiivisetNakyma(false);
+            });
+            rivi.appendChild(tiedotNappi);
+            kohta.appendChild(rivi);
+
+            if (tiedotAuki) {
+                kohta.appendChild(piirraPrTiedot(pr, tiedotAvain, avain, false));
+            }
+            lista.appendChild(kohta);
+        }
+        osio.appendChild(lista);
+    }
+
+    rakennaNappi = tee('button', 'paanappi rakenna-nappi', '');
+    rakennaNappi.type = 'button';
+    paivitaNappi();
+    kuuntele(rakennaNappi, 'click', () => {
+        if (rakennaNappi.disabled) return;
+        void rakennaValituista(avain);
+    });
+    osio.appendChild(rakennaNappi);
+    if (talletettu) palautaVieritysJaKohdistus(aktiivinenSisalto, talletettu);
+};
+
+const kasitteleTila = (avain, data) => {
+    const aiemminKesken = onkoOmaTyoKesken();
+    const uusiTilaAvain = laskeTilaAvain(data);
+    const dataMuuttui = !tilaHaettu || tilaVirhe || uusiTilaAvain !== viimeisinTilaAvain;
+    const aiemmatHuomiot = (tilaData && Array.isArray(tilaData.huomiot)) ? JSON.stringify(tilaData.huomiot) : '[]';
+    const uudetHuomiot = (data && Array.isArray(data.huomiot)) ? JSON.stringify(data.huomiot) : '[]';
+    const huomiotMuuttuivat = aiemmatHuomiot !== uudetHuomiot;
+
+    tilaData = data;
+    tilaHaettu = true;
+    tilaVirhe = false;
+    viimeisinTilaAvain = uusiTilaAvain;
+
+    if (omaTyoId) {
+        const tyo = data.tyo;
+        const jonossa = Array.isArray(data.jonossa) ? data.jonossa : [];
+        const jonossaOsuma = jonossa.find((j) => j && j.id === omaTyoId);
+        if (tyo && tyo.id === omaTyoId) {
+            omaTyo = tyo;
+        } else if (jonossaOsuma) {
+            omaTyo = {
+                id: omaTyoId,
+                prt: Array.isArray(jonossaOsuma.prt) ? jonossaOsuma.prt : (omaTyo ? omaTyo.prt : []),
+                vaihe: 'jonossa',
+                alkoi: omaTyo ? omaTyo.alkoi : '',
+                viesti: '',
+                ristiriidat: [],
+                versio: ''
+            };
+        }
+
+        if (aiemminKesken && omaTyo && omaTyo.vaihe === 'valmis') {
+            korostettuVersioId = omaTyo.versio || '';
+            if (paneeliTausta && aktiivinenVersioOsa) {
+                valmisIlmoitus = false;
+                void lataaVersiot(aktiivinenVersioOsa, avain);
+            } else {
+                valmisIlmoitus = true;
+                paivitaAvausNappiTeksti();
+            }
+        }
+    }
+
+    synkronoiAikaAjastin();
+    if (!paneeliTausta && !onkoOmaTyoKesken()) {
+        lopetaTilaKysely();
+    }
+    if (paneeliTausta && dataMuuttui) {
+        const talletettu = talletaVieritysJaKohdistus(aktiivinenSisalto);
+        if (huomiotMuuttuivat && aktiivinenVersioOsa && viimeisinVersioLista !== null) {
+            naytaVersiolista(aktiivinenVersioOsa, avain, viimeisinVersioLista, true);
+        }
+        piirraRakennaOsio(true);
+        palautaVieritysJaKohdistus(aktiivinenSisalto, talletettu);
+    }
+};
+
+const haeTila = async (avain) => {
+    if (purettu || avattu || !avain) return;
+    const hakuId = ++tilaHakuNro;
+    if (tilaOhjain) {
+        try { tilaOhjain.abort(); } catch {}
+        tilaOhjain = null;
+    }
+    const ohjain = typeof AbortController === 'function' ? new AbortController() : null;
+    tilaOhjain = ohjain;
+    let res;
+    try {
+        const init = { cache: 'no-store' };
+        if (ohjain) init.signal = ohjain.signal;
+        res = await fetch(apiOsoite(avain, 'tila'), init);
+    } catch {
+        if (tilaOhjain === ohjain) tilaOhjain = null;
+        if (purettu || avattu || hakuId !== tilaHakuNro) return;
+        tilaVirhe = true;
+        if (paneeliTausta) piirraRakennaOsio();
+        return;
+    }
+    if (tilaOhjain === ohjain) tilaOhjain = null;
+    if (purettu || avattu || hakuId !== tilaHakuNro) return;
+    if (!res.ok) {
+        tilaVirhe = true;
+        if (paneeliTausta) piirraRakennaOsio();
+        return;
+    }
+    let data;
+    try {
+        data = await res.json();
+    } catch {
+        if (purettu || avattu || hakuId !== tilaHakuNro) return;
+        tilaVirhe = true;
+        if (paneeliTausta) piirraRakennaOsio();
+        return;
+    }
+    if (purettu || avattu || hakuId !== tilaHakuNro) return;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        tilaVirhe = true;
+        if (paneeliTausta) piirraRakennaOsio();
+        return;
+    }
+    kasitteleTila(avain, data);
 };
 
 const avaaPaneeli = async () => {
     if (avattu || paneeliTausta) return;
     if (avausNappi && avausNappi.remove) { avausNappi.remove(); avausNappi = null; }
+    valmisIlmoitus = false;
 
     const tausta = tee('div', 'tausta');
     const paneeli = tee('div', 'paneeli');
@@ -886,13 +2546,24 @@ const avaaPaneeli = async () => {
     yla.appendChild(sulje);
 
     const sisalto = tee('div', 'sisalto');
+    const versioOsa = tee('div', 'versio-osio');
+    const rakennaOsa = tee('div', 'rakenna-osio');
+    sisalto.appendChild(versioOsa);
+    sisalto.appendChild(rakennaOsa);
+
     const ala = tee('div', 'ala');
     const paivitaLista = tee('button', 'sivunappi', 'Päivitä lista');
     paivitaLista.type = 'button';
     kuuntele(paivitaLista, 'click', () => {
         const avain = etsiAvainHuoneesta();
-        if (avain) void lataaVersiot(sisalto, avain);
-        else naytaListaVirhe(sisalto);
+        if (avain) {
+            aktiivinenAvain = avain;
+            void lataaVersiot(versioOsa, avain);
+            kaynnistaTilaKysely(avain);
+            void haeTila(avain);
+        } else {
+            naytaListaVirhe(versioOsa);
+        }
     });
     ala.appendChild(paivitaLista);
 
@@ -906,14 +2577,21 @@ const avaaPaneeli = async () => {
 
     paneeliTausta = tausta;
     aktiivinenSisalto = sisalto;
+    aktiivinenVersioOsa = versioOsa;
+    aktiivinenRakennaOsa = rakennaOsa;
     juurisailio.appendChild(tausta);
     liitaHost();
 
     const avain = etsiAvainHuoneesta();
     if (!avain) {
-        naytaListaVirhe(sisalto);
+        naytaListaVirhe(versioOsa);
     } else {
-        await lataaVersiot(sisalto, avain);
+        aktiivinenAvain = avain;
+        piirraRakennaOsio();
+        kaynnistaTilaKysely(avain);
+        synkronoiAikaAjastin();
+        void haeTila(avain);
+        await lataaVersiot(versioOsa, avain);
     }
 };
 
@@ -947,9 +2625,12 @@ const tarkistaAvain = () => {
     if (purettu || avattu) return;
     const avain = etsiAvainHuoneesta();
     if (!avain) return;
-    if (paneeliTausta && virheNakyvissa && aktiivinenSisalto) {
+    if (paneeliTausta && virheNakyvissa && aktiivinenVersioOsa) {
         virheNakyvissa = false;
-        void lataaVersiot(aktiivinenSisalto, avain);
+        aktiivinenAvain = avain;
+        void lataaVersiot(aktiivinenVersioOsa, avain);
+        kaynnistaTilaKysely(avain);
+        void haeTila(avain);
         return;
     }
     if (!automaattisestiAvattu && !paneeliTausta) {
