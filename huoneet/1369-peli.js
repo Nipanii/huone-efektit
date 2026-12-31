@@ -3607,6 +3607,7 @@ const avaaKaukoputki = () => {
   putkiPanoroi();
   tallennaTahtaysNayte(Date.now(), true);
   piirraPutkiNyt();
+  window.hahmoPiilossa = 'kiikari';
   loki.push({ kaukoputki: 'auki', seina: putkiSeina, zoom: KAUKOPUTKI_ZOOM });
   try {
     if (typeof c.requestPointerLock === 'function') {
@@ -3616,7 +3617,9 @@ const avaaKaukoputki = () => {
   } catch (err) {}
   return true;
 };
+const poistaPiiloLippu = () => { if (window.hahmoPiilossa === 'kiikari') delete window.hahmoPiilossa; };
 const suljeKaukoputki = () => {
+  poistaPiiloLippu();
   if (putkiPiirtoRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(putkiPiirtoRaf);
   putkiPiirtoRaf = 0;
   poistaPutkiKuuntelijat();
@@ -5492,6 +5495,7 @@ yhdista(0);
 
 const pois = () => {
   if (!paalla) return;
+  poistaPiiloLippu();
   paalla = false;
   clearInterval(uiAjastin);
   clearTimeout(uusinta);

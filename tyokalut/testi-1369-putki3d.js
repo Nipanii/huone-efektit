@@ -488,6 +488,17 @@ test('doll angle selection and mirroring from 8 directions', () => {
   }
 });
 
+test('intermediate doll angle 67.5 fills the gap on both sides', () => {
+  const kulmat = [0, 45, 67.5, 90, 135, 180];
+  const kuva = (deg, ed = null) => p3d.laskeNukkeKuva(19 + Math.sin((deg * Math.PI) / 180) * 10, 5 + Math.cos((deg * Math.PI) / 180) * 10, 19, 5, true, ed, 6, kulmat);
+  assert.deepEqual([50, 60, 67.5, 75, 85, 110, 115].map((d) => kuva(d).kulmaStr), ['045', '067', '067', '067', '090', '090', '135']);
+  assert.equal(kuva(67.5).peilaus, true);
+  assert.equal(kuva(-67.5).peilaus, false);
+  assert.equal(kuva(-67.5).avain, 's-067-suora');
+  assert.equal(kuva(60, kuva(45)).kulmaStr, '045');
+  assert.equal(kuva(64, kuva(45)).kulmaStr, '067');
+});
+
 test('doll angle hysteresis prevents flapping across boundaries', () => {
   const nx = 19;
   const ny = 5;

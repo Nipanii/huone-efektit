@@ -24,6 +24,8 @@
   const NUKKE_ID = 1031889;
   const NUKKE_SIJAINTI = { x: 19, y: 7, z: 0 };
   const NUKKE_KULMAT = [0, 45, 90, 135, 180];
+  // Välikulmat (esim. 67.5 -> s-067-*.png) otetaan käyttöön, kun kuvat ovat kansiossa. Puuttuva kuva jättää välin pois.
+  const NUKKE_VALIKULMAT = [];
   const NUKKE_ASENNOT = ['suora', 'kaannetty'];
   const NUKKE_HYSTEREESI_AST = 6;      // rajalle hystereesi, jotta kuva ei vaihtele edestakaisin
   const NUKKE_KORKEUS_OLETUS = 5.2;    // varakorkeuden oletus, jos huoneen nukkespritea ei ole
@@ -93,26 +95,30 @@
 
   const nukkeKuvaPolku = (kulmaStr, asento) => `kuvat/1369/nukke/s-${kulmaStr}-${asento}.png`;
 
+  const nukkeKulmaStr = (kulma) => String(Math.floor(kulma)).padStart(3, '0');
+
+  const lahinNukkeKulma = (absDeg, kulmat) => kulmat.reduce((a, b) => (Math.abs(b - absDeg) <= Math.abs(a - absDeg) ? b : a));
+
+  // Kuvan alue ulottuu puoliväliin naapurikulmaan (+ hystereesi).
+  const nukkeKulmaPitaa = (absDeg, kulma, kulmat, h) => {
+    const ala = Math.max(...kulmat.filter((k) => k < kulma), -Infinity);
+    const yla = Math.min(...kulmat.filter((k) => k > kulma), Infinity);
+    return absDeg >= (ala + kulma) / 2 - h && absDeg <= (yla + kulma) / 2 + h;
+  };
+
   // Kulma = nuken etusuunnan (+y, kentälle) ja katsojan suunnan välinen kulma nukesta mitattuna.
   // Kuvissa s-045/090/135 nenä osoittaa ruudun oikealle: vasemmalta muurilta (dx < 0) katsottuna oikea on +y (arkut),
   // joten peilaus on false; oikealta (dx > 0) katsottuna kuva peilataan (peilaus = true).
-  const laskeNukkeKuva = (katsojaX, katsojaY, nukkeX = NUKKE_SIJAINTI.x, nukkeY = NUKKE_SIJAINTI.y, katsoo = false, edellinen = null, hystereesiAst = NUKKE_HYSTEREESI_AST) => {
+  const laskeNukkeKuva = (katsojaX, katsojaY, nukkeX = NUKKE_SIJAINTI.x, nukkeY = NUKKE_SIJAINTI.y, katsoo = false, edellinen = null, hystereesiAst = NUKKE_HYSTEREESI_AST, kulmat = NUKKE_KULMAT) => {
     const dx = (Number(katsojaX) || 0) - (Number(nukkeX) || 0);
     const dy = (Number(katsojaY) || 0) - (Number(nukkeY) || 0);
     const deg = (Math.atan2(dx, dy) * 180) / Math.PI;
     const absDeg = Math.abs(deg);
     const h = Math.max(0, Number(hystereesiAst) || 0);
 
-    let kulma;
-    if (edellinen && Number.isFinite(edellinen.kulma) && NUKKE_KULMAT.includes(edellinen.kulma)) {
-      if (Math.abs(absDeg - edellinen.kulma) <= 22.5 + h) {
-        kulma = edellinen.kulma;
-      } else {
-        kulma = Math.min(180, Math.max(0, Math.round(absDeg / 45) * 45));
-      }
-    } else {
-      kulma = Math.min(180, Math.max(0, Math.round(absDeg / 45) * 45));
-    }
+    const kulma = edellinen && kulmat.includes(edellinen.kulma) && nukkeKulmaPitaa(absDeg, edellinen.kulma, kulmat, h)
+      ? edellinen.kulma
+      : lahinNukkeKulma(absDeg, kulmat);
 
     let peilaus = false;
     if (kulma > 0 && kulma < 180) {
@@ -123,7 +129,7 @@
       }
     }
 
-    const kulmaStr = String(kulma).padStart(3, '0');
+    const kulmaStr = nukkeKulmaStr(kulma);
     const asento = katsoo ? 'suora' : 'kaannetty';
     const avain = `s-${kulmaStr}-${asento}`;
     return { kulma, kulmaStr, peilaus, asento, avain, asteet: deg };
@@ -503,8 +509,8 @@
       if (suljettu || typeof Image !== 'function') return;
       if (!nukkeLatausAloitettu) {
         nukkeLatausAloitettu = true;
-        for (const kulma of NUKKE_KULMAT) {
-          const kulmaStr = String(kulma).padStart(3, '0');
+        for (const kulma of [...NUKKE_KULMAT, ...NUKKE_VALIKULMAT]) {
+          const kulmaStr = nukkeKulmaStr(kulma);
           for (const asento of NUKKE_ASENNOT) {
             const avain = `s-${kulmaStr}-${asento}`;
             const polku = nukkeKuvaPolku(kulmaStr, asento);
@@ -552,14 +558,14 @@
       }
     };
 
-    const onNukkeSettiValmis = () => {
-      const tarvitaan = NUKKE_KULMAT.length * NUKKE_ASENNOT.length;
-      if (nukkeKuvat.size < tarvitaan) return false;
-      for (const q of nukkeKuvat.values()) {
-        if (!q || !q.valmis || !q.kuva) return false;
-      }
-      return true;
-    };
+    const onNukkeKulmaValmis = (kulma) => NUKKE_ASENNOT.every((asento) => {
+      const q = nukkeKuvat.get(`s-${nukkeKulmaStr(kulma)}-${asento}`);
+      return Boolean(q && q.valmis && q.kuva);
+    });
+
+    const onNukkeSettiValmis = () => NUKKE_KULMAT.every(onNukkeKulmaValmis);
+
+    const nukkeKulmatNyt = () => [...NUKKE_KULMAT, ...NUKKE_VALIKULMAT.filter(onNukkeKulmaValmis)].sort((a, b) => a - b);
 
     const haeKuvaTekstuuri = (T, kuva) => {
       if (!T || !kuva) return null;
@@ -1533,6 +1539,8 @@
           NUKKE_SIJAINTI.y,
           Boolean(opt.nukkeKatsoo),
           viimNukkeKulma,
+          NUKKE_HYSTEREESI_AST,
+          nukkeKulmatNyt(),
         );
         viimNukkeKulma = { kulma: nukkeVal.kulma, peilaus: nukkeVal.peilaus };
         if (onNukkeSettiValmis()) {
@@ -1544,6 +1552,7 @@
             nukkeKayttaaSettia = true;
           }
           const q = nukkeKuvat.get(nukkeVal.avain);
+          if (q && !q.tex && q.kuva) q.tex = haeKuvaTekstuuri(THREE_MOD, q.kuva);
           if (q && q.tex && nukkeMesh.material) {
             if (nukkeMesh.material.map !== q.tex) {
               nukkeMesh.material.map = q.tex;
@@ -1859,6 +1868,7 @@
     NUKKE_ID,
     NUKKE_SIJAINTI,
     NUKKE_KULMAT,
+    NUKKE_VALIKULMAT,
     NUKKE_ASENNOT,
     NUKKE_HYSTEREESI_AST,
     PUU_TYYPPI,
