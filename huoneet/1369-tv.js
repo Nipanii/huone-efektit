@@ -73,7 +73,6 @@ return (function (root) {
   // Camera matrices rendered from 1369 room export (hidden bc_block_1 at x=0/y=0, z>=7 excluded;
   // SG_Hohenheim_MurBle sky walls rendered as solid axis-aligned planes).
   // pv = column-major projection * view matrix (axes: x+0.5, z, y+0.5).
-  // kierto = avatar rotation offset in eighths relative to default hotel angle.
   // syvyys = [s0, s1] horizontal depth values mapped to depth image greyscale 0..254 (255 = sky/empty).
   const KAMERAT = [
     {
@@ -83,7 +82,6 @@ return (function (root) {
       h: 580,
       dw: 800,
       dh: 580,
-      kierto: 0,
       fov: 50,
       pos: [38, 59, 25],
       look: [18, 28, 0.5],
@@ -97,7 +95,6 @@ return (function (root) {
       h: 580,
       dw: 800,
       dh: 580,
-      kierto: 0,
       fov: 44,
       pos: [36, 62, 13],
       look: [19, 44, 0.5],
@@ -111,7 +108,6 @@ return (function (root) {
       h: 930,
       dw: 640,
       dh: 465,
-      kierto: 3,
       fov: 54,
       pos: [10, 5.5, 11.2],
       look: [20, 32, 0.5],
@@ -125,7 +121,6 @@ return (function (root) {
       h: 930,
       dw: 640,
       dh: 465,
-      kierto: 3,
       fov: 54,
       pos: [28, 5.5, 11.2],
       look: [18, 32, 0.5],
@@ -139,7 +134,6 @@ return (function (root) {
       h: 930,
       dw: 640,
       dh: 465,
-      kierto: -3,
       fov: 58,
       pos: [5.5, 28, 11.2],
       look: [23, 30, 0.5],
@@ -153,7 +147,6 @@ return (function (root) {
       h: 930,
       dw: 640,
       dh: 465,
-      kierto: 2,
       fov: 46,
       pos: [5, 8.5, 1.6],
       look: [21, 8.5, 1.2],
@@ -167,7 +160,6 @@ return (function (root) {
       h: 930,
       dw: 640,
       dh: 465,
-      kierto: 4,
       fov: 48,
       pos: [20, 5, 15.5],
       look: [20, 32, 0.5],
@@ -181,7 +173,6 @@ return (function (root) {
       h: 930,
       dw: 640,
       dh: 465,
-      kierto: 4,
       fov: 50,
       pos: [19.5, 2.2, 6.2],
       look: [19.5, 28, 0.8],
@@ -195,7 +186,6 @@ return (function (root) {
       h: 930,
       dw: 640,
       dh: 465,
-      kierto: 4,
       fov: 48,
       pos: [20, 14, 2.2],
       look: [20, 34, 1.2],
@@ -209,7 +199,6 @@ return (function (root) {
       h: 930,
       dw: 640,
       dh: 465,
-      kierto: 2,
       fov: 46,
       pos: [5, 28, 3.2],
       look: [20, 28, 1.2],
@@ -231,6 +220,14 @@ return (function (root) {
       pv: [64 / w, -32 / h, -0.006, 0, 0, 64 / h, -0.006, 0, -64 / w, -32 / h, -0.006, 0, X0 * 2 / w - 1, 1 - (Y0 - 16) * 2 / h, 0.5, 1],
     };
   })();
+
+  // Avatar rotation offset (eighths) for one character, from the camera position to that character.
+  // Heading 0 = -y, 2 = +x, 4 = +y, 6 = -x. Image direction 3 faces the viewer, 7 faces away.
+  const laskeKierto = (k, x, y) => {
+    if (k.orto || !k.pos) return k.kierto || 0;
+    const h = Math.round(Math.atan2(x - k.pos[0], k.pos[1] - y) / (Math.PI / 4));
+    return (((7 - h) % 8) + 8) % 8;
+  };
 
   const haeKamera = (nimi) => KAMERAT.find((k) => k.nimi === nimi) || KAMERAT[0];
 
@@ -1102,6 +1099,7 @@ return (function (root) {
     KAMERAT,
     ISO_KAMERA,
     haeKamera,
+    laskeKierto,
     onkoMaalinLahella,
     pelaajaMaalinLahella,
     laskeNukkeRajaus,
@@ -1979,7 +1977,7 @@ return (function (root) {
     for (const q of hahmot) {
       const r = kuvaan(k, q.x, q.y, q.z);
       if (r.w <= 0) continue;
-      const h = mallinKuva(q.m, q.vis, k.kierto, q.vis._posture === 'lay');
+      const h = mallinKuva(q.m, q.vis, laskeKierto(k, q.x, q.y), q.vis._posture === 'lay');
       if (!h) continue;
       const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, jalkaZ(q), !k.taustaValmis);
       if (!pala) continue;
@@ -2219,7 +2217,7 @@ return (function (root) {
     const focusZ = Math.max(0.2, Math.min(3.2, Number.isFinite(body.h) ? body.h : 1.45));
     const focus = kuvaan(k, kohdePos.x, kohdePos.y, focusZ);
     const uhri = hahmot.find((q) => q.id === kohdeId);
-    if (uhri && !hahmonRajat(uhri, false)) hahmonRajat(uhri, false, mallinKuva(uhri.m, uhri.vis, k.kierto, 'std'));
+    if (uhri && !hahmonRajat(uhri, false)) hahmonRajat(uhri, false, mallinKuva(uhri.m, uhri.vis, laskeKierto(k, kohdePos.x, kohdePos.y), 'std'));
     const ur = (uhri && hahmonRajat(uhri, false)) || RAJAT_OLETUS;
     const jalat = kuvaan(k, kohdePos.x, kohdePos.y, 0);
     const paanYla = focus.y - (jalat.y - ur.yla * jalat.koko);
@@ -2237,7 +2235,7 @@ return (function (root) {
       const onKohde = kohdeId && q.id === kohdeId;
       const r = kuvaan(k, onKohde ? kohdePos.x : q.x, onKohde ? kohdePos.y : q.y, onKohde ? 0 : q.z);
       if (r.w <= 0) continue;
-      const h = mallinKuva(q.m, q.vis, k.kierto, onKohde ? (kohdeLiikkuu ? 'mv' : 'std') : q.vis._posture === 'lay');
+      const h = mallinKuva(q.m, q.vis, laskeKierto(k, onKohde ? kohdePos.x : q.x, onKohde ? kohdePos.y : q.y), onKohde ? (kohdeLiikkuu ? 'mv' : 'std') : q.vis._posture === 'lay');
       if (!h) continue;
       const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, jalkaZ(q), onKohde);
       if (pala) piirrettavat.push({ pala, etaisyys: r.etaisyys });
@@ -2484,7 +2482,7 @@ return (function (root) {
   };
 
   const api = window.tv1369 = Object.assign({
-    versio: 'huone-1369-tv-9',
+    versio: 'huone-1369-tv-10',
     pura: pois,
     // Vanha 1369-peli.js kutsuu tv1369.pois():ta omassa purussaan, ja moottori purkaa sen vasta tämän käynnistyttyä.
     pois: () => {},
