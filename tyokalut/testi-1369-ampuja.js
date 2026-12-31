@@ -454,6 +454,12 @@ function luoSelainYmp({
   };
 }
 
+// Pelaajan laukausväli on 0,5 s: testin kello siirtyy eteenpäin ilman odotusta.
+let kellonSiirto = 0;
+const aitoNow = Date.now.bind(Date);
+Date.now = () => aitoNow() + kellonSiirto;
+const odotaLaukausvali = (ms = 520) => { kellonSiirto += ms; };
+
 test('1. ase pysyy ylhäällä laukauksen jälkeen, ja punaisella kaikki vartijat nostavat kiväärin', () => {
   const k = luoKello();
   const ydin = luoYdin({ botitAlussa: false, kello: k.nyt, arpa: () => 0 });
@@ -721,6 +727,7 @@ test('5. anteeksiantava klikkaus osuu kohdemerkkiin ja klikkaus lattiaan ei käv
   assert.strictEqual(stopped, 1, 'lattiaklikkausta ei pysäytetty');
   assert.strictEqual(ymp.lahetetytWs.filter((m) => m.t === 'ammu').length, 0);
 
+  odotaLaukausvali();
   // 0b: Klikkaus syyttömään hahmoon S kohdemerkin sisällä -> ammutaan merkitty R
   let stopped2 = 0;
   ymp.win.lahetaWinTapahtuma('mousedown', { clientX: box.x + 5, clientY: box.y + 5 });
@@ -730,6 +737,7 @@ test('5. anteeksiantava klikkaus osuu kohdemerkkiin ja klikkaus lattiaan ei käv
   assert.strictEqual(ammuViestit.length, 1);
   assert.strictEqual(ammuViestit[0].kohde, 'R');
 
+  odotaLaukausvali();
   // Merkin ulkopuolella oleva väärä hahmo ampuu väärän (vie roolin palvelimella)
   ymp.win.lahetaWinTapahtuma('mousedown', { clientX: 20, clientY: 20 });
   ymp.events.dispatchEvent({ type: 'ROE_MOUSE_CLICK', category: 100, objectId: 3, eventId: 12, stopPropagation: () => {} });
@@ -1886,6 +1894,7 @@ test('21. välitön laukaus ja ohilaukaus: painalluksesta kerran, ei tuplaäänt
   // Vanhan palvelimen virhe tuntemattomasta viestistä ei kaada skriptiä
   ymp.ws.viesti({ t: 'virhe', syy: 'tuntematon' });
 
+  odotaLaukausvali();
   // 2) Osuma painalluksesta kerran vaikka pointerdown + mousedown + click
   const aaniEnnenOsumaa = laukausAanet();
   ymp.win.lahetaWinTapahtuma('pointerdown', { type: 'pointerdown', clientX: box.x + 10, clientY: box.y + 10, button: 0, pointerType: 'mouse' });
@@ -1911,6 +1920,7 @@ test('21. välitön laukaus ja ohilaukaus: painalluksesta kerran, ei tuplaäänt
   ymp.ws.viesti({ t: 'laukaus', kohdeId: 3, kohdeNimi: 'S', ampuja: 'pelaaja', ampujaId: 99, ampujaNimi: 'Toinen', sniperit: [], x: 18, y: 25 });
   assert.strictEqual(laukausAanet(), aaniEnnenToista + 2, 'toisen pelaajan laukaus soi');
 
+  odotaLaukausvali();
   // 4) Syyttömän hahmon klikkaus vie roolin kuten nyt (ei kehystä)
   const ammuEnnenSyyton = ymp.lahetetytWs.filter((m) => m.t === 'ammu').length;
   ymp.win.lahetaWinTapahtuma('pointerdown', { type: 'pointerdown', clientX: 50, clientY: 50, button: 0, pointerType: 'mouse' });
@@ -1919,6 +1929,51 @@ test('21. välitön laukaus ja ohilaukaus: painalluksesta kerran, ei tuplaäänt
   assert.strictEqual(ymp.lahetetytWs.filter((m) => m.t === 'ammu').length, ammuEnnenSyyton + 1);
   assert.strictEqual(ymp.lahetetytWs.filter((m) => m.t === 'ammu').at(-1).kohde, 'S');
   ymp.pois();
+});
+
+test('21b. laukausväli 0,5 s: 10 klikkausta sekunnissa, ohi ja osuma, kiikarilla ja ilman, ei ääntä eikä jonoa liian aikaisesta', () => {
+  for (const putki of [false, true]) {
+    const g = luoHahmo(1, 'Vartija', 0, 20, 0), r = luoHahmo(2, 'R', 15, 25, 0), s = luoHahmo(3, 'S', 18, 25, 0);
+    g._nimi = 'Vartija'; r._nimi = 'R'; s._nimi = 'S';
+    const ymp = luoSelainYmp({ hahmot: [g, r, s], omaIdx: 1, kosketus: !putki });
+    ymp.ws.viesti({
+      t: 'tila', vaihe: 1, nukke: 1, sniperIkkuna: true, ikkunaMs: 60000, sniperit: [],
+      pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }, { id: 2, nimi: 'R', alue: 'kentta' }, { id: 3, nimi: 'S', alue: 'kentta' }],
+    });
+    ymp.ws.viesti({ t: 'kohteet', idt: [2] });
+    const pc = putki && ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki');
+    const rPt = ymp.ruutuKohta(r.getLocation()), box = puhdas.laskeKohdeLaatikko(rPt.x, rPt.y, 1);
+    const klikkaa = (x, y, kohde) => {
+      if (putki) {
+        for (const type of ['pointerdown', 'mousedown', 'click']) for (const fn of pc._listeners.get(type) || []) fn({ type, _s1369Test: true, button: 0, pointerType: 'mouse', stopPropagation() {}, stopImmediatePropagation() {}, preventDefault() {} });
+        ymp.win.lahetaWinTapahtuma('pointerup', { type: 'pointerup', button: 0, pointerType: 'mouse' });
+        return;
+      }
+      ymp.win.lahetaWinTapahtuma('pointerdown', { type: 'pointerdown', clientX: x, clientY: y, button: 0, pointerType: 'touch' });
+      ymp.events.dispatchEvent({ type: 'ROE_MOUSE_CLICK', category: kohde ? 100 : 0, objectId: kohde || 99, eventId: 1, stopPropagation() {} });
+      ymp.win.lahetaWinTapahtuma('pointerup', { type: 'pointerup', button: 0, pointerType: 'touch' });
+    };
+    const laukaukset = () => ymp.lahetetytWs.filter((m) => m.t === 'ohilaukaus' || (m.t === 'ammu' && !m.sama)).length;
+    const aanet = () => ymp.audioLuodut.filter((a) => a.url === puhdas.LAUKAUS_AANI_URL).length;
+    odotaLaukausvali(2000);
+    const alku = Date.now(), ajat = [];
+    for (let i = 0; i < 31; i++) { // 3 s, joka toinen osuu merkkiin, joka viides suoraan syyttömään hahmoon
+      const ennen = laukaukset();
+      if (i % 5 === 4) klikkaa(20, 20, 3);
+      else if (i % 2) klikkaa(box.x + 5, box.y + 5, 2);
+      else klikkaa(20, 20, 0);
+      assert.ok(laukaukset() - ennen <= 1);
+      if (laukaukset() > ennen) ajat.push(Date.now() - alku);
+      kellonSiirto += 100;
+    }
+    assert.ok(ajat.length >= 5 && ajat.length <= 7, (putki ? 'kiikari' : 'ilman') + ': 3 s aikana ' + ajat.length + ' laukausta');
+    for (let i = 1; i < ajat.length; i++) assert.ok(ajat[i] - ajat[i - 1] >= 500, 'väli ' + (ajat[i] - ajat[i - 1]));
+    assert.strictEqual(aanet(), ajat.length, 'ääni vain oikeista laukauksista');
+    assert.ok(ymp.lahetetytWs.filter((m) => m.t === 'ammu').length <= ajat.length, 'liian aikainen hahmon klikkaus ei ammu');
+    kellonSiirto += 600;
+    assert.strictEqual(laukaukset(), ajat.length, 'liian aikainen klikkaus ei jää jonoon');
+    ymp.pois();
+  }
 });
 
 test('22. välitön osuma ja ohilaukaus 0,5x- ja 2x-zoomilla kaukoputkella ja ilman', () => {
@@ -1984,6 +2039,7 @@ test('22. välitön osuma ja ohilaukaus 0,5x- ja 2x-zoomilla kaukoputkella ja il
       assert.strictEqual(ymp.lahetetytWs.filter((m) => m.t === 'ohilaukaus').length, 1, `${nimi}: putki ohi lähettää yhden ohilaukauksen`);
       assert.strictEqual(ymp.lahetetytWs.filter((m) => m.t === 'ammu').length, 0, `${nimi}: putki ohi ei lähetä ammu`);
 
+      odotaLaukausvali();
       // Osuma ristikon keskipisteestä (keskitetään R:n kohdemerkki ruudun keskelle)
       const rSp = cv.geometry.getScreenPosition(r.getLocation());
       const boxKeskNosto = (puhdas.KOHDE_KEHYS_K * scale * nk) / 2;
@@ -2009,6 +2065,7 @@ test('22. välitön osuma ja ohilaukaus 0,5x- ja 2x-zoomilla kaukoputkella ja il
       assert.strictEqual(ymp.lahetetytWs.filter((m) => m.t === 'ohilaukaus').length, 1, `${nimi}: ohi lähettää ohilaukauksen`);
       assert.strictEqual(ymp.lahetetytWs.filter((m) => m.t === 'ammu').length, 0, `${nimi}: ohi ei lähetä ammu`);
 
+      odotaLaukausvali();
       // Osuma kehyksen sisään
       ymp.win.lahetaWinTapahtuma('pointerdown', { type: 'pointerdown', clientX: box.x + box.w / 2, clientY: box.y + box.h / 2, button: 0, pointerType: 'touch' });
       ymp.win.lahetaWinTapahtuma('mousedown', { type: 'mousedown', clientX: box.x + box.w / 2, clientY: box.y + box.h / 2, button: 0 });

@@ -95,6 +95,8 @@ const LAUKAUS_S = 0.24;             // laukausäänen kesto s
 const KAANNOS_S = 0.14;             // oman kääntymisäänen kesto s
 const ISKU_MS = 700;                // osuman roiske ja ohilaukauksen hiekkapöly (31.12.2026)
 const OSUMAMERKKI_MS = 420;         // ampujan oma osumamerkki
+const LATAUS_SADE_PX = 20;           // latausrenkaan säde tähtäyskohdan ympärillä
+const LAUKAUS_VALI_MS = 500;        // omistaja 31.12.2026: "0,5s delay ammusten välissä", sama raja palvelimella
 const REKYYLI_MS = 260;             // kaukoputken potku laukauksesta
 const LAUKAUS_JUOVA_MS = 380;       // EHDOTUS (30.12.2026): luotijuovan tasainen häipymisaika ms
 const SUULIEKKI_MS = 90;            // EHDOTUS (30.12.2026): suuliekin kesto ms (yksi lyhyt välähdys, ei vilku)
@@ -601,6 +603,24 @@ const piirraKohdeMerkki = (ctx, m) => {
       ctx.fillRect(x0 + i * p, y0 + j * p, p, p);
     }
   });
+  ctx.restore();
+};
+
+// Laukausväli: tumma rengas ja valkoinen kaari, joka täyttyy tähtäyskohdan ympäri. Katoaa, kun voi taas ampua.
+const piirraLataus = (ctx, x, y, osuus) => {
+  if (!ctx || !(osuus >= 0 && osuus < 1)) return;
+  ctx.save();
+  ctx.lineCap = 'butt';
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = 'rgba(12,12,16,0.72)';
+  ctx.beginPath();
+  ctx.arc(x, y, LATAUS_SADE_PX, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+  ctx.beginPath();
+  ctx.arc(x, y, LATAUS_SADE_PX, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * osuus);
+  ctx.stroke();
   ctx.restore();
 };
 
@@ -1156,6 +1176,8 @@ if (typeof module !== 'undefined' && module.exports) {
     laskeHotelliAani,
     piirraLaukausEfekti,
     piirraKohdeMerkki,
+    piirraLataus,
+    LAUKAUS_VALI_MS,
     piirraKaukoputki,
     piirraKillCamKuva,
     piirraTahtain,
@@ -2337,6 +2359,8 @@ const omatOdotettavatOhilaukaukset = [];
 let painallusAuki = false;
 let painallusLaji = '';
 let painallusKasitelty = false;
+let painallusTulos = '';
+let omaLaukausAt = -Infinity;
 let sniperPainallusOsui = false;
 let putkiPainallusOsui = false;
 let putkiPainallusValitetty = false;
@@ -3529,7 +3553,14 @@ const lisaaOhilaukausEfekti = (m) => {
   varmistaEfektiSilmukka();
 };
 
+// 0 = juuri ammuttu, 1 = voi ampua. Taaksepäin siirtynyt kello ei lukitse asetta.
+const latausOsuus = (nyt = Date.now()) => {
+  const kulunut = nyt - omaLaukausAt;
+  return kulunut < 0 ? 1 : Math.min(1, kulunut / LAUKAUS_VALI_MS);
+};
 const ammuPisteesta = (px, py, { kaukoputki = false } = {}) => {
+  if (latausOsuus() < 1) return 'lataa'; // liian aikainen klikkaus jää pois eikä jää jonoon
+  omaLaukausAt = Date.now();
   paivitaKohdeMerkit();
   const osuma = osuuKohdeMerkkiin(px, py, piirretytKohdeMerkit);
   if (osuma && osuma.nimi) {
@@ -3587,9 +3618,10 @@ const kasittelePutkiKlikki = (ev) => {
   if (!sniperIkkunaAukiOma()) return; // katselu ammunnan ulkopuolella
   // Ammutaan ristikon keskipisteestä.
   const tulos = ammuPisteesta(cx, cy, { kaukoputki: true });
+  painallusTulos = tulos;
   putkiPainallusOsui = tulos === 'osuma';
   putkiPainallusValitetty = false;
-  if (tulos === 'osuma') return;
+  if (tulos !== 'ohi') return;
 
   // Jos keskellä ei ole kohdemerkkiä, välitetään klikkaus alla olevalle kanvakselle (väärä osuma / tyhjä).
   if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
@@ -4098,7 +4130,8 @@ const piirraEfektitNyt = (nyt = Date.now()) => {
   }
   const merkit = paivitaKohdeMerkit();
   const naytaKaukoputki = Boolean(putkiCanvas);
-  const tarvitaan = aktiivisetJuovat.length > 0 || merkit.length > 0;
+  const lataus = latausOsuus(nyt);
+  const tarvitaan = aktiivisetJuovat.length > 0 || merkit.length > 0 || lataus < 1;
   if (!tarvitaan) {
     if (efektiCanvas) {
       efektiCanvas.style.display = 'none';
@@ -4142,6 +4175,10 @@ const piirraEfektitNyt = (nyt = Date.now()) => {
       piirraLaukausEfekti(ctx, paat, nyt - j.alku);
       piirraIskuEfekti(ctx, paat, nyt - j.alku, j);
     }
+  }
+  if (lataus < 1) {
+    if (naytaKaukoputki) piirraLataus(ctx, w / 2, h / 2, lataus);
+    else if (hiiriAlustettu) piirraLataus(ctx, hiiriX, hiiriY, lataus);
   }
   ctx.restore();
   return true;
@@ -4205,6 +4242,7 @@ const kasitteleOsoitinAlas = (ev) => {
   painallusLaji = ev.type;
   painallusKasitelty = true;
   const tulos = ammuPisteesta(ev.clientX, ev.clientY, { kaukoputki: false });
+  painallusTulos = tulos;
   sniperPainallusOsui = tulos === 'osuma';
 };
 
@@ -4290,7 +4328,7 @@ const kasitteleSniperKlikkaus = (ev) => {
   const osuiDown = sniperPainallusOsui;
   painallusKasitelty = false;
   sniperPainallusOsui = false;
-  if (oliDown && osuiDown) return;
+  if (oliDown && (osuiDown || painallusTulos === 'lataa')) return;
 
   if (!oliDown && !putkiCanvas) {
     const px = Number.isFinite(ev.clientX) ? ev.clientX : Number.isFinite(ev.x) ? ev.x : (klikkausX != null ? klikkausX : (hiiriAlustettu ? hiiriX : null));
@@ -4313,7 +4351,14 @@ const kasitteleSniperKlikkaus = (ev) => {
       const kl = kohdeObj && typeof kohdeObj.getLocation === 'function' ? kohdeObj.getLocation() : null;
       const kAlue = kl ? luoPelaajanAlue(kl.x, kl.y) : null;
       if (kAlue !== 'lounge' && kAlue !== 'parveke') {
-        lahetaPalvelimelle(rakennaAmmuViesti(u.name));
+        // Painalluksesta lähti jo ohilaukaus: hahmoon osunut klikkaus on sama laukaus eikä uusi.
+        if (!oliDown) {
+          if (latausOsuus() < 1) return;
+          omaLaukausAt = Date.now();
+        }
+        const viesti = rakennaAmmuViesti(u.name);
+        if (oliDown) viesti.sama = true;
+        lahetaPalvelimelle(viesti);
         loki.push({ sniperAmmu: String(u.name), objectId: ev.objectId });
       }
     }
