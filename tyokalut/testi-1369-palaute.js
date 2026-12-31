@@ -462,6 +462,10 @@ test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, j
   assert.equal(pysaytetty, true);
   assert.equal(c1.estetytKlikit.length, 1);
 
+  // Hahmoa saa klikata kuolleenakin (omistaja 1.1.2027 01:03), mutta klikkaus ei saa kääntää kuollutta
+  assert.equal(c1.klikkaa(100, 2, 100), false);
+  assert.equal(c1.estetytKlikit.length, 1);
+
   // Sekä P1 että P2 näkevät P1:n makaavan
   assert.equal(c1.asennot.some((a) => a.objectId === 1 && a.posture === 'lay'), true);
   assert.equal(c2.asennot.some((a) => a.objectId === 1 && a.posture === 'lay'), true);

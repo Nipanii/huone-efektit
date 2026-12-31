@@ -329,6 +329,11 @@ const tulkkaaTestikomento = (viesti, puhujaId) => {
 const PUHE_OTSAKE = 1314;
 const HUUTO_OTSAKE = 2085;
 const KUISKAUS_OTSAKE = 1543;
+// Hahmon klikkaus kääntää klikkaajan klikattua kohti (RoomUnitLook ja WiredClickUser). Kuollut ei saa kääntyä maassa.
+const KAANTO_OTSAKKEET = new Set([3301, 7004]);
+const estetaankoKuolleenKaanto = (otsake, makaa) => Boolean(makaa) && KAANTO_OTSAKKEET.has(otsake);
+// Kuollut saa klikata hahmoja (omistaja 1.1.2027 01:03), mutta ei lattiaa eikä esineitä.
+const estetaankoKuolleenKlikkaus = (kategoria, makaa) => Boolean(makaa) && kategoria !== KAT_HAHMOT;
 const tulkkaaLahtevaKomento = (otsake, arvot, puhujaId) => {
   if (otsake !== PUHE_OTSAKE && otsake !== HUUTO_OTSAKE && otsake !== KUISKAUS_OTSAKE) return null;
   let teksti = Array.isArray(arvot) ? arvot[0] : null;
@@ -1205,6 +1210,8 @@ if (typeof module !== 'undefined' && module.exports) {
     onkoLopetaKomento,
     tulkkaaTestikomento,
     tulkkaaLahtevaKomento,
+    estetaankoKuolleenKaanto,
+    estetaankoKuolleenKlikkaus,
     onkoOmaPiiloKaiku,
     onkoTyonnosKaiku,
     luoEleMuisti,
@@ -4326,9 +4333,16 @@ const pysaytaKlikkaus = (ev) => {
   } catch (err) {}
 };
 
+// Pelin oma klikkaustapahtuma kertoo vain lajin (objectType), ei kategoriaa.
+const klikkauksenKategoria = (ev) => {
+  if (Number.isFinite(ev.category)) return ev.category;
+  return typeof e.getRoomObjectCategoryForType === 'function' ? e.getRoomObjectCategoryForType(ev.objectType) : null;
+};
+
 const kasitteleSniperKlikkaus = (ev) => {
   if (!paalla || !ev) return;
   if (omaMakaa) {
+    if (!estetaankoKuolleenKlikkaus(klikkauksenKategoria(ev), omaMakaa)) return;
     pysaytaKlikkaus(ev);
     loki.push({ klikkausEstetty: true, category: ev.category, objectId: ev.objectId });
     return;
@@ -4852,6 +4866,7 @@ const asennaLahtevaKoukku = (c) => {
   poistaLahtevaKoukku();
   lahtevaPurku = c.subscribePacketInterceptor((p) => {
     if (!p || p.direction !== 'OUT') return undefined;
+    if (estetaankoKuolleenKaanto(p.header, omaMakaa)) return { blocked: true };
     const omaIdx = p.header === PUHE_OTSAKE || p.header === HUUTO_OTSAKE || p.header === KUISKAUS_OTSAKE ? omaIndeksi() : null;
     if (omaIdx == null) return undefined;
     const komento = tulkkaaLahtevaKomento(p.header, p.arguments, haeKayttajaId(omaIdx));

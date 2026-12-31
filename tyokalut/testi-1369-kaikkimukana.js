@@ -376,12 +376,12 @@ test('pelkka katsoja ei kaynnista pelia, hanta ei ammuta eika siirreta, ja peli 
   }
 });
 
-test('kierros toistuu automaattisesti 15 s valilla ja ammuttu heraa vasta seuraavan pelin alkaessa', () => {
+test('kierros toistuu automaattisesti 20 s valilla ja ammuttu heraa vasta seuraavan pelin alkaessa', () => {
   const kello = luoKello(10000);
   const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const a = luoRaakaYhteys(ydin, 'A', 4, 66);
   a.hei();
-  luoRaakaYhteys(ydin, 'B', 6, 66).hei(); // kaksi pelaajaa: yksin kuollut saisi uuden pelin jo 5 s päästä
+  luoRaakaYhteys(ydin, 'B', 6, 66).hei(); // kaksi pelaajaa: yksin kuollut saisi uuden pelin jo 10 s päästä
 
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
   assert.equal(ydin.tila().vaihe, 2);
@@ -390,20 +390,20 @@ test('kierros toistuu automaattisesti 15 s valilla ja ammuttu heraa vasta seuraa
   odotaVaihe(ydin, kello, 0, 30000);
   assert.equal(ydin.tila().vaihe, 0);
   assert.equal(ydin.tila().laskentaKaynnissa, true, 'uusi laskenta kaynnistyy heti kierroksen jalkeen');
-  assert.equal(ydin.tila().jaljellaMs, 15000);
+  assert.equal(ydin.tila().jaljellaMs, 20000);
   assert.equal(ydin.pelaajat.get('A').makaa, true, 'ammuttu makaa tauon ajan');
   const nousut = () => a.kaikkien('nouse').length;
   const ennen = nousut();
 
   eteneKello(ydin, kello, VAKIOT.VALI_MS - VAKIOT.HERAA_ENNEN_MS - 200);
-  assert.equal(nousut(), ennen, 'makaa viela 5,2 s ennen pelia');
+  assert.equal(nousut(), ennen, 'makaa viela 10,2 s ennen pelia');
   assert.equal(ydin.pelaajat.get('A').makaa, true);
   eteneKello(ydin, kello, 200);
   assert.equal(ydin.tila().vaihe, 0);
-  assert.equal(nousut(), ennen + 1, 'heraa 5 s ennen seuraavaa pelia');
+  assert.equal(nousut(), ennen + 1, 'heraa 10 s ennen seuraavaa pelia');
   assert.equal(ydin.pelaajat.get('A').makaa, false);
   eteneKello(ydin, kello, VAKIOT.HERAA_ENNEN_MS);
-  assert.equal(ydin.tila().vaihe, 2, 'toinen kierros alkaa 15 s kuluttua');
+  assert.equal(ydin.tila().vaihe, 2, 'toinen kierros alkaa 20 s kuluttua');
   assert.equal(nousut(), ennen + 2, 'kävelyn vapautus varmistetaan pelin alkaessa');
   assert.equal(ydin.pelaajat.get('A').makaa, false);
   assert.equal(ydin.pelaajat.get('A').mukana, true, 'viivan takana herannyt on heti mukana');
