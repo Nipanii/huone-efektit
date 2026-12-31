@@ -1300,6 +1300,77 @@ test('13. Tilastot-taulu: kuvake mykistyksen vieressä, oletuksena kiinni, avaus
   assert.strictEqual(ymp.body.children.find((el) => el.className === 's1369-ennatykset'), undefined);
 });
 
+test('13b. komennot eivät mene huonechattiin: lähtevä viesti pysäytetään, komento toimii tasan kerran', () => {
+  const PUHE = 1314, HUUTO = 2085, KUISKAUS = 1543;
+  const aja = (omaIdx) => {
+    const g = luoHahmo(omaIdx, 0, 10, 53, 0);
+    g._nimi = 'A';
+    const ymp = luoSelainYmp({ hahmot: [g], omaIdx });
+    // Clientin oma pysäytyspiste (SocketConnection.subscribePacketInterceptor), sama päätöslogiikka.
+    const pysayttajat = new Set();
+    const verkko = [];
+    const conn = {
+      _cryptoState: {},
+      _messages: { _composers: new Map() },
+      send() {},
+      handleMessages() {},
+      subscribePacketInterceptor(fn) { pysayttajat.add(fn); return () => pysayttajat.delete(fn); },
+    };
+    ymp.engine._roomSessionManager.conn = conn;
+    const kay = () => { for (const f of [...ymp.intervals.values()]) (f.fn || f)(); };
+    kay(); kay();
+    const laheta = (header, ...args) => {
+      let estetty = false;
+      for (const f of pysayttajat) { const r = f({ direction: 'OUT', header, arguments: args, timestamp: 0 }); if (r && r.blocked) estetty = true; }
+      if (!estetty) {
+        verkko.push(args[0]);
+        const kaiku = { parser: { roomIndex: omaIdx, message: header === KUISKAUS ? args[0].slice(args[0].indexOf(' ') + 1) : args[0] } };
+        conn.handleMessages(kaiku); conn.handleMessages(kaiku); // viesti tulee koukulle kahdesti
+      }
+    };
+    const komennot = () => ymp.lahetetytWs.filter((m) => m.t === 'komento' || m.t === 'lopeta').map((m) => m.nimi || m.t);
+    const ilmoitus = () => ymp.body.children.filter((el) => el.getAttribute && el.getAttribute('data-squid1369') === 'ilmoitus').map((el) => el.textContent);
+    return { ymp, laheta, verkko, komennot, ilmoitus, pysayttajat };
+  };
+
+  const t = aja(24.5); // käyttäjä 245 on sallittu
+  t.ymp.ws.readyState = 3;
+  t.laheta(PUHE, '!bots', 0, '');
+  assert.deepStrictEqual(t.verkko, [], 'komento ei mene huoneeseen ilman yhteyttäkään');
+  assert.strictEqual(t.komennot().length, 0);
+  assert.ok(/ei yhteyttä/.test(t.ilmoitus().join()), 'yhteyden puute kerrotaan pelaajalle');
+  t.ymp.ws.readyState = 1;
+  t.laheta(PUHE, '!bots', 0, '');
+  t.laheta(PUHE, ' !SNIPER ', 0, '');
+  t.laheta(HUUTO, '!Restart', 0, '');
+  t.laheta(KUISKAUS, 'Joku !lounge', 0);
+  t.laheta(KUISKAUS, ' !bots', 0);
+  t.laheta(PUHE, '!lopeta', 0, '');
+  assert.deepStrictEqual(t.verkko, [], 'yksikään komento ei mene huoneeseen');
+  assert.deepStrictEqual(t.komennot(), ['bots', 'sniper', 'restart', 'lounge', 'bots', 'lopeta'], 'jokainen toimii tasan kerran');
+  t.laheta(PUHE, '!scope', 0, '');
+  assert.deepStrictEqual(t.verkko, []);
+  t.laheta(PUHE, 'kokeile !scope', 0, '');
+  t.laheta(PUHE, 'moi', 0, '');
+  t.laheta(PUHE, 'squid-43', 0, '');
+  t.laheta(KUISKAUS, 'Joku kokeile !bots', 0);
+  t.laheta(2228, '!bots');
+  assert.deepStrictEqual(t.verkko, ['kokeile !scope', 'moi', 'squid-43', 'Joku kokeile !bots', '!bots'], 'muu puhe ja muut paketit menevät läpi');
+  assert.strictEqual(t.komennot().length, 6);
+  t.ymp.ws.viesti({ t: 'virhe', syy: 'komento' });
+  assert.ok(/ei onnistunut/.test(t.ilmoitus().join()), 'palvelimen hylkäys kerrotaan');
+  t.ymp.pois();
+  assert.strictEqual(t.pysayttajat.size, 0, 'pois() purkaa koukun');
+  assert.strictEqual(t.ilmoitus().length, 0, 'pois() poistaa ilmoituksen');
+
+  const m = aja(3); // käyttäjä 30 ei ole sallittu
+  m.laheta(PUHE, '!bots', 0, '');
+  m.laheta(PUHE, '!lopeta', 0, '');
+  assert.deepStrictEqual(m.verkko, ['!bots', '!lopeta'], 'ilman oikeutta tavallinen puhe');
+  assert.strictEqual(m.komennot().length, 0);
+  m.ymp.pois();
+});
+
 test('14. katselmointikorjaukset: puuttuva geometry ei avaa rikkinäistä putkea ja kanvaspuskuri nollataan', () => {
   const g = luoHahmo(1, 'Vartija', 0, 20, 0);
   g._nimi = 'Vartija';

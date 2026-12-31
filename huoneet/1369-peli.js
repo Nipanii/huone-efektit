@@ -325,6 +325,18 @@ const tulkkaaTestikomento = (viesti, puhujaId) => {
   const avain = viesti.trim().toLowerCase();
   return Object.prototype.hasOwnProperty.call(TESTIKOMENNOT, avain) ? TESTIKOMENNOT[avain] : null;
 };
+// Lähtevä puhe, huuto tai kuiskaus, jonka koko teksti on komento: palauttaa komennon nimen, muuten null.
+const PUHE_OTSAKE = 1314;
+const HUUTO_OTSAKE = 2085;
+const KUISKAUS_OTSAKE = 1543;
+const tulkkaaLahtevaKomento = (otsake, arvot, puhujaId) => {
+  if (otsake !== PUHE_OTSAKE && otsake !== HUUTO_OTSAKE && otsake !== KUISKAUS_OTSAKE) return null;
+  let teksti = Array.isArray(arvot) ? arvot[0] : null;
+  if (typeof teksti !== 'string') return null;
+  if (otsake === KUISKAUS_OTSAKE) teksti = teksti.slice(teksti.indexOf(' ') + 1); // "saaja teksti"
+  if (onkoLopetaKomento(teksti, puhujaId, 1)) return 'lopeta';
+  return tulkkaaTestikomento(teksti, puhujaId);
+};
 
 const luoEleMuisti = () => ({
   tanssi: new Map(), // unitId -> danceId
@@ -1192,6 +1204,7 @@ if (typeof module !== 'undefined' && module.exports) {
     paivitaViesti,
     onkoLopetaKomento,
     tulkkaaTestikomento,
+    tulkkaaLahtevaKomento,
     onkoOmaPiiloKaiku,
     onkoTyonnosKaiku,
     luoEleMuisti,
@@ -4668,6 +4681,7 @@ const kasittelePalvelinViesti = (m) => {
 
   if (m.t === 'virhe') {
     loki.push({ palvelinVirhe: m.syy });
+    if (m.syy === 'komento' || m.syy === 'lopeta') naytaIlmoitus('Komento ei onnistunut.');
   }
 };
 
@@ -4793,7 +4807,60 @@ const kasitteleEleet = (parser) => {
   }
 };
 
-// Sama viesti tulee koukulle kahdesti (mitattu 31.12.2026): ilman tätä !scope avasi putken ja sulki sen heti.
+// Komennot eivät mene huonechattiin: lähtevä viesti pysäytetään ennen verkkoa, joten kukaan ei näe sitä.
+// Jokainen lähtevä paketti käy tässä kerran, joten komento toimii tasan kerran.
+let lahtevaYhteys = null;
+let lahtevaPurku = null;
+let ilmoitusEl = null;
+let ilmoitusAjastin = 0;
+const poistaIlmoitus = () => {
+  if (ilmoitusAjastin) clearTimeout(ilmoitusAjastin);
+  ilmoitusAjastin = 0;
+  if (ilmoitusEl && typeof ilmoitusEl.remove === 'function') ilmoitusEl.remove();
+  ilmoitusEl = null;
+};
+const naytaIlmoitus = (teksti) => {
+  loki.push({ ilmoitus: teksti });
+  if (typeof document === 'undefined' || !document.body) return;
+  poistaIlmoitus();
+  const el = document.createElement('div');
+  el.setAttribute('data-squid1369', 'ilmoitus');
+  el.style.cssText = 'position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:99999;pointer-events:none;box-sizing:border-box;'
+    + 'max-width:calc(100vw - 24px);padding:8px 14px;border-radius:8px;background:rgba(16,18,24,.96);color:#fff;font:13px sans-serif;text-align:center;';
+  el.textContent = teksti;
+  document.body.appendChild(el);
+  ilmoitusEl = el;
+  ilmoitusAjastin = setTimeout(poistaIlmoitus, 4000);
+};
+const suoritaKomento = (nimi) => {
+  loki.push({ testikomento: nimi });
+  if (nimi === 'scope') return vaihdaVapaaPutki();
+  if (!yhteysAuki || !heiLahetetty || !lahetaPalvelimelle(nimi === 'lopeta' ? { t: 'lopeta' } : { t: 'komento', nimi })) {
+    return naytaIlmoitus(`!${nimi} ei toiminut: ei yhteyttä pelipalvelimeen. Yritä hetken päästä uudelleen.`);
+  }
+  if (nimi === 'lopeta' && palvelinTila && palvelinTila.vaihe === 0) naytaIlmoitus('!lopeta: peli ei ole käynnissä.');
+};
+const poistaLahtevaKoukku = () => {
+  if (typeof lahtevaPurku === 'function') { try { lahtevaPurku(); } catch (err) {} }
+  lahtevaPurku = null;
+  lahtevaYhteys = null;
+};
+const asennaLahtevaKoukku = (c) => {
+  if (lahtevaYhteys === c || typeof c.subscribePacketInterceptor !== 'function') return;
+  poistaLahtevaKoukku();
+  lahtevaPurku = c.subscribePacketInterceptor((p) => {
+    if (!p || p.direction !== 'OUT') return undefined;
+    const omaIdx = p.header === PUHE_OTSAKE || p.header === HUUTO_OTSAKE || p.header === KUISKAUS_OTSAKE ? omaIndeksi() : null;
+    if (omaIdx == null) return undefined;
+    const komento = tulkkaaLahtevaKomento(p.header, p.arguments, haeKayttajaId(omaIdx));
+    if (!komento) return undefined;
+    try { suoritaKomento(komento); } catch (err) { naytaIlmoitus(`!${komento} ei toiminut.`); loki.push({ komento: String(err) }); }
+    return { blocked: true };
+  });
+  lahtevaYhteys = c;
+};
+
+// Varareitti, jos client ei tue lähtevän viestin pysäytystä. Sama viesti tulee koukulle kahdesti (mitattu 31.12.2026): ilman tätä !scope avasi putken ja sulki sen heti.
 let viimeKomento = { nimi: '', aika: -Infinity };
 const onkoToistoKomento = (nimi, nyt) => {
   const toisto = nimi === viimeKomento.nimi && nyt - viimeKomento.aika < 500;
@@ -4804,6 +4871,7 @@ const onkoToistoKomento = (nimi, nyt) => {
 const asennaKoukku = () => {
   const c = yhteys();
   if (!c || typeof c.handleMessages !== 'function') return null;
+  asennaLahtevaKoukku(c);
   if (koukkuYhteys === c) return c;
   const alkup = c.handleMessages;
   const oma = function (...viestit) {
@@ -4827,13 +4895,13 @@ const asennaKoukku = () => {
           }
           const vaiheNyt = palvelinTila ? palvelinTila.vaihe : null;
           // Vain puhujan oma selain lähettää: komento koskee puhujaa itseään.
-          const testikomento = omaIdx != null && p.roomIndex === omaIdx ? tulkkaaTestikomento(p.message, haeKayttajaId(p.roomIndex)) : null;
+          const testikomento = omaIdx != null && !lahtevaPurku && p.roomIndex === omaIdx ? tulkkaaTestikomento(p.message, haeKayttajaId(p.roomIndex)) : null;
           if (testikomento && !onkoToistoKomento(testikomento, Date.now())) {
             if (testikomento === 'scope') vaihdaVapaaPutki();
             else lahetaPalvelimelle({ t: 'komento', nimi: testikomento });
             loki.push({ testikomento });
           }
-          if (onkoLopetaKomento(p.message, haeKayttajaId(p.roomIndex), vaiheNyt)) {
+          if (!(lahtevaPurku && p.roomIndex === omaIdx) && onkoLopetaKomento(p.message, haeKayttajaId(p.roomIndex), vaiheNyt)) {
             lahetaPalvelimelle({ t: 'lopeta' });
             loki.push({ lopeta: p.roomIndex, vaihe: vaiheNyt });
           }
@@ -4856,6 +4924,8 @@ const asennaKoukku = () => {
 };
 
 const poistaKoukku = () => {
+  poistaLahtevaKoukku();
+  poistaIlmoitus();
   if (koukkuYhteys && koukkuYhteys.handleMessages === koukkuOma) {
     koukkuYhteys.handleMessages = koukkuAlkup;
   }
