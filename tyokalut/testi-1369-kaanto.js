@@ -296,8 +296,8 @@ test('jokainen NPC-sniperi kaantyy kohti jokaista kulmaa ja keskustaa seka palaa
 test('kaksi sniperia samaan kohteeseen kaantyvat kumpikin omasta paikastaan', () => {
   const h = luoHahmo(1, 'Oma', 20, 30, 0);
   const ymp = luoYmp({ hahmot: [h] });
-  const a = SNIPERI_PAIKAT.find((s) => s.id === 1031922); // (12, 1)
-  const b = SNIPERI_PAIKAT.find((s) => s.id === 1031900); // (0, 34)
+  const a = SNIPERI_PAIKAT.find((s) => s.id === 1031922); // (2, 1)
+  const b = SNIPERI_PAIKAT.find((s) => s.id === 1031902); // (1, 34)
 
   ymp.ws.viesti({ t: 'sniperit', tila: 'tahtaa', sniperit: [a.id, b.id], kohdeX: 20, kohdeY: 30 });
   assert.strictEqual(ymp.kalusteet.get(a.id).getDirection().x, odotettuSniperi4(a.x, a.y, 20, 30));
