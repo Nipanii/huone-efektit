@@ -1,0 +1,1102 @@
+// Huone 1369: vartijan 3D-kaukoputki (Three.js, paikallinen näkymä pelaajan omasta paikasta muurilla).
+// Palauttaa selainkäytössä window.squid1369Putki3d -rajapinnan; nodessa module.exports puhtaille funktioille.
+// Koordinaatit: hotellin (x, y, z) -> 3D-maailma (x + 0.5, z, y + 0.5) (sama kuin huoneet/3d-huone.js).
+(function () {
+  'use strict';
+
+  const VERSIO = '1369-putki3d-1';
+  const KAMERA_SILMA_NOSTO = 12;       // silmien korkeudelta (1.5) kentän takaosa näkyi lähes vaakaan, kp 31.12.2026
+  const MUURI_Z_OLETUS = 8.5;          // muurin kävelytason korkeus huoneessa 1369
+  const PUTKI_FOV = 22;                // teleobjektiivin näkökenttä asteina
+  const PUTKI_NEAR = 0.2;
+  const PUTKI_FAR = 200;
+  const NUKEN_ALUE_Y = 16;             // nukke, puu ja kiviaskelmat ovat tätä lähempänä takamuuria
+  const PUTKI_RAJAT = [2, 2, 48, 72];  // tähtäyspiste on maassa: lähtöviivalla seisovan päähän tähdätessä se on monta ruutua hänen takanaan
+  const SEINA_KORKEUS = 8.5;           // muurin yläreuna (kamera 10.0 katsoo yli)
+  const SEINA_PAKSUUS = 1.0;
+  const KENTTA_X0 = 4;
+  const KENTTA_X1 = 36;
+  const KENTTA_Y0 = 4;
+  const KENTTA_Y1 = 56;
+  const NUKKE_SIJAINTI = { x: 19, y: 5, z: 3.15 };
+  const HAHMO_LEVEYS_OLETUS = 1.05;    // seisovan hahmon leveys ruutuina ennen spriten latautumista
+  const HAHMO_KORKEUS_OLETUS = 2.45;   // seisovan hahmon korkeus ruutuina ennen spriten latautumista
+  const MAKAA_LEVEYS_OLETUS = 2.25;    // makaavan hahmon leveys ruutuina
+  const MAKAA_KORKEUS_OLETUS = 0.95;   // makaavan hahmon korkeus ruutuina
+  const SPRITE_SCALE = 1 / 32;         // 32 px = 1 huoneruutu (sama kuin 3d-huone.js TEKSELI)
+  const THREE_POLKU = 'huoneet/1167-3d-three.js';
+  const OLETUS_POHJA = 'https://nipanii.github.io/huone-efektit/';
+
+  // ---- Puhtaat matemaattiset apufunktiot (testattavissa nodessa ilman WebGL:ää) ----
+
+  const maailmaan = (x, y, z = 0) => [Number(x) + 0.5, Number(z), Number(y) + 0.5];
+
+  const onOmaMuuriPalikka = (x, y, z) => {
+    const rx = Math.round(Number(x));
+    const ry = Math.round(Number(y));
+    return Number(z) >= 7 && (rx === 0 || ry === 0);
+  };
+
+  const laskeKameranPaikka = (omaLoc) => {
+    const ox = omaLoc && Number.isFinite(Number(omaLoc.x)) ? Number(omaLoc.x) : 0;
+    const oy = omaLoc && Number.isFinite(Number(omaLoc.y)) ? Number(omaLoc.y) : 30;
+    const ozRaw = omaLoc && Number.isFinite(Number(omaLoc.z)) ? Number(omaLoc.z) : MUURI_Z_OLETUS;
+    const oz = ozRaw >= 7 ? ozRaw : MUURI_Z_OLETUS;
+    const [wx, wy, wz] = maailmaan(ox, oy, oz + KAMERA_SILMA_NOSTO);
+    return { x: wx, y: wy, z: wz };
+  };
+
+  // Zoom etäisyyden mukaan: seisova hahmo on putkessa yhtä iso läheltä ja kaukaa (noin kolmannes halkaisijasta).
+  const laskeFov = (camPos, kohde) => {
+    const d = Math.hypot(kohde.x - camPos.x, kohde.y - camPos.y, kohde.z - camPos.z);
+    const fov = (Math.atan((HAHMO_KORKEUS_OLETUS * 1.5) / Math.max(1, d)) * 360) / Math.PI;
+    return Math.max(4, Math.min(PUTKI_FOV, fov));
+  };
+
+  const rajaaFokus = (fx, fy, rajat = PUTKI_RAJAT) => {
+    const [x0, y0, x1, y1] = rajat;
+    const x = Number.isFinite(Number(fx)) ? Number(fx) : (x0 + x1) / 2;
+    const y = Number.isFinite(Number(fy)) ? Number(fy) : (y0 + y1) / 2;
+    return {
+      x: Math.max(x0, Math.min(x1, x)),
+      y: Math.max(y0, Math.min(y1, y)),
+    };
+  };
+
+  const norm3 = (x, y, z) => {
+    const l = Math.hypot(x, y, z) || 1;
+    return [x / l, y / l, z / l];
+  };
+
+  const cross3 = (a, b) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+
+  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+  const laskeKameranKanta = (camPos, lookAt) => {
+    const fx = lookAt.x - camPos.x;
+    const fy = lookAt.y - camPos.y;
+    const fz = lookAt.z - camPos.z;
+    const forward = norm3(fx, fy, fz);
+    // Maailman ylös-vektori on +Y.
+    let rx = forward[1] * 0 - forward[2] * 1;
+    let ry = forward[2] * 0 - forward[0] * 0;
+    let rz = forward[0] * 1 - forward[1] * 0;
+    if (Math.hypot(rx, ry, rz) < 1e-6) {
+      rx = 1; ry = 0; rz = 0;
+    }
+    const right = norm3(rx, ry, rz);
+    const up = norm3(...cross3(right, forward));
+    return { forward, right, up };
+  };
+
+  // Column-major 4x4 view, perspective projection, ja viewProj (identtinen Three.js:n ja OpenGL:n kanssa).
+  const rakennaKameraMatriisit = (camPos, lookAt, fovDeg = PUTKI_FOV, aspect = 1, near = PUTKI_NEAR, far = PUTKI_FAR) => {
+    const { forward, right, up } = laskeKameranKanta(camPos, lookAt);
+    const zAxis = [-forward[0], -forward[1], -forward[2]];
+    const tx = -dot3(right, [camPos.x, camPos.y, camPos.z]);
+    const ty = -dot3(up, [camPos.x, camPos.y, camPos.z]);
+    const tz = -dot3(zAxis, [camPos.x, camPos.y, camPos.z]);
+
+    const view = new Float64Array([
+      right[0], up[0], zAxis[0], 0,
+      right[1], up[1], zAxis[1], 0,
+      right[2], up[2], zAxis[2], 0,
+      tx, ty, tz, 1,
+    ]);
+
+    const f = 1 / Math.tan((fovDeg * Math.PI) / 360);
+    const nf = 1 / (near - far);
+    const proj = new Float64Array([
+      f / aspect, 0, 0, 0,
+      0, f, 0, 0,
+      0, 0, (far + near) * nf, -1,
+      0, 0, 2 * far * near * nf, 0,
+    ]);
+
+    const viewProj = new Float64Array(16);
+    for (let col = 0; col < 4; col++) {
+      for (let row = 0; row < 4; row++) {
+        let s = 0;
+        for (let k = 0; k < 4; k++) s += proj[k * 4 + row] * view[col * 4 + k];
+        viewProj[col * 4 + row] = s;
+      }
+    }
+
+    return { camPos, lookAt, fovDeg, aspect, near, far, forward, right, up, view, proj, viewProj };
+  };
+
+  // Projisoi 3D-maailmapisteen (wx, wy, wz) ruudun koordinaatteihin (sx, sy) kaukoputken ympyrän (vw/2, vh/2, R) sisään.
+  const projisoiPiste = (wx, wy, wz, m, vw, vh, sade) => {
+    if (!m || !m.viewProj) return null;
+    const vp = m.viewProj;
+    const cx = vp[0] * wx + vp[4] * wy + vp[8] * wz + vp[12];
+    const cy = vp[1] * wx + vp[5] * wy + vp[9] * wz + vp[13];
+    const cz = vp[2] * wx + vp[6] * wy + vp[10] * wz + vp[14];
+    const cw = vp[3] * wx + vp[7] * wy + vp[11] * wz + vp[15];
+    if (!Number.isFinite(cw) || cw <= 1e-4) return null;
+    const ndcX = cx / cw;
+    const ndcY = cy / cw;
+    const ndcZ = cz / cw;
+    const syvyys = dot3(
+      [wx - m.camPos.x, wy - m.camPos.y, wz - m.camPos.z],
+      m.forward,
+    );
+    if (syvyys <= 0.05) return null;
+    const halfW = (Number(vw) || 800) / 2;
+    const halfH = (Number(vh) || 600) / 2;
+    const r = Number.isFinite(Number(sade)) && Number(sade) > 0 ? Number(sade) : Math.min(halfW, halfH);
+    const x = halfW + ndcX * r;
+    const y = halfH - ndcY * r;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    return { x, y, ndcX, ndcY, ndcZ, syvyys, sk: Math.max(0.2, Math.min(4, (r * 0.08) / Math.max(2, syvyys))) };
+  };
+
+  // Käänteisprojektio ruutupisteestä (sx, sy) kentän tasolle (z = 0, maailman wy = 0).
+  const kaanteisprojisoiMaahan = (sx, sy, m, vw, vh, sade) => {
+    if (!m || !m.camPos || !m.forward || !m.right || !m.up) return null;
+    const halfW = (Number(vw) || 800) / 2;
+    const halfH = (Number(vh) || 600) / 2;
+    const r = Number.isFinite(Number(sade)) && Number(sade) > 0 ? Number(sade) : Math.min(halfW, halfH);
+    const ndcX = (sx - halfW) / r;
+    const ndcY = (halfH - sy) / r;
+    const tanHalf = Math.tan(((m.fovDeg || PUTKI_FOV) * Math.PI) / 360);
+    const aspect = m.aspect || 1;
+    const rx = m.forward[0] + m.right[0] * ndcX * tanHalf * aspect + m.up[0] * ndcY * tanHalf;
+    const ry = m.forward[1] + m.right[1] * ndcX * tanHalf * aspect + m.up[1] * ndcY * tanHalf;
+    const rz = m.forward[2] + m.right[2] * ndcX * tanHalf * aspect + m.up[2] * ndcY * tanHalf;
+    if (!Number.isFinite(ry) || Math.abs(ry) < 1e-6) return null;
+    const t = -m.camPos.y / ry;
+    if (!(t > 0) || !Number.isFinite(t)) return null;
+    const hitX = m.camPos.x + rx * t;
+    const hitZ = m.camPos.z + rz * t;
+    return {
+      x: Math.round((hitX - 0.5) * 100) / 100,
+      y: Math.round((hitZ - 0.5) * 100) / 100,
+    };
+  };
+
+  // Panoroi katsesuunnan keskipistettä kentällä hiiren siirtymän (dxPx, dyPx) mukaan.
+  // Hiiri oikealle -> näkymä kääntyy oikealle (fokus siirtyy kameran +right -suuntaan).
+  // Hiiri alas -> näkymä kääntyy lähemmäs / alas (fokus siirtyy kameran -forwardXZ -suuntaan).
+  const panoroiFokus = (fokus, dxPx, dyPx, camPos, m, vw, vh, sade, rajat = PUTKI_RAJAT) => {
+    const f = rajaaFokus(fokus ? fokus.x : 20, fokus ? fokus.y : 30, rajat);
+    const dx = Number(dxPx) || 0;
+    const dy = Number(dyPx) || 0;
+    if ((dx === 0 && dy === 0) || !m) return f;
+    const r = Number.isFinite(Number(sade)) && Number(sade) > 0 ? Number(sade) : Math.min(vw, vh) / 2;
+    const [fx, fy, fz] = maailmaan(f.x, f.y, 0);
+    const dist = Math.hypot(fx - camPos.x, fy - camPos.y, fz - camPos.z);
+    const tanHalf = Math.tan(((m.fovDeg || PUTKI_FOV) * Math.PI) / 360);
+    // Yksi ruutupikseli kaukoputken ympyrän tasolla maailmayksiköissä:
+    const perPx = (dist * tanHalf) / Math.max(1, r);
+
+    const rightXZ = norm3(m.right[0], 0, m.right[2]);
+    const fwdXZ = norm3(m.forward[0], 0, m.forward[2]);
+    // Pystysuora liike maatasolla kompensoituna katselukulmalla (sin pitch).
+    const pitchSin = Math.max(0.25, Math.abs(m.forward[1]));
+    const moveRight = dx * perPx;
+    const moveFwd = (-dy * perPx) / pitchSin;
+
+    const nx = f.x + rightXZ[0] * moveRight + fwdXZ[0] * moveFwd;
+    const ny = f.y + rightXZ[2] * moveRight + fwdXZ[2] * moveFwd;
+    return rajaaFokus(nx, ny, rajat);
+  };
+
+  // Laskee hahmon piirretyn billboard-suorakulmion ruudulle SAMASTA kamerasta kuin WebGL-piirto.
+  // Kun hahmo on merkitty tai pelissä, sama laatikko toimii sekä osuma-alueena että kallomerkin pohjana.
+  const laskeHahmoLaatikko = (h, m, vw, vh, sade) => {
+    if (!h || !m) return null;
+    const makaako = Boolean(h.makaako);
+    const bw = Number.isFinite(Number(h.leveys)) && Number(h.leveys) > 0
+      ? Number(h.leveys)
+      : (makaako ? MAKAA_LEVEYS_OLETUS : HAHMO_LEVEYS_OLETUS);
+    const bh = Number.isFinite(Number(h.korkeus)) && Number(h.korkeus) > 0
+      ? Number(h.korkeus)
+      : (makaako ? MAKAA_KORKEUS_OLETUS : HAHMO_KORKEUS_OLETUS);
+    const [wx, wy, wz] = maailmaan(h.x, h.y, h.z || 0);
+    const hw = bw / 2;
+    const r = m.right;
+    const u = m.up;
+    // Seisova billboard kääntyy kameraan pystysuorassa (Y-akseli pysyy suorassa, leveys right-suuntaan).
+    // Makaava on matala ja leveä, samassa tasossa kameran edessä.
+    const upVec = makaako ? [0, 1, 0] : [0, 1, 0];
+    const yBase = makaako ? wy + 0.08 : wy;
+    const c0 = projisoiPiste(wx - r[0] * hw, yBase, wz - r[2] * hw, m, vw, vh, sade);
+    const c1 = projisoiPiste(wx + r[0] * hw, yBase, wz + r[2] * hw, m, vw, vh, sade);
+    const c2 = projisoiPiste(wx + r[0] * hw + upVec[0] * bh, yBase + upVec[1] * bh, wz + r[2] * hw + upVec[2] * bh, m, vw, vh, sade);
+    const c3 = projisoiPiste(wx - r[0] * hw + upVec[0] * bh, yBase + upVec[1] * bh, wz - r[2] * hw + upVec[2] * bh, m, vw, vh, sade);
+    const kulmat = [c0, c1, c2, c3].filter(Boolean);
+    if (kulmat.length < 4) return null;
+
+    let minX = Infinity; let maxX = -Infinity;
+    let minY = Infinity; let maxY = -Infinity;
+    for (const c of kulmat) {
+      if (c.x < minX) minX = c.x;
+      if (c.x > maxX) maxX = c.x;
+      if (c.y < minY) minY = c.y;
+      if (c.y > maxY) maxY = c.y;
+    }
+    const centerP = projisoiPiste(wx, yBase + bh * 0.5, wz, m, vw, vh, sade);
+    const syvyys = centerP ? centerP.syvyys : Math.min(...kulmat.map((c) => c.syvyys));
+    const w = Math.max(1, maxX - minX);
+    const hh = Math.max(1, maxY - minY);
+    return {
+      id: h.id != null ? Number(h.id) : 0,
+      nimi: h.nimi ? String(h.nimi) : '',
+      objectId: h.objectId != null ? Number(h.objectId) : 0,
+      x: minX,
+      y: minY,
+      w,
+      h: hh,
+      syvyys,
+      makaako,
+      sk: centerP ? Math.max(0.4, Math.min(2.5, hh / 74)) : 1,
+      kulmat: [c0, c1, c2, c3],
+    };
+  };
+
+  // Palauttaa etummaisen (pienin syvyys) osuman annettuun pisteeseen (px, py).
+  // Jos laatikolla on alfa-funktio (kuvan näkyvät pikselit), tarkistetaan myös alfa >= 20.
+  const haeOsumaLaatikosta = (px, py, laatikot) => {
+    if (!Number.isFinite(px) || !Number.isFinite(py) || !Array.isArray(laatikot) || !laatikot.length) return null;
+    const jarj = laatikot
+      .filter((b) => b && Number.isFinite(b.x) && Number.isFinite(b.y) && b.w > 0 && b.h > 0)
+      .slice()
+      .sort((a, b) => (Number(a.syvyys) || 0) - (Number(b.syvyys) || 0));
+    for (const b of jarj) {
+      if (px >= b.x && px <= b.x + b.w && py >= b.y && py <= b.y + b.h) {
+        if (typeof b.alfa === 'function') {
+          const u = (px - b.x) / b.w;
+          const v = (py - b.y) / b.h;
+          if (b.alfa(u, v) < 20) continue;
+        }
+        return b;
+      }
+    }
+    return null;
+  };
+
+  // Ilmansuunta (0..7) ja kuvan suunta kameraan nähden (sama kaava kuin huoneet/1167-3d-laskenta.js:12).
+  const ilmansuunta = (dx, dy) => (Math.round(Math.atan2(dx, -dy) / (Math.PI / 4)) + 8) % 8;
+  const kuvanSuunta = (suunta, kx, ky, x, y) => ((suunta - ilmansuunta(kx - x, ky - y) + 3) % 8 + 8) % 8;
+
+  // ---- Selaimen 3D-ohjain (lataa Three.js:n tarvittaessa ja siivoaa kaiken suljettaessa) ----
+
+  const luoPutki3dOhjain = (asetukset = {}) => {
+    const pohja = (typeof window !== 'undefined' && window.__squid3dPohja) || asetukset.pohja || OLETUS_POHJA;
+    let THREE_MOD = asetukset.THREE || null;
+    let latausPromise = null;
+    let latausVirhe = null;
+    let suljettu = false;
+    let auki = false;
+
+    let renderer = null;
+    let canvas = null;
+    let scene = null;
+    let camera = null;
+    let dynaamiset = [];
+    let staattisetObjektit = [];
+    let matkallaTekstuureihin = [];
+    const hahmoMeshit = new Map();       // objectId -> { mesh, geom, mat, tex, avain, sadeX, sadeY, sadeZ, ... }
+    const hahmoKuvat = new Map();        // figure|sex|asento|suunta -> { url, c, w, h, alfaCanvas, valmis, odottaa }
+    let nukkeMesh = null;
+    let kaantyvat = [];
+    let nukkeTex = null;
+    let porttiMesh = null;
+
+    let viimMatriisit = null;
+    let viimLaatikot = [];
+    let viimVw = 800;
+    let viimVh = 600;
+    let viimSade = 140;
+    let viimFokus = { x: 20, y: 30 };
+    let viimCamPos = laskeKameranPaikka({ x: 0, y: 30, z: MUURI_Z_OLETUS });
+    let viimRenderMs = 0;
+    let viimAika = 0;
+
+    const lataaThree = () => {
+      if (THREE_MOD) return Promise.resolve(THREE_MOD);
+      if (latausPromise) return latausPromise;
+      if (typeof fetch !== 'function') {
+        latausVirhe = 'fetch missing';
+        return Promise.reject(new Error(latausVirhe));
+      }
+      latausPromise = (async () => {
+        const resp = await fetch(pohja + THREE_POLKU, { cache: 'force-cache' });
+        if (!resp || !resp.ok) throw new Error('HTTP ' + (resp ? resp.status : '?') + ' ' + THREE_POLKU);
+        const koodi = await resp.text();
+        const mod = { exports: {} };
+        new Function('exports', 'module', 'define', koodi)(mod.exports, mod, undefined);
+        THREE_MOD = mod.exports;
+        latausVirhe = null;
+        return THREE_MOD;
+      })().catch((err) => {
+        latausPromise = null;
+        latausVirhe = String((err && err.message) || err);
+        throw err;
+      });
+      return latausPromise;
+    };
+
+    const esikata = () => {
+      if (suljettu || THREE_MOD || latausPromise) return;
+      lataaThree().catch(() => {});
+    };
+
+    const teeTekstuuri = (T, c) => {
+      const t = new T.CanvasTexture(c);
+      if (T.SRGBColorSpace) t.colorSpace = T.SRGBColorSpace;
+      t.magFilter = T.NearestFilter;
+      return t;
+    };
+
+    const teeHiekkaTekstuuri = (T, laatta) => {
+      if (typeof document === 'undefined') return null;
+      if (laatta && laatta.width > 0 && laatta.height > 0) {
+        // Pelin oma hiekka: laatta on noin 0,8 ruutua leveä.
+        const tex = teeTekstuuri(T, laatta);
+        tex.wrapS = T.RepeatWrapping;
+        tex.wrapT = T.RepeatWrapping;
+        tex.repeat.set((KENTTA_X1 - KENTTA_X0) * 32 / laatta.width, (KENTTA_Y1 - KENTTA_Y0) * 32 / laatta.height);
+        matkallaTekstuureihin.push(tex);
+        return tex;
+      }
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const ctx = c.getContext('2d');
+      if (!ctx) return null;
+      ctx.fillStyle = '#d4b87e';
+      ctx.fillRect(0, 0, 64, 64);
+      for (let y = 0; y < 64; y += 2) {
+        for (let x = 0; x < 64; x += 2) {
+          const n = Math.sin((x + 11) * 12.9898 + (y + 7) * 78.233) * 43758.5453;
+          const f = n - Math.floor(n);
+          ctx.fillStyle = f > 0.72 ? '#e2c994' : f < 0.25 ? '#bda066' : '#d4b87e';
+          ctx.fillRect(x, y, 2, 2);
+        }
+      }
+      ctx.strokeStyle = 'rgba(110, 88, 52, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(0.5, 0.5, 63, 63);
+      const tex = teeTekstuuri(T, c);
+      tex.wrapS = T.RepeatWrapping;
+      tex.wrapT = T.RepeatWrapping;
+      tex.repeat.set(KENTTA_X1 - KENTTA_X0, KENTTA_Y1 - KENTTA_Y0);
+      matkallaTekstuureihin.push(tex);
+      return tex;
+    };
+
+    const teeSeinaTekstuuri = (T, rx, ry) => {
+      if (typeof document === 'undefined') return null;
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const ctx = c.getContext('2d');
+      if (!ctx) return null;
+      ctx.fillStyle = '#a1c7c7';
+      ctx.fillRect(0, 0, 64, 64);
+      for (let y = 0; y < 64; y += 4) {
+        for (let x = 0; x < 64; x += 4) {
+          if (((x + y * 2) & 12) === 12) {
+            ctx.fillStyle = '#b3d1d1';
+            ctx.fillRect(x, y, 2, 2);
+          }
+        }
+      }
+      ctx.fillStyle = '#eaf2f2';
+      ctx.fillRect(0, 0, 64, 5);
+      ctx.fillStyle = '#89aeae';
+      ctx.fillRect(0, 58, 64, 6);
+      const tex = teeTekstuuri(T, c);
+      tex.wrapS = T.RepeatWrapping;
+      tex.wrapT = T.ClampToEdgeWrapping;
+      tex.repeat.set(rx, ry);
+      matkallaTekstuureihin.push(tex);
+      return tex;
+    };
+
+    const teeNukkeKanvas = (vari = '#d83848') => {
+      if (typeof document === 'undefined') return null;
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 128;
+      const ctx = c.getContext('2d');
+      if (!ctx) return null;
+      ctx.clearRect(0, 0, 64, 128);
+      // Hame / mekko (yksinkertainen hahmo, ei sarjan kuvaa)
+      ctx.fillStyle = '#f0a630';
+      ctx.fillRect(18, 44, 28, 34);
+      ctx.fillStyle = '#e65a28';
+      ctx.fillRect(14, 72, 36, 40);
+      // Jalat
+      ctx.fillStyle = '#f2e8dc';
+      ctx.fillRect(20, 112, 8, 14);
+      ctx.fillRect(36, 112, 8, 14);
+      // Pää
+      ctx.fillStyle = '#f0c6a4';
+      ctx.beginPath();
+      ctx.arc(32, 28, 16, 0, Math.PI * 2);
+      ctx.fill();
+      // Hiukset
+      ctx.fillStyle = '#241b17';
+      ctx.beginPath();
+      ctx.arc(32, 22, 16, Math.PI, Math.PI * 2);
+      ctx.fill();
+      // Silmät / indikaattori
+      ctx.fillStyle = vari;
+      ctx.beginPath();
+      ctx.arc(26, 30, 3, 0, Math.PI * 2);
+      ctx.arc(38, 30, 3, 0, Math.PI * 2);
+      ctx.fill();
+      return c;
+    };
+
+    const lisaaStaattinen = (mesh) => {
+      scene.add(mesh);
+      staattisetObjektit.push(mesh);
+      return mesh;
+    };
+
+    const rakennaKentta = (T, kuvat = {}) => {
+      const wField = KENTTA_X1 - KENTTA_X0;
+      const hField = KENTTA_Y1 - KENTTA_Y0;
+
+      // Ulkopuolinen pohjamaa, ettei missään suunnassa näy mustaa rakoa.
+      const apronG = new T.PlaneGeometry(160, 180);
+      const apronM = new T.MeshBasicMaterial({ color: 0xbda77a });
+      const apron = new T.Mesh(apronG, apronM);
+      apron.rotation.x = -Math.PI / 2;
+      apron.position.set(22, -0.05, 30);
+      lisaaStaattinen(apron);
+
+      // Varsinainen hiekkakenttä (z = 0).
+      const floorTex = teeHiekkaTekstuuri(T, kuvat.hiekka);
+      const floorG = new T.PlaneGeometry(wField, hField);
+      const floorM = new T.MeshBasicMaterial(floorTex ? { map: floorTex } : { color: 0xdec996 });
+      const floor = new T.Mesh(floorG, floorM);
+      floor.rotation.x = -Math.PI / 2;
+      floor.position.set(KENTTA_X0 + wField / 2, 0, KENTTA_Y0 + hField / 2);
+      lisaaStaattinen(floor);
+
+      // Maaliviiva (y = 9) ja lähtöalue (y = 53..54).
+      const lineG = new T.PlaneGeometry(31, 0.35);
+      const lineM = new T.MeshBasicMaterial({ color: 0xe84855 });
+      const goalLine = new T.Mesh(lineG, lineM);
+      goalLine.rotation.x = -Math.PI / 2;
+      goalLine.position.set(20.5, 0.03, 9.5);
+      lisaaStaattinen(goalLine);
+
+      const startG = new T.PlaneGeometry(31, 0.25);
+      const startM = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 });
+      const startLine = new T.Mesh(startG, startM);
+      startLine.rotation.x = -Math.PI / 2;
+      startLine.position.set(20.5, 0.03, 52.5);
+      lisaaStaattinen(startLine);
+
+      // Lasiporttirivi (y = 52).
+      const gateG = new T.BoxGeometry(32, 0.4, 0.5);
+      const gateM = new T.MeshBasicMaterial({ color: 0x7fd4e6, transparent: true, opacity: 0.42 });
+      porttiMesh = new T.Mesh(gateG, gateM);
+      porttiMesh.position.set(20, 0.2, 52.5);
+      lisaaStaattinen(porttiMesh);
+
+      // Ympäröivät muurit (x = 0 ja y = 0). Kamera on korkeudella z >= 10, joten oma muuri ei peitä kuvaa.
+      const leftWallTex = teeSeinaTekstuuri(T, 14, 1);
+      const backWallTex = teeSeinaTekstuuri(T, 9, 1);
+      const leftWallG = new T.BoxGeometry(SEINA_PAKSUUS, SEINA_KORKEUS, 56);
+      const leftWallM = new T.MeshBasicMaterial(leftWallTex ? { map: leftWallTex } : { color: 0xa1c7c7 });
+      const leftWall = new T.Mesh(leftWallG, leftWallM);
+      leftWall.position.set(0.5, SEINA_KORKEUS / 2, 28);
+      lisaaStaattinen(leftWall);
+
+      const backWallG = new T.BoxGeometry(37, SEINA_KORKEUS, SEINA_PAKSUUS);
+      const backWallM = new T.MeshBasicMaterial(backWallTex ? { map: backWallTex } : { color: 0x99bfbf });
+      const backWall = new T.Mesh(backWallG, backWallM);
+      backWall.position.set(18.5, SEINA_KORKEUS / 2, 0.5);
+      lisaaStaattinen(backWall);
+
+      // Vastapuolen matala reunus (x = 36, y = 56), ettei kenttä leiju tyhjässä.
+      const farWallM = new T.MeshBasicMaterial({ color: 0x8fb3b3 });
+      const rightRim = new T.Mesh(new T.BoxGeometry(1, 0.1, 56), farWallM);
+      rightRim.position.set(36.5, 0.02, 28);
+      lisaaStaattinen(rightRim);
+
+      const southRim = new T.Mesh(new T.BoxGeometry(36, 0.1, 1), farWallM.clone());
+      southRim.position.set(18.5, 0.02, 56.5);
+      lisaaStaattinen(southRim);
+
+      // Kentän sivuilla oleva sinertävä alue (x 1..4 ja y 1..4).
+      const sidePadM = new T.MeshBasicMaterial({ color: 0x95b6b6 });
+      const sideLeft = new T.Mesh(new T.BoxGeometry(3, 0.08, 56), sidePadM);
+      sideLeft.position.set(2.5, 0.04, 28);
+      lisaaStaattinen(sideLeft);
+      const sideBack = new T.Mesh(new T.BoxGeometry(37, 0.08, 3), sidePadM.clone());
+      sideBack.position.set(18.5, 0.04, 2.5);
+      lisaaStaattinen(sideBack);
+
+      // Nuken koroke (african_stage x 15..23, y 4..6).
+      const esineet = Array.isArray(kuvat.esineet) ? kuvat.esineet : [];
+      const esineTex = new Map();
+      for (const q of esineet) {
+        if (!q || !q.kanvas || !q.kanvas.width) continue;
+        let mat = esineTex.get(q.avain);
+        if (!mat) {
+          const tex = teeTekstuuri(T, q.kanvas);
+          matkallaTekstuureihin.push(tex);
+          mat = new T.MeshBasicMaterial({ map: tex, alphaTest: 0.4, side: T.DoubleSide });
+          esineTex.set(q.avain, mat);
+        }
+        const w = q.kanvas.width * SPRITE_SCALE;
+        const h = q.kanvas.height * SPRITE_SCALE;
+        const g = new T.PlaneGeometry(w, h);
+        // Kalusteen oma piste kuvassa on tason nollakohta: taso kääntyy sen ympäri kameraan.
+        g.translate(w / 2 - q.ax * SPRITE_SCALE, q.ay * SPRITE_SCALE - h / 2, 0);
+        const mesh = new T.Mesh(g, mat);
+        const [ex, ey, ez] = maailmaan(q.x, q.y, q.z);
+        mesh.position.set(ex, ey, ez);
+        lisaaStaattinen(mesh);
+        kaantyvat.push(mesh);
+      }
+      const stageG = new T.BoxGeometry(9, 2.2, 3);
+      const stageM = new T.MeshBasicMaterial({ color: 0x6f5846 });
+      const stage = new T.Mesh(stageG, stageM);
+      stage.position.set(19.5, 1.1, 5.5);
+      if (!esineet.length) lisaaStaattinen(stage);
+      else { stageG.dispose(); stageM.dispose(); }
+
+      // Nukke (19, 5, 3.15).
+      const oikeaNukke = kuvat.nukke && kuvat.nukke.kanvas ? kuvat.nukke.kanvas : null;
+      const dollC = oikeaNukke || teeNukkeKanvas('#40d66f');
+      if (dollC) {
+        nukkeTex = teeTekstuuri(T, dollC);
+        matkallaTekstuureihin.push(nukkeTex);
+      }
+      const nl = oikeaNukke ? oikeaNukke.width * SPRITE_SCALE : 2.6;
+      const nh = oikeaNukke ? oikeaNukke.height * SPRITE_SCALE : 5.2;
+      const dollG = new T.PlaneGeometry(nl, nh);
+      const dollM = new T.MeshBasicMaterial({
+        map: nukkeTex || null,
+        color: nukkeTex ? 0xffffff : 0xe65a28,
+        transparent: true,
+        alphaTest: 0.1,
+        side: T.DoubleSide,
+      });
+      nukkeMesh = new T.Mesh(dollG, dollM);
+      const [nx, ny, nz] = maailmaan(NUKKE_SIJAINTI.x, NUKKE_SIJAINTI.y, NUKKE_SIJAINTI.z);
+      nukkeMesh.position.set(nx, oikeaNukke ? ny + nh / 2 - 0.5 : ny + 1.2, nz);
+      lisaaStaattinen(nukkeMesh);
+    };
+
+    const haePiirtaja = (e, huone) => {
+      if (!e || typeof e.getRoomObjects !== 'function') return null;
+      for (const o of e.getRoomObjects(huone, 100) || []) {
+        const a = o && o.id >= 0 && o.visualization && o.visualization._avatarImage;
+        const rm = a && a._assets && a._assets._avatarRenderManager;
+        if (rm) return rm;
+      }
+      return null;
+    };
+
+    const pyydaHahmoKuva = (e, huone, figure, sex, asento, suunta) => {
+      if (!figure) return null;
+      const avain = [figure, sex || 'M', asento, suunta].join('|');
+      let q = hahmoKuvat.get(avain);
+      if (q && (q.valmis || q.url || Date.now() < q.uusiAt)) return q;
+      q = { uusiAt: Date.now() + 700, avain, url: '', kanvas: null, w: 0, h: 0, valmis: false, odottaa: true };
+      hahmoKuvat.set(avain, q);
+      const rm = haePiirtaja(e, huone);
+      if (!rm || typeof rm.createAvatarImage !== 'function') return q;
+      let k = null;
+      try {
+        k = rm.createAvatarImage(figure, 'h', sex || 'M');
+        if (!k || (k.isPlaceholder && k.isPlaceholder())) return q;
+        if (typeof k.setDirection === 'function') k.setDirection('full', suunta);
+        if (typeof k.initActionAppends === 'function') {
+          k.initActionAppends();
+          k.appendAction('posture', asento);
+          k.endActionAppends();
+        }
+        const url = typeof k.processAsImageUrl === 'function' ? k.processAsImageUrl('full', 1) : '';
+        if (!url || typeof Image !== 'function') return q;
+        q.url = url;
+        const im = new Image();
+        im.onload = () => {
+          if (suljettu || q.url !== url || typeof document === 'undefined') return;
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, im.width);
+          c.height = Math.max(1, im.height);
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          if (ctx) {
+            ctx.drawImage(im, 0, 0);
+            // Rajataan tyhjät reunat pois, jotta hitbox vastaa täsmälleen hahmon näkyvää kuvaa.
+            const idata = ctx.getImageData(0, 0, c.width, c.height);
+            const d = idata.data;
+            let minX = c.width; let minY = c.height; let maxX = -1; let maxY = -1;
+            for (let y = 0; y < c.height; y++) {
+              for (let x = 0; x < c.width; x++) {
+                if (d[(y * c.width + x) * 4 + 3] >= 20) {
+                  if (x < minX) minX = x;
+                  if (y < minY) minY = y;
+                  if (x > maxX) maxX = x;
+                  if (y > maxY) maxY = y;
+                }
+              }
+            }
+            if (maxX >= minX && maxY >= minY) {
+              const cw = maxX - minX + 1;
+              const ch = maxY - minY + 1;
+              const crop = document.createElement('canvas');
+              crop.width = cw;
+              crop.height = ch;
+              const cctx = crop.getContext('2d', { willReadFrequently: true });
+              if (cctx) cctx.drawImage(c, minX, minY, cw, ch, 0, 0, cw, ch);
+              q.kanvas = crop;
+              q.w = cw;
+              q.h = ch;
+              q.valmis = true;
+              q.odottaa = false;
+              q.alfaData = cctx ? cctx.getImageData(0, 0, cw, ch).data : null;
+            }
+          }
+        };
+        im.src = url;
+      } catch (err) {
+        q.odottaa = false;
+      } finally {
+        try { if (k && typeof k.dispose === 'function') k.dispose(); } catch (err) {}
+      }
+      return q;
+    };
+
+    const teePlaceholderKanvas = (makaako) => {
+      if (typeof document === 'undefined') return null;
+      const c = document.createElement('canvas');
+      c.width = makaako ? 64 : 32;
+      c.height = makaako ? 28 : 72;
+      const ctx = c.getContext('2d');
+      if (!ctx) return null;
+      ctx.clearRect(0, 0, c.width, c.height);
+      if (makaako) {
+        ctx.fillStyle = '#386b59';
+        ctx.fillRect(10, 8, 44, 14);
+        ctx.fillStyle = '#ecc5a2';
+        ctx.beginPath();
+        ctx.arc(12, 14, 7, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#386b59';
+        ctx.fillRect(7, 24, 18, 28);
+        ctx.fillStyle = '#2b323d';
+        ctx.fillRect(8, 52, 7, 18);
+        ctx.fillRect(17, 52, 7, 18);
+        ctx.fillStyle = '#ecc5a2';
+        ctx.beginPath();
+        ctx.arc(16, 14, 9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return c;
+    };
+
+    const poistaHahmoMesh = (key) => {
+      const m = hahmoMeshit.get(key);
+      if (!m) return;
+      if (scene && m.mesh) scene.remove(m.mesh);
+      if (m.geom) m.geom.dispose();
+      if (m.mat) m.mat.dispose();
+      if (m.tex) m.tex.dispose();
+      hahmoMeshit.delete(key);
+    };
+
+    const vapautaKaikkiObjektit = () => {
+      for (const key of [...hahmoMeshit.keys()]) poistaHahmoMesh(key);
+      for (const obj of staattisetObjektit) {
+        if (scene) scene.remove(obj);
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) obj.material.dispose();
+      }
+      staattisetObjektit = [];
+      for (const t of matkallaTekstuureihin) {
+        try { t.dispose(); } catch (err) {}
+      }
+      matkallaTekstuureihin = [];
+      kaantyvat = [];
+      nukkeMesh = null;
+      nukkeTex = null;
+      porttiMesh = null;
+      dynaamiset = [];
+    };
+
+    const sijoitaKanvas = (vw, vh, sade) => {
+      if (!canvas || !renderer) return;
+      const dpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2);
+      const koko = Math.max(2, Math.round(sade * 2));
+      const left = Math.round(vw / 2 - sade);
+      const top = Math.round(vh / 2 - sade);
+      canvas.style.left = left + 'px';
+      canvas.style.top = top + 'px';
+      canvas.style.width = koko + 'px';
+      canvas.style.height = koko + 'px';
+      if (viimSade !== sade || canvas.width !== Math.round(koko * dpr)) {
+        renderer.setPixelRatio(dpr);
+        renderer.setSize(koko, koko, false);
+      }
+    };
+
+    const avaa = (opt = {}) => {
+      if (suljettu || auki) return auki;
+      if (!THREE_MOD || typeof document === 'undefined' || !document.body) return false;
+      try {
+        const T = THREE_MOD;
+        const vw = Math.max(1, Number(opt.leveys) || 800);
+        const vh = Math.max(1, Number(opt.korkeus) || 600);
+        const sade = Math.max(60, Number(opt.sade) || 140);
+
+        renderer = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+        renderer.setClearColor(0x88a8b8, 1);
+        canvas = renderer.domElement;
+        canvas.setAttribute('data-squid1369', 'putki3d');
+        canvas.style.cssText = 'position:fixed;z-index:99993;pointer-events:none;border-radius:50%;overflow:hidden;background:#88a8b8;';
+        document.body.appendChild(canvas);
+
+        scene = new T.Scene();
+        scene.background = new T.Color(0x88a8b8);
+        camera = new T.PerspectiveCamera(PUTKI_FOV, 1, PUTKI_NEAR, PUTKI_FAR);
+
+        rakennaKentta(T, opt.kuvat || {});
+        sijoitaKanvas(vw, vh, sade);
+        viimVw = vw;
+        viimVh = vh;
+        viimSade = sade;
+        viimCamPos = laskeKameranPaikka(opt.omaLoc);
+        viimFokus = rajaaFokus(opt.fokus ? opt.fokus.x : 20, opt.fokus ? opt.fokus.y : 30);
+        viimAika = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        auki = true;
+        return true;
+      } catch (err) {
+        latausVirhe = String((err && err.message) || err);
+        sulje();
+        return false;
+      }
+    };
+
+    const paivita = (opt = {}) => {
+      if (!auki || !renderer || !scene || !camera || !THREE_MOD) return null;
+      const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const dt = Math.max(0, Math.min(0.25, (t0 - (viimAika || t0)) / 1000));
+      viimAika = t0;
+
+      const vw = Math.max(1, Number(opt.leveys) || viimVw || 800);
+      const vh = Math.max(1, Number(opt.korkeus) || viimVh || 600);
+      const sade = Math.max(60, Number(opt.sade) || viimSade || 140);
+      if (vw !== viimVw || vh !== viimVh || sade !== viimSade) {
+        sijoitaKanvas(vw, vh, sade);
+        viimVw = vw;
+        viimVh = vh;
+        viimSade = sade;
+      }
+
+      if (opt.omaLoc) viimCamPos = laskeKameranPaikka(opt.omaLoc);
+      if (opt.fokus) viimFokus = rajaaFokus(opt.fokus.x, opt.fokus.y);
+
+      const [lx, ly, lz] = maailmaan(viimFokus.x, viimFokus.y, 0);
+      const lookAt = { x: lx, y: ly, z: lz };
+      camera.position.set(viimCamPos.x, viimCamPos.y, viimCamPos.z);
+      camera.lookAt(lookAt.x, lookAt.y, lookAt.z);
+      camera.updateMatrixWorld();
+      const fov = laskeFov(viimCamPos, lookAt);
+      if (camera.fov !== fov) {
+        camera.fov = fov;
+        camera.updateProjectionMatrix();
+      }
+
+      viimMatriisit = rakennaKameraMatriisit(viimCamPos, lookAt, fov, 1, PUTKI_NEAR, PUTKI_FAR);
+
+      // Nukke kääntyy kameraan.
+      for (const m of kaantyvat) m.lookAt(viimCamPos.x, m.position.y, viimCamPos.z);
+      if (nukkeMesh) nukkeMesh.lookAt(viimCamPos.x, nukkeMesh.position.y, viimCamPos.z);
+      // Takamuurin vartija ampuu nuken ja puun yli: ne eivät saa tulla linssin eteen (kp 31.12.2026).
+      const takamuurilta = viimCamPos.z < 1 && viimCamPos.x > 1;
+      for (const m of kaantyvat) m.visible = !(takamuurilta && m.position.z < NUKEN_ALUE_Y);
+      if (nukkeMesh) nukkeMesh.visible = !takamuurilta;
+      // Portti näkyy kiinni/auki.
+      if (porttiMesh) porttiMesh.visible = opt.porttiAuki !== true;
+
+      // Hahmojen päivitys: pehmeä liike + oikea sprite + kameraan kääntyminen.
+      const e = opt.e || null;
+      const huone = opt.huone || 1369;
+      const hahmot = Array.isArray(opt.hahmot) ? opt.hahmot : [];
+      const nahty = new Set();
+      const laatikot = [];
+      const lerpK = Math.min(1, dt * 14 || 1);
+
+      for (const h of hahmot) {
+        if (!h || h.objectId == null) continue;
+        const key = Number(h.objectId);
+        nahty.add(key);
+
+        let entry = hahmoMeshit.get(key);
+        if (!entry) {
+          const geom = new THREE_MOD.PlaneGeometry(1, 1);
+          const mat = new THREE_MOD.MeshBasicMaterial({ transparent: true, alphaTest: 0.08, side: THREE_MOD.DoubleSide });
+          const mesh = new THREE_MOD.Mesh(geom, mat);
+          scene.add(mesh);
+          entry = {
+            mesh, geom, mat, tex: null, texKey: '',
+            sx: Number(h.x) || 0, sy: Number(h.y) || 0, sz: Number(h.z) || 0,
+          };
+          hahmoMeshit.set(key, entry);
+        }
+
+        // Pehmeä interpolaatio (lähellä olevaan paikkaan suoraan jos suuri hyppy esim. respawn).
+        const tx = Number(h.x) || 0;
+        const ty = Number(h.y) || 0;
+        const tz = Number(h.z) || 0;
+        if (Math.hypot(tx - entry.sx, ty - entry.sy) > 6) {
+          entry.sx = tx; entry.sy = ty; entry.sz = tz;
+        } else {
+          entry.sx += (tx - entry.sx) * lerpK;
+          entry.sy += (ty - entry.sy) * lerpK;
+          entry.sz += (tz - entry.sz) * lerpK;
+        }
+
+        const makaako = Boolean(h.makaako);
+        const asento = makaako ? 'lay' : 'std';
+        const dir = kuvanSuunta(Number(h.suunta) || 0, viimCamPos.x - 0.5, viimCamPos.z - 0.5, entry.sx, entry.sy);
+        const imgQ = pyydaHahmoKuva(e, huone, h.figure, h.sex, asento, makaako ? 2 : dir);
+
+        let bw = makaako ? MAKAA_LEVEYS_OLETUS : HAHMO_LEVEYS_OLETUS;
+        let bh = makaako ? MAKAA_KORKEUS_OLETUS : HAHMO_KORKEUS_OLETUS;
+        let texKey = '';
+        let kanvas = null;
+        let alfaData = null;
+
+        if (imgQ && imgQ.valmis && imgQ.kanvas) {
+          kanvas = imgQ.kanvas;
+          alfaData = imgQ.alfaData || null;
+          bw = Math.max(0.45, imgQ.w * SPRITE_SCALE);
+          bh = Math.max(0.45, imgQ.h * SPRITE_SCALE);
+          texKey = imgQ.avain;
+        } else {
+          texKey = makaako ? 'placeholder-lay' : 'placeholder-std';
+        }
+
+        if (entry.texKey !== texKey) {
+          if (entry.tex) { entry.tex.dispose(); entry.tex = null; }
+          const srcC = kanvas || teePlaceholderKanvas(makaako);
+          if (srcC) {
+            const nt = teeTekstuuri(THREE_MOD, srcC);
+            entry.tex = nt;
+            entry.mat.map = nt;
+            entry.mat.needsUpdate = true;
+          }
+          entry.texKey = texKey;
+        }
+
+        const [wx, wy, wz] = maailmaan(entry.sx, entry.sy, entry.sz);
+        const yBase = makaako ? wy + 0.08 : wy;
+        entry.mesh.position.set(wx, yBase + bh / 2, wz);
+        entry.mesh.scale.set(bw, bh, 1);
+        entry.mesh.lookAt(viimCamPos.x, yBase + bh / 2, viimCamPos.z);
+
+        const box = laskeHahmoLaatikko(
+          {
+            id: h.id,
+            nimi: h.nimi,
+            objectId: key,
+            x: entry.sx,
+            y: entry.sy,
+            z: entry.sz,
+            leveys: bw,
+            korkeus: bh,
+            makaako,
+          },
+          viimMatriisit,
+          vw,
+          vh,
+          sade,
+        );
+        if (box) {
+          if (alfaData && imgQ && imgQ.w > 0 && imgQ.h > 0) {
+            const aw = imgQ.w;
+            const ah = imgQ.h;
+            box.alfa = (u, v) => {
+              const px = Math.max(0, Math.min(aw - 1, Math.floor(u * aw)));
+              const py = Math.max(0, Math.min(ah - 1, Math.floor(v * ah)));
+              return alfaData[(py * aw + px) * 4 + 3] || 0;
+            };
+          }
+          laatikot.push(box);
+        }
+      }
+
+      for (const key of [...hahmoMeshit.keys()]) {
+        if (!nahty.has(key)) poistaHahmoMesh(key);
+      }
+
+      // Järjestetään etummainen ensin, jotta päällekkäisten osumat menevät oikein.
+      laatikot.sort((a, b) => a.syvyys - b.syvyys);
+      viimLaatikot = laatikot;
+
+      renderer.render(scene, camera);
+      const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      viimRenderMs = t1 - t0;
+      return viimLaatikot;
+    };
+
+    // Hahmojen kuvat valmiiksi ennen avausta: yksi hahmo kerrallaan, ettei peli nykäise.
+    let lammitysAt = 0;
+    const lammita = (e, huone, haeHahmot, omaLoc) => {
+      const nyt = Date.now();
+      if (suljettu || auki || nyt < lammitysAt) return;
+      lammitysAt = nyt + 150;
+      const cam = laskeKameranPaikka(omaLoc);
+      for (const h of haeHahmot() || []) {
+        if (!h || !h.figure) continue;
+        const asento = h.makaako ? 'lay' : 'std';
+        const dir = h.makaako ? 2 : kuvanSuunta(Number(h.suunta) || 0, cam.x - 0.5, cam.z - 0.5, h.x, h.y);
+        const ennen = hahmoKuvat.get([h.figure, h.sex || 'M', asento, dir].join('|'));
+        if (ennen && (ennen.valmis || ennen.url || nyt < ennen.uusiAt)) continue;
+        pyydaHahmoKuva(e, huone, h.figure, h.sex, asento, dir);
+        return;
+      }
+    };
+
+    // Huoneen piste ruudulla; sk = seisovan hahmon koko suhteessa hotellin 1x-kokoon.
+    const kohta = (pos) => {
+      if (!auki || !viimMatriisit || !pos) return null;
+      const [x, y, z] = maailmaan(pos.x, pos.y, pos.z || 0);
+      const p = projisoiPiste(x, y, z, viimMatriisit, viimVw, viimVh, viimSade);
+      const q = projisoiPiste(x, y + HAHMO_KORKEUS_OLETUS, z, viimMatriisit, viimVw, viimVh, viimSade);
+      if (!p || !q) return null;
+      return { x: p.x, y: p.y, sk: Math.max(0.4, Math.min(3, Math.abs(p.y - q.y) / 74)) };
+    };
+
+    const haeMerkit = (nimiKartta) => {
+      if (!auki || !nimiKartta || typeof nimiKartta.has !== 'function') return [];
+      const ulos = [];
+      for (const b of viimLaatikot) {
+        if (!b || !b.nimi || !nimiKartta.has(b.nimi)) continue;
+        ulos.push({
+          id: nimiKartta.get(b.nimi),
+          nimi: b.nimi,
+          objectId: b.objectId,
+          x: b.x,
+          y: b.y,
+          w: b.w,
+          h: b.h,
+          sk: b.sk,
+          syvyys: b.syvyys,
+          alfa: b.alfa,
+        });
+      }
+      return ulos;
+    };
+
+    const panoroi = (dxPx, dyPx) => {
+      if (!auki || !viimMatriisit) return viimFokus;
+      viimFokus = panoroiFokus(viimFokus, dxPx, dyPx, viimCamPos, viimMatriisit, viimVw, viimVh, viimSade, PUTKI_RAJAT);
+      return viimFokus;
+    };
+
+    const asetaFokus = (fx, fy) => {
+      viimFokus = rajaaFokus(fx, fy, PUTKI_RAJAT);
+      return viimFokus;
+    };
+
+    const ruudustaHuoneeksi = (sx, sy) => {
+      if (!auki || !viimMatriisit) return null;
+      return kaanteisprojisoiMaahan(sx, sy, viimMatriisit, viimVw, viimVh, viimSade);
+    };
+
+    const sulje = () => {
+      auki = false;
+      viimMatriisit = null;
+      viimLaatikot = [];
+      vapautaKaikkiObjektit();
+      if (renderer) {
+        try { renderer.dispose(); } catch (err) {}
+        try { if (typeof renderer.forceContextLoss === 'function') renderer.forceContextLoss(); } catch (err) {}
+        renderer = null;
+      }
+      if (canvas) {
+        try { canvas.width = 0; canvas.height = 0; } catch (err) {}
+        if (typeof canvas.remove === 'function') canvas.remove();
+        else if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
+        canvas = null;
+      }
+      scene = null;
+      camera = null;
+    };
+
+    const pois = () => {
+      sulje();
+      for (const q of hahmoKuvat.values()) {
+        if (q.kanvas) { q.kanvas.width = 0; q.kanvas.height = 0; }
+        q.kanvas = null;
+        q.alfaData = null;
+      }
+      hahmoKuvat.clear();
+      suljettu = true;
+      latausPromise = null;
+    };
+
+    return {
+      esikata,
+      lataaThree,
+      onValmis: () => Boolean(THREE_MOD) && !suljettu,
+      onAuki: () => auki,
+      avaa,
+      paivita,
+      haeMerkit,
+      lammita,
+      kohta,
+      haeLaatikot: () => viimLaatikot.slice(),
+      panoroi,
+      asetaFokus,
+      haeFokus: () => ({ x: viimFokus.x, y: viimFokus.y }),
+      ruudustaHuoneeksi,
+      haeTila: () => ({
+        auki,
+        ladattu: Boolean(THREE_MOD),
+        virhe: latausVirhe,
+        renderMs: viimRenderMs,
+        hahmoja: hahmoMeshit.size,
+        koko: viimSade ? Math.round(viimSade * 2) : 0,
+      }),
+      sulje,
+      pois,
+    };
+  };
+
+  const api = {
+    versio: VERSIO,
+    KAMERA_SILMA_NOSTO,
+    MUURI_Z_OLETUS,
+    PUTKI_FOV,
+    laskeFov,
+    PUTKI_RAJAT,
+    maailmaan,
+    onOmaMuuriPalikka,
+    laskeKameranPaikka,
+    rajaaFokus,
+    laskeKameranKanta,
+    rakennaKameraMatriisit,
+    projisoiPiste,
+    kaanteisprojisoiMaahan,
+    panoroiFokus,
+    laskeHahmoLaatikko,
+    haeOsumaLaatikosta,
+    ilmansuunta,
+    kuvanSuunta,
+    luoPutki3dOhjain,
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = api;
+  }
+  if (typeof window !== 'undefined') {
+    window.squid1369Putki3d = api;
+  }
+})();

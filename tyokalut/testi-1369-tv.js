@@ -257,3 +257,15 @@ test('9. kuvabudjetti: 1369-tv-*.webp yhteensä alle 1 MB', () => {
   const yhteensa = tiedostot.reduce((s, n) => s + fs.statSync(path.join(kuvatDir, n)).size, 0);
   assert.ok(yhteensa < 1024 * 1024, `kuvat liian isot: ${yhteensa} B >= 1 MB`);
 });
+
+test('10. kill camin kohde on neljäsosa kuvasta alussa ja puolet laukauksessa kaikista kameroista', () => {
+  for (const k of tv.KAMERAT) {
+    for (const [x, y] of [[10, 20], [20, 35], [15, 50]]) {
+      const { koko } = tv.kuvaan(k, x, y, 1.45);
+      if (!(koko > 0)) continue;
+      const osuus = (t) => tv.KORKEUS * koko * tv.tappokuvanZoom(koko, t) / 345;
+      assert.ok(Math.abs(osuus(0) - 0.26) < 1e-9);
+      assert.ok(Math.abs(osuus(1) - 0.5) < 1e-9);
+    }
+  }
+});

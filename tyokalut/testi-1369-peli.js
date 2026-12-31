@@ -386,6 +386,17 @@ test('eleiden tulkinta kattaa kaikki speksatut eleet ja asennonmuutokset', () =>
   assert.deepEqual(peli.tulkkaaEle({ message: 'moi', roomIndex: 1 }, m), []);
 });
 
+test('!restart, !lounge ja !sniper: vain sallituille', () => {
+  assert.equal(peli.tulkkaaTestikomento('!restart', 245), 'restart');
+  assert.equal(peli.tulkkaaTestikomento(' !SNIPER ', 282), 'sniper');
+  assert.equal(peli.tulkkaaTestikomento('!lounge', 245), 'lounge');
+  assert.equal(peli.tulkkaaTestikomento('!scope', 245), 'scope');
+  assert.equal(peli.tulkkaaTestikomento('!scope', 999), null);
+  assert.equal(peli.tulkkaaTestikomento('!sniper', 999), null);
+  assert.equal(peli.tulkkaaTestikomento('sniper', 245), null);
+  assert.equal(peli.tulkkaaTestikomento('toString', 245), null);
+});
+
 test('!lopeta: vain sallittu userId [245, 282] ja vain pelin aikana', () => {
   assert.equal(peli.onkoLopetaKomento('!lopeta', 245, 2), true);
   assert.equal(peli.onkoLopetaKomento(' !LOPETA ', 282, 3), true);
@@ -472,9 +483,9 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   kello.advance(1500);
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 1);
-  // Yksi NPC-sniperi nousi tähtäämään
+  // Kaikki vartijat pitävät kiväärin ylhäällä punaisesta vihreään
   const tahtaavat = peli.SNIPERIT.filter((id) => c1.furnit.get(id).getState() === peli.SNIPERI_AMP);
-  assert.equal(tahtaavat.length, 1);
+  assert.equal(tahtaavat.length, peli.SNIPERIT.length);
 
   // Tähtäys ohi (TAHTAYS_MIN_MS = 1500 ms) -> laukaus + veri + Mikko jää makaamaan ('squid-kaadu')
   kello.advance(1500);

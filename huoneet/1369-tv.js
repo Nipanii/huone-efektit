@@ -416,6 +416,13 @@
     return { s, vasen, yla, vw, vh };
   };
 
+  // Kill camin zoom: kohde kasvaa neljäsosasta puoleen kuvan korkeudesta etäisyydestä riippumatta.
+  const tappokuvanZoom = (koko, t) => {
+    if (!(koko > 0)) return 1;
+    const u = Math.max(0, Math.min(1, Number(t) || 0));
+    return (0.26 + 0.24 * u * u) * H / (KORKEUS * koko);
+  };
+
   // Queue / latest-wins controller for consecutive hits. Misses are ignored.
   const luoKillCamJono = () => {
     let aktiivinen = null;
@@ -481,6 +488,7 @@
     LIVE_SEURANTA_KESTO_MS,
     LIVE_SEURANTA_ZOOM,
     KAATUNUT_ISO_ZOOM,
+    tappokuvanZoom,
     KAMERAT,
     kuvaan,
     isoKuvaan,
@@ -1163,9 +1171,8 @@
       : { h: 1.45, sivuttain: 0 };
     const focusZ = Math.max(0.2, Math.min(3.2, Number.isFinite(body.h) ? body.h : 1.45));
     const focus = kuvaan(k, kohdePos.x, kohdePos.y, focusZ);
-    const zoomBase = Math.max(W / k.w, H / k.h);
     const zoomT = Math.min(1, info.p / KILL_CAM_AMPUMIS_OSUUS);
-    const zoom = zoomBase * (1.2 + 2.1 * (zoomT * zoomT));
+    const zoom = tappokuvanZoom(focus.koko, zoomT);
 
     let rekY = 0;
     if (info.osunut && info.ikaJalkeenMs < REKYYLI_KOURA_MS) {
