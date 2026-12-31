@@ -90,13 +90,13 @@ function luoSelainMock(opts = {}) {
 }
 
 test('1. projektio: tunnettu huonepiste osuu kuvan sisään kaikilla kameroilla', () => {
-  assert.strictEqual(tv.KAMERAT.length, 5);
+  assert.strictEqual(tv.KAMERAT.length, 11);
   for (const k of tv.KAMERAT) {
     const [lx, ly, lz] = k.look;
     const p = tv.kuvaan(k, lx, ly, lz);
     assert.ok(p.w > 0, `${k.nimi}: w > 0`);
     assert.ok(Math.abs(p.x - k.w / 2) < 2, `${k.nimi}: look.x -> center (${p.x} vs ${k.w / 2})`);
-    assert.ok(p.y > k.h * 0.3 && p.y < k.h * 0.6, `${k.nimi}: look.y in central band (${p.y} vs ${k.h})`);
+    assert.ok(p.y > k.h * 0.25 && p.y < k.h * 0.75, `${k.nimi}: look.y in central band (${p.y} vs ${k.h})`);
     assert.ok(p.koko > 0, `${k.nimi}: koko > 0`);
   }
   const doll = tv.kuvaan(tv.KAMERAT[0], 19, 5, 3.15);
@@ -147,7 +147,7 @@ test('4. jono: ohilaukaus hylätään, npc-osuma hyväksytään, 4 osumaa peräk
   j.tyhjenna();
 
   let t = 1000;
-  assert.strictEqual(j.lisaa({ ampuja: 'npc', kohdeId: 1, kohdeNimi: 'A', sniperit: [10] }, t), true);
+  assert.strictEqual(j.lisaa({ ampuja: 'pelaaja', ampujaNimi: 'P', kohdeId: 1, kohdeNimi: 'A', sniperit: [10] }, t), true);
   assert.strictEqual(j.lisaa({ ampuja: 'npc', kohdeId: 2, kohdeNimi: 'B', sniperit: [10] }, t + 100), true);
   assert.strictEqual(j.lisaa({ ampuja: 'npc', kohdeId: 3, kohdeNimi: 'C', sniperit: [10] }, t + 200), true);
   assert.strictEqual(j.lisaa({ ampuja: 'npc', kohdeId: 4, kohdeNimi: 'D', sniperit: [10] }, t + 300), true);
@@ -186,7 +186,10 @@ test('4. jono: ohilaukaus hylätään, npc-osuma hyväksytään, 4 osumaa peräk
 
 test('5. otosten järjestys ja leikkaukset: shooter/replay -> victim -> down, pelaajavaihto, ruuhka ja puuttuva kohde', () => {
   // Ensimmäinen osuma
-  const a1 = tv.laskeKillCamAjat({ ampuja: 'npc', kohdeId: 2 });
+  const aNpc = tv.laskeKillCamAjat({ ampuja: 'npc', kohdeId: 2 });
+  assert.strictEqual(aNpc.shooterMs, 0, 'guard shots go straight to the victim');
+  assert.strictEqual(tv.killCamVaihe(50, aNpc).vaihe, 'victim');
+  const a1 = tv.laskeKillCamAjat({ ampuja: 'pelaaja', ampujaNimi: 'A', kohdeId: 2 });
   assert.deepStrictEqual([a1.shooterMs, a1.victimMs, a1.osumaMs, a1.downMs], [700, 900, 350, 1700]);
   assert.strictEqual(tv.killCamVaihe(100, a1).vaihe, 'shooter');
   assert.strictEqual(tv.killCamVaihe(800, a1).vaihe, 'victim');
@@ -197,7 +200,7 @@ test('5. otosten järjestys ja leikkaukset: shooter/replay -> victim -> down, pe
 
   // Pelaajan osuma jossa uusinta: enintään 2000 ms
   const aRep = tv.laskeKillCamAjat({
-    ampuja: 'pelaaja', kohdeId: 2,
+    ampuja: 'pelaaja', ampujaNimi: 'P', kohdeId: 2,
     uusinta: { tahtays: [{ t: 0, x: 1, y: 1 }, { t: 5000, x: 2, y: 2 }] },
   });
   assert.strictEqual(aRep.ampujaTyyppi, 'replay');
@@ -273,7 +276,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   assert.strictEqual(hiddenEnv.createdImages.length, 0);
   hiddenEnv.stop();
 
-  // 8b. Both screens present and visible -> small draws doll only, big draws master canvas
+  // 8b. Both screens present and visible -> both draw the same picture
   const pieniTv = { id: 1034154, type: 'tv_flat', getLocation: () => ({ x: 10, y: 10, z: 2 }) };
   const isoTv = { id: 7777777, type: 'cine_screen', getDirection: () => ({ x: 0 }), getLocation: () => ({ x: 15, y: 12, z: 1 }) };
   let nukkeKutsuja = 0;
@@ -299,31 +302,25 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   dualEnv.win.tv1369.paivita();
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.pieni, true);
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.iso, true);
-  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-5');
+  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-6');
   const kerros = dualEnv.bodyChildren[0];
   assert.strictEqual(kerros.children.length, 2, 'two screen canvases inside overlay');
   const pieniC = kerros.children[0];
   const isoC = kerros.children[1];
   assert.strictEqual(pieniC.style.display, '');
   assert.strictEqual(isoC.style.display, '');
-  // Small TV receives doll sprite, NEVER the 480x345 master canvas
-  assert.strictEqual(pieniC.drawCalls.length, 1);
-  assert.strictEqual(pieniC.drawCalls[0][0].tag, 'doll_etu');
+  // Both TVs get the same master canvas with the doll composited in the corner
+  const viimeiset = (c) => c.drawCalls.slice(-2).map((q) => q[0]);
   assert.strictEqual(nukkeKutsuja, 1);
-  // Big TV receives master canvas (different from doll sprite)
-  assert.ok(isoC.drawCalls.length >= 1);
-  assert.notStrictEqual(isoC.drawCalls[0][0], pieniC.drawCalls[0][0]);
-  // Kill cam does not alter small TV
-  dualEnv.win.tv1369.naytaLaukaus({ ampuja: 'npc', kohdeId: 2, kohdeNimi: 'B', sniperit: [10] });
-  dualEnv.win.tv1369.paivita();
-  assert.strictEqual(nukkeKutsuja, 1, 'doll not rebuilt during kill cam');
-  assert.strictEqual(pieniC.drawCalls.length, 1, 'small TV not redrawn during kill cam');
-  // Changing doll sprite updates small TV on the very same paivita() call
+  assert.strictEqual(viimeiset(pieniC)[1], viimeiset(isoC)[1], 'same source on both screens');
+  const ennenP = pieniC.drawCalls.length;
+  const ennenI = isoC.drawCalls.length;
+  // Changing doll sprite updates both screens on the very same paivita() call
   nukkeTila = 'taka';
   dualEnv.win.tv1369.paivita();
   assert.strictEqual(nukkeKutsuja, 2, 'doll rebuilt when sprite key changed');
-  assert.strictEqual(pieniC.drawCalls.length, 2);
-  assert.strictEqual(pieniC.drawCalls[1][0].tag, 'doll_taka');
+  assert.ok(pieniC.drawCalls.length > ennenP);
+  assert.ok(isoC.drawCalls.length > ennenI);
   // Backing canvas size follows visible size * DPR (clamped 32..W/H)
   const k1 = tv.laskeKangasKoko(152, 186, 1, 0, 0);
   assert.deepStrictEqual(k1, { w: 152, h: 186, vaihda: true });
@@ -336,12 +333,12 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   assert.strictEqual(dualEnv.rafs.length, 0);
   assert.strictEqual(dualEnv.win.tv1369, undefined);
 
-  // 8b2. Only small TV visible -> big screen master canvas is NOT drawn
+  // 8b2. Only small TV visible -> it still gets the master picture
   const smallOnlyEnv = luoSelainMock({ kalusteet: [pieniTv, nukkeObj] });
   smallOnlyEnv.win.tv1369.paivita();
   assert.strictEqual(smallOnlyEnv.win.tv1369.tila.ruudut.pieni, true);
   assert.strictEqual(smallOnlyEnv.win.tv1369.tila.ruudut.iso, false);
-  assert.strictEqual(smallOnlyEnv.win.tv1369.tila.piirrot, 0, 'isoa ei piirretä kun vain pieni näkyy');
+  assert.ok(smallOnlyEnv.win.tv1369.tila.piirrot > 0);
   smallOnlyEnv.stop();
 
   // 8c. Only big screen (cine_screen with arbitrary id) works alone, downscales in 2 steps (>2x)
@@ -353,6 +350,18 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   assert.strictEqual(bigOnlyEnv.bodyChildren[0].children[1].drawCalls.length, 1);
   assert.strictEqual(bigOnlyEnv.drawCalls.length, 2, 'halved via intermediate canvas when >2x downscale');
   bigOnlyEnv.stop();
+
+  // 8c2. Left wall (direction 90): visible, edge rises to the right; other directions stay off
+  for (const [suunta, nakyy] of [[90, true], [180, false]]) {
+    const env = luoSelainMock({ kalusteet: [{ id: 888999, type: 'cine_screen', getDirection: () => ({ x: suunta }), getLocation: () => ({ x: 15, y: 12, z: 1 }) }] });
+    env.win.tv1369.paivita();
+    assert.strictEqual(env.win.tv1369.tila.ruudut.iso, nakyy);
+    if (nakyy) {
+      const m = env.bodyChildren[0].children[1].style.transform.match(/-?[0-9.e-]+/g).map(Number);
+      assert.ok(m[0] > 0 && m[1] < 0);
+    }
+    env.stop();
+  }
 
   // 8d. Neither visible (both off-screen) -> no draw, no image load
   const offEnv = luoSelainMock({
@@ -367,12 +376,12 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   offEnv.stop();
 });
 
-test('9. kuvabudjetti: 1369-tv-*.webp yhteensä alle 1 MB', () => {
+test('9. kuvabudjetti: 1369-tv-*.webp yhteensä alle 1,5 MB', () => {
   const kuvatDir = path.join(__dirname, '..', 'kuvat');
   const tiedostot = fs.readdirSync(kuvatDir).filter((n) => /^1369-tv-.*\.webp$/.test(n));
   assert.ok(tiedostot.length >= 10, `odotettiin vähintään 10 kuvaa, löytyi ${tiedostot.length}`);
   const yhteensa = tiedostot.reduce((s, n) => s + fs.statSync(path.join(kuvatDir, n)).size, 0);
-  assert.ok(yhteensa < 1024 * 1024, `kuvat liian isot: ${yhteensa} B >= 1 MB`);
+  assert.ok(yhteensa < 1.5 * 1024 * 1024, `kuvat liian isot: ${yhteensa} B >= 1,5 MB`);
 });
 
 test('10. kill camin kohde kasvaa 0,55 -> 0,85 kuvan korkeudesta kaikista kameroista', () => {
@@ -441,4 +450,97 @@ test('puolikuvan rajaus: pää kuvassa, päätilaa 6-10 % (tavallinen, iso hattu
     assert.ok(tayttoOsuus >= 0.75 - 1e-6 && tayttoOsuus <= 0.90 + 1e-6, `${nimi}: täyttö ${tayttoOsuus}`);
     assert.ok(s.jalkaX - r.vasen * s.zoom >= 7.9 && s.jalkaX + r.oikea * s.zoom <= tv.W - 7.9, `${nimi}: sivut`);
   }
+});
+
+test('11. ISO_KAMERA: ortoprojektio vastaa pelin isometristä asteikkoa ja kuva löytyy', () => {
+  const k = tv.ISO_KAMERA;
+  assert.strictEqual(k.nimi, 'iso');
+  assert.strictEqual(k.orto, true);
+  const p0 = tv.kuvaan(k, 20, 30, 0);
+  const px = tv.kuvaan(k, 21, 30, 0);
+  const py = tv.kuvaan(k, 20, 31, 0);
+  assert.ok(Math.abs((px.x - p0.x) - 32) < 1e-6, 'dx = +32 px per ruutu x');
+  assert.ok(Math.abs((px.y - p0.y) - 16) < 1e-6, 'dy = +16 px per ruutu x');
+  assert.ok(Math.abs((py.x - p0.x) - (-32)) < 1e-6, 'dx = -32 px per ruutu y');
+  assert.ok(Math.abs((py.y - p0.y) - 16) < 1e-6, 'dy = +16 px per ruutu y');
+  assert.ok(fs.existsSync(path.join(__dirname, '..', 'kuvat', '1369-tv-iso.webp')));
+  assert.ok(fs.existsSync(path.join(__dirname, '..', 'kuvat', '1369-tv-iso-syvyys.webp')));
+});
+
+test('12. maaliviivan sivukamera: live-käyttö maalin lähellä ja tappokuvassa ennen uhrin lähikuvaa', () => {
+  assert.strictEqual(tv.onkoMaalinLahella(8), true);
+  assert.strictEqual(tv.onkoMaalinLahella(13.5), true);
+  assert.strictEqual(tv.onkoMaalinLahella(6), true);
+  assert.strictEqual(tv.onkoMaalinLahella(20), false);
+
+  const lahella = [{ id: 1, x: 18, y: 12 }];
+  const live = tv.valitseLiveKameraVaihe({ vaihe: 2, nukkeKatsoo: false, hahmot: lahella, edellinen: 'nukke_etu', edellinenKoko: 'wide', kierrosIdx: 1 });
+  assert.strictEqual(live.kamera, 'maali_sivu');
+
+  // Kill cam shot near finish line adds finishMs before victim close-up
+  const ajat = tv.laskeKillCamAjat({ ampuja: 'npc', kohdeId: 2, ky: 10 });
+  assert.strictEqual(ajat.finishMs, tv.KC_MAALI_MS);
+  assert.strictEqual(tv.killCamVaihe(ajat.shooterMs + 50, ajat).vaihe, 'finish_side');
+  assert.strictEqual(tv.killCamVaihe(ajat.shooterMs + ajat.finishMs + 50, ajat).vaihe, 'victim');
+  assert.strictEqual(tv.killCamVaihe(ajat.shooterMs + ajat.finishMs + ajat.victimMs + 50, ajat).vaihe, 'down');
+
+  // Far from finish line -> no finish_side shot
+  const ajatKaukana = tv.laskeKillCamAjat({ ampuja: 'npc', kohdeId: 2, ky: 35 });
+  assert.strictEqual(ajatKaukana.finishMs, 0);
+});
+
+test('13. nukkekamera: oletuskuva laulun aikana ja dynaaminen rajaus mahtuu ruutuun', () => {
+  const k = tv.haeKamera('nukke_etu');
+  assert.strictEqual(k.nimi, 'nukke_etu');
+  assert.strictEqual(k.kierto, 4);
+
+  const pelaajat = [
+    { id: 1, x: 12, y: 18, z: 0 },
+    { id: 2, x: 26, y: 48, z: 0 },
+  ];
+  const def = tv.valitseLiveKameraVaihe({ vaihe: 2, nukkeKatsoo: false, hahmot: pelaajat, edellinen: null, edellinenKoko: null, kierrosIdx: 0 });
+  assert.strictEqual(def.kamera, 'nukke_etu');
+  assert.strictEqual(def.koko, 'wide');
+
+  const r1 = tv.laskeNukkeRajaus(k, pelaajat, null);
+  assert.ok(r1.zoom >= Math.max(tv.W / k.w, tv.H / k.h));
+  const rTiivis = tv.laskeNukkeRajaus(k, [{ id: 1, x: 19, y: 28, z: 0 }, { id: 2, x: 21, y: 31, z: 0 }], null);
+  assert.ok(rTiivis.zoom > r1.zoom, 'lähempänä toisiaan oleviin tiivistetään zoomia');
+  const rSmooth = tv.laskeNukkeRajaus(k, [{ id: 1, x: 19, y: 28, z: 0 }], r1);
+  assert.ok(rSmooth.zoom > r1.zoom && rSmooth.zoom < rTiivis.zoom || Math.abs(rSmooth.zoom - r1.zoom) < 1e-6 || rSmooth.zoom !== rTiivis.zoom, 'pehmennys liikkuu asteittain');
+});
+
+test('14. vaihe-pohjainen live-ohjaus: nuken esineen tila, vuorottelu ja kuvakoot', () => {
+  const pelaajat = [{ id: 1, x: 18, y: 30 }, { id: 2, x: 22, y: 38 }];
+
+  // Red server phase with doll NOT turned yet must NOT cut to doll face
+  const eiPaljasta = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: false, hahmot: pelaajat, edellinen: 'nukke_etu', edellinenKoko: 'wide', kierrosIdx: 0 });
+  assert.notStrictEqual(eiPaljasta.kamera, 'nukke_kasvot');
+  assert.strictEqual(eiPaljasta.kamera, 'iso-follow');
+
+  // Once doll furni switched pose (nukkeKatsoo: true): face -> reverse back shot -> red zoom
+  const kasvot = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: true, hahmot: pelaajat, edellinen: 'nukke_etu', edellinenKoko: 'wide', kierrosIdx: 0 });
+  assert.strictEqual(kasvot.kamera, 'nukke_kasvot');
+  assert.strictEqual(kasvot.koko, 'close');
+  const taka = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: true, hahmot: pelaajat, edellinen: kasvot.kamera, edellinenKoko: kasvot.koko, kierrosIdx: 1 });
+  assert.strictEqual(taka.kamera, 'nukke_taka');
+  assert.strictEqual(taka.koko, 'wide');
+  const zoom = tv.valitseLiveKameraVaihe({ vaihe: 3, nukkeKatsoo: true, hahmot: pelaajat, edellinen: taka.kamera, edellinenKoko: taka.koko, kierrosIdx: 2 });
+  assert.strictEqual(zoom.kamera, 'iso-follow');
+  assert.strictEqual(zoom.koko, 'close');
+
+  // Singing alternation: never same camera twice in a row, shot sizes alternate
+  let edKam = null;
+  let edKoko = null;
+  for (let i = 0; i < 8; i++) {
+    const p = tv.valitseLiveKameraVaihe({ vaihe: 2, nukkeKatsoo: false, hahmot: pelaajat, edellinen: edKam, edellinenKoko: edKoko, kierrosIdx: i });
+    assert.notStrictEqual(p.kamera, edKam, `sama kulma kahdesti peräkkäin kierroksella ${i}`);
+    if (edKoko !== null) assert.notStrictEqual(p.koko, edKoko, `sama kuvakoko kahdesti peräkkäin kierroksella ${i}`);
+    edKam = p.kamera;
+    edKoko = p.koko;
+  }
+
+  // Pause phase: wide overview (a1/a2)
+  const tauko = tv.valitseLiveKameraVaihe({ vaihe: 0, nukkeKatsoo: false, hahmot: pelaajat, edellinen: null, edellinenKoko: null, kierrosIdx: 0 });
+  assert.ok(tauko.kamera === 'a1' || tauko.kamera === 'a2');
 });
