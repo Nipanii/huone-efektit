@@ -9,7 +9,7 @@
 // Pure functions are exported for node tests when module.exports exists.
 'use strict';
 
-(function (root) {
+return (function (root) {
   const HUONE = 1369;
   const W = 480;
   const H = 345; // 2.5x big screen (192x138), matches huoneet/1161-tv.js aspect ratio
@@ -25,6 +25,7 @@
   const LIVE_LAAJA_KESTO_MS = 5500;
   const LIVE_SEURANTA_KESTO_MS = 6500;
   const LIVE_LIIKE_IKKUNA_MS = 6000;
+  const KILL_CAM_VARA = 128; // pikseliä tähtäimen keskeltä: pää ja jalat jäävät renkaan (säde 148) sisään
   const LIVE_SEURANTA_ZOOM = 2.0; // ~2x regular isometric scale
   const KAATUNUT_ISO_ZOOM = 3.2; // victim fills roughly half the canvas height
   const ISO_RUUTU_W = 32;
@@ -153,6 +154,28 @@
       y: h / 2 + (dx + dy) * ISO_RUUTU_H * zoom - dz * ISO_RUUTU_W * zoom,
       etaisyys: dx + dy,
     };
+  };
+
+  // Lähikuvan rajaus hahmon oikeasta kuvasta: rajat = pikseleinä jalkapisteestä (yla ylös, ala alas, vasen, oikea).
+  // Koko hahmo hattuineen mahtuu, pään päälle jää LAHI_YLA (tekstit ovat sen yläpuolella), jalkojen alle LAHI_ALA.
+  const KATSE_X = [0.7, 1, 0.7, 0, -0.7, -1, -0.7, 0]; // katsesuunta -> kuvan vaakasuunta
+  const LAHI_YLA = 62;
+  const LAHI_ALA = 30;
+  const sovitaLahikuva = (rajat, maxZoom, katse = 3, alaVara = LAHI_ALA) => {
+    const korkeus = Math.max(20, rajat.yla + rajat.ala);
+    const leveys = Math.max(20, rajat.vasen + rajat.oikea);
+    const tila = H - LAHI_YLA - alaVara;
+    const zoom = Math.max(0.5, Math.min(maxZoom, tila / korkeus, (W * 0.7) / leveys));
+    const x0 = W / 2 - (KATSE_X[katse] || 0) * W * 0.12;
+    const jalkaX = Math.max(12 + rajat.vasen * zoom, Math.min(W - 12 - rajat.oikea * zoom, x0));
+    const jalkaY = LAHI_YLA + (tila - korkeus * zoom) / 2 + rajat.yla * zoom;
+    return { zoom, jalkaX, jalkaY };
+  };
+  // Kuvan keskikohta (fx, fy) niin, että huonepiste (x, y, z) osuu ruudun kohtaan (jalkaX, jalkaY).
+  const lahikuvanKeski = (x, y, z, r) => {
+    const a = (r.jalkaX - W / 2) / (ISO_RUUTU_W * r.zoom);
+    const b = (r.jalkaY - H / 2 + (Number(z) || 0) * ISO_RUUTU_W * r.zoom) / (ISO_RUUTU_H * r.zoom);
+    return { fx: x - (a + b) / 2, fy: y - (b - a) / 2 };
   };
 
   // Screen placement matrix matching huoneet/1161-tv.js (edge slope kalle = 0.5)
@@ -492,6 +515,10 @@
     KAMERAT,
     kuvaan,
     isoKuvaan,
+    sovitaLahikuva,
+    lahikuvanKeski,
+    LAHI_YLA,
+    LAHI_ALA,
     laskeRuutuMuunnos,
     peitonRaja,
     valitseKillCamKamera,
@@ -511,14 +538,15 @@
   }
 
   // ---- Browser runtime ----
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  if (window.tv1369 && typeof window.tv1369.pois === 'function') window.tv1369.pois();
+  if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+  const vanhaTv = window.tv1369;
+  if (vanhaTv) { const pura = vanhaTv.pura || vanhaTv.pois; if (typeof pura === 'function') pura(); }
 
   const e = window.NitroDevTools && window.NitroDevTools.roomEngine;
   const kuplaHuone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && kupla.roomId()) || (e && e.activeRoomId));
   if (!e || kuplaHuone !== HUONE) {
     window.tv1369 = Object.assign({ pois: () => {} }, exportsObj);
-    return;
+    return () => {};
   }
 
   const KUVAT = String(window.SQUID_TV_KUVAT || KUVAT_OLETUS);
@@ -778,6 +806,44 @@
     return (m.kuva = { c, x: c.width / 2 - sx, y: c.height - 16 - sy - offset });
   };
 
+  // Hahmon näkyvät rajat jalkapisteestä. Kävelyn ja kääntymisen kuvat yhdistetään, jotta rajaus ei nyi.
+  const kuvanRajat = new WeakMap();
+  const lueKuvanRajat = (c) => {
+    let r = kuvanRajat.get(c);
+    if (r) return r;
+    r = { x0: 0, y0: 0, x1: c.width, y1: c.height };
+    try {
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let x0 = c.width, y0 = c.height, x1 = 0, y1 = 0;
+      for (let y = 0; y < c.height; y++) {
+        for (let x = 0; x < c.width; x++) {
+          if (d[(y * c.width + x) * 4 + 3] < 24) continue;
+          if (x < x0) x0 = x;
+          if (x >= x1) x1 = x + 1;
+          if (y < y0) y0 = y;
+          if (y >= y1) y1 = y + 1;
+        }
+      }
+      if (x1 > x0 && y1 > y0) r = { x0, y0, x1, y1 };
+    } catch (err) {}
+    kuvanRajat.set(c, r);
+    return r;
+  };
+  const hahmonRajat = (q, makaa, h) => {
+    if (!q.m.rajat || q.m.rajat.asu !== q.m.asu) q.m.rajat = { asu: q.m.asu };
+    const avain = makaa ? 'maku' : 'pysty';
+    if (h) {
+      const b = lueKuvanRajat(h.c);
+      const u = { yla: h.y - b.y0, ala: b.y1 - h.y, vasen: h.x - b.x0, oikea: b.x1 - h.x };
+      const v = q.m.rajat[avain];
+      q.m.rajat[avain] = v ? {
+        yla: Math.max(v.yla, u.yla), ala: Math.max(v.ala, u.ala), vasen: Math.max(v.vasen, u.vasen), oikea: Math.max(v.oikea, u.oikea),
+      } : u;
+    }
+    return q.m.rajat[avain] || null;
+  };
+  const RAJAT_OLETUS = { yla: 110, ala: 8, vasen: 32, oikea: 32 };
+
   // Per-character foreground occlusion mask (own canvas, no shared atlas!)
   // Makaavan asennon siirtymä veisi jalat lattian alle, jolloin lattia peittäisi koko hahmon.
   const jalkaZ = (q) => (q.vis._posture === 'lay' ? q.z : q.z - (q.vis._postureOffset || 0) * PIKSELI);
@@ -1022,7 +1088,7 @@
     cx.fillStyle = 'rgba(0,0,0,0.72)';
     cx.fillRect(Math.round(bx), Math.round(y - koko * 0.72), Math.round(tw + 16), Math.round(koko * 1.44));
     cx.fillStyle = vari;
-    cx.fillText(teksti, Math.round(align === 'left' ? x + 8 : x), Math.round(y));
+    cx.fillText(teksti, Math.round(align === 'left' ? x + 8 : align === 'right' ? x - 8 : x), Math.round(y));
   };
 
   const lueHuoneHahmot = () => {
@@ -1061,6 +1127,7 @@
     }
   };
 
+  let seurantaRajaus = null;
   // Returns true if master canvas was redrawn
   const piirraLive = (hahmot, nytMs) => {
     const valinta = liveOhjaaja.valitse(hahmot, nytMs);
@@ -1070,18 +1137,28 @@
 
     if (valinta.tila === 'follow' && valinta.kohde) {
       tila.kamera = 'iso-follow';
+      const kq = valinta.kohde;
+      const katse = (kq.vis._avatarImage && kq.vis._avatarImage._mainDirection) || 0;
+      const uusiRajaus = sovitaLahikuva(hahmonRajat(kq, false, mallinKuva(kq.m, kq.vis, 0)) || RAJAT_OLETUS, LIVE_SEURANTA_ZOOM, katse);
+      if (!seurantaRajaus || seurantaRajaus.id !== kq.id) {
+        seurantaRajaus = Object.assign({ id: kq.id }, uusiRajaus);
+      } else {
+        for (const n of ['zoom', 'jalkaX', 'jalkaY']) seurantaRajaus[n] += (uusiRajaus[n] - seurantaRajaus[n]) * 0.08;
+      }
+      const keski = lahikuvanKeski(valinta.fx, valinta.fy, kq.z, seurantaRajaus);
       const avain = [
         'follow',
         hiekkaKuva ? 1 : 0,
-        Math.round(valinta.fx * 20),
-        Math.round(valinta.fy * 20),
+        Math.round(keski.fx * 20),
+        Math.round(keski.fy * 20),
+        Math.round(seurantaRajaus.zoom * 50),
         ...hahmot.map((q) => [q.id, Math.round(q.x * 10), Math.round(q.y * 10), q.vis._posture, q.vis._avatarImage && q.vis._avatarImage._mainDirection].join(',')),
       ].join('|');
       if (avain === viimePiirtoAvain) return false;
       viimePiirtoAvain = avain;
       tila.piirrot++;
 
-      piirraIsoLahi(hahmot, valinta.fx, valinta.fy, LIVE_SEURANTA_ZOOM);
+      piirraIsoLahi(hahmot, keski.fx, keski.fy, seurantaRajaus.zoom);
       piirraTekstiLaatta('LIVE', 12, 24, 24, '#5df08a', 'left');
       piirraTekstiLaatta('CAM', W - 12, 24, 22, '#ffffff', 'right');
       return true;
@@ -1154,7 +1231,10 @@
     if (info.vaihe === 'down') {
       tila.kamera = 'iso-down';
       const viimPos = polku[polku.length - 1] || kohdePos;
-      piirraIsoLahi(hahmot, viimPos.x, viimPos.y - 0.15, KAATUNUT_ISO_ZOOM, {
+      const uhri = hahmot.find((q) => q.id === kohdeId);
+      const r = sovitaLahikuva((uhri && hahmonRajat(uhri, true, mallinKuva(uhri.m, uhri.vis, 0, true))) || { yla: 50, ala: 20, vasen: 50, oikea: 50 }, KAATUNUT_ISO_ZOOM, 3, 52);
+      const keski = lahikuvanKeski(viimPos.x, viimPos.y, uhri ? uhri.z : 0, r);
+      piirraIsoLahi(hahmot, keski.fx, keski.fy, r.zoom, {
         kohdeId,
         pakotaMakuuId: kohdeId,
         kohdePos: viimPos,
@@ -1184,7 +1264,14 @@
     const focusZ = Math.max(0.2, Math.min(3.2, Number.isFinite(body.h) ? body.h : 1.45));
     const focus = kuvaan(k, kohdePos.x, kohdePos.y, focusZ);
     const zoomT = Math.min(1, info.p / KILL_CAM_AMPUMIS_OSUUS);
-    const zoom = tappokuvanZoom(focus.koko, zoomT);
+    // Koko kohde hattuineen pysyy tähtäinrenkaan sisällä: ampujan tähtäyspiste on renkaan keskellä.
+    const uhri = hahmot.find((q) => q.id === kohdeId);
+    if (uhri && !hahmonRajat(uhri, false)) hahmonRajat(uhri, false, mallinKuva(uhri.m, uhri.vis, k.kierto, 'std'));
+    const ur = (uhri && hahmonRajat(uhri, false)) || RAJAT_OLETUS;
+    const jalat = kuvaan(k, kohdePos.x, kohdePos.y, 0);
+    const paanYla = focus.y - (jalat.y - ur.yla * jalat.koko);
+    const jalanAla = jalat.y + ur.ala * jalat.koko - focus.y;
+    const zoom = Math.min(tappokuvanZoom(focus.koko, zoomT), KILL_CAM_VARA / Math.max(1, paanYla), KILL_CAM_VARA / Math.max(1, jalanAla));
 
     let rekY = 0;
     if (info.osunut && info.ikaJalkeenMs < REKYYLI_KOURA_MS) {
@@ -1417,8 +1504,10 @@
   };
 
   const api = window.tv1369 = Object.assign({
-    versio: 'huone-1369-tv-2',
-    pois,
+    versio: 'huone-1369-tv-3',
+    pura: pois,
+    // Vanha 1369-peli.js kutsuu tv1369.pois():ta omassa purussaan, ja moottori purkaa sen vasta tämän käynnistyttyä.
+    pois: () => {},
     tila,
     naytaLaukaus,
     asetaTv,
@@ -1426,4 +1515,5 @@
   }, exportsObj);
 
   raf = requestAnimationFrame(silmukka);
+  return pois;
 })(typeof window !== 'undefined' ? window : globalThis);

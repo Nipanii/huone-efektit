@@ -70,8 +70,9 @@ function luoSelainMock(opts = {}) {
     Image: win.Image, requestAnimationFrame: win.requestAnimationFrame, cancelAnimationFrame: win.cancelAnimationFrame,
     console, Date, Math, Map, Set, Number, String, Array, Object, Boolean, Uint8Array, Uint32Array,
   });
-  vm.runInContext(TV_KOODI, ctx);
-  return { win, doc, engine, bodyChildren, rafs, createdImages, drawCalls, kalusteet };
+  const kaynnista = () => vm.runInContext('(function(){' + TV_KOODI + String.fromCharCode(10) + '})()', ctx);
+  const stop = kaynnista();
+  return { stop, kaynnista, win, doc, engine, bodyChildren, rafs, createdImages, drawCalls, kalusteet };
 }
 
 test('1. projektio: tunnettu huonepiste osuu kuvan sisään kaikilla kameroilla', () => {
@@ -208,7 +209,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   hiddenEnv.win.tv1369.paivita();
   assert.strictEqual(hiddenEnv.win.tv1369.tila.piirrot, 0);
   assert.strictEqual(hiddenEnv.createdImages.length, 0);
-  hiddenEnv.win.tv1369.pois();
+  hiddenEnv.stop();
 
   // 8b. Both screens present and visible -> same master canvas copied to both slots
   const pieniTv = { id: 1034154, type: 'tv_flat', getLocation: () => ({ x: 10, y: 10, z: 2 }) };
@@ -224,7 +225,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   // Both canvases must have received the master canvas via drawImage
   assert.strictEqual(dualEnv.drawCalls.length, 2, 'same master canvas copied to both visible screens');
   assert.strictEqual(dualEnv.drawCalls[0][0], dualEnv.drawCalls[1][0], 'identical source canvas');
-  dualEnv.win.tv1369.pois();
+  dualEnv.stop();
   assert.strictEqual(dualEnv.bodyChildren.length, 0);
   assert.strictEqual(dualEnv.rafs.length, 0);
   assert.strictEqual(dualEnv.win.tv1369, undefined);
@@ -235,7 +236,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   assert.strictEqual(bigOnlyEnv.win.tv1369.tila.ruudut.pieni, false);
   assert.strictEqual(bigOnlyEnv.win.tv1369.tila.ruudut.iso, true);
   assert.strictEqual(bigOnlyEnv.drawCalls.length, 1);
-  bigOnlyEnv.win.tv1369.pois();
+  bigOnlyEnv.stop();
 
   // 8d. Neither visible (both off-screen) -> no draw, no image load
   const offEnv = luoSelainMock({
@@ -247,7 +248,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   assert.strictEqual(offEnv.win.tv1369.tila.ruudut.iso, false);
   assert.strictEqual(offEnv.drawCalls.length, 0);
   assert.strictEqual(offEnv.createdImages.length, 0);
-  offEnv.win.tv1369.pois();
+  offEnv.stop();
 });
 
 test('9. kuvabudjetti: 1369-tv-*.webp yhteensä alle 1 MB', () => {
@@ -268,4 +269,43 @@ test('10. kill camin kohde on neljäsosa kuvasta alussa ja puolet laukauksessa k
       assert.ok(Math.abs(osuus(1) - 0.5) < 1e-9);
     }
   }
+});
+
+test('päivitys moottorin järjestyksessä: uusi TV käyntiin, sitten vanha peli purkaa tv1369.pois():lla -> TV jatkaa', () => {
+  const y = luoSelainMock({});
+  const stopVanha = y.stop;
+  const vanhaApi = y.win.tv1369;
+  const stopUusi = y.kaynnista();
+  assert.notStrictEqual(y.win.tv1369, vanhaApi);
+  y.win.tv1369.pois(); // 1369-peli.js:n vanha versio teki näin omassa purussaan
+  stopVanha();
+  assert.ok(y.win.tv1369, 'TV katosi');
+  assert.strictEqual(y.rafs.length, 1, 'vain uuden TV:n silmukka jää käyntiin');
+  stopUusi();
+  assert.strictEqual(y.win.tv1369, undefined);
+  assert.strictEqual(y.rafs.length, 0, 'moottorin pysäytys lopettaa silmukan');
+});
+
+test('lähikuvan rajaus: koko hahmo hattuineen kuvassa, pään päällä tilaa, tekstit eivät osu päähän', () => {
+  const hahmot = {
+    tavallinen: { yla: 95, ala: 6, vasen: 25, oikea: 25 },
+    isoHattu: { yla: 150, ala: 10, vasen: 60, oikea: 60 },
+    matala: { yla: 60, ala: 5, vasen: 20, oikea: 20 },
+  };
+  for (const [nimi, r] of Object.entries(hahmot)) {
+    for (let katse = 0; katse < 8; katse++) {
+      for (const [max, ala] of [[2, tv.LAHI_ALA], [3.2, 52]]) {
+        const s = tv.sovitaLahikuva(r, max, katse, ala);
+        assert.ok(s.jalkaY - r.yla * s.zoom >= tv.LAHI_YLA - 0.01, nimi + ' pää');
+        assert.ok(s.jalkaY + r.ala * s.zoom <= tv.H - ala + 0.01, nimi + ' jalat');
+        assert.ok(s.jalkaX - r.vasen * s.zoom >= 11.9 && s.jalkaX + r.oikea * s.zoom <= tv.W - 11.9, nimi + ' sivut');
+        const k = tv.lahikuvanKeski(20, 30, 0.5, s);
+        const p = tv.isoKuvaan(20, 30, 0.5, k.fx, k.fy, s.zoom);
+        assert.ok(Math.abs(p.x - s.jalkaX) < 1e-6 && Math.abs(p.y - s.jalkaY) < 1e-6, nimi + ' kohdistus');
+      }
+    }
+  }
+  const oikealle = tv.sovitaLahikuva(hahmot.tavallinen, 2, 1);
+  const vasemmalle = tv.sovitaLahikuva(hahmot.tavallinen, 2, 5);
+  assert.ok(oikealle.jalkaX < tv.W / 2 && vasemmalle.jalkaX > tv.W / 2, 'tilaa katsesuuntaan');
 });
