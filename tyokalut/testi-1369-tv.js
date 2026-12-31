@@ -243,6 +243,12 @@ test('7. seurattavan valinta ja rauhallinen live-ohjaaja', () => {
   ]);
   assert.strictEqual(lead.id, 2);
 
+  // A player hidden behind a ground guard is shown only when nobody else is available
+  assert.strictEqual(tv.onPeitossa({ x: 14, y: 54 }, [{ x: 15, y: 55 }]), true);
+  assert.strictEqual(tv.onPeitossa({ x: 16, y: 55 }, [{ x: 15, y: 55 }]), false);
+  assert.strictEqual(tv.valitseSeurattava([{ id: 1, x: 14, y: 54, peitossa: true }, { id: 2, x: 16, y: 55 }]).id, 2);
+  assert.strictEqual(tv.valitseSeurattava([{ id: 1, x: 14, y: 54, peitossa: true }]).id, 1);
+
   // Recently moved player takes priority over stationary leader
   const liike = new Map([[3, { liikeMs: 9500 }], [2, { liikeMs: 1000 }]]);
   const act = tv.valitseSeurattava([

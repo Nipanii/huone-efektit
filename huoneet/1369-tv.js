@@ -504,7 +504,12 @@ return (function (root) {
   };
 
   // Pick a single active player on the field for the live following close-up.
-  // Priority: recently moved first, then leader (smallest y, closest to doll/finish).
+  // Priority: recently moved first, then players not hidden behind a ground guard, then leader (smallest y, closest to doll/finish).
+  const onPeitossa = (p, esteet) => esteet.some((v) => {
+    const dx = Math.round(v.x) - Math.round(p.x);
+    const dy = Math.round(v.y) - Math.round(p.y);
+    return dx >= 0 && dy >= 0 && dx <= 1 && dy <= 1 && dx + dy > 0;
+  });
   const valitseSeurattava = (hahmot, liikeMuisti, nytMs = 0) => {
     if (!Array.isArray(hahmot) || !hahmot.length) return null;
     const kentalla = hahmot.filter((p) => {
@@ -516,6 +521,7 @@ return (function (root) {
     if (!kentalla.length) return null;
     let paras = null;
     let parasAktiivinen = false;
+    let parasPeitossa = false;
     let parasY = Infinity;
     for (const p of kentalla) {
       const m = liikeMuisti && typeof liikeMuisti.get === 'function' ? liikeMuisti.get(p.id) : null;
@@ -523,13 +529,15 @@ return (function (root) {
         p.liikkuiÄsken
         || (m && Number.isFinite(m.liikeMs) && (nytMs - m.liikeMs) <= LIVE_LIIKE_IKKUNA_MS)
       );
+      const peitossa = Boolean(p.peitossa);
       if (
         !paras
         || (aktiivinen && !parasAktiivinen)
-        || (aktiivinen === parasAktiivinen && p.y < parasY)
+        || (aktiivinen === parasAktiivinen && (peitossa === parasPeitossa ? p.y < parasY : !peitossa))
       ) {
         paras = p;
         parasAktiivinen = aktiivinen;
+        parasPeitossa = peitossa;
         parasY = p.y;
       }
     }
@@ -1321,6 +1329,7 @@ return (function (root) {
     killCamVaihe,
     valitseLiveKamera,
     valitseSeurattava,
+    onPeitossa,
     luoLiveOhjaaja,
     laskeTahtaysKorkeus,
     interpoloiPolku,
@@ -2106,6 +2115,10 @@ return (function (root) {
   const lueHuoneHahmot = () => {
     const lista = [];
     const objs = e.getRoomObjects(HUONE, 100) || [];
+    const maavartijat = (e.getRoomObjects(HUONE, 10) || [])
+      .filter((o) => o && o.type === 'SG_Yvess5_Figurine1' && o.getLocation)
+      .map((o) => o.getLocation())
+      .filter((l) => l && l.z < 1);
     for (const o of objs) {
       const L = o && o.getLocation && o.getLocation();
       const vis = o && o.visualization;
@@ -2114,7 +2127,7 @@ return (function (root) {
       if (o.id < 0 && !(window.squid1369Testi && window.squid1369Testi.onBotti && window.squid1369Testi.onBotti(o.id))) continue;
       let m = mallit.get(o.id);
       if (!m) mallit.set(o.id, (m = { avatar: null, asu: '', toiminnot: null, avain: '', kuvat: new Map(), aariviivat: new Map(), kuva: null, peite: null, omaKangas: null }));
-      lista.push({ id: o.id, o, x: L.x, y: L.y, z: L.z, L, vis, m });
+      lista.push({ id: o.id, o, x: L.x, y: L.y, z: L.z, L, vis, m, peitossa: onPeitossa(L, maavartijat) });
     }
     for (const id of [...mallit.keys()]) {
       if (!lista.some((q) => q.id === id)) poistaMalli(id);
