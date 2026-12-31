@@ -625,6 +625,12 @@ return (function (root) {
     const x = Math.round(kohta.x), y = Math.round(kohta.y);
     return kentalla.some((q) => q !== p && q.id !== p.id && peittaako({ x: Math.round(q.x), y: Math.round(q.y) }, x, y));
   };
+  // Body direction 0-7, null when unknown. Turning on the spot counts as moving on the server, a head turn does not.
+  const lueVartalonSuunta = (p) => {
+    const d = p && p.o && typeof p.o.getDirection === 'function' ? p.o.getDirection() : null;
+    const aste = d ? Number(d.x) : NaN;
+    return Number.isFinite(aste) ? ((Math.round(aste / 45) % 8) + 8) % 8 : null;
+  };
   // Dancing, waving, signs etc. count as moving, exactly like on the server. Expression 5 is the idle pose.
   const onEleKesken = (p) => {
     const vis = p && p.vis;
@@ -687,7 +693,7 @@ return (function (root) {
         // Snapshot positions at the end of grace period so pre-turn steps gliding in do not lock.
         vertailu.clear();
         for (const p of kentalla) {
-          if (p.id != null) vertailu.set(p.id, { x: p.x, y: p.y });
+          if (p.id != null) vertailu.set(p.id, { x: p.x, y: p.y, d: lueVartalonSuunta(p) });
         }
         armoValmis = true;
       } else {
@@ -695,12 +701,13 @@ return (function (root) {
           if (p.id == null || liikkujatSet.has(p.id)) continue;
           const base = vertailu.get(p.id);
           if (!base) {
-            vertailu.set(p.id, { x: p.x, y: p.y });
-          } else if (Math.hypot(p.x - base.x, p.y - base.y) > NUKKE_SILMAT_LIIKE_RAJA) {
+            vertailu.set(p.id, { x: p.x, y: p.y, d: lueVartalonSuunta(p) });
+          } else if (Math.hypot(p.x - base.x, p.y - base.y) > NUKKE_SILMAT_LIIKE_RAJA || lueVartalonSuunta(p) !== base.d) {
             // Both ends of the step have to be hidden, otherwise the doll sees it.
             const nakyy = !onNukeltaSuojassa(p, p, kentalla) || !onNukeltaSuojassa(p, base, kentalla);
             base.x = p.x;
             base.y = p.y;
+            base.d = lueVartalonSuunta(p);
             if (nakyy) {
               liikkujat.push(p.id);
               liikkujatSet.add(p.id);

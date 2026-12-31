@@ -771,6 +771,14 @@ test('21b. doll_eyes: toisen takana saa liikkua, ele lasketaan liikkeeksi', () =
   assert.deepStrictEqual(s.paivita(esiin, 1900, true).liikkujat, [2]);
   const heiluttaa = esiin.map((p) => (p.id === 3 ? { ...p, vis: vis({ _expression: 1 }) } : p));
   assert.deepStrictEqual(s.paivita(heiluttaa, 2000, true).liikkujat, [2, 3]);
+
+  // Turning the body on the spot is a move as well.
+  const t = tv.luoNukkeSilmat();
+  const suunnalla = (aste) => [{ id: 7, x: 10, y: 30, z: 0, o: { getDirection: () => ({ x: aste }) } }];
+  t.paivita(suunnalla(0), 1000, true);
+  assert.deepStrictEqual(t.paivita(suunnalla(45), 1500, true).liikkujat, [], 'grace period turn');
+  assert.deepStrictEqual(t.paivita(suunnalla(45), 1700, true).liikkujat, []);
+  assert.deepStrictEqual(t.paivita(suunnalla(90), 1800, true).liikkujat, [7]);
 });
 
 test('21. doll_eyes: armonaika, kaksi liikkujaa järjestyksessä, kaatunut/maali/vartija eivät lukitse', () => {
