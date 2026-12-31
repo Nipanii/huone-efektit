@@ -1653,6 +1653,61 @@ test('33c. liikkeentoisto: edessä seisovat himmenevät, takana ja sivulla seiso
   assert.ok(tv.himmennaEdesta([p(1, 30, 200), p(2, 20, 220)], null).every((q) => q.alpha === 1));
 });
 
+test('33d. nuken silmät: kaikki kuvassa liikkuvat ovat punaisia, paikallaan seisova ei koskaan', () => {
+  const vis = () => ({
+    _figure: 'hr-100', _gender: 'M', _data: null, _posture: 'std', _postureOffset: 0, _expression: 0, _dance: 0, _sign: null,
+    _avatarImage: { _actions: [], _mainDirection: 0, _headDirection: 0, _frameCounter: 0, isPlaceholder: () => false },
+  });
+  const askel = (t, alku, y) => y - Math.max(0, Math.min(2, (t - alku) / 400));
+  const aja = (alku2) => {
+    const s = tv.luoNukkeSilmat(), toisto = tv.luoLiikeToisto();
+    let yhdessa = 0, liikkuuPunaisena = 0, liikkuuVihreana = 0, ed = null;
+    for (let t = 0; t <= 9000; t += 20) {
+      const h = [
+        { id: 1, x: 10, y: askel(t, 1500, 30), z: 0, vis: vis() },
+        { id: 2, x: 14, y: askel(t, alku2, 30), z: 0, vis: vis() },
+        { id: 3, x: 18, y: 30, z: 0, vis: vis() },
+      ];
+      toisto.syota(h, t, true, s.paivita(h, t, true).liikkujat);
+      const tr = toisto.paivitaToisto(h, t, true);
+      assert.ok(!tr.punaiset.includes(3), 'paikallaan seisova pysyy vihreänä');
+      assert.strictEqual(new Set(tr.punaiset).size, tr.punaiset.length);
+      const y2 = toisto.rakennaHahmot(h)[1].y;
+      if (tr.punaiset.includes(1) && tr.punaiset.includes(2)) yhdessa++;
+      if (tr.aktiivinenId === 1 && ed !== null && Math.abs(y2 - ed) > 1e-6 && Math.abs(y2 - ed) < 0.2) {
+        if (tr.punaiset.includes(2)) liikkuuPunaisena++; else liikkuuVihreana++;
+      }
+      ed = y2;
+    }
+    return { yhdessa, liikkuuPunaisena, liikkuuVihreana };
+  };
+  for (const alku2 of [1500, 1700]) {
+    const r = aja(alku2);
+    assert.ok(r.yhdessa >= 20, `alku ${alku2}: ${JSON.stringify(r)}`);
+    assert.ok(r.liikkuuPunaisena >= 20 && r.liikkuuVihreana <= 4, `alku ${alku2}: ${JSON.stringify(r)}`);
+  }
+});
+
+test('33e. kill cam: ei ilman osumaa, eikä poissa näkyvistä jääneitä osumia seuraavassa pelissä', () => {
+  const osuma = (id) => ({ ampuja: 'npc', kohdeId: id, kohdeNimi: 'P' + id, kx: 10, ky: 30 });
+  const j = tv.luoKillCamJono();
+  for (let t = 0; t < 3000; t += 16) assert.strictEqual(j.hae(t), null);
+  assert.strictEqual(j.lisaa({ ...osuma(1), ohi: true }, 3000), false, 'ohilaukaus ei näytä kill camia');
+  assert.strictEqual(j.hae(3000), null);
+  // Ruutu ei ole näkyvissä, kun kolme ammutaan. Seuraava peli on jo käynnissä, kun ruutu tulee näkyviin.
+  for (const id of [1, 2, 3]) j.lisaa(osuma(id), 4000);
+  assert.strictEqual(j.hae(20000), null);
+  assert.strictEqual(j.koko(), 0);
+  // Näkyvissä olevan ruudun ruuhkajono näytetään loppuun, vaikka viimeinen odottaa yli 5 s.
+  for (const id of [1, 2, 3, 4]) j.lisaa(osuma(id), 20016);
+  const nahdyt = new Set();
+  for (let t = 20016; t < 60000; t += 16) { const a = j.hae(t); if (a) nahdyt.add(a.kohdeId); }
+  assert.deepStrictEqual([...nahdyt], [1, 2, 3, 4]);
+  // Juuri äsken ammuttu näkyy, kun ruutu tulee näkyviin heti perään.
+  j.lisaa(osuma(5), 70000);
+  assert.strictEqual(j.hae(71000).kohdeId, 5);
+});
+
 test('34. liikkeentoisto: palkki vain liikkeen aikana ja hetken sen jälkeen, kääntyminen näytetään kahdesti', () => {
   const vis = (d) => ({
     _figure: 'hr-100', _gender: 'M', _data: null, _posture: 'std', _postureOffset: 0, _expression: 0, _dance: 0, _sign: null,

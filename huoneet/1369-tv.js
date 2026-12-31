@@ -36,6 +36,8 @@ return (function (root) {
   const KC_RUUHKA_UHRI_MS = 450;
   const KC_RUUHKA_OSUMA_MS = 150;
   const KC_RUUHKA_DOWN_MS = 450;
+  const KC_KATKO_MS = 500; // the screen has not been drawn for this long: it was out of view
+  const KC_VANHA_MS = 5000; // older hits are dropped then; the shortest break between two rounds is 10 s
   const KC_RUUHKA_RAJA = 6;
   const REKYYLI_KOURA_MS = 180;
   const LIVE_LAAJA_KESTO_MS = 5500;
@@ -1035,6 +1037,8 @@ return (function (root) {
           liikeLoppuMs: null,
           toistoja: 0,
           ele: Boolean(p && onEleKesken(p)),
+          elava: null, // what the player does right now, also after the clip has ended
+          elavaMuuttuiMs: nyt,
         };
         patkat.set(id, clip);
         jono.push(id);
@@ -1042,8 +1046,13 @@ return (function (root) {
 
       // Continue recording active clips until idle or max movement duration.
       for (const clip of patkat.values()) {
-        if (!clip.tallennetaan) continue;
         const p = kenttaMap.get(clip.id);
+        if (p) {
+          const elava = [p.x, p.y, Number(p.z) || 0, lueVartalonSuunta(p), lueEleAvain(p)].join('|');
+          if ((clip.elava !== null && elava !== clip.elava) || onEleKesken(p)) clip.elavaMuuttuiMs = nyt;
+          clip.elava = elava;
+        }
+        if (!clip.tallennetaan) continue;
         if (!p) {
           clip.tallennetaan = false;
           clip.liikeLoppuMs = clip.naytteet[clip.naytteet.length - 1].t;
@@ -1079,6 +1088,27 @@ return (function (root) {
       }
     };
 
+    // The others in the picture are shown at the same moment as the replayed player, so everyone who moved then moves.
+    const muuHetkella = (id) => {
+      if (aktiivinenId === null || id === aktiivinenId || toistoMs === null) return null;
+      const clip = patkat.get(id);
+      return clip && toistoMs <= clip.naytteet[clip.naytteet.length - 1].t ? clip : null;
+    };
+    const palkinKesto = (clip) => (onLyhytLiike(clip) ? TOISTO_PALKKI_LYHYT_MS : TOISTO_PALKKI_MS);
+    // Everyone whose movement is visible right now, not only the player the camera follows (owner 1.1.2027 01:09).
+    const haePunaiset = (kenttaIds, nyt, aktiivinenPunainen) => {
+      const lista = aktiivinenPunainen ? [aktiivinenId] : [];
+      for (const clip of patkat.values()) {
+        if (clip.id === aktiivinenId || clip.id === edellinenId || !kenttaIds.has(clip.id)) continue;
+        const toistossa = muuHetkella(clip.id);
+        const liikkuu = toistossa
+          ? perilla && toistoMs >= clip.tunnistusMs && toistoMs <= clip.muuttuiMs + palkinKesto(clip)
+          : nyt - clip.elavaMuuttuiMs <= palkinKesto(clip);
+        if (liikkuu) lista.push(clip.id);
+      }
+      return lista;
+    };
+
     const rakennaHahmot = (hahmot) => {
       const lista = Array.isArray(hahmot) ? hahmot : [];
       if (aktiivinenId === null && edellinenId === null) return lista;
@@ -1095,7 +1125,9 @@ return (function (root) {
         if (edViim && q.id === edellinenId) {
           return Object.assign({}, q, { x: edViim.x, y: edViim.y, z: edViim.z, vis: edViim.asento || q.vis });
         }
-        return q;
+        const muu = onkoNukenKentalla(q) ? muuHetkella(q.id) : null;
+        const n = muu ? nayteHetkella(muu.naytteet, toistoMs) : null;
+        return n ? Object.assign({}, q, { x: n.x, y: n.y, z: n.z, vis: n.asento || q.vis }) : q;
       });
     };
 
@@ -1168,7 +1200,7 @@ return (function (root) {
           alkuMs: null,
           perilla: false,
           naytaPalkki: false,
-          punaiset: [],
+          punaiset: haePunaiset(kenttaIds, nyt, false),
           jonossa: jono.length,
         };
       }
@@ -1186,7 +1218,7 @@ return (function (root) {
         toistoMs = Math.min(viimT, (toistoMs === null ? clip.alkuMs : toistoMs) + dt * toistoNopeus(clip, toistoMs === null ? clip.alkuMs : toistoMs));
       }
 
-      const palkkiMs = onLyhytLiike(clip) ? TOISTO_PALKKI_LYHYT_MS : TOISTO_PALKKI_MS;
+      const palkkiMs = palkinKesto(clip);
       // Bar and red outline belong to the movement itself, not to the pose after it.
       const punainen = perilla && toistoMs >= clip.tunnistusMs && toistoMs + (pitoAlkuMs === null ? 0 : nyt - pitoAlkuMs) <= clip.muuttuiMs + palkkiMs;
 
@@ -1219,7 +1251,7 @@ return (function (root) {
         alkuMs: aktClip ? aktClip.alkuMs : null,
         perilla: aktiivinenId !== null ? perilla : false,
         naytaPalkki: Boolean(aktClip && perilla && punainen),
-        punaiset: aktClip && perilla && punainen ? [aktiivinenId] : [],
+        punaiset: haePunaiset(kenttaIds, nyt, Boolean(aktClip && perilla && punainen)),
         jonossa: jono.length,
       };
     };
@@ -1883,6 +1915,7 @@ return (function (root) {
     let aktiivinen = null;
     let edellinen = null;
     let aktiivinenJatkoa = false;
+    let viimeHakuMs = null;
     const jono = [];
 
     const otaSeuraava = (nyt) => {
@@ -1902,7 +1935,7 @@ return (function (root) {
 
     const lisaa = (m, nyt = Date.now()) => {
       if (!m || m.ohi) return false;
-      const item = Object.assign({}, m, { alku: nyt });
+      const item = Object.assign({}, m, { alku: nyt, lisatty: nyt });
       if (!aktiivinen) {
         aktiivinen = item;
         aktiivinenJatkoa = false;
@@ -1923,6 +1956,16 @@ return (function (root) {
     };
 
     const hae = (nyt = Date.now()) => {
+      // The screen was out of view or the tab hidden: old hits must not play in a round where nobody has been shot yet.
+      const katko = viimeHakuMs === null || nyt - viimeHakuMs > KC_KATKO_MS;
+      viimeHakuMs = nyt;
+      if (katko) {
+        for (let i = jono.length - 1; i >= 0; i--) if (nyt - jono[i].lisatty > KC_VANHA_MS) jono.splice(i, 1);
+        if (aktiivinen && nyt - aktiivinen.lisatty > KC_VANHA_MS) {
+          aktiivinen = null;
+          edellinen = null;
+        }
+      }
       if (!aktiivinen) return otaSeuraava(nyt);
       let ajat = haeAjat();
       if (nyt - aktiivinen.alku >= ajat.kestoMs) {
