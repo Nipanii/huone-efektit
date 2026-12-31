@@ -63,6 +63,7 @@ return (function (root) {
   const TOISTO_PALKKI_LYHYT_MS = 400; // after a turn or a shuffle, which is over at once
   const TOISTO_LIIKE_MIN_MS = 1000; // a shorter movement is replayed in slow motion so that it fills at least this
   const TOISTO_HIDASTUS_MIN = 0.4;
+  const KUVIA_PER_HAHMO = 12; // cached pictures and outlines per character
   const TOISTO_EDESSA_ALFA = 0.25; // others in front of the replayed player
   const LAITA_ALA_PX = 120; // background px below the picture in the doll's own view
   const TOISTO_LYHYT_MATKA = 0.5; // a turn or a tiny shuffle: replayed twice so that it is noticed
@@ -2510,6 +2511,13 @@ return (function (root) {
     mallit.delete(id);
   };
 
+  // Least recently used pictures go first: every direction, head turn and step has its own canvas.
+  const muistaKuva = (kartta, avain, arvo) => {
+    kartta.delete(avain);
+    kartta.set(avain, arvo);
+    while (kartta.size > KUVIA_PER_HAHMO) kartta.delete(kartta.keys().next().value);
+  };
+
   const kuvanAvain = (o, pohja) => {
     const osat = o.collectBodyPartImages('full');
     const pelin = o.getFrameKey(pohja, osat);
@@ -2590,8 +2598,9 @@ return (function (root) {
       if (!t) { m.avain = ''; return null; }
       c = r.texture.generateCanvas(t);
       tila.luettu++;
-      if (kAvain) m.kuvat.set(kAvain, c);
+      if (kAvain) muistaKuva(m.kuvat, kAvain, c);
     } else {
+      muistaKuva(m.kuvat, kAvain, c);
       tila.muistista++;
     }
     const [sx = 0, sy = 0] = o.getCanvasOffsets() || [];
@@ -3128,6 +3137,7 @@ return (function (root) {
     const key = (h.kAvain || '') + '|' + vari;
     const hit = m.aariviivat.get(key);
     if (hit && hit.src === h.c) {
+      muistaKuva(m.aariviivat, key, hit);
       return { c: hit.c, x: h.x + hit.pad, y: h.y + hit.pad, pad: hit.pad, kAvain: h.kAvain };
     }
     if (hit && hit.c) {
@@ -3179,7 +3189,7 @@ return (function (root) {
     sc.width = 0;
     sc.height = 0;
 
-    m.aariviivat.set(key, { c: oc, pad, src: h.c });
+    muistaKuva(m.aariviivat, key, { c: oc, pad, src: h.c });
     return { c: oc, x: h.x + pad, y: h.y + pad, pad, kAvain: h.kAvain };
   };
 
