@@ -11,8 +11,7 @@ const SALLITUT = new Set([1, 245, 282, 426]);
 const AVAIN_LS = 'kuplaPrTesti.avain';
 const AVAIN_TUNNISTE = 'prtesti:';
 const KATEGORIAT = [10, 20];
-const PAIKKA_LS = 'kuplaPrTesti.tunnistePaikka';
-const NAPPI_PAIKKA_LS = 'kuplaPrTesti.nappiPaikka';
+const PR_NAPPI_PAIKKA_LS = 'kuplaPrTesti.prNappiPaikka';
 const ROOT_ID = 'kupla-pr-testi-root';
 const KEHYS_ID = 'kupla-pr-testi-kehys';
 const KEHYS_NIMI = 'kupla-pr-testi-kehys';
@@ -135,28 +134,58 @@ const etsiAvainHuoneesta = () => {
 const CSS = `
   :host { all: initial; }
   * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+  .avausnappi,
+  .tunniste-nappi {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 1.5px solid #d4a020;
+    border-radius: 999px;
+    background: rgba(23, 23, 27, 0.92);
+    color: #ffd56b;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    line-height: 1;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+  }
   .avausnappi {
     position: fixed;
     left: max(8px, env(safe-area-inset-left));
-    top: max(8px, env(safe-area-inset-top));
+    top: 50%;
+    transform: translateY(-50%);
     z-index: 2147483646;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0 12px;
-    border: 1px solid #d4a020;
-    border-radius: 10px;
-    background: #17171be8;
-    color: #ffd56b;
-    font-size: 14px;
-    font-weight: 700;
-    cursor: pointer;
-    touch-action: none;
-    user-select: none;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
   }
-  /* Puhelimessa valuuttapalkki on ylhäällä: nappi sen alle, ei alapalkin päälle. */
-  @media (max-width: 768px) {
-    .avausnappi { top: calc(max(8px, env(safe-area-inset-top)) + 50px); }
+  .avausnappi.vetaa,
+  .tunniste.vetaa .tunniste-nappi { cursor: grabbing; }
+  .avausnappi:focus-visible,
+  .tunniste-nappi:focus-visible,
+  .tunniste-valikko button:focus-visible {
+    outline: 2px solid #ffd56b;
+    outline-offset: 2px;
+  }
+  .pr-valmis-merkki {
+    position: absolute;
+    left: calc(100% + 6px);
+    top: 50%;
+    transform: translateY(-50%);
+    padding: 3px 8px;
+    border: 1px solid #ffd56b;
+    border-radius: 999px;
+    background: rgba(23, 23, 27, 0.95);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+    pointer-events: none;
   }
   .tausta {
     position: fixed;
@@ -662,36 +691,59 @@ const CSS = `
   }
   .tunniste {
     position: fixed;
-    top: max(8px, env(safe-area-inset-top));
-    right: max(8px, env(safe-area-inset-right));
+    left: max(8px, env(safe-area-inset-left));
+    top: 50%;
+    transform: translateY(-50%);
     z-index: 2147483647;
     display: inline-flex;
     align-items: center;
     gap: 8px;
     max-width: calc(100vw - 16px);
-    padding: 4px 6px 4px 10px;
-    border: 1px solid #d4a020;
-    border-radius: 999px;
-    background: rgba(20, 20, 26, 0.92);
-    color: #f4f4f8;
-    font-size: 12px;
-    font-weight: 600;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
-    cursor: grab;
     touch-action: none;
     user-select: none;
   }
+  .tunniste.tunniste-oikealla {
+    flex-direction: row-reverse;
+  }
   .tunniste.vetaa { cursor: grabbing; }
+  .tunniste-nappi {
+    flex: 0 0 auto;
+  }
+  .tunniste-valikko {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+    max-width: calc(100vw - 68px);
+    padding: 8px 10px;
+    border: 1px solid #d4a020;
+    border-radius: 14px;
+    background: rgba(20, 20, 26, 0.95);
+    color: #f4f4f8;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
+  }
+  .tunniste-valikko[hidden] {
+    display: none;
+  }
   .tunniste-nimi {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    max-width: 44vw;
+    max-width: 100%;
     color: #ffd56b;
   }
-  .tunniste button {
-    min-height: 30px;
-    padding: 0 10px;
+  .tunniste-napit {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tunniste-valikko button {
+    min-height: 36px;
+    padding: 0 12px;
     border: 0;
     border-radius: 999px;
     background: #d4a020;
@@ -702,10 +754,15 @@ const CSS = `
     touch-action: manipulation;
     white-space: nowrap;
   }
-  .tunniste button.tunniste-tiedot {
+  .tunniste-valikko button.tunniste-tiedot,
+  .tunniste-valikko button.tunniste-pienenna {
     border: 1px solid #d4a020;
     background: #23232c;
     color: #ffd56b;
+  }
+  .tunniste-valikko button.tunniste-pienenna {
+    border-color: #484857;
+    color: #e4e4ec;
   }
   .lataus {
     position: fixed;
@@ -870,16 +927,17 @@ rekisteroi(() => {
     if (host.remove) host.remove();
 });
 
-const teeRaahattava = (el, paikkaAvain) => {
+const teeRaahattava = (el, paikkaAvain, vetoKahva) => {
     const aseta = (x, y) => {
-        const w = el.offsetWidth || 120;
-        const h = el.offsetHeight || 38;
+        const w = el.offsetWidth || 44;
+        const h = el.offsetHeight || 44;
         const nx = Math.min(Math.max(4, x), Math.max(4, window.innerWidth - w - 4));
         const ny = Math.min(Math.max(4, y), Math.max(4, window.innerHeight - h - 4));
         el.style.left = nx + 'px';
         el.style.top = ny + 'px';
         el.style.right = 'auto';
         el.style.bottom = 'auto';
+        el.style.transform = 'none';
     };
     const tallennettu = lsGet(paikkaAvain);
     if (tallennettu) {
@@ -890,20 +948,21 @@ const teeRaahattava = (el, paikkaAvain) => {
             }
         } catch {}
     }
+    const kahva = vetoKahva || el;
     let veto = null;
     let siirretty = false;
-    kuuntele(el, 'pointerdown', (e) => {
+    kuuntele(kahva, 'pointerdown', (e) => {
         if (e.button !== undefined && e.button !== 0) return;
         const nappi = e.target && e.target.closest ? e.target.closest('button') : null;
-        if (nappi && nappi !== el) return;
+        if (nappi && nappi !== kahva) return;
         const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { left: 0, top: 0 };
         veto = { sx: e.clientX, sy: e.clientY, left: r.left, top: r.top };
         siirretty = false;
-        if (el.setPointerCapture && e.pointerId !== undefined) {
-            try { el.setPointerCapture(e.pointerId); } catch {}
+        if (kahva.setPointerCapture && e.pointerId !== undefined) {
+            try { kahva.setPointerCapture(e.pointerId); } catch {}
         }
     });
-    kuuntele(el, 'pointermove', (e) => {
+    kuuntele(kahva, 'pointermove', (e) => {
         if (!veto) return;
         const dx = e.clientX - veto.sx;
         const dy = e.clientY - veto.sy;
@@ -920,16 +979,18 @@ const teeRaahattava = (el, paikkaAvain) => {
         veto = null;
         if (el.classList) el.classList.remove('vetaa');
     };
-    kuuntele(el, 'pointerup', lopeta);
-    kuuntele(el, 'pointercancel', lopeta);
-    kuuntele(window, 'resize', () => {
+    kuuntele(kahva, 'pointerup', lopeta);
+    kuuntele(kahva, 'pointercancel', lopeta);
+    const rajaaRuudulle = () => {
         if (el.getBoundingClientRect && el.style.left) {
             const r = el.getBoundingClientRect();
             aseta(r.left, r.top);
         }
-    });
-    // Vedon jälkeinen click ei saa avata listaa.
-    return { siirrettiin: () => siirretty };
+    };
+    kuuntele(window, 'resize', rajaaRuudulle);
+    kuuntele(window, 'orientationchange', rajaaRuudulle);
+    // Vedon jälkeinen click ei saa avata listaa tai valikkoa.
+    return { siirrettiin: () => siirretty, rajaaRuudulle };
 };
 
 const lataaTakaisin = () => {
@@ -943,23 +1004,95 @@ const lataaTakaisin = () => {
 const naytaTunniste = (nimiTeksti, onTiedot) => {
     const vanha = juurisailio.querySelector && juurisailio.querySelector('.tunniste');
     if (vanha && vanha.remove) vanha.remove();
+    const versioOtsikko = nimiTeksti || 'Testiversio';
     const palkki = tee('div', 'tunniste');
-    palkki.title = 'Vedä siirtääksesi tunnistetta';
-    const nimiEl = tee('span', 'tunniste-nimi', nimiTeksti || 'Testiversio');
+    const prNappi = tee('button', 'tunniste-nappi', 'PR');
+    prNappi.type = 'button';
+    prNappi.title = 'Testiversion valikko. Vedä siirtääksesi.';
+    prNappi.setAttribute('aria-label', 'Testiversion valikko: ' + versioOtsikko);
+    prNappi.setAttribute('aria-expanded', 'false');
+
+    const valikko = tee('div', 'tunniste-valikko');
+    valikko.hidden = true;
+    valikko.setAttribute('hidden', '');
+    valikko.setAttribute('role', 'group');
+    valikko.setAttribute('aria-label', 'Testiversion toiminnot');
+
+    const nimiEl = tee('span', 'tunniste-nimi', versioOtsikko);
+    const napit = tee('div', 'tunniste-napit');
     const tiedotNappi = tee('button', 'tunniste-tiedot', 'Tiedot');
     tiedotNappi.type = 'button';
+    const takaisin = tee('button', 'tunniste-takaisin', 'Takaisin');
+    takaisin.type = 'button';
+    const pienenna = tee('button', 'tunniste-pienenna', 'Pienennä');
+    pienenna.type = 'button';
+    pienenna.setAttribute('aria-label', 'Pienennä');
+
+    let auki = false;
+    let raahaus = null;
+    const asetaAuki = (tila) => {
+        auki = Boolean(tila);
+        prNappi.setAttribute('aria-expanded', auki ? 'true' : 'false');
+        valikko.hidden = !auki;
+        if (auki) {
+            if (typeof valikko.removeAttribute === 'function') valikko.removeAttribute('hidden');
+            else if (valikko.attrs) delete valikko.attrs.hidden;
+            if (palkki.classList && palkki.getBoundingClientRect) {
+                const r = palkki.getBoundingClientRect();
+                if (r.left > window.innerWidth / 2) palkki.classList.add('tunniste-oikealla');
+                else palkki.classList.remove('tunniste-oikealla');
+            }
+            if (raahaus && raahaus.rajaaRuudulle) raahaus.rajaaRuudulle();
+        } else {
+            valikko.setAttribute('hidden', '');
+        }
+    };
+
+    kuuntele(prNappi, 'click', () => {
+        if (raahaus && raahaus.siirrettiin()) return;
+        asetaAuki(!auki);
+    });
     kuuntele(tiedotNappi, 'click', () => {
+        asetaAuki(false);
         if (typeof onTiedot === 'function') onTiedot();
     });
-    const takaisin = tee('button', '', 'Takaisin');
-    takaisin.type = 'button';
     kuuntele(takaisin, 'click', lataaTakaisin);
-    palkki.appendChild(nimiEl);
-    palkki.appendChild(tiedotNappi);
-    palkki.appendChild(takaisin);
+    kuuntele(pienenna, 'click', () => {
+        asetaAuki(false);
+        if (typeof prNappi.focus === 'function') {
+            try { prNappi.focus(); } catch {}
+        }
+    });
+
+    if (document && typeof document.addEventListener === 'function') {
+        kuuntele(document, 'pointerdown', (e) => {
+            if (!auki || !palkki.isConnected) return;
+            if (e && typeof e.composedPath === 'function') {
+                if (e.composedPath().includes(palkki)) return;
+            } else if (palkki.contains && e && e.target && palkki.contains(e.target)) {
+                return;
+            }
+            asetaAuki(false);
+        }, true);
+        kuuntele(document, 'keydown', (e) => {
+            if (!auki || !palkki.isConnected || !e || e.key !== 'Escape') return;
+            asetaAuki(false);
+            if (typeof prNappi.focus === 'function') {
+                try { prNappi.focus(); } catch {}
+            }
+        });
+    }
+
+    napit.appendChild(tiedotNappi);
+    napit.appendChild(takaisin);
+    napit.appendChild(pienenna);
+    valikko.appendChild(nimiEl);
+    valikko.appendChild(napit);
+    palkki.appendChild(prNappi);
+    palkki.appendChild(valikko);
     juurisailio.appendChild(palkki);
     liitaHost();
-    teeRaahattava(palkki, PAIKKA_LS);
+    raahaus = teeRaahattava(palkki, PR_NAPPI_PAIKKA_LS, prNappi);
     return palkki;
 };
 
@@ -1215,7 +1348,12 @@ const lopetaKaikkiAjastimet = () => {
 
 const paivitaAvausNappiTeksti = () => {
     if (!avausNappi) return;
-    avausNappi.textContent = valmisIlmoitus ? 'PR-testi · Valmis' : 'PR-testi';
+    avausNappi.textContent = 'PR';
+    avausNappi.setAttribute('aria-label', valmisIlmoitus ? 'Avaa PR-testiversiot, uusi versio valmis' : 'Avaa PR-testiversiot');
+    avausNappi.setAttribute('aria-expanded', paneeliTausta ? 'true' : 'false');
+    if (valmisIlmoitus) {
+        avausNappi.appendChild(tee('span', 'pr-valmis-merkki', 'Valmis'));
+    }
     if (avausNappi.classList) {
         if (valmisIlmoitus) avausNappi.classList.add('avausnappi-valmis');
         else avausNappi.classList.remove('avausnappi-valmis');
@@ -1388,7 +1526,7 @@ const naytaAvausNappi = () => {
         paivitaAvausNappiTeksti();
         return;
     }
-    avausNappi = tee('button', 'avausnappi', 'PR-testi');
+    avausNappi = tee('button', 'avausnappi', 'PR');
     avausNappi.type = 'button';
     avausNappi.title = 'Avaa testiversioiden lista. Vedä siirtääksesi.';
     paivitaAvausNappiTeksti();
@@ -1399,7 +1537,7 @@ const naytaAvausNappi = () => {
     });
     juurisailio.appendChild(avausNappi);
     liitaHost();
-    raahaus = teeRaahattava(avausNappi, NAPPI_PAIKKA_LS);
+    raahaus = teeRaahattava(avausNappi, PR_NAPPI_PAIKKA_LS);
 };
 
 const naytaListaVirhe = (versioOsa) => {

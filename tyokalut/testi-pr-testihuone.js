@@ -54,7 +54,7 @@ function luoMokkisolmu(tag, doc) {
             let p = this;
             while (p) {
                 if (p === doc.documentElement || p === doc.body) return true;
-                p = p.parentNode;
+                p = p.parentNode || p.host;
             }
             return false;
         },
@@ -67,6 +67,17 @@ function luoMokkisolmu(tag, doc) {
         },
         getAttribute(k) {
             return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null;
+        },
+        removeAttribute(k) {
+            delete this.attrs[k];
+        },
+        contains(target) {
+            if (!target) return false;
+            if (target === this) return true;
+            for (const c of this.children || []) {
+                if (c.contains && c.contains(target)) return true;
+            }
+            return false;
         },
         focus() {
             doc.activeElement = this;
@@ -85,6 +96,7 @@ function luoMokkisolmu(tag, doc) {
         },
         attachShadow() {
             const sr = luoMokkisolmu('#shadow-root', doc);
+            sr.host = this;
             this.shadowRoot = sr;
             return sr;
         },
@@ -261,9 +273,26 @@ function luoYmparisto(opt = {}) {
 
     const doc = {
         _allListeners: [],
+        listeners: [],
         activeElement: null,
         documentElement: null,
         body: null,
+        addEventListener(type, fn, opt) {
+            this.listeners.push({ type, fn, opt });
+            this._allListeners.push({ target: this, type, fn, opt });
+        },
+        removeEventListener(type, fn) {
+            this.listeners = this.listeners.filter((l) => !(l.type === type && l.fn === fn));
+            this._allListeners = this._allListeners.filter((l) => !(l.target === this && l.type === type && l.fn === fn));
+        },
+        dispatchEvent(ev) {
+            const event = ev || { type: '', target: this };
+            const copy = this.listeners.slice();
+            for (const l of copy) {
+                if (!event.type || l.type === event.type) l.fn.call(this, event);
+            }
+            return event;
+        },
         createElement(tag) {
             const el = luoMokkisolmu(tag, doc);
             if (String(tag).toLowerCase() === 'iframe') {
@@ -824,8 +853,10 @@ const TESTIT = [
             assert.ok(host, 'rootti puuttuu');
             assert.strictEqual(host.shadowRoot.querySelector('.paneeli'), null, 'paneeli ei saa peittää peliä ilman avainta');
             const nappi = host.shadowRoot.querySelector('.avausnappi');
-            assert.ok(nappi, 'pieni PR-testi-nappi puuttuu');
-            assert.strictEqual(nappi.textContent, 'PR-testi', 'napin teksti pitää olla PR-testi');
+            assert.ok(nappi, 'pieni PR-nappi puuttuu');
+            assert.strictEqual(nappi.textContent, 'PR', 'napin teksti pitää olla PR');
+            assert.ok((nappi.getAttribute('aria-label') || '').includes('PR-testiversiot'), 'aria-label puuttuu');
+            assert.strictEqual(nappi.getAttribute('aria-expanded'), 'false', 'aria-expanded pitää olla false');
             nappi.dispatchEvent({ type: 'click', target: nappi });
             await flush();
             assert.ok(host.shadowRoot.querySelector('.paneeli'), 'paneelin pitää aueta napista');
@@ -1319,7 +1350,8 @@ const TESTIT = [
             tyo = { id: 'tyo-tausta', prt: [1425], vaihe: 'valmis', alkoi: '2026-12-31T20:00:00.000Z', viesti: '', ristiriidat: [], versio: 'pr-1425' };
             await env.advanceTime(5000);
             const nappiValmis = host.shadowRoot.querySelector('.avausnappi');
-            assert.ok(nappiValmis && nappiValmis.textContent.includes('Valmis'), 'PR-testi-napissa pitää näkyä Valmis');
+            assert.ok(nappiValmis && keraaTeksti(nappiValmis).includes('Valmis'), 'PR-napissa pitää näkyä Valmis');
+            assert.ok((nappiValmis.getAttribute('aria-label') || '').toLowerCase().includes('valmis'), 'aria-labelissa pitää näkyä valmis');
             assert.strictEqual(env.stats().activeIntervals, 0, 'ajastimien pitää loppua kun työ valmistuu ja valikko on kiinni');
 
             // Avataan valikko ja avataan versio -> ajastimet ja pyynnöt loppuvat.
@@ -1832,6 +1864,94 @@ const TESTIT = [
             assert.strictEqual(env.document.getElementById('kupla-pr-testi-kehys'), iframe, 'iframe ei saa vaihtua tai latautua uudelleen');
             pura();
         }
+    },
+    {
+        nimi: 'pyöreä PR-nappi: oletuksena kiinni, avaus/Pienennä/ulkoklikki/Esc, uusi tallennusavain ja resize-rajaus',
+        aja: async (koodi) => {
+            let tiedotKutsut = 0;
+            const env = luoYmparisto({
+                userId: 282,
+                inIframe: true,
+                windowName: 'kupla-pr-testi-kehys',
+                kehysLippu: true,
+                kehysVersio: { id: 'pr-77', nimi: 'Testiversio 77' },
+                innerWidth: 390,
+                innerHeight: 844,
+                localStorage: {
+                    'kuplaPrTesti.tunnistePaikka': JSON.stringify({ x: 250, y: 8 }),
+                    'kuplaPrTesti.nappiPaikka': JSON.stringify({ x: 8, y: 58 })
+                },
+                onParentAvaaTiedot: () => { tiedotKutsut += 1; }
+            });
+            const pura = env.aja(koodi);
+            await flush();
+            const host = env.document.getElementById('kupla-pr-testi-root');
+            const tunniste = host.shadowRoot.querySelector('.tunniste');
+            assert.ok(tunniste, 'tunniste puuttuu');
+            // Vanha tallennettu paikka ei saa viedä uutta nappia yläreunaan.
+            assert.strictEqual(tunniste.style.left, undefined, 'vanha tunnistePaikka ei saa asettaa left-tyyliä');
+            assert.strictEqual(tunniste.style.top, undefined, 'vanha tunnistePaikka ei saa asettaa top-tyyliä');
+
+            const prNappi = tunniste.querySelector('.tunniste-nappi');
+            const valikko = tunniste.querySelector('.tunniste-valikko');
+            assert.ok(prNappi && prNappi.textContent === 'PR', 'PR-nappi puuttuu');
+            assert.ok((prNappi.getAttribute('aria-label') || '').includes('Testiversio 77'), 'aria-label puuttuu PR-napista');
+            assert.strictEqual(prNappi.getAttribute('aria-expanded'), 'false', 'aria-expanded pitää olla aluksi false');
+            assert.strictEqual(valikko.hidden, true, 'valikon pitää olla aluksi kiinni, ettei Takaisin-nappi näy');
+
+            // Napautus avaa valikon.
+            prNappi.dispatchEvent({ type: 'click', target: prNappi });
+            assert.strictEqual(valikko.hidden, false, 'valikon pitää aueta PR-napista');
+            assert.strictEqual(prNappi.getAttribute('aria-expanded'), 'true', 'aria-expanded pitää olla true kun auki');
+            const valikkoTeksti = keraaTeksti(valikko);
+            assert.ok(valikkoTeksti.includes('Testiversio 77'), 'version nimi puuttuu valikosta');
+            assert.ok(valikkoTeksti.includes('Tiedot'), 'Tiedot-nappi puuttuu valikosta');
+            assert.ok(valikkoTeksti.includes('Takaisin'), 'Takaisin-nappi puuttuu valikosta');
+            assert.ok(valikkoTeksti.includes('Pienennä'), 'Pienennä-nappi puuttuu valikosta');
+
+            // Pienennä sulkee valikon.
+            const pienenna = valikko.querySelector('.tunniste-pienenna');
+            pienenna.dispatchEvent({ type: 'click', target: pienenna });
+            assert.strictEqual(valikko.hidden, true, 'Pienennä pitää sulkea valikon');
+            assert.strictEqual(prNappi.getAttribute('aria-expanded'), 'false', 'aria-expanded pitää palata falseksi');
+
+            // Napautus muualle sulkee valikon.
+            prNappi.dispatchEvent({ type: 'click', target: prNappi });
+            assert.strictEqual(valikko.hidden, false, 'valikon pitää aueta uudelleen');
+            env.document.dispatchEvent({ type: 'pointerdown', target: env.document.body });
+            assert.strictEqual(valikko.hidden, true, 'ulkoklikki pitää sulkea valikon');
+
+            // Escape sulkee valikon.
+            prNappi.dispatchEvent({ type: 'click', target: prNappi });
+            assert.strictEqual(valikko.hidden, false, 'valikon pitää aueta uudelleen');
+            env.document.dispatchEvent({ type: 'keydown', key: 'Escape' });
+            assert.strictEqual(valikko.hidden, true, 'Escape pitää sulkea valikon');
+
+            // Tiedot sulkee minivalikon ja kutsuu onTiedot.
+            prNappi.dispatchEvent({ type: 'click', target: prNappi });
+            const tiedot = valikko.querySelector('.tunniste-tiedot');
+            tiedot.dispatchEvent({ type: 'click', target: tiedot });
+            assert.strictEqual(valikko.hidden, true, 'Tiedot pitää sulkea minivalikon');
+            assert.strictEqual(tiedotKutsut, 1, 'Tiedot-napin pitää kutsua parent.__kuplaPrTestiAvaaTiedot');
+
+            // Raahaus tallentaa uuteen avaimeen ja ei avaa valikkoa.
+            prNappi.dispatchEvent({ type: 'pointerdown', button: 0, clientX: 10, clientY: 400, target: prNappi });
+            prNappi.dispatchEvent({ type: 'pointermove', clientX: 60, clientY: 600, target: prNappi });
+            prNappi.dispatchEvent({ type: 'pointerup', target: prNappi });
+            assert.ok(env.lsMap.has('kuplaPrTesti.prNappiPaikka'), 'uuden tallennusavaimen pitää tallentua raahauksen jälkeen');
+            prNappi.dispatchEvent({ type: 'click', target: prNappi });
+            assert.strictEqual(valikko.hidden, true, 'raahauksen jälkeinen click ei saa avata valikkoa');
+
+            // Ruudun kääntö / resize pitää napin ruudulla.
+            env.window.innerWidth = 320;
+            env.window.innerHeight = 200;
+            for (const l of env.window.listeners.slice()) {
+                if (l.type === 'orientationchange') l.fn();
+            }
+            const topPx = parseFloat(tunniste.style.top);
+            assert.ok(topPx <= 200 - 44 - 4, 'napin pitää pysyä ruudulla käännön jälkeen, top=' + topPx);
+            pura();
+        }
     }
 ];
 
@@ -1959,8 +2079,11 @@ const MUTAATIOT = [
     },
     {
         testiIndeksi: 19,
-        kuvaus: 'Valmis-merkintä poistettu PR-testi-napista',
-        muuta: (k) => k.replace("avausNappi.textContent = valmisIlmoitus ? 'PR-testi · Valmis' : 'PR-testi';", "avausNappi.textContent = 'PR-testi';")
+        kuvaus: 'Valmis-merkintä poistettu PR-napista',
+        muuta: (k) => k.replace(
+            "    if (valmisIlmoitus) {\n        avausNappi.appendChild(tee('span', 'pr-valmis-merkki', 'Valmis'));\n    }",
+            "    // poistettu"
+        )
     },
     {
         testiIndeksi: 19,
@@ -2043,7 +2166,7 @@ const MUTAATIOT = [
     {
         testiIndeksi: 25,
         kuvaus: 'Tiedot-nappi poistettu tunnisteesta',
-        muuta: (k) => k.replace("palkki.appendChild(tiedotNappi);", "// poistettu")
+        muuta: (k) => k.replace("napit.appendChild(tiedotNappi);", "// poistettu")
     },
     {
         testiIndeksi: 25,
@@ -2052,6 +2175,26 @@ const MUTAATIOT = [
             "    const tausta = tee('div', 'tausta tieto-tausta');",
             "    if (aktiivinenKehys) aktiivinenKehys.remove();\n    const tausta = tee('div', 'tausta tieto-tausta');"
         )
+    },
+    {
+        testiIndeksi: 26,
+        kuvaus: 'valikko auki oletuksena tunnisteessa',
+        muuta: (k) => k.replace("    valikko.hidden = true;", "    valikko.hidden = false;")
+    },
+    {
+        testiIndeksi: 26,
+        kuvaus: 'vanha tallennusavain tunnistePaikka käytössä',
+        muuta: (k) => k.replace("const PR_NAPPI_PAIKKA_LS = 'kuplaPrTesti.prNappiPaikka';", "const PR_NAPPI_PAIKKA_LS = 'kuplaPrTesti.tunnistePaikka';")
+    },
+    {
+        testiIndeksi: 26,
+        kuvaus: 'aria-expanded ei päivity PR-napissa',
+        muuta: (k) => k.replace("prNappi.setAttribute('aria-expanded', auki ? 'true' : 'false');", "// poistettu")
+    },
+    {
+        testiIndeksi: 26,
+        kuvaus: 'ulkoklikki ei sulje minivalikkoa',
+        muuta: (k) => k.replace("kuuntele(document, 'pointerdown', (e) => {", "if (false) kuuntele(document, 'pointerdown', (e) => {")
     }
 ];
 
