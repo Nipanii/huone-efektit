@@ -390,6 +390,8 @@ test('!restart, !lounge ja !sniper: vain sallituille', () => {
   assert.equal(peli.tulkkaaTestikomento('!restart', 245), 'restart');
   assert.equal(peli.tulkkaaTestikomento(' !SNIPER ', 282), 'sniper');
   assert.equal(peli.tulkkaaTestikomento('!lounge', 245), 'lounge');
+  assert.equal(peli.tulkkaaTestikomento('!scope', 245), 'scope');
+  assert.equal(peli.tulkkaaTestikomento('!scope', 999), null);
   assert.equal(peli.tulkkaaTestikomento('!sniper', 999), null);
   assert.equal(peli.tulkkaaTestikomento('sniper', 245), null);
   assert.equal(peli.tulkkaaTestikomento('toString', 245), null);

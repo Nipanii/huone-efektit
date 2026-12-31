@@ -5,12 +5,12 @@
   'use strict';
 
   const VERSIO = '1369-putki3d-1';
-  const KAMERA_SILMA_NOSTO = 1.5;      // silmien korkeus muurin kävelytasolta (tehtävänanto: z 8.5 + ~1.5)
+  const KAMERA_SILMA_NOSTO = 12;       // silmien korkeudelta (1.5) kentän takaosa näkyi lähes vaakaan, kp 31.12.2026
   const MUURI_Z_OLETUS = 8.5;          // muurin kävelytason korkeus huoneessa 1369
   const PUTKI_FOV = 22;                // teleobjektiivin näkökenttä asteina
   const PUTKI_NEAR = 0.2;
   const PUTKI_FAR = 200;
-  const PUTKI_RAJAT = [5, 8, 35, 55];  // kenttä + maali + lähtö (sama kuin 1369-peli.js KAUKOPUTKI_RAJAT)
+  const PUTKI_RAJAT = [2, 2, 48, 72];  // tähtäyspiste on maassa: lähtöviivalla seisovan päähän tähdätessä se on monta ruutua hänen takanaan
   const SEINA_KORKEUS = 8.5;           // muurin yläreuna (kamera 10.0 katsoo yli)
   const SEINA_PAKSUUS = 1.0;
   const KENTTA_X0 = 4;

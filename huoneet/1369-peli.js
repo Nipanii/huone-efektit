@@ -283,7 +283,7 @@ const onkoLopetaKomento = (viesti, puhujaId, vaihe) => {
 };
 
 // Testikomennot (samat sallitut kuin !lopeta): toimivat myös tauolla.
-const TESTIKOMENNOT = { '!restart': 'restart', '!lounge': 'lounge', '!sniper': 'sniper' };
+const TESTIKOMENNOT = { '!restart': 'restart', '!lounge': 'lounge', '!sniper': 'sniper', '!scope': 'scope' };
 const tulkkaaTestikomento = (viesti, puhujaId) => {
   if (typeof viesti !== 'string' || !LOPETA_SALLITUT.has(Number(puhujaId))) return null;
   const avain = viesti.trim().toLowerCase();
@@ -3441,10 +3441,32 @@ const vartijanaParvekkeella = () => {
 
 // Oikea nappi avaa ja sulkee kaukoputken milloin vain; ampua voi vain sniperi-ikkunan aikana.
 let putkiKasin = false;
+// !scope: kaukoputken kokeilu mistä tahansa ja ilman vartijan paikkaa. Vain oma näkymä, ampua ei voi.
+let putkiVapaa = false;
+let putkiVapaaOdottaa = false; // 3D-näkymä latautuu: aukeaa heti kun se on valmis
+const putkiSallittu = () => vartijanaParvekkeella() || Boolean(putkiVapaa && paalla && !omaMakaa && lueSijainti());
+const avaaPutkiKasin = () => {
+  putkiEscSuljettu = false;
+  putkiKasin = Boolean(avaaKaukoputki());
+  if (putkiKasin) putkiKeskelleAlustettu = true;
+  return putkiKasin;
+};
+const vaihdaVapaaPutki = () => {
+  if (putkiCanvas || putkiVapaaOdottaa) {
+    putkiVapaa = false;
+    putkiVapaaOdottaa = false;
+    putkiKasin = false;
+    putkiEscSuljettu = true;
+    suljeKaukoputki();
+    return;
+  }
+  putkiVapaa = true;
+  putkiVapaaOdottaa = !avaaPutkiKasin();
+};
 const kasitteleOikeaNappi = (ev) => {
   if (!ev || (ev.isTrusted === false && ev._s1369Test !== true) || onKosketusnaytto()) return;
   if (ev.type !== 'contextmenu' && Number(ev.button) !== 2) return;
-  if (!vartijanaParvekkeella() || (!putkiCanvas && onOmaUiKohde(ev.target))) return;
+  if (!putkiSallittu() || (!putkiCanvas && onOmaUiKohde(ev.target))) return;
   if (typeof ev.preventDefault === 'function') ev.preventDefault();
   if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
   if (ev.type !== 'mousedown') return;
@@ -3454,13 +3476,11 @@ const kasitteleOikeaNappi = (ev) => {
     suljeKaukoputki();
     return;
   }
-  putkiEscSuljettu = false;
-  putkiKasin = Boolean(avaaKaukoputki());
-  if (putkiKasin) putkiKeskelleAlustettu = true;
+  avaaPutkiKasin();
 };
 
 const synkronoiKaukoputki = () => {
-  if (vartijanaParvekkeella()) {
+  if (putkiSallittu()) {
     const ohj3d = haePutki3dOhjain();
     if (ohj3d) {
       if (!ohj3d.onValmis()) ohj3d.esikata();
@@ -3469,7 +3489,8 @@ const synkronoiKaukoputki = () => {
     }
   }
   if (putkiKasin && !putkiCanvas) putkiKasin = false;
-  if (putkiKasin && !sniperIkkunaAukiOma() && vartijanaParvekkeella()) {
+  if (putkiVapaaOdottaa && putkiSallittu() && avaaPutkiKasin()) putkiVapaaOdottaa = false;
+  if (putkiKasin && !sniperIkkunaAukiOma() && putkiSallittu()) {
     pyydaPutkiPiirto();
   } else if (sniperIkkunaAukiOma() && !onKosketusnaytto()) {
     if (!putkiCanvas && !putkiEscSuljettu) {
@@ -4293,7 +4314,8 @@ const asennaKoukku = () => {
           // Vain puhujan oma selain lähettää: komento koskee puhujaa itseään.
           const testikomento = omaIdx != null && p.roomIndex === omaIdx ? tulkkaaTestikomento(p.message, haeKayttajaId(p.roomIndex)) : null;
           if (testikomento) {
-            lahetaPalvelimelle({ t: 'komento', nimi: testikomento });
+            if (testikomento === 'scope') vaihdaVapaaPutki();
+            else lahetaPalvelimelle({ t: 'komento', nimi: testikomento });
             loki.push({ testikomento });
           }
           if (onkoLopetaKomento(p.message, haeKayttajaId(p.roomIndex), vaiheNyt)) {

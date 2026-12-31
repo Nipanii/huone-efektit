@@ -8,16 +8,16 @@ const VW = 1280;
 const VH = 720;
 const R = 160;
 
-test('camera position comes from shooter tile with eye height z + 1.5', () => {
+test('camera position comes from shooter tile raised above the wall', () => {
   const c1 = p3d.laskeKameranPaikka({ x: 0, y: 30, z: 8.5 });
-  assert.deepEqual(c1, { x: 0.5, y: 10.0, z: 30.5 });
+  assert.deepEqual(c1, { x: 0.5, y: 20.5, z: 30.5 });
 
   const c2 = p3d.laskeKameranPaikka({ x: 28, y: 0, z: 8.5 });
-  assert.deepEqual(c2, { x: 28.5, y: 10.0, z: 0.5 });
+  assert.deepEqual(c2, { x: 28.5, y: 20.5, z: 0.5 });
 
-  // Lower or missing z defaults to wall walk level 8.5 + 1.5 = 10.0
+  // Lower or missing z defaults to wall walk level 8.5 + 12
   const c3 = p3d.laskeKameranPaikka({ x: 10, y: 0, z: 0 });
-  assert.equal(c3.y, 10.0);
+  assert.equal(c3.y, 20.5);
 });
 
 test('own wall blocks are filtered out', () => {
