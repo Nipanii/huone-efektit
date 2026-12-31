@@ -18,6 +18,17 @@ const KEHYS_ID = 'kupla-pr-testi-kehys';
 const KEHYS_NIMI = 'kupla-pr-testi-kehys';
 const KEHYS_SRC = 'https://kupla.cc/robots.txt';
 const ALLOW_ATTR = 'autoplay; clipboard-read; clipboard-write; microphone; camera; display-capture; fullscreen';
+const TILA_VALI_MS = 5000; // Kyselyväli 5 s (omistaja 31.12.2026)
+const VAIHE_TEKSTIT = {
+    jonossa: 'Jonossa',
+    yhdistaa: 'Yhdistetään',
+    rakentaa: 'Rakennetaan',
+    lahettaa: 'Lähetetään palvelimelle',
+    valmis: 'Valmis',
+    ristiriita: 'Ristiriita',
+    virhe: 'Virhe'
+};
+const KESKEN_VAIHEET = new Set(['jonossa', 'yhdistaa', 'rakentaa', 'lahettaa']);
 
 const lsGet = (k) => { try { return window.localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { window.localStorage.setItem(k, v); } catch {} };
@@ -316,6 +327,111 @@ const CSS = `
     width: 100%;
     min-height: 48px;
     margin-top: 6px;
+  }
+  .rakenna-osio {
+    margin-top: 6px;
+    padding-top: 12px;
+    border-top: 1px solid #2b2b36;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .rakenna-otsikko {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: #ffd56b;
+  }
+  .pr-lista {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .pr-rivi {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid #3a3a46;
+    border-radius: 10px;
+    background: #202028;
+    color: #f4f4f8;
+    font-size: 14px;
+    line-height: 1.35;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .pr-rivi-valittu {
+    border-color: #d4a020;
+    background: #262319;
+  }
+  .pr-valinta {
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    flex: 0 0 auto;
+    accent-color: #d4a020;
+    cursor: pointer;
+  }
+  .pr-otsikko {
+    flex: 1 1 auto;
+    min-width: 0;
+    word-break: break-word;
+  }
+  .pr-luonnos {
+    flex: 0 0 auto;
+    padding: 2px 7px;
+    border: 1px solid #484857;
+    border-radius: 999px;
+    color: #c8c8d4;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .rakenna-nappi {
+    width: 100%;
+    min-height: 48px;
+  }
+  .paanappi:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+  .tyo-tila {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+    border: 1px solid #3a3a46;
+    border-radius: 10px;
+    background: #202028;
+    font-size: 14px;
+    line-height: 1.4;
+    color: #f4f4f8;
+  }
+  .tyo-vaihe {
+    font-weight: 700;
+    color: #ffd56b;
+  }
+  .tyo-aika {
+    font-size: 13px;
+    color: #c8c8d4;
+  }
+  .tyo-ohje {
+    font-size: 13px;
+    color: #b5b5c2;
+  }
+  .ristiriita-lista {
+    margin: 4px 0 0;
+    padding-left: 18px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #ffd6d6;
+  }
+  .avausnappi-valmis {
+    border-color: #ffd56b;
+    color: #fff;
   }
   .ala {
     display: flex;
@@ -646,12 +762,94 @@ lsDel(AVAIN_LS);
 let aktiivinenKehys = null;
 let paneeliTausta = null;
 let aktiivinenSisalto = null;
+let aktiivinenVersioOsa = null;
+let aktiivinenRakennaOsa = null;
 let avausNappi = null;
 let latausEl = null;
 let automaattisestiAvattu = false;
 let virheNakyvissa = false;
+let aktiivinenAvain = null;
+let tilaData = null;
+let tilaVirhe = false;
+let tilaHaettu = false;
+let tilaAjastin = null;
+let aikaAjastin = null;
+let tilaOhjain = null;
+let tilaHakuNro = 0;
+let versioHakuNro = 0;
+let rakennaLahetetaan = false;
+let rakennaVirhe = '';
+let valitutPrt = new Set();
+let omaTyoId = null;
+let omaTyo = null;
+let omaTyoAlkoiMs = 0;
+let korostettuVersioId = '';
+let valmisIlmoitus = false;
+let viimeisinVersioLista = null;
+
+const apiOsoite = (avain, polku) => PALVELIN + '/pr/' + encodeURIComponent(avain) + '/api/' + polku;
+
+const onkoOmaTyoKesken = () => Boolean(omaTyoId && omaTyo && KESKEN_VAIHEET.has(omaTyo.vaihe));
+
+const muotoileKulunutAika = (alkoiIso, varaMs) => {
+    let alkoiMs = Number.isFinite(varaMs) ? varaMs : 0;
+    if (alkoiIso) {
+        const parsed = Date.parse(alkoiIso);
+        if (Number.isFinite(parsed) && parsed > 0) alkoiMs = parsed;
+    }
+    if (!(alkoiMs > 0)) return '0 s';
+    const sek = Math.max(0, Math.floor((Date.now() - alkoiMs) / 1000));
+    const min = Math.floor(sek / 60);
+    const jaljella = sek % 60;
+    return min > 0 ? (min + ' min ' + jaljella + ' s') : (jaljella + ' s');
+};
+
+const lopetaTilaKysely = () => {
+    if (tilaAjastin !== null) {
+        try { clearInterval(tilaAjastin); } catch {}
+        tilaAjastin = null;
+    }
+    if (tilaOhjain) {
+        try { tilaOhjain.abort(); } catch {}
+        tilaOhjain = null;
+    }
+};
+
+const lopetaAikaAjastin = () => {
+    if (aikaAjastin !== null) {
+        try { clearInterval(aikaAjastin); } catch {}
+        aikaAjastin = null;
+    }
+};
+
+const lopetaKaikkiAjastimet = () => {
+    lopetaTilaKysely();
+    lopetaAikaAjastin();
+};
+
+const paivitaAvausNappiTeksti = () => {
+    if (!avausNappi) return;
+    avausNappi.textContent = valmisIlmoitus ? 'PR-testi · Valmis' : 'PR-testi';
+    if (avausNappi.classList) {
+        if (valmisIlmoitus) avausNappi.classList.add('avausnappi-valmis');
+        else avausNappi.classList.remove('avausnappi-valmis');
+    }
+};
+
+const jarjestaVersiot = (lista) => {
+    if (!Array.isArray(lista)) return [];
+    if (!korostettuVersioId) return lista;
+    const osuma = [];
+    const muut = [];
+    for (const v of lista) {
+        if (v && v.id === korostettuVersioId) osuma.push(v);
+        else muut.push(v);
+    }
+    return osuma.concat(muut);
+};
 
 rekisteroi(() => {
+    lopetaKaikkiAjastimet();
     if (aktiivinenKehys && aktiivinenKehys.remove) aktiivinenKehys.remove();
     aktiivinenKehys = null;
     try { delete window.__kuplaPrTestiPiilotaTunniste; } catch {}
@@ -697,6 +895,7 @@ const naytaLatausRuutu = (otsikko, kuvaus) => {
 const avaaVersio = async (avain, versio) => {
     if (avattu) return;
     avattu = true;
+    lopetaKaikkiAjastimet();
     const nimi = versio && versio.nimi ? versio.nimi : (versio && versio.id ? versio.id : 'Testiversio');
     if (paneeliTausta && paneeliTausta.remove) { paneeliTausta.remove(); paneeliTausta = null; }
     if (avausNappi && avausNappi.remove) { avausNappi.remove(); avausNappi = null; }
@@ -775,20 +974,30 @@ const avaaVersio = async (avain, versio) => {
 };
 
 const suljePaneeli = () => {
+    lopetaAikaAjastin();
+    if (!onkoOmaTyoKesken()) {
+        lopetaTilaKysely();
+    }
     if (paneeliTausta && paneeliTausta.remove) {
         paneeliTausta.remove();
         paneeliTausta = null;
     }
     aktiivinenSisalto = null;
+    aktiivinenVersioOsa = null;
+    aktiivinenRakennaOsa = null;
     virheNakyvissa = false;
     if (!avattu) naytaAvausNappi();
 };
 
 const naytaAvausNappi = () => {
-    if (avausNappi && avausNappi.isConnected) return;
+    if (avausNappi && avausNappi.isConnected) {
+        paivitaAvausNappiTeksti();
+        return;
+    }
     avausNappi = tee('button', 'avausnappi', 'PR-testi');
     avausNappi.type = 'button';
     avausNappi.title = 'Avaa testiversioiden lista. Vedä siirtääksesi.';
+    paivitaAvausNappiTeksti();
     let raahaus = null;
     kuuntele(avausNappi, 'click', () => {
         if (raahaus && raahaus.siirrettiin()) return;
@@ -799,33 +1008,40 @@ const naytaAvausNappi = () => {
     raahaus = teeRaahattava(avausNappi, NAPPI_PAIKKA_LS);
 };
 
-const naytaListaVirhe = (sisalto) => {
+const naytaListaVirhe = (versioOsa) => {
     virheNakyvissa = true;
-    sisalto.textContent = '';
-    sisalto.appendChild(tee('p', 'virhe', 'Testiversioiden lista ei aukea juuri nyt.'));
+    versioOsa.textContent = '';
+    versioOsa.appendChild(tee('p', 'virhe', 'Testiversioiden lista ei aukea juuri nyt.'));
     const yrita = tee('button', 'paanappi', 'Yritä uudelleen');
     yrita.type = 'button';
     kuuntele(yrita, 'click', () => {
         const avain = etsiAvainHuoneesta();
         if (avain) {
-            void lataaVersiot(sisalto, avain);
+            aktiivinenAvain = avain;
+            void lataaVersiot(versioOsa, avain);
+            if (aktiivinenRakennaOsa) {
+                kaynnistaTilaKysely(avain);
+                void haeTila(avain);
+            }
         } else {
-            naytaListaVirhe(sisalto);
+            naytaListaVirhe(versioOsa);
         }
     });
-    sisalto.appendChild(yrita);
+    versioOsa.appendChild(yrita);
 };
 
-const naytaVersiolista = (sisalto, avain, lista) => {
+const naytaVersiolista = (versioOsa, avain, lista) => {
     virheNakyvissa = false;
-    sisalto.textContent = '';
-    if (!lista.length) {
-        sisalto.appendChild(tee('p', 'teksti', 'Testiversioita ei ole juuri nyt saatavilla.'));
+    viimeisinVersioLista = Array.isArray(lista) ? lista.slice() : [];
+    const jarjestetty = jarjestaVersiot(viimeisinVersioLista);
+    versioOsa.textContent = '';
+    if (!jarjestetty.length) {
+        versioOsa.appendChild(tee('p', 'teksti', 'Testiversioita ei ole juuri nyt saatavilla.'));
         return;
     }
-    sisalto.appendChild(tee('p', 'teksti', 'Valitse testiversio. Sivun päivitys palauttaa tavallisen version.'));
+    versioOsa.appendChild(tee('p', 'teksti', 'Valitse testiversio. Sivun päivitys palauttaa tavallisen version.'));
     const k = tee('div', 'lista');
-    for (const v of lista) {
+    for (const v of jarjestetty) {
         const kortti = tee('div', 'kortti');
         kortti.appendChild(tee('span', 'kortti-nimi', v.nimi || v.id));
         if (v.kuvaus) {
@@ -855,41 +1071,400 @@ const naytaVersiolista = (sisalto, avain, lista) => {
         kortti.appendChild(avaaNappi);
         k.appendChild(kortti);
     }
-    sisalto.appendChild(k);
+    versioOsa.appendChild(k);
 };
 
-const lataaVersiot = async (sisalto, avain) => {
+const lataaVersiot = async (versioOsa, avain) => {
+    const hakuId = ++versioHakuNro;
     virheNakyvissa = false;
-    sisalto.textContent = '';
-    sisalto.appendChild(tee('p', 'teksti', 'Haetaan testiversioita...'));
+    if (!viimeisinVersioLista) {
+        versioOsa.textContent = '';
+        versioOsa.appendChild(tee('p', 'teksti', 'Haetaan testiversioita...'));
+    }
     let res;
     try {
         res = await fetch(PALVELIN + '/pr/' + encodeURIComponent(avain) + '/versiot.json', { cache: 'no-store' });
     } catch {
-        naytaListaVirhe(sisalto);
+        if (purettu || avattu || hakuId !== versioHakuNro || versioOsa !== aktiivinenVersioOsa) return;
+        naytaListaVirhe(versioOsa);
         return;
     }
+    if (purettu || avattu || hakuId !== versioHakuNro || versioOsa !== aktiivinenVersioOsa) return;
     if (!res.ok) {
-        naytaListaVirhe(sisalto);
+        naytaListaVirhe(versioOsa);
         return;
     }
     let data;
     try {
         data = await res.json();
     } catch {
-        naytaListaVirhe(sisalto);
+        if (purettu || avattu || hakuId !== versioHakuNro || versioOsa !== aktiivinenVersioOsa) return;
+        naytaListaVirhe(versioOsa);
         return;
     }
+    if (purettu || avattu || hakuId !== versioHakuNro || versioOsa !== aktiivinenVersioOsa) return;
     if (!Array.isArray(data)) {
-        naytaListaVirhe(sisalto);
+        naytaListaVirhe(versioOsa);
         return;
     }
-    naytaVersiolista(sisalto, avain, data);
+    naytaVersiolista(versioOsa, avain, data);
+};
+
+const synkronoiAikaAjastin = () => {
+    if (paneeliTausta && !purettu && !avattu && onkoOmaTyoKesken()) {
+        if (aikaAjastin === null && typeof setInterval === 'function') {
+            aikaAjastin = setInterval(() => {
+                if (purettu || avattu || !paneeliTausta || !onkoOmaTyoKesken()) {
+                    lopetaAikaAjastin();
+                    return;
+                }
+                const aikaEl = aktiivinenRakennaOsa && aktiivinenRakennaOsa.querySelector
+                    ? aktiivinenRakennaOsa.querySelector('.tyo-aika')
+                    : null;
+                if (aikaEl && omaTyo) {
+                    aikaEl.textContent = 'Kulunut aika: ' + muotoileKulunutAika(omaTyo.alkoi, omaTyoAlkoiMs);
+                }
+            }, 1000); // Kello päivittyy kerran sekunnissa kun paneeli on auki ja työ on kesken
+        }
+    } else {
+        lopetaAikaAjastin();
+    }
+};
+
+const kaynnistaTilaKysely = (avain) => {
+    if (purettu || avattu || !avain) return;
+    if (tilaAjastin !== null) return;
+    if (typeof setInterval !== 'function') return;
+    tilaAjastin = setInterval(() => {
+        if (purettu || avattu) {
+            lopetaKaikkiAjastimet();
+            return;
+        }
+        if (!paneeliTausta && !onkoOmaTyoKesken()) {
+            lopetaTilaKysely();
+            return;
+        }
+        const nytAvain = etsiAvainHuoneesta() || aktiivinenAvain;
+        if (!nytAvain) return;
+        void haeTila(nytAvain);
+    }, TILA_VALI_MS);
+};
+
+const rakennaValituista = async (avain) => {
+    if (purettu || avattu || !avain || rakennaLahetetaan) return;
+    const prt = Array.from(valitutPrt).filter((n) => Number.isFinite(n)).sort((a, b) => a - b);
+    if (!prt.length) return;
+    if (tilaData && tilaData.kone === false) return;
+
+    rakennaLahetetaan = true;
+    rakennaVirhe = '';
+    valmisIlmoitus = false;
+    paivitaAvausNappiTeksti();
+    piirraRakennaOsio();
+
+    let res;
+    try {
+        res = await fetch(apiOsoite(avain, 'rakenna'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prt })
+        });
+    } catch {
+        rakennaLahetetaan = false;
+        if (purettu || avattu) return;
+        rakennaVirhe = 'Rakennuspyyntö epäonnistui. Tarkista yhteys ja yritä uudelleen.';
+        piirraRakennaOsio();
+        return;
+    }
+
+    let data = null;
+    try { data = await res.json(); } catch {}
+    rakennaLahetetaan = false;
+    if (purettu || avattu) return;
+
+    if (!res.ok) {
+        rakennaVirhe = (data && typeof data.virhe === 'string' && data.virhe.trim())
+            ? data.virhe.trim()
+            : 'Rakennuspyyntö epäonnistui.';
+        piirraRakennaOsio();
+        return;
+    }
+
+    const id = data && typeof data.id === 'string' ? data.id : '';
+    if (!id) {
+        rakennaVirhe = 'Palvelin ei palauttanut rakennustyön tunnistetta.';
+        piirraRakennaOsio();
+        return;
+    }
+
+    omaTyoId = id;
+    omaTyoAlkoiMs = Date.now();
+    omaTyo = {
+        id,
+        prt,
+        vaihe: 'jonossa',
+        alkoi: new Date(omaTyoAlkoiMs).toISOString(),
+        viesti: '',
+        ristiriidat: [],
+        versio: ''
+    };
+    rakennaVirhe = '';
+    synkronoiAikaAjastin();
+    kaynnistaTilaKysely(avain);
+    piirraRakennaOsio();
+};
+
+const piirraTyoLaatikko = (osio, avain) => {
+    const tyo = omaTyo || (tilaData && tilaData.tyo ? tilaData.tyo : null);
+    if (!tyo) return;
+    const onOma = Boolean(omaTyoId && tyo.id === omaTyoId);
+    const vaihe = String(tyo.vaihe || '');
+
+    if (KESKEN_VAIHEET.has(vaihe)) {
+        const laatikko = tee('div', 'tyo-tila');
+        const vaiheNimi = VAIHE_TEKSTIT[vaihe] || vaihe;
+        laatikko.appendChild(tee('div', 'tyo-vaihe', vaiheNimi));
+        laatikko.appendChild(tee('div', 'tyo-aika', 'Kulunut aika: ' + muotoileKulunutAika(tyo.alkoi, onOma ? omaTyoAlkoiMs : 0)));
+        if (tyo.viesti) {
+            laatikko.appendChild(tee('div', 'teksti', tyo.viesti));
+        }
+        laatikko.appendChild(tee('div', 'tyo-ohje', 'Rakentaminen kestää noin neljä minuuttia. Voit sulkea valikon.'));
+        osio.appendChild(laatikko);
+        return;
+    }
+
+    if (vaihe === 'ristiriita') {
+        const laatikko = tee('div', 'virhe');
+        laatikko.appendChild(tee('div', 'tyo-vaihe', 'Ristiriita'));
+        if (tyo.viesti) {
+            laatikko.appendChild(tee('div', '', tyo.viesti));
+        } else {
+            laatikko.appendChild(tee('div', '', 'Valitut PR:t eivät sovi yhteen.'));
+        }
+        const ristiriidat = Array.isArray(tyo.ristiriidat) ? tyo.ristiriidat : [];
+        if (ristiriidat.length) {
+            const ul = tee('ul', 'ristiriita-lista');
+            for (const r of ristiriidat) {
+                const nroTeksti = r && r.nro != null ? ('PR ' + r.nro) : 'PR';
+                const tiedostot = r && Array.isArray(r.tiedostot) ? r.tiedostot.filter(Boolean) : [];
+                const rivi = tiedostot.length ? (nroTeksti + ': ' + tiedostot.join(', ')) : nroTeksti;
+                ul.appendChild(tee('li', '', rivi));
+            }
+            laatikko.appendChild(ul);
+        }
+        osio.appendChild(laatikko);
+        return;
+    }
+
+    if (vaihe === 'virhe') {
+        const laatikko = tee('div', 'virhe');
+        laatikko.appendChild(tee('div', '', tyo.viesti || 'Rakennus epäonnistui.'));
+        osio.appendChild(laatikko);
+        const yrita = tee('button', 'sivunappi', 'Yritä uudelleen');
+        yrita.type = 'button';
+        kuuntele(yrita, 'click', () => {
+            if (!valitutPrt.size && Array.isArray(tyo.prt)) {
+                for (const n of tyo.prt) {
+                    if (Number.isFinite(Number(n))) valitutPrt.add(Number(n));
+                }
+            }
+            omaTyoId = null;
+            omaTyo = null;
+            void rakennaValituista(avain);
+        });
+        osio.appendChild(yrita);
+        return;
+    }
+
+    if (vaihe === 'valmis' && onOma) {
+        const laatikko = tee('div', 'tyo-tila');
+        laatikko.appendChild(tee('div', 'tyo-vaihe', 'Valmis'));
+        laatikko.appendChild(tee('div', 'teksti', tyo.viesti || 'Uusi testiversio on listan ylimpänä.'));
+        osio.appendChild(laatikko);
+    }
+};
+
+const piirraRakennaOsio = () => {
+    const osio = aktiivinenRakennaOsa;
+    if (!osio || purettu || avattu) return;
+    const avain = etsiAvainHuoneesta() || aktiivinenAvain;
+    osio.textContent = '';
+    osio.appendChild(tee('h3', 'rakenna-otsikko', 'Tee oma testiversio'));
+
+    if (!tilaHaettu && !tilaVirhe) {
+        osio.appendChild(tee('p', 'teksti', 'Haetaan avoimia PR:iä...'));
+        return;
+    }
+
+    if (tilaVirhe || !tilaData) {
+        osio.appendChild(tee('p', 'virhe', 'PR-lista ei aukea juuri nyt.'));
+        if (omaTyo || rakennaVirhe) {
+            piirraTyoLaatikko(osio, avain);
+        }
+        return;
+    }
+
+    const konePaalla = tilaData.kone !== false;
+    if (!konePaalla) {
+        osio.appendChild(tee('p', 'virhe', 'Rakennuskone ei ole juuri nyt päällä.'));
+    }
+
+    if (rakennaVirhe) {
+        osio.appendChild(tee('p', 'virhe', rakennaVirhe));
+        const yrita = tee('button', 'sivunappi', 'Yritä uudelleen');
+        yrita.type = 'button';
+        kuuntele(yrita, 'click', () => {
+            void rakennaValituista(avain);
+        });
+        osio.appendChild(yrita);
+    }
+
+    piirraTyoLaatikko(osio, avain);
+
+    const avoimet = Array.isArray(tilaData.avoimet) ? tilaData.avoimet : [];
+    let rakennaNappi = null;
+    const paivitaNappi = () => {
+        if (!rakennaNappi) return;
+        const lkm = valitutPrt.size;
+        rakennaNappi.textContent = 'Rakenna valituista (' + lkm + ')';
+        rakennaNappi.disabled = !konePaalla || lkm === 0 || rakennaLahetetaan || onkoOmaTyoKesken();
+    };
+
+    if (!avoimet.length) {
+        osio.appendChild(tee('p', 'teksti', 'Avoimia PR:iä ei ole juuri nyt.'));
+    } else {
+        const lista = tee('div', 'pr-lista');
+        for (const pr of avoimet) {
+            if (!pr || !Number.isFinite(Number(pr.nro))) continue;
+            const nro = Number(pr.nro);
+            const rivi = tee('label', valitutPrt.has(nro) ? 'pr-rivi pr-rivi-valittu' : 'pr-rivi');
+            const valinta = document.createElement('input');
+            valinta.type = 'checkbox';
+            valinta.className = 'pr-valinta';
+            valinta.checked = valitutPrt.has(nro);
+            valinta.value = String(nro);
+            kuuntele(valinta, 'change', () => {
+                if (valinta.checked) valitutPrt.add(nro);
+                else valitutPrt.delete(nro);
+                rivi.className = valinta.checked ? 'pr-rivi pr-rivi-valittu' : 'pr-rivi';
+                paivitaNappi();
+            });
+            rivi.appendChild(valinta);
+            const otsikkoTeksti = nro + ' \u00b7 ' + (pr.otsikko || '');
+            rivi.appendChild(tee('span', 'pr-otsikko', otsikkoTeksti));
+            if (pr.luonnos) {
+                rivi.appendChild(tee('span', 'pr-luonnos', 'luonnos'));
+            }
+            lista.appendChild(rivi);
+        }
+        osio.appendChild(lista);
+    }
+
+    rakennaNappi = tee('button', 'paanappi rakenna-nappi', '');
+    rakennaNappi.type = 'button';
+    paivitaNappi();
+    kuuntele(rakennaNappi, 'click', () => {
+        if (rakennaNappi.disabled) return;
+        void rakennaValituista(avain);
+    });
+    osio.appendChild(rakennaNappi);
+};
+
+const kasitteleTila = (avain, data) => {
+    const aiemminKesken = onkoOmaTyoKesken();
+    tilaData = data;
+    tilaHaettu = true;
+    tilaVirhe = false;
+
+    if (omaTyoId) {
+        const tyo = data.tyo;
+        const jonossa = Array.isArray(data.jonossa) ? data.jonossa : [];
+        const jonossaOsuma = jonossa.find((j) => j && j.id === omaTyoId);
+        if (tyo && tyo.id === omaTyoId) {
+            omaTyo = tyo;
+        } else if (jonossaOsuma) {
+            omaTyo = {
+                id: omaTyoId,
+                prt: Array.isArray(jonossaOsuma.prt) ? jonossaOsuma.prt : (omaTyo ? omaTyo.prt : []),
+                vaihe: 'jonossa',
+                alkoi: omaTyo ? omaTyo.alkoi : '',
+                viesti: '',
+                ristiriidat: [],
+                versio: ''
+            };
+        }
+
+        if (aiemminKesken && omaTyo && omaTyo.vaihe === 'valmis') {
+            korostettuVersioId = omaTyo.versio || '';
+            if (paneeliTausta && aktiivinenVersioOsa) {
+                valmisIlmoitus = false;
+                void lataaVersiot(aktiivinenVersioOsa, avain);
+            } else {
+                valmisIlmoitus = true;
+                paivitaAvausNappiTeksti();
+            }
+        }
+    }
+
+    synkronoiAikaAjastin();
+    if (!paneeliTausta && !onkoOmaTyoKesken()) {
+        lopetaTilaKysely();
+    }
+    if (paneeliTausta) {
+        piirraRakennaOsio();
+    }
+};
+
+const haeTila = async (avain) => {
+    if (purettu || avattu || !avain) return;
+    const hakuId = ++tilaHakuNro;
+    if (tilaOhjain) {
+        try { tilaOhjain.abort(); } catch {}
+        tilaOhjain = null;
+    }
+    const ohjain = typeof AbortController === 'function' ? new AbortController() : null;
+    tilaOhjain = ohjain;
+    let res;
+    try {
+        const init = { cache: 'no-store' };
+        if (ohjain) init.signal = ohjain.signal;
+        res = await fetch(apiOsoite(avain, 'tila'), init);
+    } catch {
+        if (tilaOhjain === ohjain) tilaOhjain = null;
+        if (purettu || avattu || hakuId !== tilaHakuNro) return;
+        tilaVirhe = true;
+        if (paneeliTausta) piirraRakennaOsio();
+        return;
+    }
+    if (tilaOhjain === ohjain) tilaOhjain = null;
+    if (purettu || avattu || hakuId !== tilaHakuNro) return;
+    if (!res.ok) {
+        tilaVirhe = true;
+        if (paneeliTausta) piirraRakennaOsio();
+        return;
+    }
+    let data;
+    try {
+        data = await res.json();
+    } catch {
+        if (purettu || avattu || hakuId !== tilaHakuNro) return;
+        tilaVirhe = true;
+        if (paneeliTausta) piirraRakennaOsio();
+        return;
+    }
+    if (purettu || avattu || hakuId !== tilaHakuNro) return;
+    if (!data || typeof data !== 'object' || Array.isArray(data)) {
+        tilaVirhe = true;
+        if (paneeliTausta) piirraRakennaOsio();
+        return;
+    }
+    kasitteleTila(avain, data);
 };
 
 const avaaPaneeli = async () => {
     if (avattu || paneeliTausta) return;
     if (avausNappi && avausNappi.remove) { avausNappi.remove(); avausNappi = null; }
+    valmisIlmoitus = false;
 
     const tausta = tee('div', 'tausta');
     const paneeli = tee('div', 'paneeli');
@@ -902,13 +1477,24 @@ const avaaPaneeli = async () => {
     yla.appendChild(sulje);
 
     const sisalto = tee('div', 'sisalto');
+    const versioOsa = tee('div', 'versio-osio');
+    const rakennaOsa = tee('div', 'rakenna-osio');
+    sisalto.appendChild(versioOsa);
+    sisalto.appendChild(rakennaOsa);
+
     const ala = tee('div', 'ala');
     const paivitaLista = tee('button', 'sivunappi', 'Päivitä lista');
     paivitaLista.type = 'button';
     kuuntele(paivitaLista, 'click', () => {
         const avain = etsiAvainHuoneesta();
-        if (avain) void lataaVersiot(sisalto, avain);
-        else naytaListaVirhe(sisalto);
+        if (avain) {
+            aktiivinenAvain = avain;
+            void lataaVersiot(versioOsa, avain);
+            kaynnistaTilaKysely(avain);
+            void haeTila(avain);
+        } else {
+            naytaListaVirhe(versioOsa);
+        }
     });
     ala.appendChild(paivitaLista);
 
@@ -922,14 +1508,21 @@ const avaaPaneeli = async () => {
 
     paneeliTausta = tausta;
     aktiivinenSisalto = sisalto;
+    aktiivinenVersioOsa = versioOsa;
+    aktiivinenRakennaOsa = rakennaOsa;
     juurisailio.appendChild(tausta);
     liitaHost();
 
     const avain = etsiAvainHuoneesta();
     if (!avain) {
-        naytaListaVirhe(sisalto);
+        naytaListaVirhe(versioOsa);
     } else {
-        await lataaVersiot(sisalto, avain);
+        aktiivinenAvain = avain;
+        piirraRakennaOsio();
+        kaynnistaTilaKysely(avain);
+        synkronoiAikaAjastin();
+        void haeTila(avain);
+        await lataaVersiot(versioOsa, avain);
     }
 };
 
@@ -963,9 +1556,12 @@ const tarkistaAvain = () => {
     if (purettu || avattu) return;
     const avain = etsiAvainHuoneesta();
     if (!avain) return;
-    if (paneeliTausta && virheNakyvissa && aktiivinenSisalto) {
+    if (paneeliTausta && virheNakyvissa && aktiivinenVersioOsa) {
         virheNakyvissa = false;
-        void lataaVersiot(aktiivinenSisalto, avain);
+        aktiivinenAvain = avain;
+        void lataaVersiot(aktiivinenVersioOsa, avain);
+        kaynnistaTilaKysely(avain);
+        void haeTila(avain);
         return;
     }
     if (!automaattisestiAvattu && !paneeliTausta) {

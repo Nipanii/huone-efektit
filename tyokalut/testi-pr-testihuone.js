@@ -25,10 +25,17 @@ function luoMokkisolmu(tag, doc) {
         className: '',
         type: '',
         value: '',
+        checked: false,
+        disabled: false,
         placeholder: '',
         title: '',
         src: '',
-        textContent: '',
+        _textContent: '',
+        get textContent() { return this._textContent; },
+        set textContent(v) {
+            this._textContent = v == null ? '' : String(v);
+            this.children.length = 0;
+        },
         style: {},
         attrs: {},
         children: [],
@@ -153,6 +160,72 @@ function luoYmparisto(opt = {}) {
     let hsPysaytaKutsut = 0;
     let tapahtumaJarjestys = [];
     let radioTuneKutsut = [];
+    let abortKutsut = 0;
+    let nytMs = opt.startTimeMs !== undefined ? opt.startTimeMs : Date.parse('2026-12-31T20:00:00.000Z');
+    let seuraavaAjastinId = 1;
+    const intervallit = new Map();
+    const ajastimet = new Map();
+
+    const mockSetInterval = (fn, ms) => {
+        const id = seuraavaAjastinId++;
+        intervallit.set(id, { id, fn, ms: Number(ms) || 0, nextAt: nytMs + (Number(ms) || 0) });
+        return id;
+    };
+    const mockClearInterval = (id) => {
+        intervallit.delete(id);
+    };
+    const mockSetTimeout = (fn, ms) => {
+        const id = seuraavaAjastinId++;
+        ajastimet.set(id, { id, fn, ms: Number(ms) || 0, runAt: nytMs + (Number(ms) || 0) });
+        return id;
+    };
+    const mockClearTimeout = (id) => {
+        ajastimet.delete(id);
+    };
+    class MockDate extends Date {
+        constructor(...args) {
+            if (args.length === 0) super(nytMs);
+            else super(...args);
+        }
+        static now() { return nytMs; }
+    }
+    class MockAbortController {
+        constructor() {
+            this.signal = { aborted: false };
+        }
+        abort() {
+            this.signal.aborted = true;
+            abortKutsut += 1;
+        }
+    }
+    const advanceTime = async (ms) => {
+        const target = nytMs + ms;
+        while (true) {
+            let seuraava = null;
+            for (const item of intervallit.values()) {
+                if (item.nextAt <= target && (!seuraava || item.nextAt < seuraava.at)) {
+                    seuraava = { type: 'interval', at: item.nextAt, item };
+                }
+            }
+            for (const item of ajastimet.values()) {
+                if (item.runAt <= target && (!seuraava || item.runAt < seuraava.at)) {
+                    seuraava = { type: 'timeout', at: item.runAt, item };
+                }
+            }
+            if (!seuraava) break;
+            nytMs = seuraava.at;
+            if (seuraava.type === 'interval') {
+                seuraava.item.nextAt = nytMs + seuraava.item.ms;
+                try { seuraava.item.fn(); } catch {}
+            } else {
+                ajastimet.delete(seuraava.item.id);
+                try { seuraava.item.fn(); } catch {}
+            }
+            await flush();
+        }
+        nytMs = target;
+        await flush();
+    };
 
     const doc = {
         _allListeners: [],
@@ -289,7 +362,12 @@ function luoYmparisto(opt = {}) {
         Math,
         Error,
         Promise,
-        clearTimeout,
+        Date: MockDate,
+        AbortController: MockAbortController,
+        setInterval: mockSetInterval,
+        clearInterval: mockClearInterval,
+        setTimeout: mockSetTimeout,
+        clearTimeout: mockClearTimeout,
         console: mockConsole
     });
 
@@ -307,6 +385,7 @@ function luoYmparisto(opt = {}) {
         wallObjects,
         consoleCalls,
         aja,
+        advanceTime,
         stats: () => ({
             reloadKutsut,
             disposeKutsut,
@@ -315,7 +394,10 @@ function luoYmparisto(opt = {}) {
             hsPysaytaKutsut,
             tapahtumaJarjestys: tapahtumaJarjestys.slice(),
             radioTuneKutsut,
-            listenerCount: doc._allListeners.length
+            listenerCount: doc._allListeners.length,
+            activeIntervals: intervallit.size,
+            activeTimeouts: ajastimet.size,
+            abortKutsut
         })
     };
 }
@@ -651,8 +733,9 @@ const TESTIT = [
             assert.strictEqual(env.lsMap.has('kuplaPrTesti.avain'), false, 'vanha kuplaPrTesti.avain pitää poistaa localStoragesta');
             const host = env.document.getElementById('kupla-pr-testi-root');
             assert.ok(host.shadowRoot.querySelector('.paneeli'), 'paneelin pitää aueta itsestään kun avain löytyy heti');
-            assert.strictEqual(env.fetchHaut.length, 1, 'versiot.json pitää hakea kerran');
-            assert.ok(env.fetchHaut[0].url.includes('/pr/' + salaisuus + '/versiot.json'), 'oikea avain pitää hakea huoneesta');
+            assert.strictEqual(env.fetchHaut.filter((h) => h.url.endsWith('/versiot.json')).length, 1, 'versiot.json pitää hakea kerran');
+            assert.strictEqual(env.fetchHaut.filter((h) => h.url.endsWith('/api/tila')).length, 1, 'api/tila pitää hakea kerran');
+            assert.ok(env.fetchHaut.some((h) => h.url.includes('/pr/' + salaisuus + '/versiot.json')), 'oikea avain pitää hakea huoneesta');
             const teksti = keraaTeksti(host);
             assert.ok(teksti.includes('PR 8'), 'version nimi pitää näkyä');
             assert.ok(!teksti.includes(salaisuus), 'avain ei saa näkyä ruudulla');
@@ -774,6 +857,489 @@ const TESTIT = [
                 fs.rmSync(tmp, { recursive: true, force: true });
             }
         }
+    },
+    {
+        nimi: 'Tee oma testiversio: avoimet PR:t, luonnos-merkintä, 44 px rivi ja napin tila',
+        aja: async (koodi) => {
+            const env = luoYmparisto({
+                userId: 282,
+                floorObjects: [luoAvainKaluste('prtesti:ok-avain')],
+                fetchHandler: async (url) => {
+                    if (url.endsWith('/versiot.json')) {
+                        return { ok: true, status: 200, async json() { return [{ id: 'pr-1', nimi: 'PR 1', kuvaus: '', muutokset: [] }]; } };
+                    }
+                    if (url.endsWith('/api/tila')) {
+                        return {
+                            ok: true,
+                            status: 200,
+                            async json() {
+                                return {
+                                    kone: true,
+                                    avoimet: [
+                                        { nro: 1425, otsikko: 'Korjaa valikko', tekija: 'kehittaja', luonnos: false },
+                                        { nro: 1427, otsikko: 'Uusi nappi', tekija: 'toinen', luonnos: true }
+                                    ],
+                                    tyo: null,
+                                    jonossa: []
+                                };
+                            }
+                        };
+                    }
+                    return { ok: false, status: 404 };
+                }
+            });
+            const pura = env.aja(koodi);
+            await flush();
+            const host = env.document.getElementById('kupla-pr-testi-root');
+            const teksti = keraaTeksti(host);
+            assert.ok(teksti.includes('Tee oma testiversio'), 'otsikko puuttuu');
+            const osio = host.shadowRoot.querySelector('.rakenna-osio');
+            assert.ok(osio, 'rakenna-osio puuttuu');
+            const rivit = osio.querySelectorAll('.pr-rivi');
+            assert.strictEqual(rivit.length, 2, 'pitää olla 2 PR-riviä');
+            assert.strictEqual(rivit[0].tagName, 'LABEL', 'koko rivi pitää olla napautettava <label>');
+            assert.ok(keraaTeksti(rivit[0]).includes('1425 · Korjaa valikko'), 'ensimmäisen rivin teksti väärin');
+            assert.strictEqual(rivit[0].querySelector('.pr-luonnos'), null, 'ei-luonnoksella ei saa olla luonnos-merkintää');
+            assert.ok(keraaTeksti(rivit[1]).includes('1427 · Uusi nappi'), 'toisen rivin teksti väärin');
+            assert.strictEqual(keraaTeksti(rivit[1].querySelector('.pr-luonnos')).trim(), 'luonnos', 'luonnos-merkintä puuttuu');
+            const tyyli = host.shadowRoot.querySelector('style').textContent;
+            assert.ok(/\.pr-rivi\s*\{[^}]*min-height:\s*44px/i.test(tyyli), 'PR-rivin min-height pitää olla vähintään 44px');
+
+            const nappi = osio.querySelector('.rakenna-nappi');
+            assert.ok(nappi, 'rakennusnappi puuttuu');
+            assert.strictEqual(nappi.disabled, true, 'nappi pitää olla pois käytöstä kun mitään ei ole valittu');
+            assert.strictEqual(nappi.textContent, 'Rakenna valituista (0)', 'napin teksti 0 valinnalla väärin');
+
+            const ruudut = osio.querySelectorAll('.pr-valinta');
+            ruudut[0].checked = true;
+            ruudut[0].dispatchEvent({ type: 'change', target: ruudut[0] });
+            ruudut[1].checked = true;
+            ruudut[1].dispatchEvent({ type: 'change', target: ruudut[1] });
+            assert.strictEqual(nappi.disabled, false, 'nappi pitää olla käytössä kun 2 on valittu');
+            assert.strictEqual(nappi.textContent, 'Rakenna valituista (2)', 'napin tekstin pitää olla Rakenna valituista (2)');
+            pura();
+        }
+    },
+    {
+        nimi: 'rakennus etenee vaiheiden läpi, näyttää ajan ja ohjeen, ja valmis nostaa uuden version ylimmäksi',
+        aja: async (koodi) => {
+            const alkoi = '2026-12-31T20:00:00.000Z';
+            let vaiheIndeksi = 0;
+            const vaiheet = [
+                { id: 'tyo-1', prt: [1425, 1427], vaihe: 'jonossa', alkoi, viesti: '', ristiriidat: [], versio: '' },
+                { id: 'tyo-1', prt: [1425, 1427], vaihe: 'yhdistaa', alkoi, viesti: '', ristiriidat: [], versio: '' },
+                { id: 'tyo-1', prt: [1425, 1427], vaihe: 'rakentaa', alkoi, viesti: '', ristiriidat: [], versio: '' },
+                { id: 'tyo-1', prt: [1425, 1427], vaihe: 'lahettaa', alkoi, viesti: '', ristiriidat: [], versio: '' },
+                { id: 'tyo-1', prt: [1425, 1427], vaihe: 'valmis', alkoi, viesti: '', ristiriidat: [], versio: 'pr-1425-1427' }
+            ];
+            let tyoKaynnissa = false;
+            let versioLista = [{ id: 'vanha-1', nimi: 'Vanha 1', kuvaus: '', muutokset: [] }];
+            let rakennaBody = null;
+
+            const env = luoYmparisto({
+                userId: 282,
+                startTimeMs: Date.parse(alkoi),
+                floorObjects: [luoAvainKaluste('prtesti:ok-avain')],
+                fetchHandler: async (url, init) => {
+                    if (url.endsWith('/versiot.json')) {
+                        return { ok: true, status: 200, async json() { return versioLista; } };
+                    }
+                    if (url.endsWith('/api/rakenna')) {
+                        rakennaBody = JSON.parse(init.body);
+                        tyoKaynnissa = true;
+                        return { ok: true, status: 200, async json() { return { id: 'tyo-1' }; } };
+                    }
+                    if (url.endsWith('/api/tila')) {
+                        let tyo = null;
+                        if (tyoKaynnissa) {
+                            tyo = vaiheet[Math.min(vaiheIndeksi, vaiheet.length - 1)];
+                            if (tyo.vaihe === 'valmis') {
+                                versioLista = [
+                                    { id: 'vanha-1', nimi: 'Vanha 1', kuvaus: '', muutokset: [] },
+                                    { id: 'pr-1425-1427', nimi: 'PR 1425 + 1427', kuvaus: 'Yhdistetty', muutokset: [] }
+                                ];
+                            }
+                            vaiheIndeksi += 1;
+                        }
+                        return {
+                            ok: true,
+                            status: 200,
+                            async json() {
+                                return {
+                                    kone: true,
+                                    avoimet: [
+                                        { nro: 1427, otsikko: 'Uusi nappi', tekija: 'a', luonnos: false },
+                                        { nro: 1425, otsikko: 'Korjaa valikko', tekija: 'b', luonnos: false }
+                                    ],
+                                    tyo,
+                                    jonossa: []
+                                };
+                            }
+                        };
+                    }
+                    return { ok: false, status: 404 };
+                }
+            });
+            const pura = env.aja(koodi);
+            await flush();
+            const host = env.document.getElementById('kupla-pr-testi-root');
+            const ruudut = host.shadowRoot.querySelectorAll('.pr-valinta');
+            ruudut[0].checked = true;
+            ruudut[0].dispatchEvent({ type: 'change', target: ruudut[0] });
+            ruudut[1].checked = true;
+            ruudut[1].dispatchEvent({ type: 'change', target: ruudut[1] });
+            const nappi = host.shadowRoot.querySelector('.rakenna-nappi');
+            nappi.dispatchEvent({ type: 'click', target: nappi });
+            await flush();
+
+            assert.deepStrictEqual(rakennaBody, { prt: [1425, 1427] }, 'POST body pitää olla järjestetty prt-lista');
+            let teksti = keraaTeksti(host.shadowRoot.querySelector('.rakenna-osio'));
+            assert.ok(teksti.includes('Jonossa'), 'Jonossa-vaihe puuttuu');
+            assert.ok(teksti.includes('Rakentaminen kestää noin neljä minuuttia. Voit sulkea valikon.'), 'kesto-ohje puuttuu');
+
+            await env.advanceTime(5000);
+            teksti = keraaTeksti(host.shadowRoot.querySelector('.rakenna-osio'));
+            assert.ok(teksti.includes('Jonossa'), 'ensimmäinen tilakysely: Jonossa');
+            assert.ok(teksti.includes('5 s'), 'kulunut aika ei päivittynyt: ' + teksti);
+
+            await env.advanceTime(5000);
+            assert.ok(keraaTeksti(host.shadowRoot.querySelector('.rakenna-osio')).includes('Yhdistetään'), 'Yhdistetään-vaihe puuttuu');
+            await env.advanceTime(5000);
+            assert.ok(keraaTeksti(host.shadowRoot.querySelector('.rakenna-osio')).includes('Rakennetaan'), 'Rakennetaan-vaihe puuttuu');
+            await env.advanceTime(5000);
+            assert.ok(keraaTeksti(host.shadowRoot.querySelector('.rakenna-osio')).includes('Lähetetään palvelimelle'), 'Lähetetään palvelimelle -vaihe puuttuu');
+
+            await env.advanceTime(5000);
+            const kortit = host.shadowRoot.querySelectorAll('.kortti');
+            assert.strictEqual(kortit.length, 2, 'molemmat versiot pitää näkyä listassa');
+            assert.ok(keraaTeksti(kortit[0]).includes('PR 1425 + 1427'), 'uusi versio pitää olla ylimpänä');
+            assert.strictEqual(kortit[0].querySelector('.kortti-avaa').textContent, 'Avaa tämä versio', 'uuden version kortissa pitää olla Avaa tämä versio -nappi');
+            pura();
+        }
+    },
+    {
+        nimi: 'ristiriita näyttää PR-numerot ja tiedostot ja säilyttää valinnat',
+        aja: async (koodi) => {
+            let tyo = null;
+            const env = luoYmparisto({
+                userId: 282,
+                floorObjects: [luoAvainKaluste('prtesti:ok-avain')],
+                fetchHandler: async (url) => {
+                    if (url.endsWith('/versiot.json')) return { ok: true, status: 200, async json() { return []; } };
+                    if (url.endsWith('/api/rakenna')) {
+                        tyo = {
+                            id: 'tyo-ristiriita',
+                            prt: [1425, 1427],
+                            vaihe: 'ristiriita',
+                            alkoi: '2026-12-31T20:00:00.000Z',
+                            viesti: 'PR 1427 ei sovi yhteen PR 1425:n kanssa.',
+                            ristiriidat: [{ nro: 1427, tiedostot: ['src/App.tsx', 'src/Chat.tsx'] }],
+                            versio: ''
+                        };
+                        return { ok: true, status: 200, async json() { return { id: 'tyo-ristiriita' }; } };
+                    }
+                    if (url.endsWith('/api/tila')) {
+                        return {
+                            ok: true,
+                            status: 200,
+                            async json() {
+                                return {
+                                    kone: true,
+                                    avoimet: [
+                                        { nro: 1425, otsikko: 'Yksi', tekija: 'a', luonnos: false },
+                                        { nro: 1427, otsikko: 'Kaksi', tekija: 'b', luonnos: false }
+                                    ],
+                                    tyo,
+                                    jonossa: []
+                                };
+                            }
+                        };
+                    }
+                    return { ok: false, status: 404 };
+                }
+            });
+            const pura = env.aja(koodi);
+            await flush();
+            const host = env.document.getElementById('kupla-pr-testi-root');
+            const ruudut = host.shadowRoot.querySelectorAll('.pr-valinta');
+            ruudut[0].checked = true;
+            ruudut[0].dispatchEvent({ type: 'change', target: ruudut[0] });
+            ruudut[1].checked = true;
+            ruudut[1].dispatchEvent({ type: 'change', target: ruudut[1] });
+            const nappi = host.shadowRoot.querySelector('.rakenna-nappi');
+            nappi.dispatchEvent({ type: 'click', target: nappi });
+            await env.advanceTime(5000);
+
+            const osio = host.shadowRoot.querySelector('.rakenna-osio');
+            const teksti = keraaTeksti(osio);
+            assert.ok(teksti.includes('Ristiriita'), 'Ristiriita-otsikko puuttuu');
+            assert.ok(teksti.includes('1427'), 'ristiriitainen PR puuttuu');
+            assert.ok(teksti.includes('src/App.tsx') && teksti.includes('src/Chat.tsx'), 'ristiriitaiset tiedostot puuttuvat');
+            const ruudutJalkeen = osio.querySelectorAll('.pr-valinta');
+            assert.strictEqual(ruudutJalkeen[0].checked, true, 'PR 1425 valinnan pitää säilyä');
+            assert.strictEqual(ruudutJalkeen[1].checked, true, 'PR 1427 valinnan pitää säilyä');
+            assert.strictEqual(osio.querySelector('.rakenna-nappi').textContent, 'Rakenna valituista (2)', 'valintojen määrän pitää säilyä');
+            pura();
+        }
+    },
+    {
+        nimi: 'rakennusvirhe näyttää viestin ja Yritä uudelleen -napin, joka lähettää uudelleen',
+        aja: async (koodi) => {
+            let tyo = null;
+            let rakennaKutsut = 0;
+            const env = luoYmparisto({
+                userId: 282,
+                floorObjects: [luoAvainKaluste('prtesti:ok-avain')],
+                fetchHandler: async (url) => {
+                    if (url.endsWith('/versiot.json')) return { ok: true, status: 200, async json() { return []; } };
+                    if (url.endsWith('/api/rakenna')) {
+                        rakennaKutsut += 1;
+                        if (rakennaKutsut === 1) {
+                            tyo = {
+                                id: 'tyo-virhe',
+                                prt: [1425],
+                                vaihe: 'virhe',
+                                alkoi: '2026-12-31T20:00:00.000Z',
+                                viesti: 'Käännös kaatui tyyppivirheeseen.',
+                                ristiriidat: [],
+                                versio: ''
+                            };
+                            return { ok: true, status: 200, async json() { return { id: 'tyo-virhe' }; } };
+                        }
+                        tyo = { id: 'tyo-2', prt: [1425], vaihe: 'jonossa', alkoi: '2026-12-31T20:00:10.000Z', viesti: '', ristiriidat: [], versio: '' };
+                        return { ok: true, status: 200, async json() { return { id: 'tyo-2' }; } };
+                    }
+                    if (url.endsWith('/api/tila')) {
+                        return {
+                            ok: true,
+                            status: 200,
+                            async json() {
+                                return {
+                                    kone: true,
+                                    avoimet: [{ nro: 1425, otsikko: 'Yksi', tekija: 'a', luonnos: false }],
+                                    tyo,
+                                    jonossa: []
+                                };
+                            }
+                        };
+                    }
+                    return { ok: false, status: 404 };
+                }
+            });
+            const pura = env.aja(koodi);
+            await flush();
+            const host = env.document.getElementById('kupla-pr-testi-root');
+            const ruutu = host.shadowRoot.querySelector('.pr-valinta');
+            ruutu.checked = true;
+            ruutu.dispatchEvent({ type: 'change', target: ruutu });
+            const nappi = host.shadowRoot.querySelector('.rakenna-nappi');
+            nappi.dispatchEvent({ type: 'click', target: nappi });
+            await env.advanceTime(5000);
+
+            const osio = host.shadowRoot.querySelector('.rakenna-osio');
+            assert.ok(keraaTeksti(osio).includes('Käännös kaatui tyyppivirheeseen.'), 'virheviesti puuttuu');
+            const yrita = osio.querySelector('.sivunappi');
+            assert.ok(yrita && yrita.textContent === 'Yritä uudelleen', 'Yritä uudelleen -nappi puuttuu');
+            yrita.dispatchEvent({ type: 'click', target: yrita });
+            await flush();
+            assert.strictEqual(rakennaKutsut, 2, 'Yritä uudelleen pitää kutsua api/rakenna uudelleen');
+            pura();
+        }
+    },
+    {
+        nimi: 'kone pois päältä näyttää ilmoituksen ja poistaa rakennusnapin käytöstä',
+        aja: async (koodi) => {
+            const env = luoYmparisto({
+                userId: 282,
+                floorObjects: [luoAvainKaluste('prtesti:ok-avain')],
+                fetchHandler: async (url) => {
+                    if (url.endsWith('/versiot.json')) return { ok: true, status: 200, async json() { return []; } };
+                    if (url.endsWith('/api/tila')) {
+                        return {
+                            ok: true,
+                            status: 200,
+                            async json() {
+                                return {
+                                    kone: false,
+                                    avoimet: [{ nro: 1425, otsikko: 'Yksi', tekija: 'a', luonnos: false }],
+                                    tyo: null,
+                                    jonossa: []
+                                };
+                            }
+                        };
+                    }
+                    return { ok: false, status: 404 };
+                }
+            });
+            const pura = env.aja(koodi);
+            await flush();
+            const host = env.document.getElementById('kupla-pr-testi-root');
+            const osio = host.shadowRoot.querySelector('.rakenna-osio');
+            assert.ok(keraaTeksti(osio).includes('Rakennuskone ei ole juuri nyt päällä.'), 'kone pois -teksti puuttuu');
+            const ruutu = osio.querySelector('.pr-valinta');
+            ruutu.checked = true;
+            ruutu.dispatchEvent({ type: 'change', target: ruutu });
+            const nappi = osio.querySelector('.rakenna-nappi');
+            assert.strictEqual(nappi.disabled, true, 'nappi pitää olla pois käytöstä kun kone on false');
+            pura();
+        }
+    },
+    {
+        nimi: 'api/tila ei vastaa: PR-osiossa virhe, mutta vanha versiolista toimii normaalisti',
+        aja: async (koodi) => {
+            const env = luoYmparisto({
+                userId: 282,
+                floorObjects: [luoAvainKaluste('prtesti:ok-avain')],
+                fetchHandler: async (url) => {
+                    if (url.endsWith('/versiot.json')) {
+                        return { ok: true, status: 200, async json() { return [{ id: 'vanha-7', nimi: 'Vanha 7', kuvaus: 'Toimii', muutokset: [] }]; } };
+                    }
+                    if (url.endsWith('/api/tila')) {
+                        throw new Error('offline');
+                    }
+                    return { ok: false, status: 404 };
+                }
+            });
+            const pura = env.aja(koodi);
+            await flush();
+            const host = env.document.getElementById('kupla-pr-testi-root');
+            assert.ok(keraaTeksti(host.shadowRoot.querySelector('.versio-osio')).includes('Vanha 7'), 'versiolistan pitää toimia');
+            assert.ok(host.shadowRoot.querySelector('.kortti-avaa'), 'Avaa tämä versio -napin pitää näkyä');
+            assert.ok(keraaTeksti(host.shadowRoot.querySelector('.rakenna-osio')).includes('PR-lista ei aukea juuri nyt'), 'PR-virheteksti puuttuu');
+            pura();
+        }
+    },
+    {
+        nimi: 'kyselyväli 5 s vain valikko auki tai oma työ kesken, Valmis näkyy napissa ja kaikki ajastimet loppuvat',
+        aja: async (koodi) => {
+            let tyo = null;
+            let tilaHaut = 0;
+            const env = luoYmparisto({
+                userId: 282,
+                floorObjects: [luoAvainKaluste('prtesti:ok-avain')],
+                fetchHandler: async (url) => {
+                    if (url.endsWith('/versiot.json')) return { ok: true, status: 200, async json() { return [{ id: 'v1', nimi: 'V1', kuvaus: '', muutokset: [] }]; } };
+                    if (url.endsWith('/pr-1425/index.html')) return { ok: true, status: 200, async text() { return '<!doctype html><html><body>ok</body></html>'; } };
+                    if (url.endsWith('/api/rakenna')) {
+                        tyo = { id: 'tyo-tausta', prt: [1425], vaihe: 'rakentaa', alkoi: '2026-12-31T20:00:00.000Z', viesti: '', ristiriidat: [], versio: '' };
+                        return { ok: true, status: 200, async json() { return { id: 'tyo-tausta' }; } };
+                    }
+                    if (url.endsWith('/api/tila')) {
+                        tilaHaut += 1;
+                        return {
+                            ok: true,
+                            status: 200,
+                            async json() {
+                                return {
+                                    kone: true,
+                                    avoimet: [{ nro: 1425, otsikko: 'Yksi', tekija: 'a', luonnos: false }],
+                                    tyo,
+                                    jonossa: []
+                                };
+                            }
+                        };
+                    }
+                    return { ok: false, status: 404 };
+                }
+            });
+            const pura = env.aja(koodi);
+            await flush();
+            const host = env.document.getElementById('kupla-pr-testi-root');
+
+            // Suljetaan paneeli ilman omaa työtä -> kysely loppuu.
+            const sulje = host.shadowRoot.querySelector('.sulje');
+            sulje.dispatchEvent({ type: 'click', target: sulje });
+            const hautSuljettaessa = tilaHaut;
+            assert.strictEqual(env.stats().activeIntervals, 0, 'ajastimien pitää pysähtyä kun valikko suljetaan ilman omaa työtä');
+            await env.advanceTime(15000);
+            assert.strictEqual(tilaHaut, hautSuljettaessa, 'api/tila ei saa kysyä suljetussa valikossa ilman omaa työtä');
+
+            // Avataan uudelleen ja aloitetaan työ.
+            const avausNappi = host.shadowRoot.querySelector('.avausnappi');
+            avausNappi.dispatchEvent({ type: 'click', target: avausNappi });
+            await flush();
+            const ruutu = host.shadowRoot.querySelector('.pr-valinta');
+            ruutu.checked = true;
+            ruutu.dispatchEvent({ type: 'change', target: ruutu });
+            const rakennaNappi = host.shadowRoot.querySelector('.rakenna-nappi');
+            rakennaNappi.dispatchEvent({ type: 'click', target: rakennaNappi });
+            await flush();
+
+            // Suljetaan paneeli työn ollessa kesken -> taustakysely jatkuu 5 s välein.
+            const sulje2 = host.shadowRoot.querySelector('.sulje');
+            sulje2.dispatchEvent({ type: 'click', target: sulje2 });
+            const ennenTausta = tilaHaut;
+            await env.advanceTime(4999);
+            assert.strictEqual(tilaHaut, ennenTausta, 'kyselyväli ei saa olla alle 5 s');
+            await env.advanceTime(1);
+            assert.strictEqual(tilaHaut, ennenTausta + 1, 'taustakyselyn pitää tapahtua 5 s kohdalla');
+
+            // Työ valmistuu valikon ollessa kiinni -> napissa "Valmis" ja kysely loppuu.
+            tyo = { id: 'tyo-tausta', prt: [1425], vaihe: 'valmis', alkoi: '2026-12-31T20:00:00.000Z', viesti: '', ristiriidat: [], versio: 'pr-1425' };
+            await env.advanceTime(5000);
+            const nappiValmis = host.shadowRoot.querySelector('.avausnappi');
+            assert.ok(nappiValmis && nappiValmis.textContent.includes('Valmis'), 'PR-testi-napissa pitää näkyä Valmis');
+            assert.strictEqual(env.stats().activeIntervals, 0, 'ajastimien pitää loppua kun työ valmistuu ja valikko on kiinni');
+
+            // Avataan valikko ja avataan versio -> ajastimet ja pyynnöt loppuvat.
+            nappiValmis.dispatchEvent({ type: 'click', target: nappiValmis });
+            await flush();
+            assert.ok(env.stats().activeIntervals >= 1, 'kyselyn pitää käynnistyä kun valikko aukeaa');
+            const avaaVersioNappi = host.shadowRoot.querySelector('.kortti-avaa');
+            avaaVersioNappi.dispatchEvent({ type: 'click', target: avaaVersioNappi });
+            await flush();
+            assert.strictEqual(env.stats().activeIntervals, 0, 'kaikkien ajastimien pitää loppua kun testiversio avataan');
+
+            pura();
+            assert.strictEqual(env.stats().activeIntervals, 0, 'kaikkien ajastimien pitää loppua purussa');
+        }
+    },
+    {
+        nimi: 'PR-otsikot ja ristiriitatiedostot lisätään textContentilla eikä innerHTML:ää käytetä',
+        aja: async (koodi) => {
+            assert.strictEqual(/innerHTML/.test(koodi), false, 'skripti ei saa käyttää innerHTML:ää');
+            const xssOtsikko = '<img src=x onerror=alert(1)>';
+            const xssTiedosto = '<script>bad()</script>.tsx';
+            const env = luoYmparisto({
+                userId: 282,
+                floorObjects: [luoAvainKaluste('prtesti:ok-avain')],
+                fetchHandler: async (url) => {
+                    if (url.endsWith('/versiot.json')) return { ok: true, status: 200, async json() { return []; } };
+                    if (url.endsWith('/api/tila')) {
+                        return {
+                            ok: true,
+                            status: 200,
+                            async json() {
+                                return {
+                                    kone: true,
+                                    avoimet: [{ nro: 1499, otsikko: xssOtsikko, tekija: 'x', luonnos: false }],
+                                    tyo: {
+                                        id: 'tyo-xss',
+                                        prt: [1499],
+                                        vaihe: 'ristiriita',
+                                        alkoi: '2026-12-31T20:00:00.000Z',
+                                        viesti: '',
+                                        ristiriidat: [{ nro: 1499, tiedostot: [xssTiedosto] }],
+                                        versio: ''
+                                    },
+                                    jonossa: []
+                                };
+                            }
+                        };
+                    }
+                    return { ok: false, status: 404 };
+                }
+            });
+            const pura = env.aja(koodi);
+            await flush();
+            const host = env.document.getElementById('kupla-pr-testi-root');
+            const osio = host.shadowRoot.querySelector('.rakenna-osio');
+            assert.ok(osio.querySelector('.pr-otsikko').textContent.includes(xssOtsikko), 'otsikon pitää näkyä sellaisenaan textContentissa');
+            assert.ok(keraaTeksti(osio.querySelector('.ristiriita-lista')).includes(xssTiedosto), 'tiedostonimen pitää näkyä sellaisenaan textContentissa');
+            assert.strictEqual(osio.querySelector('img'), null, 'img-tagia ei saa syntyä');
+            assert.strictEqual(osio.querySelector('script'), null, 'script-tagia ei saa syntyä');
+            pura();
+        }
     }
 ];
 
@@ -786,7 +1352,7 @@ const MUTAATIOT = [
     {
         testiIndeksi: 1,
         kuvaus: '404-tarkistus poistettu',
-        muuta: (k) => k.replace('    if (!res.ok) {\n        naytaListaVirhe(sisalto);', '    if (false) {\n        naytaListaVirhe(sisalto);')
+        muuta: (k) => k.replace('    if (!res.ok) {\n        naytaListaVirhe(versioOsa);', '    if (false) {\n        naytaListaVirhe(versioOsa);')
     },
     {
         testiIndeksi: 2,
@@ -855,6 +1421,66 @@ const MUTAATIOT = [
         testiIndeksi: 11,
         kuvaus: 'paneeli avautuu itsestään myös ilman avainta',
         muuta: (k) => k.replace('if (etsiAvainHuoneesta()) {', 'if (true || etsiAvainHuoneesta()) {')
+    },
+    {
+        testiIndeksi: 13,
+        kuvaus: 'luonnos-merkintä poistettu PR-riviltä',
+        muuta: (k) => k.replace('if (pr.luonnos) {', 'if (false && pr.luonnos) {')
+    },
+    {
+        testiIndeksi: 13,
+        kuvaus: 'rakenna-nappi ei ole pois käytöstä 0 valinnalla',
+        muuta: (k) => k.replace('rakennaNappi.disabled = !konePaalla || lkm === 0 || rakennaLahetetaan || onkoOmaTyoKesken();', 'rakennaNappi.disabled = !konePaalla;')
+    },
+    {
+        testiIndeksi: 14,
+        kuvaus: 'uutta valmistunutta versiota ei nosteta ylimmäksi',
+        muuta: (k) => k.replace('if (!korostettuVersioId) return lista;', 'return lista;')
+    },
+    {
+        testiIndeksi: 14,
+        kuvaus: 'kesto-ohje poistettu rakennusnäkymästä',
+        muuta: (k) => k.replace("'Rakentaminen kestää noin neljä minuuttia. Voit sulkea valikon.'", "''")
+    },
+    {
+        testiIndeksi: 15,
+        kuvaus: 'valinnat tyhjennetään ristiriidassa',
+        muuta: (k) => k.replace("if (vaihe === 'ristiriita') {", "if (vaihe === 'ristiriita') { valitutPrt.clear();")
+    },
+    {
+        testiIndeksi: 16,
+        kuvaus: 'Yritä uudelleen -nappi poistettu virhenäkymästä',
+        muuta: (k) => k.replace("const yrita = tee('button', 'sivunappi', 'Yritä uudelleen');\n        yrita.type = 'button';\n        kuuntele(yrita, 'click', () => {\n            if (!valitutPrt.size && Array.isArray(tyo.prt)) {\n                for (const n of tyo.prt) {\n                    if (Number.isFinite(Number(n))) valitutPrt.add(Number(n));\n                }\n            }\n            omaTyoId = null;\n            omaTyo = null;\n            void rakennaValituista(avain);\n        });\n        osio.appendChild(yrita);", '// poistettu')
+    },
+    {
+        testiIndeksi: 17,
+        kuvaus: 'kone-pois-tarkistus ohitettu',
+        muuta: (k) => k.replace('const konePaalla = tilaData.kone !== false;', 'const konePaalla = true;')
+    },
+    {
+        testiIndeksi: 18,
+        kuvaus: 'PR-listan virheteksti poistettu kun api/tila ei vastaa',
+        muuta: (k) => k.replace("'PR-lista ei aukea juuri nyt.'", "''")
+    },
+    {
+        testiIndeksi: 19,
+        kuvaus: 'Valmis-merkintä poistettu PR-testi-napista',
+        muuta: (k) => k.replace("avausNappi.textContent = valmisIlmoitus ? 'PR-testi · Valmis' : 'PR-testi';", "avausNappi.textContent = 'PR-testi';")
+    },
+    {
+        testiIndeksi: 19,
+        kuvaus: 'kyselyväli muutettu 1 s:ksi 5 s:n sijaan',
+        muuta: (k) => k.replace('const TILA_VALI_MS = 5000;', 'const TILA_VALI_MS = 1000;')
+    },
+    {
+        testiIndeksi: 19,
+        kuvaus: 'ajastimia ei lopeteta paneelin sulkeutuessa',
+        muuta: (k) => k.replace('if (!onkoOmaTyoKesken()) {\n        lopetaTilaKysely();\n    }', '// poistettu')
+    },
+    {
+        testiIndeksi: 20,
+        kuvaus: 'innerHTML lisätty koodiin',
+        muuta: (k) => k.replace("osio.appendChild(tee('h3', 'rakenna-otsikko', 'Tee oma testiversio'));", "osio.innerHTML = '<h3>Tee oma testiversio</h3>';")
     }
 ];
 
