@@ -370,7 +370,7 @@ test('asiakkaan ja palvelimen alueet täsmäävät (lähtö, kenttä, maali, ovi
 
 test('yksi pelaaja maaliin: jää maaliin, on turvassa, näkee viestin ja kierros jatkuu kellon loppuun', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 53, ydin, kelloObj: kello });
   c1.socketit[0].open();
 
@@ -408,7 +408,7 @@ test('yksi pelaaja maaliin: jää maaliin, on turvassa, näkee viestin ja kierro
 
 test('kaksi voittajaa: ovi laukeaa kerran per käynti ja kierros päättyy vasta viimeisen lähdettyä', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 53, ydin, kelloObj: kello });
   const c2 = luoClient({ userId: 11, nimi: 'B', x: 12, y: 53, ydin, kelloObj: kello });
   c1.socketit[0].open();
@@ -447,7 +447,7 @@ test('kaksi voittajaa: ovi laukeaa kerran per käynti ja kierros päättyy vasta
 
 test('voittaja + kentällä oleva ajan loppuessa: voittaja loungeen, kentällä oleva ammutaan', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const c1 = luoClient({ userId: 10, nimi: 'V', x: 10, y: 53, ydin, kelloObj: kello });
   const c2 = luoClient({ userId: 11, nimi: 'K', x: 12, y: 53, ydin, kelloObj: kello });
   c1.socketit[0].open();
@@ -475,7 +475,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
   {
     const { FakeAudio, soitetut } = teeFakeAudioLuokka();
     const kello = luoKello(10000);
-    const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+    const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
     const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 53, ydin, kelloObj: kello, AudioCtor: FakeAudio });
     c1.socketit[0].open();
 
@@ -502,7 +502,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
   {
     const { FakeAudio, soitetut } = teeFakeAudioLuokka();
     const kello = luoKello(10000);
-    const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0.5 });
+    const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0.5 });
     const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 53, ydin, kelloObj: kello, AudioCtor: FakeAudio });
     c1.socketit[0].open();
 
@@ -524,7 +524,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
   {
     const { FakeAudio, soitetut } = teeFakeAudioLuokka();
     const kello = luoKello(10000);
-    const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0.5 });
+    const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0.5 });
     const c1 = luoClient({ userId: 10, nimi: 'A', x: 10, y: 53, ydin, kelloObj: kello, AudioCtor: FakeAudio });
     c1.socketit[0].open();
 
@@ -545,7 +545,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
 
 test('ei-voittaja ovella ei siirry; maaliviivan ylitys suoraan oviruudulle jättää maaliin', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const c1 = luoClient({ userId: 10, nimi: 'E', x: 10, y: 53, ydin, kelloObj: kello });
   c1.socketit[0].open();
 
@@ -569,7 +569,7 @@ test('ei-voittaja ovella ei siirry; maaliviivan ylitys suoraan oviruudulle jätt
 
 test('asun löytäminen loungessa: näkyy voittajalle kunnes menee koppiin tai lähtee loungesta, ei ajatusviivoja', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const c1 = luoClient({ userId: 10, nimi: 'V', x: 10, y: 53, ydin, kelloObj: kello });
   const c2 = luoClient({ userId: 11, nimi: 'E', x: 12, y: 53, ydin, kelloObj: kello });
   c1.socketit[0].open();

@@ -22,7 +22,8 @@ const VERKKARIT = {
   M: 'ch-215-1408.cc-3512-1430-1408.lg-3521-1430-1408.sh-290-1408',
   F: 'ch-630-1408.cc-3513-1430-1408.lg-3521-1430-1408.sh-725-1408',
 };
-const PAAN_OSAT = new Set(['hd', 'hr', 'ha', 'he', 'ea', 'fa']);
+// Hatut (ha) ja päähineet (he) jäävät pois: omistaja 31.12.2026 06:49. Hiukset, lasit ja naama säilyvät.
+const PAAN_OSAT = new Set(['hd', 'hr', 'ea', 'fa']);
 const teeVerkkariAsu = (figure, sex) => {
   const paa = String(figure || '').split('.').filter((o) => PAAN_OSAT.has(o.split('-')[0]));
   if (!paa.length) return '';

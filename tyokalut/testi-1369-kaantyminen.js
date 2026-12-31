@@ -201,7 +201,7 @@ function eteneKello(ydin, kello, ms, askel = 100) {
 }
 
 function valmistelePunainen(kello) {
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const a = luoClient({ userId: 1, nimi: 'A', x: 14, y: 53, d: 0, ydin, kelloObj: kello });
   a.socketit[0].open();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
@@ -250,7 +250,7 @@ test('ele punaisen nakymisen jalkeen armon aikana on rike', () => {
 
 test('vanha client ilman punaisella-tietoa sailyttaa armon', () => {
   let nyt = 10000;
-  const ydin = luoYdin({ kello: () => nyt, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => nyt, arpa: () => 0 });
   const y = ydin.yhdista(() => {});
   const laheta = (o) => y.vastaanota(JSON.stringify(o));
   const etene = (ms) => { nyt += ms; ydin.tikki(); };

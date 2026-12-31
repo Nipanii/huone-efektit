@@ -1,0 +1,85 @@
+// Huone 1369: nuken takana oleva iso kuollut puu piirretään omalla kuvalla (kuvat/1369/puu.png).
+// Itse esine on tavallinen puukaluste; vain sen kuva vaihdetaan, joten syvyysjärjestys tulee pelistä.
+const w = window;
+const HUONE = 1369, PUU = 'BW_PlatanoPicchiatore';
+const KUVA = 'https://nipanii.github.io/huone-efektit/kuvat/1369/puu.png?v=1';
+const OX = -230, OY = -438; // kuvan vasen yläkulma puun juuresta, 64-skaalan pikseleinä
+const e = w.NitroDevTools && w.NitroDevTools.roomEngine;
+const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && kupla.roomId()) || (e && e.activeRoomId) || 0);
+if (!e || huone !== HUONE) return () => {};
+if (w.squid1369Puu && typeof w.squid1369Puu.pois === 'function') w.squid1369Puu.pois();
+
+let suljettu = false, kangas = null, ajastin = 0;
+const koukut = new Map();      // visualisointi -> { alku, oma, ennen }
+const tekstuurit = new Map();  // skaala -> tekstuuri
+
+const tekstuuri = (T, scale) => {
+  if (tekstuurit.has(scale)) return tekstuurit.get(scale);
+  let k = kangas;
+  if (scale !== 64) {
+    k = document.createElement('canvas');
+    k.width = Math.max(1, Math.round(kangas.width * scale / 64));
+    k.height = Math.max(1, Math.round(kangas.height * scale / 64));
+    k.getContext('2d').drawImage(kangas, 0, 0, k.width, k.height);
+  }
+  const t = T.from(k);
+  tekstuurit.set(scale, t);
+  return t;
+};
+const kasvata = (vis, s) => {
+  if (s.increaseUpdateCounter) s.increaseUpdateCounter();
+  if (vis.updateSpriteCounter !== undefined) vis.updateSpriteCounter++;
+};
+const vaihda = (vis, scale, k) => {
+  const s = vis.sprites && vis.sprites[0], T = s && s.texture && s.texture.constructor;
+  if (!T || typeof T.from !== 'function' || s.texture.width <= 1) return;
+  const t = tekstuuri(T, scale), x = Math.round(OX * scale / 64), y = Math.round(OY * scale / 64);
+  if (s.texture === t && s.offsetX === x && s.offsetY === y && !s.flipH) return;
+  if (s.texture !== t) k.ennen = { texture: s.texture, offsetX: s.offsetX, offsetY: s.offsetY, flipH: s.flipH };
+  s.texture = t; s.flipH = false; s.offsetX = x; s.offsetY = y;
+  kasvata(vis, s);
+};
+const koukuta = (vis) => {
+  if (koukut.has(vis) || typeof vis.update !== 'function') return;
+  const k = { alku: vis.update, ennen: null };
+  k.oma = function (geometry, ...muut) {
+    const tulos = k.alku.call(this, geometry, ...muut);
+    if (!suljettu) vaihda(this, (geometry && geometry.scale) || 64, k);
+    return tulos;
+  };
+  vis.update = k.oma;
+  koukut.set(vis, k);
+  const geo = e.getRoomInstanceGeometry && e.getRoomInstanceGeometry(HUONE, 1);
+  vaihda(vis, (geo && geo.scale) || 64, k);
+};
+const etsi = () => {
+  if (suljettu || !kangas) return;
+  for (const o of e.getRoomObjects(HUONE, 10) || []) if (o && o.type === PUU && o.visualization) koukuta(o.visualization);
+};
+
+const im = new Image();
+im.crossOrigin = 'anonymous';
+im.onload = () => {
+  if (suljettu) return;
+  kangas = document.createElement('canvas');
+  kangas.width = im.width; kangas.height = im.height;
+  kangas.getContext('2d').drawImage(im, 0, 0);
+  etsi();
+  ajastin = setInterval(etsi, 1000); // esine voi latautua tai vaihtua skriptin jälkeen
+};
+im.src = KUVA;
+
+const pois = () => {
+  if (suljettu) return;
+  suljettu = true;
+  if (ajastin) clearInterval(ajastin);
+  for (const [vis, k] of koukut) {
+    if (vis.update === k.oma) vis.update = k.alku;
+    const s = vis.sprites && vis.sprites[0];
+    if (s && k.ennen) { Object.assign(s, k.ennen); kasvata(vis, s); }
+  }
+  koukut.clear();
+  if (w.squid1369Puu === api) delete w.squid1369Puu;
+};
+const api = w.squid1369Puu = { etsi, pois, maara: () => koukut.size };
+return pois;

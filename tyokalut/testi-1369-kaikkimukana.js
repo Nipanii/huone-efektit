@@ -219,7 +219,7 @@ test('yksi pelaaja ovella 4,66 kaynnistaa 15 s laskennan ja on heti mukana', () 
   assert.equal(peli.LASKENTA_S, 15);
 
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const a = luoRaakaYhteys(ydin, 'Ovi', 4, 66);
   a.hei();
 
@@ -236,7 +236,7 @@ test('yksi pelaaja ovella 4,66 kaynnistaa 15 s laskennan ja on heti mukana', () 
 
 test('kesken kierroksen tuleva on heti mukana (myos ovella 4,66)', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const a = luoRaakaYhteys(ydin, 'A', 4, 66);
   a.hei();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
@@ -253,7 +253,7 @@ test('aika loppuu viivan takana -> ammutaan, ja AIKA_AMPUU_LAHDOSSA=false sammut
   // Oletus: AIKA_AMPUU_LAHDOSSA = true -> viivan takana (ja ovella 4,66 / rivilla 54) ammutaan
   {
     const kello = luoKello(10000);
-    const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+    const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
     const lahto = luoRaakaYhteys(ydin, 'Lahto', 10, 53);
     const ovi = luoRaakaYhteys(ydin, 'Ovi', 4, 66);
     const taka = luoRaakaYhteys(ydin, 'Taka', 12, 54);
@@ -274,7 +274,7 @@ test('aika loppuu viivan takana -> ammutaan, ja AIKA_AMPUU_LAHDOSSA=false sammut
   VAKIOT.AIKA_AMPUU_LAHDOSSA = false;
   try {
     const kello = luoKello(10000);
-    const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+    const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
     const lahto = luoRaakaYhteys(ydin, 'Lahto', 10, 53);
     const kentta = luoRaakaYhteys(ydin, 'Kentta', 12, 53);
     lahto.hei(); kentta.hei();
@@ -292,7 +292,7 @@ test('aika loppuu viivan takana -> ammutaan, ja AIKA_AMPUU_LAHDOSSA=false sammut
 
 test('ei suojarajaa: liike viivan takana punaisella on rike, paikallaan seisova ei', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const a = luoRaakaYhteys(ydin, 'A', 10, 53);
   const b = luoRaakaYhteys(ydin, 'B', 12, 53);
   a.hei(); b.hei();
@@ -314,7 +314,7 @@ test('ei suojarajaa: liike viivan takana punaisella on rike, paikallaan seisova 
 
 test('pelkka katsoja ei kaynnista pelia, hanta ei ammuta eika siirreta, ja peli pysahtyy kun vain katsojia', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
 
   // Pelkkä katsoja clientin kautta (localStorage squid1369Katsoja = '1')
   const cKat = luoClient({ userId: 1, nimi: 'Botti', x: 10, y: 20, ydin, kelloObj: kello, katsojaLippu: '1' });
@@ -356,7 +356,7 @@ test('pelkka katsoja ei kaynnista pelia, hanta ei ammuta eika siirreta, ja peli 
   // Lippu luetaan jokaisen hein yhteydessä (katsoja -> ei-katsoja -> katsoja)
   {
     const kello2 = luoKello(10000);
-    const ydin2 = luoYdin({ kello: () => kello2.now(), arpa: () => 0 });
+    const ydin2 = luoYdin({ botitAlussa: false, kello: () => kello2.now(), arpa: () => 0 });
     const c = luoClient({ userId: 2, nimi: 'Vaihtaja', x: 4, y: 66, ydin: ydin2, kelloObj: kello2, katsojaLippu: '1' });
     try {
       c.socketit[0].open();
@@ -378,7 +378,7 @@ test('pelkka katsoja ei kaynnista pelia, hanta ei ammuta eika siirreta, ja peli 
 
 test('kierros toistuu automaattisesti 15 s valilla ja ammuttu heraa vasta seuraavan pelin alkaessa', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const a = luoRaakaYhteys(ydin, 'A', 4, 66);
   a.hei();
   luoRaakaYhteys(ydin, 'B', 6, 66).hei(); // kaksi pelaajaa: yksin kuollut saisi uuden pelin jo 5 s päästä
@@ -411,7 +411,7 @@ test('kierros toistuu automaattisesti 15 s valilla ja ammuttu heraa vasta seuraa
 
 test('vartija ja loungessa oleva eivat ole mukana eivatka kaynnista pelia', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const l = luoRaakaYhteys(ydin, 'Loungessa', 46, 7);
   const m = luoRaakaYhteys(ydin, 'Muurilla', 0, 12);
   l.hei(); m.hei();

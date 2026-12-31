@@ -62,6 +62,14 @@ function luoYmp({ huone = 1369 } = {}) {
       if (o) o.posture = posture;
       loki.push({ t: 'posture', id, posture });
     },
+    updateRoomObjectUserAction: (r, id, key, value) => {
+      const o = oliot.get(id);
+      if (o) {
+        if (!o.actions) o.actions = {};
+        o.actions[key] = value;
+      }
+      loki.push({ t: 'action', id, key, value });
+    },
     removeRoomObjectUser: (r, id) => {
       oliot.delete(id);
       loki.push({ t: 'remove', id });
@@ -192,6 +200,42 @@ testi('tyhjä lista ja pois() poistavat kaikki hahmot ja ajastimet', () => {
   assert.strictEqual(ymp.oliot.size, 0, 'pois() poisti kaikki hahmot');
   assert.strictEqual(ymp.ajastimet.size, 0, 'pois() perui kaikki ajastimet');
   assert.strictEqual(ymp.window.squid1369Testi, undefined, 'globaali viite poistettu');
+});
+
+testi('eleet välitetään figure_dance- ja figure_expression-arvoilla ja nollataan loppuessa tai kaatuessa', () => {
+  const ymp = luoYmp();
+  ymp.api.paivita({
+    pelaajat: [
+      { id: 2, nimi: 'Pelaaja 067', botti: true, x: 10, y: 53, d: 0, figure: 'hr-115-42', sex: 'M', makaa: false, ele: 'heilutus' },
+    ],
+  });
+  const id = ymp.api.idt()[0];
+  assert.strictEqual(ymp.oliot.get(id).actions.figure_expression, 1, 'heilutus = 1');
+
+  ymp.api.paivita({
+    pelaajat: [
+      { id: 2, nimi: 'Pelaaja 067', botti: true, x: 10, y: 53, d: 0, figure: 'hr-115-42', sex: 'M', makaa: false, ele: 'tanssi' },
+    ],
+  });
+  assert.strictEqual(ymp.oliot.get(id).actions.figure_dance, 1, 'tanssi = 1');
+  assert.strictEqual(ymp.oliot.get(id).actions.figure_expression, 0, 'vanha ele nollattu');
+
+  ymp.api.paivita({
+    pelaajat: [
+      { id: 2, nimi: 'Pelaaja 067', botti: true, x: 10, y: 53, d: 0, figure: 'hr-115-42', sex: 'M', makaa: false, ele: 'hyppy' },
+    ],
+  });
+  assert.strictEqual(ymp.oliot.get(id).actions.figure_dance, 0, 'tanssi nollattu');
+  assert.strictEqual(ymp.oliot.get(id).actions.figure_expression, 6, 'hyppy = 6');
+
+  ymp.api.paivita({
+    pelaajat: [
+      { id: 2, nimi: 'Pelaaja 067', botti: true, x: 10, y: 53, d: 0, figure: 'hr-115-42', sex: 'M', makaa: true, ele: 'tanssi' },
+    ],
+  });
+  assert.strictEqual(ymp.oliot.get(id).actions.figure_dance, 0, 'kaatuessa ei tanssita');
+  assert.strictEqual(ymp.oliot.get(id).actions.figure_expression, 0, 'kaatuessa ei elehditä');
+  ymp.pois();
 });
 
 console.log(`\nKAIKKI ${lapaisseet} TESTIÄ LÄPI`);

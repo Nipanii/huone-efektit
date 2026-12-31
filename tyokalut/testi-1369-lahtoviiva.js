@@ -190,7 +190,7 @@ function luoClient({ userId = 1, nimi = 'P1', x = 12, y = 53, d = 0, ydin = null
 
 test('aika loppuu: lahtoalueella seisova ja kentalla oleva ammutaan (AIKA_AMPUU_LAHDOSSA=true)', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const cLahto = luoClient({ userId: 1, nimi: 'Lahto', x: 10, y: 53, ydin, kelloObj: kello });
   const cKentta = luoClient({ userId: 2, nimi: 'Kentta', x: 12, y: 53, ydin, kelloObj: kello });
   cLahto.socketit[0].open();
@@ -229,7 +229,7 @@ test('aika loppuu: lahtoalueella seisova ja kentalla oleva ammutaan (AIKA_AMPUU_
 
 test('kentalla rikkeestä merkitty ja lähtöalueelle palannut ammutaan silti', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const a = luoRaakaYhteys(ydin, 'Rikkoja', 10, 53);
   const b = luoRaakaYhteys(ydin, 'Odottaja', 12, 53);
   a.hei();
@@ -256,7 +256,7 @@ test('kentalla rikkeestä merkitty ja lähtöalueelle palannut ammutaan silti', 
 
 test('etulähtö maaliin, kentälle ja taakse (y<53, x 5-35): siirto lähtöön, viesti ja siirtoviiveen suoja', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const cOdottaja = luoClient({ userId: 1, nimi: 'Odottaja', x: 10, y: 53, ydin, kelloObj: kello });
   const cMaali = luoClient({ userId: 2, nimi: 'Maalissa', x: 12, y: 8, ydin, kelloObj: kello });
   const cKentta = luoClient({ userId: 3, nimi: 'Kentalla', x: 14, y: 20, ydin, kelloObj: kello });
@@ -311,7 +311,7 @@ test('etulähtö maaliin, kentälle ja taakse (y<53, x 5-35): siirto lähtöön,
 
 test('edellisen kierroksen voittaja maalissa siirtyy loungeen, ei lähtöön', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const a = luoRaakaYhteys(ydin, 'Voittaja', 10, 53);
   const b = luoRaakaYhteys(ydin, 'Toinen', 12, 53);
   a.hei();
@@ -343,7 +343,7 @@ test('OVI on takaseinällä [[28, 5], [28, 6]]: voittaja säilyttää voittonsa 
   assert.deepEqual(ydinMod.OVI, [[28, 5], [28, 6]]);
 
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const voittaja = luoRaakaYhteys(ydin, 'Voittaja', 10, 53);
   const eiVoittaja = luoRaakaYhteys(ydin, 'Muu', 12, 53);
   voittaja.hei();
@@ -389,7 +389,7 @@ test('viesti kierroksen aikana lähtöalueella olevalle kertoo liikkumisesta ja 
 
 test('aika loppuu: takarivillä (rivi 54) seisova ammutaan (AIKA_AMPUU_LAHDOSSA=true)', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const taka = luoRaakaYhteys(ydin, 'Taka', 10, 54);
   const kentta = luoRaakaYhteys(ydin, 'Kentta', 12, 53);
   taka.hei();

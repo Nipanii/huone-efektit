@@ -456,7 +456,7 @@ function luoSelainYmp({
 
 test('1. ase pysyy ylhäällä laukauksen jälkeen, ja punaisella kaikki vartijat nostavat kiväärin', () => {
   const k = luoKello();
-  const ydin = luoYdin({ kello: k.nyt, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: k.nyt, arpa: () => 0 });
   const p1 = luoYhteys(ydin);
   const p2 = luoYhteys(ydin);
   const katsoja = luoYhteys(ydin);
@@ -555,7 +555,7 @@ test('2. laukaus piirtää suoran luotijuovan ja suuliekin (NPC ja pelaaja-ampuj
 
 test('3. palvelin lähettää {t:"kohteet"} VAIN muurilla oleville vartijoille eikä koskaan muille yhteyksille', () => {
   const k = luoKello();
-  const ydin = luoYdin({ kello: k.nyt, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: k.nyt, arpa: () => 0 });
   const vMuuri = luoYhteys(ydin);
   const vLounge = luoYhteys(ydin);
   const syyton = luoYhteys(ydin);
@@ -972,7 +972,7 @@ test('10. äänenvoimakkuus pyydetään alussa GET_SOUND_SETTINGS-viestillä, ku
 test('11. kill cam -uusinta: tähtäys huonekoordinaatteina, validointi, kohdePolku ja virheellinen tallenne ei estä laukausta', () => {
   const { tarkistaTahtaysTallenne, suurinViesti, TAHTAYS_MAX_NAYTE } = require(YDIN_POLKU);
   const kello = luoKello(1000);
-  const ydin = luoYdin({ kello: kello.nyt, arpa: () => 0.1 });
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.nyt, arpa: () => 0.1 });
 
   // suurinViesti kattaa enimmäiskokoisen tähtäysnauhoitteen.
   const maxPayload = JSON.stringify({
@@ -1034,7 +1034,7 @@ test('11. kill cam -uusinta: tähtäys huonekoordinaatteina, validointi, kohdePo
 
 test('11b. virheellinen tähtäysnauhoite hylätään, mutta laukaus menee silti perille', () => {
   const kello = luoKello(1000);
-  const ydin = luoYdin({ kello: kello.nyt, arpa: () => 0.1 });
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.nyt, arpa: () => 0.1 });
   const v = luoYhteys(ydin);
   const k = luoYhteys(ydin);
   v.laheta({ t: 'hei', nimi: 'V', x: 10, y: 54, d: 0 });
@@ -1110,7 +1110,7 @@ test('12. ennätykset ja kuolemalaskuri: vihreä aika ilman punaista, yksi kuole
     assert.strictEqual(ladattu.kuolemat.get('B'), 1);
 
     // Uudelleen yhdistäessä oma aika ja omat kuolemat tulevat tilastot-viestissä.
-    const ydin2 = luoYdin({ kello: kello.nyt, ennatykset: ladattu.ennatykset, kuolemat: ladattu.kuolemat });
+    const ydin2 = luoYdin({ botitAlussa: false, kello: kello.nyt, ennatykset: ladattu.ennatykset, kuolemat: ladattu.kuolemat });
     const a2 = luoYhteys(ydin2);
     a2.laheta({ t: 'hei', nimi: 'A', x: 10, y: 50, d: 0 });
     const til = a2.viim('tilastot');

@@ -231,7 +231,7 @@ function luoClient({ userId = 1, nimi = 'P1', x = 12, y = 53, d = 0, ydin = null
 
 test('voittaja palaa maalista kentalle vihrealla: taas mukana, uusi maaliin paasy voittaa uudelleen', () => {
   const kello = luoKello();
-  const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.now, arpa: () => 0 });
   const p1 = luoRaakaYhteys(ydin, 'P1', 12, 53);
   p1.hei();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS + 100);
@@ -266,7 +266,7 @@ test('voittaja palaa maalista kentalle vihrealla: taas mukana, uusi maaliin paas
 
 test('kentalle palannut entinen voittaja ammutaan ajan loppuessa', () => {
   const kello = luoKello();
-  const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.now, arpa: () => 0 });
   const p1 = luoRaakaYhteys(ydin, 'P1', 12, 53);
   p1.hei();
   eteneKello(ydin, kello, VAKIOT.LASKENTA_MS + 100);
@@ -287,7 +287,7 @@ test('palaava askel maalista kentalle punaisella: armoa kunnioitetaan, armon jal
   // Armon aikana
   {
     const kello = luoKello();
-    const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
+    const ydin = luoYdin({ botitAlussa: false, kello: kello.now, arpa: () => 0 });
     const p1 = luoRaakaYhteys(ydin, 'P1', 12, 53);
     p1.hei();
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS + 100);
@@ -305,7 +305,7 @@ test('palaava askel maalista kentalle punaisella: armoa kunnioitetaan, armon jal
   // Armon jalkeen
   {
     const kello = luoKello();
-    const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
+    const ydin = luoYdin({ botitAlussa: false, kello: kello.now, arpa: () => 0 });
     const p1 = luoRaakaYhteys(ydin, 'P1', 12, 53);
     const p2 = luoRaakaYhteys(ydin, 'P2', 14, 53);
     p1.hei();
@@ -332,7 +332,7 @@ test('palaava askel maalista kentalle punaisella: armoa kunnioitetaan, armon jal
 
 test('turva-alueet pysyvat turvassa: maali, nuken puoli (y 5-7), ovi, lounge, muuri ja paluulaatta', () => {
   const kello = luoKello();
-  const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.now, arpa: () => 0 });
   const p1 = luoRaakaYhteys(ydin, 'P1', 12, 53);
   const p2 = luoRaakaYhteys(ydin, 'P2', 14, 53);
   p1.hei();
@@ -375,7 +375,7 @@ test('turva-alueet pysyvat turvassa: maali, nuken puoli (y 5-7), ovi, lounge, mu
 
 test('client nayttaa selvan viestin radalle palatessa ja tyhjentaa maalivihjeen', () => {
   const kello = luoKello();
-  const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.now, arpa: () => 0 });
   const c1 = luoClient({ userId: 1, nimi: 'P1', x: 12, y: 53, ydin, kelloObj: kello });
   try {
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS + 100);
@@ -401,7 +401,7 @@ test('client nayttaa selvan viestin radalle palatessa ja tyhjentaa maalivihjeen'
 
 test('vanhentunut alue loungessa: tauolla (vaihe 0) siirtyminen paivittaa clientin tilan heti', () => {
   const kello = luoKello();
-  const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.now, arpa: () => 0 });
   const c1 = luoClient({ userId: 1, nimi: 'P1', x: 12, y: 53, ydin, kelloObj: kello });
   try {
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS + 100);

@@ -66,7 +66,7 @@ function eteneSeuraavaanVihreaan(ydin, kello, maxMs = 20000) {
 test('vihrealla aloitettu vilkutus joka jatkuu punaisen armon yli on rike', () => {
   const kello = luoKello();
   // arpa=0 => vihrea = 4783 + 300 = 5083 ms; jos vilkutus alkaa juuri ennen punaista, se jatkuu 5000 ms
-  const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.now, arpa: () => 0 });
   const p = yhdistaPelaaja(ydin, 'P1', 14, 53);
   aloitaVihrea(ydin, kello, [p]);
   p.laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });
@@ -92,7 +92,7 @@ function etenePunaiseenLoppu(ydin, kello, maxMs = 20000) {
 
 test('eleen loppuminen punaisella (tanssi_loppu) ei ole rike', () => {
   const kello = luoKello();
-  const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.now, arpa: () => 0 });
   const p = yhdistaPelaaja(ydin, 'P1', 14, 53);
   aloitaVihrea(ydin, kello, [p]);
   p.laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });
@@ -108,7 +108,7 @@ test('eleen loppuminen punaisella (tanssi_loppu) ei ole rike', () => {
 
 test('paikallaan istuminen ja makaaminen ennen punaista ei ole rike', () => {
   const kello = luoKello();
-  const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.now, arpa: () => 0 });
   const p1 = yhdistaPelaaja(ydin, 'P1', 14, 53);
   const p2 = yhdistaPelaaja(ydin, 'P2', 15, 53);
   aloitaVihrea(ydin, kello, [p1, p2]);
@@ -124,7 +124,7 @@ test('paikallaan istuminen ja makaaminen ennen punaista ei ole rike', () => {
 
 test('kello pysahtyy punaisella ja ampumisen aikana ja jatkaa vihrealla', () => {
   const kello = luoKello();
-  const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.now, arpa: () => 0 });
   const p = yhdistaPelaaja(ydin, 'P1', 14, 53);
   aloitaVihrea(ydin, kello, [p]);
   p.laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });
@@ -141,7 +141,7 @@ test('nuken tahti kiihtyy suoraviivaisesti 1.0 -> 1.6 ja laulu ei katkea millaan
   assert.equal(VAKIOT.LAULU_NOPEUS_LOPPU, 1.6);
 
   const kello = luoKello();
-  const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.now, arpa: () => 0 });
   const p = yhdistaPelaaja(ydin, 'P1', 14, 53);
   aloitaVihrea(ydin, kello, [p]);
   p.laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });
@@ -185,7 +185,7 @@ test('tyonto- ja vetokomennon kaiku tunnistetaan ja TYONTAJA_RIKE-vakio ohjaa ri
   assert.equal(peli.onkoTyonnosKaiku('hei kaikki'), null);
 
   const kello = luoKello();
-  const ydin = luoYdin({ kello: kello.now, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.now, arpa: () => 0 });
   const p = yhdistaPelaaja(ydin, 'P1', 14, 53);
   aloitaVihrea(ydin, kello, [p]);
   p.laheta({ t: 'sijainti', x: 14, y: 25, d: 0 });

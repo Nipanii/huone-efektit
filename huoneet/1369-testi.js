@@ -12,10 +12,20 @@ const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && k
 if (!e || huone !== HUONE) return () => {};
 if (w.squid1369Testi && typeof w.squid1369Testi.pois === 'function') w.squid1369Testi.pois();
 
-const VERSIO = '1369-testi-1';
+const VERSIO = '1369-testi-2';
 const ID_ALKU = -13690001; // Oma alue: erillään oikeista (>= 0), 1369-veri.js (-960001) ja 1161-naytos.js (-19161161)
 const OLETUS_FIGURE = 'hr-115-42.hd-180-1.ch-255-1208.lg-275-1208.sh-290-62';
 const HYPPY_RAJA = 5; // Jos etäisyys uuteen paikkaan ylittää tämän (esim. palautus lähtöön), siirrytään suoraan
+// Elekoodit samat kuin huoneet/1369-peli.js (ELE_NIMET / EXPRESSION_MAP) ja AvatarAction.ts.
+const ELE_KOODIT = {
+  heilutus: 1,
+  suukko: 2,
+  nauru: 3,
+  itku: 4,
+  hyppy: 6,
+  kunnioitus: 7,
+  '67': 67,
+};
 
 let suljettu = false;
 let seuraavaId = ID_ALKU;
@@ -69,7 +79,7 @@ const pysaytaSilmukka = () => {
   ajastinId = 0;
 };
 
-const piirraBotti = (b, x, y, asento, suunta) => {
+const piirraBotti = (b, x, y, asento, suunta, eleNimi = '') => {
   const Vec = haeV();
   const z = korkeus(x, y);
   const aste = ((Number(suunta) || 0) % 8 + 8) % 8 * 45;
@@ -77,9 +87,9 @@ const piirraBotti = (b, x, y, asento, suunta) => {
   if (!o) {
     if (typeof e.addRoomObjectUser !== 'function') return;
     if (!e.addRoomObjectUser(HUONE, b.objectId, new Vec(x, y, z), new Vec(aste), aste, 1, b.figure)) return;
-    b.piirretty = { figure: b.figure + '|' + b.sex, paikka: '', asento: 'std' };
+    b.piirretty = { figure: b.figure + '|' + b.sex, paikka: '', asento: 'std', tanssi: 0, ele: 0 };
   }
-  const vanha = b.piirretty || (b.piirretty = { figure: '', paikka: '', asento: 'std' });
+  const vanha = b.piirretty || (b.piirretty = { figure: '', paikka: '', asento: 'std', tanssi: 0, ele: 0 });
   const fAvain = b.figure + '|' + b.sex;
   if (vanha.figure !== fAvain && typeof e.updateRoomObjectUserFigure === 'function') {
     e.updateRoomObjectUserFigure(HUONE, b.objectId, b.figure, b.sex);
@@ -93,6 +103,18 @@ const piirraBotti = (b, x, y, asento, suunta) => {
   if (vanha.asento !== asento && typeof e.updateRoomObjectUserPosture === 'function') {
     e.updateRoomObjectUserPosture(HUONE, b.objectId, asento, '');
     vanha.asento = asento;
+  }
+  if (typeof e.updateRoomObjectUserAction === 'function') {
+    const tanssiArvo = (asento !== 'lay' && eleNimi === 'tanssi') ? 1 : 0;
+    const eleArvo = (asento !== 'lay' && Object.prototype.hasOwnProperty.call(ELE_KOODIT, eleNimi)) ? ELE_KOODIT[eleNimi] : 0;
+    if (vanha.tanssi !== tanssiArvo) {
+      e.updateRoomObjectUserAction(HUONE, b.objectId, 'figure_dance', tanssiArvo);
+      vanha.tanssi = tanssiArvo;
+    }
+    if (vanha.ele !== eleArvo) {
+      e.updateRoomObjectUserAction(HUONE, b.objectId, 'figure_expression', eleArvo);
+      vanha.ele = eleArvo;
+    }
   }
   b.x = x;
   b.y = y;
@@ -112,7 +134,7 @@ const askel = () => {
     const x = b.px + (b.tx - b.px) * p;
     const y = b.py + (b.ty - b.py) * p;
     const asento = b.makaa ? 'lay' : (b.liikkuu && p < 1 ? 'mv' : 'std');
-    piirraBotti(b, x, y, asento, b.tavoiteD);
+    piirraBotti(b, x, y, asento, b.tavoiteD, b.ele);
     if (b.liikkuu && p < 1 && !b.makaa) liikkuvia = true;
     else b.liikkuu = false;
   }
@@ -147,6 +169,7 @@ const paivita = (tila) => {
     const figure = typeof p.figure === 'string' && p.figure ? p.figure : OLETUS_FIGURE;
     const sex = p.sex === 'F' ? 'F' : 'M';
     const makaa = Boolean(p.makaa);
+    const ele = (!makaa && typeof p.ele === 'string') ? p.ele : '';
     const nimi = p.nimi ? String(p.nimi) : `Testi-${id}`;
 
     let b = botit.get(id);
@@ -158,6 +181,7 @@ const paivita = (tila) => {
         nimi,
         figure,
         sex,
+        ele,
         x: tx,
         y: ty,
         px: tx,
@@ -176,7 +200,7 @@ const paivita = (tila) => {
       };
       botit.set(id, b);
       objectIdKartta.set(objectId, b);
-      piirraBotti(b, tx, ty, b.asento, td);
+      piirraBotti(b, tx, ty, b.asento, td, ele);
     } else {
       const matka = Math.hypot(tx - b.x, ty - b.y);
       const vali = Math.max(50, Math.min(250, nyt - (b.viimeTilaMs || nyt)));
@@ -184,6 +208,7 @@ const paivita = (tila) => {
       b.nimi = nimi;
       b.figure = figure;
       b.sex = sex;
+      b.ele = ele;
       b.makaa = makaa;
       if (matka > HYPPY_RAJA || makaa || matka < 1e-3) {
         b.px = tx;
@@ -192,7 +217,7 @@ const paivita = (tila) => {
         b.ty = ty;
         b.tavoiteD = td;
         b.liikkuu = false;
-        piirraBotti(b, tx, ty, makaa ? 'lay' : 'std', td);
+        piirraBotti(b, tx, ty, makaa ? 'lay' : 'std', td, ele);
       } else {
         b.px = b.x;
         b.py = b.y;
@@ -203,7 +228,7 @@ const paivita = (tila) => {
         b.askelMs = vali;
         b.liikkuu = true;
         liikkuvia = true;
-        piirraBotti(b, b.x, b.y, 'mv', b.tavoiteD);
+        piirraBotti(b, b.x, b.y, 'mv', b.tavoiteD, ele);
       }
     }
   }

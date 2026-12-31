@@ -395,7 +395,7 @@ test('pelaajavartija kaantyy 8 suuntaan (vartalo ja paa), palautuu kavellessa ta
 
 test('palvelinydin lahettaa kohdeX/kohdeY tahtayksen alkaessa ja lukitsee ne', { skip: !luoYdin }, () => {
   let nyt = 1000;
-  const ydin = luoYdin({ kello: () => nyt, arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => nyt, arpa: () => 0 });
   const luoP = (nimi, x, py) => {
     const saadut = [];
     const y = ydin.yhdista((t) => saadut.push(JSON.parse(t)));

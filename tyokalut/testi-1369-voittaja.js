@@ -439,7 +439,7 @@ test('ON_LOUNGE on true ja maali -> lounge-komento lähtee, kaiut niellään', (
 // --- 3. Koko voittajan polku oikealla palvelinytimellä ---
 test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea laukaus -> paluulaatta', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const ymp = luoHuoneYmp({ ydin, kello });
 
   const c1 = ymp.makeClient({ roomIndex: 1, userId: 10, nimi: 'Voittaja', x: 10, y: 53, figure: 'hd-180-1.ch-100-1', gender: 'M' });
@@ -594,6 +594,7 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   assert.equal(c1.omaHahmo.model.getValue('figure'), 'hd-180-1.ch-100-1', 'oma asu takaisin (istunnon tiedoista)');
   // Kentällä oleva pelaaja piirretään verkkareissa, asupaketteja ei lähetetä
   assert.ok(String(c3.omaHahmo.model.getValue('figure')).endsWith(peli.VERKKARIT.M), 'kentällä verkkarit');
+  assert.ok(!/(^|.)(ha|he)-/.test(String(c3.omaHahmo.model.getValue('figure'))), 'verkkareissa ei hattua');
   assert.equal(ymp.lahetetytPaketit.length, 0, 'asupakettia ei saa lähettää palvelimelle');
 
   // Paluulaatta (49,11) lähettää squid-paluu
@@ -608,7 +609,7 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
 // --- 4. Väärä klikkaus vie roolin ja siirtää loungeen ---
 test('sniperi: väärä klikkaus vie roolin, näyttää viestin, siirtää loungeen ja palauttaa asun', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const ymp = luoHuoneYmp({ ydin, kello });
 
   const c1 = ymp.makeClient({ roomIndex: 1, userId: 10, nimi: 'Vartija', x: 10, y: 53, figure: 'hd-180-1.ch-111-1' });
@@ -656,7 +657,7 @@ test('sniperi: väärä klikkaus vie roolin, näyttää viestin, siirtää loung
 // --- 5. Asun palautus lähdössä ja pois() siivouksessa ---
 test('asu palautuu pelaajan lähtiessä ja pois() poistaa kuuntelijat, elementit ja palauttaa asun', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const ymp = luoHuoneYmp({ ydin, kello });
 
   const c1 = ymp.makeClient({ roomIndex: 1, userId: 10, nimi: 'Vartija', x: 10, y: 53, figure: 'hd-180-1.ch-777-7' });

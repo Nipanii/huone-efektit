@@ -430,7 +430,7 @@ function etene(kello, ydin, ms, askel = 100) {
 
 test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, ja myöhään tullut näkee makaavan', () => {
   const kello = luoKello();
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const c1 = luoClient({ userId: 1, nimi: 'P1', x: 12, y: 53, ydin, kelloObj: kello, muutHahmot: [{ id: 2, nimi: 'P2', x: 14, y: 39 }] });
   const c2 = luoClient({ userId: 2, nimi: 'P2', x: 14, y: 53, ydin, kelloObj: kello, muutHahmot: [{ id: 1, nimi: 'P1', x: 12, y: 39 }] });
   c1.avaaUusin();
@@ -522,7 +522,7 @@ test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, j
 
 test('WS-katko säilyttää makaamisen, mutta huoneeseen uudelleentulo nollaa sen; purku ja katko vapauttavat eston', () => {
   const kello = luoKello();
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const sessio1 = {
     ownRoomIndex: 1,
     userDataManager: { getUserDataByIndex: (idx) => (idx === 1 ? { name: 'P1', webID: 1 } : null) },
@@ -589,7 +589,7 @@ test('100 arvottua kierrosta: vihreä kestää aina vähintään laulu + alaraja
 
   for (let i = 0; i < 100; i++) {
     const kello = luoKello(100000 + i * 1000000);
-    const ydin = luoYdin({ kello: () => kello.now(), arpa });
+    const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa });
     const y = ydin.yhdista(() => {});
     y.vastaanota(JSON.stringify({ t: 'hei', nimi: 'A', x: 14, y: 53, d: 0 }));
     etene(kello, ydin, VAKIOT.LASKENTA_MS);
@@ -613,7 +613,7 @@ test('100 arvottua kierrosta: vihreä kestää aina vähintään laulu + alaraja
 
 test('loppunut laulu ei ala uudelleen satunnaisen viiveen aikana, ja seuraava vihreä soittaa sen taas', () => {
   const kello = luoKello();
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 1 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 1 });
   const audiot = [];
   const c = luoClient({ userId: 1, nimi: 'P1', x: 14, y: 53, ydin, kelloObj: kello, AudioCtor: luoFakeAudioLuokka(audiot) });
   c.avaaUusin();
@@ -635,7 +635,7 @@ test('loppunut laulu ei ala uudelleen satunnaisen viiveen aikana, ja seuraava vi
 
 test('yksi laulu kerrallaan (ei silmukkaa), katkeaa katkolla/mykistyksellä/purussa eikä ala kesken vihreän', () => {
   const kello = luoKello();
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const audiot = [];
   const AudioCtor = luoFakeAudioLuokka(audiot);
   const winJaettu = {};
@@ -683,7 +683,7 @@ test('yksi laulu kerrallaan (ei silmukkaa), katkeaa katkolla/mykistyksellä/puru
 
 test('soitaLaukaus soittaa laukaustiedostoa päällekkäin ja putoaa varasynteesiin virheessä', async () => {
   const kello = luoKello();
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const audiot1 = [];
   const ctxLoki1 = [];
   const c1 = luoClient({

@@ -442,7 +442,7 @@ test('kävelylukko: avataan kerran käynnistyessä', () => {
 
 test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoaminen + veri, maali, uusi kierros)', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
 
   const c1 = luoSelainClient({ userId: 10, nimi: 'Aino', x: 10, y: 53, ydin, kelloObj: kello, lataaVeri: true });
   const c2 = luoSelainClient({ userId: 11, nimi: 'Mikko', x: 12, y: 53, ydin, kelloObj: kello, lataaVeri: true });
@@ -580,7 +580,7 @@ test('integrointi: samaa siirry-käskyä ei lähetetä uudelleen 1500 ms sisäll
 
 test('integrointi: yhteyden katko ja paluu (teksti, nukke lepotilaan, kukaan ei putoa)', () => {
   const kello = luoKello(10000);
-  const ydin = luoYdin({ kello: () => kello.now(), arpa: () => 0 });
+  const ydin = luoYdin({ botitAlussa: false, kello: () => kello.now(), arpa: () => 0 });
   const c1 = luoSelainClient({ userId: 10, nimi: 'Aino', x: 10, y: 53, ydin, kelloObj: kello });
   const c2 = luoSelainClient({ userId: 11, nimi: 'Mikko', x: 12, y: 53, ydin, kelloObj: kello });
   c1.avatutSocketit[0].open();
