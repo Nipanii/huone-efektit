@@ -854,6 +854,12 @@ test('22. doll_eyes: tappokuva katkaisee ja palaa nuken silmiin, pura vapauttaa 
     assert.ok(jalat <= tv.H - tv.NUKKE_SILMAT_PALKKI + 6, `y ${y}: jalat ${jalat}`);
   }
 
+  // The bar waits until the camera has reached the locked player.
+  const maaliT = { fx: 900, fy: 300, zoom: 3 };
+  assert.strictEqual(tv.onkoKameraPerilla({ fx: 300, fy: 300, zoom: 3 }, maaliT), false);
+  assert.strictEqual(tv.onkoKameraPerilla({ fx: 900, fy: 300, zoom: 1.6 }, maaliT), false);
+  assert.strictEqual(tv.onkoKameraPerilla({ fx: 895, fy: 302, zoom: 2.9 }, maaliT), true);
+
   // Cleanup releases canvases and clears state.
   env.win.tv1369.pura();
   for (const c of luodutKankaat) {

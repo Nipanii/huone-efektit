@@ -703,6 +703,11 @@ return (function (root) {
     };
   };
 
+  // True when the locked target is close to the middle of the picture (not still at the edge).
+  const onkoKameraPerilla = (kamera, tavoite) => Math.abs(tavoite.fx - kamera.fx) * kamera.zoom < W * 0.12
+    && Math.abs(tavoite.fy - kamera.fy) * kamera.zoom < H * 0.12
+    && kamera.zoom > tavoite.zoom * 0.85;
+
   // Pure doll-eyes camera target: smooth polyline sine sweep across standing players, or close lock.
   const laskeNukkeSilmatPyyhkaisy = (k, hahmot, aikaMs = 0, lukittuId = null) => {
     const minZoom = Math.max(W / k.w, H / k.h);
@@ -1280,6 +1285,7 @@ return (function (root) {
     luoNukkeSilmat,
     laskeNukkeSilmatPyyhkaisy,
     NUKKE_SILMAT_PALKKI,
+    onkoKameraPerilla,
     NUKKE_SILMAT_LUKKO_PX,
     MAALI_Y_MIN,
     MAALI_Y_MAX,
@@ -2330,6 +2336,7 @@ return (function (root) {
   };
 
   let nukkeSilmatKamera = null;
+  let nukkeSilmatPerilla = null; // locked player the camera has already reached: the bar waits for it
   const piirraDollEyes = (hahmot, nytMs, silmaTila) => {
     const k = haeKamera('nukke_taka');
     lataaKamera(k);
@@ -2346,11 +2353,13 @@ return (function (root) {
     const rajaus = laskeRajaus(k, nukkeSilmatKamera.fx, nukkeSilmatKamera.fy, nukkeSilmatKamera.zoom);
     const { s, vasen, yla, vw, vh } = rajaus;
     const liikkujatSet = new Set(silmaTila.liikkujat || []);
+    if (!tavoite.lukittu) nukkeSilmatPerilla = null;
+    else if (nukkeSilmatPerilla !== tavoite.kohdeId) nukkeSilmatPerilla = onkoKameraPerilla(nukkeSilmatKamera, tavoite) ? tavoite.kohdeId : null;
 
     const avain = [
       'doll_eyes', lueAikaS(), nukkeAvain, k.taustaValmis ? 1 : 0, k.savy ? 1 : 0,
       Math.round(rajaus.vasen), Math.round(rajaus.yla), Math.round(rajaus.s * 50),
-      silmaTila.lukittuId === null ? '' : silmaTila.lukittuId,
+      silmaTila.lukittuId === null ? '' : silmaTila.lukittuId, nukkeSilmatPerilla === null ? '' : 1,
       (silmaTila.liikkujat || []).join(','),
       ...hahmot.map((q) => [q.id, Math.round(q.x * 10), Math.round(q.y * 10), q.vis._posture, q.vis._avatarImage && q.vis._avatarImage._mainDirection].join(',')),
     ].join('|');
@@ -2387,7 +2396,7 @@ return (function (root) {
         pala.aw *= kerroin;
         pala.ah *= kerroin;
       }
-      if (silmaTila.lukittuId !== null && q.id === silmaTila.lukittuId) {
+      if (silmaTila.lukittuId !== null && q.id === silmaTila.lukittuId && nukkeSilmatPerilla === q.id) {
         lukittu = true;
       }
       piirrettavat.push({ pala, etaisyys: r.etaisyys, alpha: makaa ? 0.55 : 1 });
