@@ -1563,6 +1563,47 @@ test('16. ohjetekstit: chattikentän yläpuolella, isompi teksti, resize, puuttu
   assert.strictEqual((ymp.winListeners.get('resize') || new Set()).size, 0, 'resize-kuuntelija poistettu');
 });
 
+test('zoomivinkki: tulijalle viestirivin yläpuolelle, pois zoomatessa, kierroksen alussa ja poistuessa, piilossa kiikarissa', () => {
+  const aja = (kosketus, fn) => {
+    const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+    g._nimi = 'Vartija';
+    const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1, kosketus });
+    const cv = ymp.engine.getRoomInstanceRenderingCanvas();
+    Object.assign(cv, { scale: 1, _scale: 1, width: ymp.win.innerWidth, _width: ymp.win.innerWidth });
+    const vinkki = () => ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'zoomvinkki');
+    const tila = (vaihe) => ymp.ws.viesti({ t: 'tila', vaihe, nukke: 0, jaljellaMs: 9000, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }] });
+    [...ymp.intervals.values()].forEach((f) => f());
+    fn({ ymp, cv, vinkki, tila });
+    ymp.pois();
+    assert.strictEqual(vinkki(), undefined);
+  };
+  aja(false, ({ ymp, cv, vinkki, tila }) => {
+    assert.ok(/Ctrl \+ hiiren rulla pelin päällä/.test(vinkki().textContent));
+    assert.ok(vinkki().style.cssText.includes('pointer-events:none'));
+    tila(2); // kesken kierroksen tullut näkee vinkin seuraavaan alkuun asti
+    [...ymp.intervals.values()].forEach((f) => f());
+    assert.ok(vinkki());
+    ymp.win.lahetaWinTapahtuma('mousedown', { type: 'mousedown', button: 2, clientX: 400, clientY: 300, preventDefault() {} });
+    [...ymp.intervals.values()].forEach((f) => f());
+    assert.strictEqual(vinkki().style.display, 'none', 'näkyy kiikarissa');
+    ymp.win.lahetaWinTapahtuma('mouseup', { type: 'mouseup', button: 2 });
+    ymp.win.lahetaWinTapahtuma('mousedown', { type: 'mousedown', button: 2, clientX: 400, clientY: 300, preventDefault() {} });
+    [...ymp.intervals.values()].forEach((f) => f());
+    assert.strictEqual(vinkki().style.display, 'block');
+    Object.assign(cv, { width: ymp.win.innerWidth * 2, _width: ymp.win.innerWidth * 2 });
+    [...ymp.intervals.values()].forEach((f) => f());
+    [...ymp.intervals.values()].forEach((f) => f());
+    assert.strictEqual(vinkki(), undefined, 'zoomaus ei poistanut vinkkiä');
+  });
+  aja(true, ({ ymp, vinkki, tila }) => {
+    assert.ok(/nipistä kahdella sormella/.test(vinkki().textContent));
+    tila(0);
+    tila(2);
+    [...ymp.intervals.values()].forEach((f) => f());
+    assert.strictEqual(vinkki(), undefined, 'kierroksen alku ei poistanut vinkkiä');
+  });
+});
+
 test('17. kuolemailmoitukset: pelaaja/NPC/oma, monta yhtä aikaa, HTML-nimi, häviäminen ja siivous', () => {
   assert.deepStrictEqual(
     puhdas.muotoileKuolemaTeksti({ kohdeId: 2, kohdeNimi: 'Matti', ampuja: 'npc' }, 1),

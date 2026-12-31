@@ -263,6 +263,21 @@ test('uusinta: viimeiset 2 s oikealla nopeudella, lyhyt lyhyempänä, ja saman a
   assert.strictEqual(tv.laskeKillCamAjat(pitka, { jatkoa: true, onSeuraava: true, jonoPituus: 7 }).shooterMs, 0);
 });
 
+test('uusinta: tähtäin osuu kohteeseen, ja kamera valitaan niin että kohde näkyy', () => {
+  const silma = { x: 0, y: 24, z: 10 };
+  const kohde = { x: 15, y: 39.8 };
+  // Linja vartalon läpi korkeudella 1,2: maapiste on kohteen takana, laskettu piste kohteella.
+  const k0 = 10 / (10 - 1.2);
+  const maa = { x: silma.x + 15 * k0, y: silma.y + 15.8 * k0 };
+  const p = tv.tahtaysKohteella(maa, kohde, silma);
+  assert.ok(Math.abs(p.x - 15) < 1e-6 && Math.abs(p.y - 39.8) < 1e-6 && Math.abs(p.z - 1.2) < 1e-6);
+  assert.strictEqual(tv.tahtaysKohteella({ x: 5, y: 29 }, kohde, silma).z, 0);
+  assert.strictEqual(tv.tahtaysKohteella({ x: -10, y: 10 }, kohde, silma), null);
+  // Vasemman seinän ampuja: kohde alakentällä ei näy a5:ssä, keskikentän kohde näkyy.
+  assert.notStrictEqual(tv.valitseKillCamKamera(0, 24, 15, 39.8).nimi, 'a5');
+  assert.strictEqual(tv.valitseKillCamKamera(0, 24, 20, 28).nimi, 'a5');
+});
+
 test('6. rajaus ja zoom pysyvät kamerakuvan sisällä', () => {
   const k = tv.KAMERAT[2];
   const r1 = tv.laskeRajaus(k, 0, 0, 2);

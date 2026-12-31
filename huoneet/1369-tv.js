@@ -20,6 +20,7 @@ return (function (root) {
   const KC_AMPUJA_MS = 700;
   const KC_AMPUJA_REKYYLI_MS = 350;
   const KC_UUSINTA_MAX_MS = 2000;
+  const AMPUJAN_SILMA_Z = 10; // muurin kävelytaso 8,5 + silmät 1,5, sama kuin 1369-putki3d.js
   const KC_MAALI_MS = 550;
   const KC_UHRI_MS = 900;
   const KC_UHRI_OSUMA_MS = 350;
@@ -361,14 +362,22 @@ return (function (root) {
 
   const onkoMaalinLahella = (y) => Number.isFinite(Number(y)) && Number(y) >= MAALI_Y_MIN && Number(y) <= MAALI_Y_MAX;
 
-  const valitseKillCamKamera = (ax, ay) => {
+  // Lähin parveke, josta kohde mahtuu kuvan keskelle: vasemman seinän kamera ei näe viereistään eikä alakenttää.
+  const kohdeKeskella = (k, kx, ky) => {
+    const f = kuvaan(k, kx, ky, 1.45);
+    if (!(f.koko > 0)) return false;
+    const r = laskeRajaus(k, f.x, f.y, tappokuvanZoom(f.koko, 0));
+    return Math.abs((f.x - r.vasen) * r.s - W / 2) < W * 0.15 && Math.abs((f.y - r.yla) * r.s - H / 2) < H * 0.15;
+  };
+  const valitseKillCamKamera = (ax, ay, kx = null, ky = null) => {
+    const kohde = kx !== null && ky !== null && Number.isFinite(Number(kx)) && Number.isFinite(Number(ky));
     const sx = Number.isFinite(Number(ax)) ? Number(ax) : 19;
     const sy = Number.isFinite(Number(ay)) ? Number(ay) : 0.5;
     let paras = KAMERAT[2]; // a3 default
     let parasEt = Infinity;
     for (const k of KAMERAT) {
       if (!k.rooli || !k.rooli.startsWith('kill_')) continue;
-      const d = Math.hypot(sx - k.pos[0], sy - k.pos[1]);
+      const d = Math.hypot(sx - k.pos[0], sy - k.pos[1]) + (kohde && !kohdeKeskella(k, Number(kx), Number(ky)) ? 1000 : 0);
       if (d < parasEt) {
         parasEt = d;
         paras = k;
@@ -1115,6 +1124,18 @@ return (function (root) {
     return { x: Number(viim.x) || 0, y: Number(viim.y) || 0 };
   };
 
+  // Tallenne on piste, jossa ampujan katselinja osuu maahan. Palauttaa linjan pisteen kohteen etäisyydellä (x, y, z).
+  const tahtaysKohteella = (aim, kohde, silma) => {
+    if (!aim || !kohde || !silma) return null;
+    const nx = kohde.x - silma.x;
+    const ny = kohde.y - silma.y;
+    const dd = nx * nx + ny * ny;
+    const pitkin = (aim.x - silma.x) * nx + (aim.y - silma.y) * ny;
+    if (!(dd > 1e-6) || !(pitkin > 1e-6)) return null;
+    const s = Math.min(1, dd / pitkin); // maahan ennen kohdetta osuva linja jää maahan
+    return { x: silma.x + (aim.x - silma.x) * s, y: silma.y + (aim.y - silma.y) * s, z: silma.z * (1 - s) };
+  };
+
   // Crop + perspective zoom rectangle inside camera image [0..k.w, 0..k.h] centered on (fx, fy).
   const laskeRajaus = (k, fx, fy, zoom = 1) => {
     const pienin = Math.max(W / k.w, H / k.h);
@@ -1393,6 +1414,7 @@ return (function (root) {
     samaAmpuja,
     laskeKillCamAjat,
     uusinnanHetki,
+    tahtaysKohteella,
     killCamVaihe,
     valitseLiveKamera,
     valitseSeurattava,
@@ -2786,7 +2808,8 @@ return (function (root) {
     }
 
     // SHOT: 3D shooter POV replay (for player shots with tahtays)
-    const k = valitseKillCamKamera(laukaus.ax, laukaus.ay);
+    const loppuPos = polku[polku.length - 1];
+    const k = valitseKillCamKamera(laukaus.ax, laukaus.ay, loppuPos.x, loppuPos.y);
     lataaKamera(k);
     tila.kamera = k.nimi;
     if (!k.taustaValmis) {
@@ -2796,18 +2819,24 @@ return (function (root) {
       return true;
     }
 
-    const aimPos = uusinta ? (interpoloiPolku(uusinta.tahtays, toistoT) || kohdePos) : kohdePos;
-    const proj2D = teeProj2D();
-    const body = (proj2D && uusinta)
-      ? laskeTahtaysKorkeus(aimPos, { x: kohdePos.x, y: kohdePos.y, z: 0 }, proj2D)
-      : { h: 1.45, sivuttain: 0 };
-    const focusZ = Math.max(0.2, Math.min(3.2, Number.isFinite(body.h) ? body.h : 1.45));
-    const focus = kuvaan(k, kohdePos.x, kohdePos.y, focusZ);
+    // Kamera seuraa ampujan tähtäintä: kohde tulee ristikkoon samalla tavalla kuin ampujalle.
+    const silma = { x: Number(laukaus.ax) || 0, y: Number(laukaus.ay) || 0, z: AMPUJAN_SILMA_Z };
+    const tahtain = (t) => {
+      const kohta = interpoloiPolku(polku, t);
+      const p = uusinta && kohta ? tahtaysKohteella(interpoloiPolku(uusinta.tahtays, t), kohta, silma) : null;
+      return p ? kuvaan(k, p.x, p.y, p.z) : null;
+    };
+    const kohdeKuvassa = kuvaan(k, kohdePos.x, kohdePos.y, 1.45);
+    const aimKuvassa = tahtain(toistoT);
+    const focus = aimKuvassa && aimKuvassa.w > 0 && aimKuvassa.koko > 0
+      ? { x: aimKuvassa.x, y: aimKuvassa.y, koko: kohdeKuvassa.koko }
+      : kohdeKuvassa;
     const uhri = hahmot.find((q) => q.id === kohdeId);
     if (uhri && !hahmonRajat(uhri, false)) hahmonRajat(uhri, false, mallinKuva(uhri.m, uhri.vis, laskeKierto(k, kohdePos.x, kohdePos.y), 'std'));
     const ur = (uhri && hahmonRajat(uhri, false)) || RAJAT_OLETUS;
-    const jalat = kuvaan(k, kohdePos.x, kohdePos.y, 0);
-    const paanYla = focus.y - (jalat.y - ur.yla * jalat.koko);
+    const loppuKuvassa = uusinta ? tahtain(uusinta.tahtays[uusinta.tahtays.length - 1].t) : null; // zoomi laukauksen hetkestä, ei tähtäimen matkasta
+    const loppuKohde = kuvaan(k, loppuPos.x, loppuPos.y, 0);
+    const paanYla = (loppuKuvassa && loppuKuvassa.koko > 0 ? loppuKuvassa.y : kuvaan(k, loppuPos.x, loppuPos.y, 1.45).y) - (loppuKohde.y - ur.yla * loppuKohde.koko);
     const paaVara = H * 0.06;
     const zoom = Math.min(tappokuvanZoom(focus.koko, info.osuus), (H / 2 - paaVara) / Math.max(1, paanYla));
 
@@ -2832,7 +2861,8 @@ return (function (root) {
     for (const p of piirrettavat) cx.drawImage(p.pala.c, p.pala.ax, p.pala.ay, p.pala.aw, p.pala.ah);
     cx.imageSmoothingEnabled = true;
 
-    piirraTahtainRistikko(W / 2, H / 2, 54, false);
+    // Kuvan reunalla rajaus ei pääse tähtäimen kohdalle, silloin ristikko siirtyy.
+    piirraTahtainRistikko(Math.max(0, Math.min(W, (focus.x - vasen) * s)), Math.max(0, Math.min(H, (focus.y - yla) * s)), 54, false);
     piirraYlarivi('KILL CAM', '#ff4040');
     piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
     return true;
@@ -3009,7 +3039,7 @@ return (function (root) {
     if (!haePieniTvObjekti() && !haeIsoTvObjekti()) return false;
     const ok = jono.lisaa(m, Date.now());
     if (ok) {
-      const k = valitseKillCamKamera(m.ax, m.ay);
+      const k = valitseKillCamKamera(m.ax, m.ay, m.kx, m.ky);
       lataaKamera(k);
       lataaVerikuvat();
       lataaHiekka();

@@ -120,6 +120,8 @@ const KILL_CAM_KORKEUS = 230;       // EHDOTUS (31.12.2026): kill cam -kanvaksen
 const KILL_CAM_LAUKAUS_OSUUS = 0.78; // EHDOTUS (31.12.2026): kohta uusinnasta jossa laukaus tapahtuu (jälkiosa näyttää kaatumisen)
 const KILL_CAM_RUUTU_PX = 24;       // EHDOTUS (31.12.2026): yhden huoneruudun koko kill cam -näkymässä px
 const TAHTAYS_MAX_NAYTE = 200;      // tähtäysnäytteiden enimmäismäärä 8 s ikkunassa (palvelin hyväksyy 240)
+const TAHTAYS_COORD_MIN = -10;       // samat rajat kuin kupla-squid.js
+const TAHTAYS_COORD_MAX = 80;
 const TAHTAYS_VALI_MS = 50;         // EHDOTUS (31.12.2026): tähtäyksen tallennusväli ms
 const GET_SOUND_SETTINGS_HEADER = 2388; // OutgoingHeader.GET_SOUND_SETTINGS (Nitro_Render_V3)
 const KOHDE_KEHYS_L = 44;           // EHDOTUS (30.12.2026): kohdemerkin kehyksen leveys px (skaalalla 1)
@@ -133,6 +135,9 @@ const AANI_KUVA_PAALLA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="
 const AANI_KUVA_POIS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path d="M16 9l5 6"/><path d="M21 9l-5 6"/></svg>';
 const TAULU_KUVA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8"/><path d="M12 17v4"/><path d="M7 4h10v5a5 5 0 0 1-10 0V4z"/><path d="M7 6H4v2a3 3 0 0 0 3 3"/><path d="M17 6h3v2a3 3 0 0 1-3 3"/></svg>';
 const TOOLBAR_OLETUS_K = 72;          // mitattu: .nitro-toolbar korkeus 72 px (31.12.2026)
+const ZOOMVINKKI_KOKO_KENTTA_PX = 1750; // tällä leveydellä koko kenttä näkyi lähdöstä zoomilla 0.5 (mitattu 31.12.2026)
+const ZOOMVINKKI_TIETOKONE = 'Ctrl + hiiren rulla pelin päällä tai :zoom\u00a00.5 (takaisin :zoom\u00a01)';
+const ZOOMVINKKI_PUHELIN = 'nipistä kahdella sormella tai :zoom\u00a00.5';
 const CHAT_VALI_PX = 10;              // EHDOTUS (31.12.2026): rako chattikentän yläreunan ja viestirivin välissä
 const NAPPI_KOKO_PX = 44;             // EHDOTUS (31.12.2026): kosketusnäytölle helppo napin koko
 const NAPPI_VALI_PX = 10;             // EHDOTUS (31.12.2026): väli vasemman reunan nappien välissä
@@ -1529,6 +1534,7 @@ const sijoitaUi = () => {
 
 const kasitteleUiResize = () => {
   if (!paalla) return;
+  vinkkiZoom = 0; // ikkunan koko muuttaa kerrointa, ei zoomaus
   sijoitaUi();
 };
 
@@ -1570,6 +1576,60 @@ const asetaNaytettyViesti = (teksti) => {
   el.textContent = teksti;
   el.style.display = teksti ? 'block' : 'none';
   viimViesti = teksti;
+};
+
+// ---- Zoomivinkki tulijalle (kp 31.12.2026 18:17): oma rivi viestirivin yläpuolella, häviää zoomatessa tai seuraavan
+// kierroksen alkaessa. Ei näy kaukoputkessa eikä ota klikkauksia.
+let vinkkiEl = null;
+let vinkkiOhi = false;
+let vinkkiZoom = 0;
+let vinkkiMuuttunut = 0;
+
+const zoominTaso = () => {
+  const cv = haeKanvas();
+  return cv ? (Number(cv._scale || cv.scale) || 1) * nakymaKerroin(cv) : 0;
+};
+const poistaZoomVinkki = () => {
+  vinkkiOhi = true;
+  if (vinkkiEl && vinkkiEl.parentNode) vinkkiEl.parentNode.removeChild(vinkkiEl);
+  vinkkiEl = null;
+};
+const paivitaZoomVinkki = () => {
+  if (vinkkiOhi || !paalla || typeof document === 'undefined' || !document.body) return;
+  if (putkiCanvas) { // kaukoputki muuttaa kankaan zoomia itse
+    if (vinkkiEl) vinkkiEl.style.display = 'none';
+    return;
+  }
+  const z = zoominTaso();
+  if (!(z > 0)) return;
+  if (!vinkkiZoom) vinkkiZoom = z;
+  // Kaksi peräkkäistä lukemaa: ikkunan koon muutos heilauttaa kerrointa hetken.
+  vinkkiMuuttunut = Math.abs(z / vinkkiZoom - 1) > 0.02 ? vinkkiMuuttunut + 1 : 0;
+  if (vinkkiMuuttunut >= 2) {
+    poistaZoomVinkki();
+    return;
+  }
+  if (!vinkkiEl) {
+    vinkkiEl = document.createElement('div');
+    vinkkiEl.setAttribute('data-squid1369', 'zoomvinkki');
+    vinkkiEl.style.cssText = 'position:fixed;transform:translateX(-50%);z-index:99997;pointer-events:none;box-sizing:border-box;'
+      + 'width:max-content;padding:7px 14px;border-radius:10px;border:1.5px solid rgba(255,255,255,0.2);background:rgba(14,16,22,0.82);'
+      + 'color:#dfe7f0;font:600 14px/1.35 sans-serif;text-align:center;overflow-wrap:anywhere;box-shadow:0 4px 16px rgba(0,0,0,0.45);';
+    vinkkiEl.textContent = (window.innerWidth >= ZOOMVINKKI_KOKO_KENTTA_PX ? 'Näe koko kenttä: ' : 'Näe pidemmälle: ') + (onKosketusnaytto() ? ZOOMVINKKI_PUHELIN : ZOOMVINKKI_TIETOKONE);
+    document.body.appendChild(vinkkiEl);
+  }
+  const sij = laskeViestiriviSijainti({
+    leveys: window.innerWidth,
+    korkeus: window.innerHeight,
+    chattiRect: haeElementtiRect('input#darkui-chat-input') || haeElementtiRect('.nitro-chat-input-container'),
+    palkkiRect: haeElementtiRect('.nitro-toolbar'),
+  });
+  const riviK = ui && viimViesti ? (Number(ui.offsetHeight) || 0) + 8 : 0;
+  vinkkiEl.style.left = `${sij.left}px`;
+  vinkkiEl.style.bottom = `${sij.bottom + riviK}px`;
+  vinkkiEl.style.maxWidth = `${sij.maxWidth}px`;
+  vinkkiEl.style.fontSize = `${Math.max(13, sij.fontSize - 3)}px`;
+  vinkkiEl.style.display = 'block';
 };
 
 const luoKuolemaEl = () => {
@@ -2701,6 +2761,18 @@ const nollaaTahtaysTallenne = () => {
   tahtaysAlkuAt = 0;
   tahtaysViimAt = 0;
 };
+// Lähelle taivaanrantaa osuva linja menee palvelimen rajojen yli, ja yksikin sellainen näyte hylkäisi koko tallenteen.
+// Piste vedetään katselinjaa pitkin rajalle, joten suunta säilyy.
+const rajaaTahtays = (pt, oma) => {
+  if (!pt || !oma) return pt;
+  let s = 1;
+  for (const a of ['x', 'y']) {
+    const ero = pt[a] - oma[a];
+    if (pt[a] > TAHTAYS_COORD_MAX) s = Math.min(s, (TAHTAYS_COORD_MAX - oma[a]) / ero);
+    else if (pt[a] < TAHTAYS_COORD_MIN) s = Math.min(s, (TAHTAYS_COORD_MIN - oma[a]) / ero);
+  }
+  return s < 1 ? { x: oma.x + (pt.x - oma.x) * s, y: oma.y + (pt.y - oma.y) * s } : pt;
+};
 const tallennaTahtaysNayte = (nyt = Date.now(), pakota = false) => {
   if (!sniperIkkunaAukiOma()) return;
   if (!tahtaysAlkuAt) tahtaysAlkuAt = nyt;
@@ -2709,7 +2781,7 @@ const tallennaTahtaysNayte = (nyt = Date.now(), pakota = false) => {
   const cy = Math.max(1, Number(window.innerHeight) || 600) / 2;
   const sx = putkiCanvas ? cx : (hiiriAlustettu ? hiiriX : cx);
   const sy = putkiCanvas ? cy : (hiiriAlustettu ? hiiriY : cy);
-  const pt = ruudustaHuoneeksi(sx, sy);
+  const pt = rajaaTahtays(ruudustaHuoneeksi(sx, sy), lueSijainti());
   if (!pt) return;
   const t = Math.max(0, Math.round(nyt - tahtaysAlkuAt));
   // Näyte tulee vain liikkeestä: paikallaan pidetty tähtäin ei saa näkyä uusinnassa hitaana liukumana.
@@ -4348,6 +4420,7 @@ const kasittelePalvelinViesti = (m) => {
       nollaaOmatLaukausTilat();
     }
     if (edVaihe === 0 && m.vaihe === 2) {
+      poistaZoomVinkki();
       nollaaKuolemaIlmoitukset();
       // Verimoduuli siivoaa omat verensä 15 min iässä; vain varalätäköt pyyhitään kierroksen alussa.
       if (!window.squidVeri && window.squid1369 && typeof window.squid1369.tyhjenna === 'function') {
@@ -5510,6 +5583,7 @@ const uiAjastin = setInterval(() => {
   paivitaVartijaAsut();
   paivitaMakaavat();
   paivitaUi();
+  paivitaZoomVinkki();
   varmistaEfektiSilmukka();
   if (putkiCanvas && putkiKierto && haeKanvas() && haeKanvas() !== putkiKierto.cv) {
     suljeKaukoputki();
@@ -5543,6 +5617,7 @@ const pois = () => {
   kameraRaf = 0;
   viimKameraSijainti = null;
   poistaUiResize();
+  poistaZoomVinkki();
   if (ui && ui.parentNode) ui.parentNode.removeChild(ui);
   ui = null;
   nollaaKuolemaIlmoitukset(true);
