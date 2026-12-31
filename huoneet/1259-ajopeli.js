@@ -1113,7 +1113,8 @@ const autot = new Map();   // id -> muiden ajot palvelimelta
 let ws = null, omaId = 0, uusinta = 0, ajo = null, viritys = A, vaurio = 0, kolhittu = -Infinity;   // viritys = asetukset tallin osilla ja kolhuilla; kisat ajetaan vakioilla
 const laheta = o => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(o)); };
 const heiViesti = () => { const u = kayttaja(omaIndeksi()) || {}; return ajo.kalu === null ? { t: 'hei', nimi: String(u.name || ''), hahmo: String(u.figure || ''), jalan: true } : { t: 'hei', nimi: String(u.name || ''), hahmo: String(u.figure || ''), auto: ajo.lib, kalu: ajo.kalu, x: ajo.x, y: ajo.y, d: ajo.d, r: ajo.r, pit: ajo.pit, lev: ajo.lev }; };
-let viive = 0, pingissa = false;   // edestakainen viive palvelimelle (ms), muiden autojen ennakointiin
+let viive = 0, pingissa = false;   // edestakainen viive palvelimelle (ms), muiden autojen ennakointiin: viimeisten mittausten mediaani, ettei yksi hidas paketti siirrä autoja
+const viiveet = [], ENNUSTE_MS = 400, VIRHEEN_HAIHTUMINEN = 12;   // ennustetta jatketaan enintään näin kauan; ennusteen virhe haihtuu näin nopeasti (1/s)
 function yhdista(i) {
   clearTimeout(uusinta);
   if (suljettu || !PALVELIMET.length || typeof WebSocket !== 'function') return;
@@ -1138,7 +1139,7 @@ function yhdista(i) {
     else if (m.t === 'onki' || m.t === 'saalis') { if (kalastus) kalastus.viesti(m); }
     else if (m.t === 'talli') { viritys = Ajo.viritetty(m.osat, m.vaurio); vaurio = m.vaurio || 0; if (talli) talli.viesti(m); }
     else if (m.t === 'kyyti') { if (ajo && ajo.kalu === null) { if (m.id) ajo.kyyti = m.id; else poisKyydista(); } }
-    else if (m.t === 'pong') { viive = performance.now() - m.t0; pingissa = false; }
+    else if (m.t === 'pong') { viiveet.push(performance.now() - m.t0); if (viiveet.length > 21) viiveet.shift(); viive = [...viiveet].sort((a, b) => a - b)[viiveet.length >> 1]; pingissa = false; }
     else if (m.t === 'kimpoa') { if (ajo) Ajo.kimpoa(ajo, m); }
     else if (m.t === 'tonaisy') {
       const k = parkkiautot(new Set(ajo ? [ajo.kalu] : [])).find(q => q.id === m.kalu);
@@ -1151,7 +1152,10 @@ function yhdista(i) {
       for (const q of m.autot) {
         if (q.id === omaId || !(Number.isInteger(q.kalu) || q.jalka)) continue;   // kalu null = kävelijä ilman autoa
         mukana.add(q.id);
-        autot.set(q.id, Object.assign(autot.get(q.id) || { nx: q.x, ny: q.y }, q, { saatu: nyt }));
+        const m0 = autot.get(q.id) || { nx: q.x, ny: q.y };
+        // ajajan kellon ero omaan: pienin nähty, joten myöhässä tullut paketti ei siirrä autoa. Hiipii ylös, jos matka pitenee; kello alkaa alusta, kun ajaja lataa sivun
+        const siirtyma = Number.isFinite(q.aika) ? Math.min(Number.isFinite(m0.aika) && m0.aika <= q.aika ? m0.siirtyma + 0.5 : Infinity, nyt - q.aika) : null;
+        autot.set(q.id, Object.assign(m0, { aika: null }, q, { saatu: nyt, siirtyma }));
       }
       for (const k of autot.keys()) if (!mukana.has(k)) autot.delete(k);
     } else if (m.t === 'poistui') autot.delete(m.id);
@@ -1268,7 +1272,7 @@ function jalan(h, dt, nyt) {
     kavelijanKuva(h, j.x, j.y, j.d, kavelyssa(h, j, nyt)); seuraa(j.x, j.y, 0, dt, 0);
   }
   ajo.x = j.x; ajo.y = j.y;
-  if (nyt - lahetetty >= A.lahetysMs && omaId) { lahetetty = nyt; laheta({ t: 'tila', x: j.x, y: j.y, vx: 0, vy: 0, d: j.d, k: ajo.k, jx: j.x, jy: j.y, jd: j.d }); }
+  if (nyt - lahetetty >= A.lahetysMs && omaId) { lahetetty = nyt; laheta({ t: 'tila', aika: nyt, x: j.x, y: j.y, vx: 0, vy: 0, d: j.d, k: ajo.k, jx: j.x, jy: j.y, jd: j.d }); }
 }
 function nouse() {
   if (!ajo || (kierros && kierros.lukossa)) return;
@@ -1475,7 +1479,7 @@ function liikutaTonaistyt(dt, ajossa) {
 }
 // toisen ajajan auto ennakoituna tähän hetkeen: viestin ikä palvelimella, matka tänne ja edestakainen viive
 function ennakoi(m, nyt) {
-  const T = Math.min(A.uudelleenMs, nyt - m.saatu + (m.ika || 0) + viive) / 1000;
+  const T = Math.min(ENNUSTE_MS, (!Number.isFinite(m.siirtyma) ? nyt - m.saatu + (m.ika || 0) : nyt - m.aika - m.siirtyma) + viive) / 1000;
   return { x: m.x + m.vx * T, y: m.y + m.vy * T, vx: m.vx, vy: m.vy, d: m.d, r: m.r, pit: m.pit, lev: m.lev, kotiX: m.kotiX, kotiY: m.kotiY, kotiD: m.kotiD, sivu: m.sivu, auto: m.auto, h: m.nh || 0 };
 }
 
@@ -1756,7 +1760,7 @@ function ruutu() {
         puekuski(h, (kayttaja(omaIndeksi()) || {}).figure, ajo.lib, ajo.d);
         seuraa(ajo.x, ajo.y, ajo.z, dt, Math.hypot(ajo.vx, ajo.vy));
       }
-      if (nyt - lahetetty >= A.lahetysMs && omaId) { lahetetty = nyt; laheta({ t: 'tila', x: ajo.x, y: ajo.y, vx: ajo.vx, vy: ajo.vy, d: ajo.d, auto: ajo.lib, k: ajo.k, ...(ajo.h > 0 && { h: ajo.h }), ...(jk && { jx: jk.x, jy: jk.y, jd: jk.d }) }); }
+      if (nyt - lahetetty >= A.lahetysMs && omaId) { lahetetty = nyt; laheta({ t: 'tila', aika: nyt, x: ajo.x, y: ajo.y, vx: ajo.vx, vy: ajo.vy, d: ajo.d, auto: ajo.lib, k: ajo.k, ...(ajo.h > 0 && { h: ajo.h }), ...(jk && { jx: jk.x, jy: jk.y, jd: jk.d }) }); }
       if (ajo.kalu >= 0 && !jk && ajo.lahtenyt && !(kierros && kierros.kisassa) && !napit.size && ero < A.paikoitusSade && Math.hypot(ajo.vx, ajo.vy) < 0.5) lopeta('parkissa');
     }
   }
@@ -1767,8 +1771,9 @@ function ruutu() {
     const vpohja = m.kalu < 0 ? haePohja(m.auto).pohja : null; if (m.kalu < 0 && !vpohja) continue;   // valikkoauton paketti latautuu
     const kalu = kaluOlio(m.kalu, true); if (!kalu && m.kalu !== null) continue;
     const h = (e.getRoomObjects(HUONE, 100) || []).find(o => o.id >= 0 && o.id !== omaIndeksi() && (kayttaja(o.id) || {}).name === m.nimi);
-    const nyky = ennakoi(m, nyt), k = Math.min(1, dt * 20);
-    m.nx += (nyky.x - m.nx) * k; m.ny += (nyky.y - m.ny) * k; m.nh = (m.nh || 0) + ((m.h || 0) - (m.nh || 0)) * k;
+    // auto etenee omalla vauhdillaan ja vain ennusteen virhe tasoitetaan: liike ei riipu siitä, kuinka tasaisesti kuvat piirtyvät
+    const nyky = ennakoi(m, nyt), k = 1 - Math.exp(-dt * VIRHEEN_HAIHTUMINEN), etenee = nyt - m.saatu < ENNUSTE_MS ? dt : 0;
+    m.nx += m.vx * etenee; m.ny += m.vy * etenee; m.nx += (nyky.x - m.nx) * k; m.ny += (nyky.y - m.ny) * k; m.nh = (m.nh || 0) + ((m.h || 0) - (m.nh || 0)) * k;
     mukana.add(id);
     const vanha = ajetut.get(id);
     if (vanha && vanha.h && vanha.h !== h) { riisu(vanha.h); palauta(vanha.h); }
