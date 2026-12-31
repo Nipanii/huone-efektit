@@ -84,16 +84,18 @@ const TAHTAIN_TUMMENNUS = 0.58;     // EHDOTUS (30.12.2026): tähtäimen ulkopuo
 const KAUKOPUTKI_ZOOM = 2;          // EHDOTUS (31.12.2026): kaukoputken suurennos (sama oletus kuin huoneet/kaukoputki-kierto.js:22)
 const KAUKOPUTKI_MIN_SADE = 90;     // EHDOTUS (31.12.2026): sama kuin huoneet/kaukoputki-kierto.js:173
 const KAUKOPUTKI_MAX_SADE = 170;    // EHDOTUS (31.12.2026): sama kuin huoneet/kaukoputki-kierto.js:173
+const KAUKOPUTKI_OHI_MIN = 4;       // EHDOTUS (31.12.2026): kaukoputki aukeaa näin monen ruudun päähän kohteesta
+const KAUKOPUTKI_OHI_MAX = 6;       // EHDOTUS (31.12.2026)
 const KAUKOPUTKI_OLETUS_KOHDE = { x: 20, y: 30, z: 0 }; // kentän keskikohta, jos merkittyä ei vielä löydy
 const KAUKOPUTKI_MYKKA_LIPPU = 6;  // huoneet/kaukoputki-kierto.js:120 (figure_is_muted IGNORED 2 | HIDDEN 4)
-const KILL_CAM_TV_ID = 0;           // EHDOTUS (31.12.2026): voittajien loungen TV-esineen id (0 = ei televisiota)
+const KILL_CAM_TV_ID = 1034154;     // voittajien loungen TV (tv_flat, 43,4)
 const KILL_CAM_TV_RUUTU = { x: -32, y: -170, w: 192, h: 138 }; // huoneet/1161-tv.js:15 (cine_screen)
 const KILL_CAM_KESTO_MS = 4500;     // EHDOTUS (31.12.2026): kill cam -uusinnan näyttöaika ms
 const KILL_CAM_LEVEYS = 320;        // EHDOTUS (31.12.2026): kill cam -kanvaksen leveys px
 const KILL_CAM_KORKEUS = 230;       // EHDOTUS (31.12.2026): kill cam -kanvaksen korkeus px
 const KILL_CAM_LAUKAUS_OSUUS = 0.78; // EHDOTUS (31.12.2026): kohta uusinnasta jossa laukaus tapahtuu (jälkiosa näyttää kaatumisen)
 const KILL_CAM_RUUTU_PX = 24;       // EHDOTUS (31.12.2026): yhden huoneruudun koko kill cam -näkymässä px
-const TAHTAYS_MAX_NAYTE = 150;      // EHDOTUS (31.12.2026): tähtäysnäytteiden enimmäismäärä 5 s ikkunassa
+const TAHTAYS_MAX_NAYTE = 200;      // tähtäysnäytteiden enimmäismäärä 8 s ikkunassa (palvelin hyväksyy 240)
 const TAHTAYS_VALI_MS = 50;         // EHDOTUS (31.12.2026): tähtäyksen tallennusväli ms
 const GET_SOUND_SETTINGS_HEADER = 2388; // OutgoingHeader.GET_SOUND_SETTINGS (Nitro_Render_V3)
 const KOHDE_KEHYS_L = 44;           // EHDOTUS (30.12.2026): kohdemerkin kehyksen leveys px (skaalalla 1)
@@ -991,6 +993,8 @@ if (typeof module !== 'undefined' && module.exports) {
     TAHTAIN_SADE_PX,
     TAHTAIN_TUMMENNUS,
     KAUKOPUTKI_ZOOM,
+    KAUKOPUTKI_OHI_MIN,
+    KAUKOPUTKI_OHI_MAX,
     KAUKOPUTKI_MIN_SADE,
     KAUKOPUTKI_MAX_SADE,
     KILL_CAM_TV_ID,
@@ -2089,6 +2093,22 @@ const haeKanvas = () => {
     return cv && cv.geometry ? cv : null;
   } catch (err) { return null; }
 };
+// Ulos zoomattuna (alle 1x) peli piirtää huoneen ikkunaa suuremmalle kankaalle (0,5x: kaksinkertainen) ja kutistaa
+// sen tyylillä: kankaan oma skaala on silloin yhä 1. Kerroin muuttaa kankaan pikselit ruudun pikseleiksi (1x ja yli: 1).
+// Moottorin ilmoittama skaala ei kelpaa: kaukoputken aikana se palauttaa edelleen ulos zoomatun arvon.
+const nakymaKerroin = (cv) => {
+  const leveys = Number(cv && (cv._width || cv.width));
+  const ikkuna = Number(typeof window !== 'undefined' && window.innerWidth);
+  if (!(leveys > 0) || !(ikkuna > 0)) return 1;
+  return Math.min(1, Math.pow(2, Math.round(Math.log2(ikkuna / leveys))));
+};
+// Kaukoputki aukeaa kohteen lähelle, ei suoraan kohteeseen: tähtääminen jää ampujalle.
+const kohteenViereen = (kohde) => {
+  if (!kohde) return null;
+  const kulma = Math.random() * Math.PI * 2;
+  const matka = KAUKOPUTKI_OHI_MIN + Math.random() * (KAUKOPUTKI_OHI_MAX - KAUKOPUTKI_OHI_MIN);
+  return { ...kohde, x: kohde.x + Math.cos(kulma) * matka, y: kohde.y + Math.sin(kulma) * matka };
+};
 const haeHuoneInstanssi = () => {
   try { return typeof e.getRoomInstance === 'function' ? e.getRoomInstance(huone) : null; } catch (err) { return null; }
 };
@@ -2107,6 +2127,7 @@ const ruudustaHuoneeksi = (sx, sy) => {
   const cv = (k && k.cv) || haeKanvas();
   const V = (k && k.V) || (cv && cv.geometry && cv.geometry.direction && cv.geometry.direction.constructor);
   if (!cv || !V || !cv.geometry || typeof cv.geometry.getScreenPoint !== 'function') return null;
+  const nk = nakymaKerroin(cv);
   try {
     const p0 = nayttoKierto(cv, V, 0, 0, 0);
     const px = nayttoKierto(cv, V, 1, 0, 0);
@@ -2117,8 +2138,8 @@ const ruudustaHuoneeksi = (sx, sy) => {
     const by = py[1] - p0[1];
     const det = ax * by - bx * ay;
     if (!Number.isFinite(det) || Math.abs(det) < 1e-9) return null;
-    const dx = sx - p0[0];
-    const dy = sy - p0[1];
+    const dx = sx / nk - p0[0];
+    const dy = sy / nk - p0[1];
     const rx = (dx * by - bx * dy) / det;
     const ry = (ax * dy - dx * ay) / det;
     if (!Number.isFinite(rx) || !Number.isFinite(ry)) return null;
@@ -2564,9 +2585,8 @@ const alustaPutkiKierto = (omaLoc, fokus) => {
   const o = { x: l.x + ax.x * t, y: l.y + ax.y * t, z: 0 };
   const of0 = (typeof e.getRoomInstanceRenderingCanvasOffset === 'function' && e.getRoomInstanceRenderingCanvasOffset(huone, 1))
     || { x: cv._screenOffsetX || 0, y: cv._screenOffsetY || 0, constructor: Object };
-  const s0 = typeof e.getRoomInstanceRenderingCanvasScale === 'function'
-    ? e.getRoomInstanceRenderingCanvasScale(huone, 1)
-    : (cv._scale || cv.scale || 1);
+  // Kankaan oma skaala, ei koko näkymän: muuten ulos zoomattu näkymä pienenisi uudelleen putken sulkeutuessa.
+  const s0 = cv._scale || cv.scale || 1;
   putkiKierto = {
     cv,
     g,
@@ -2590,7 +2610,7 @@ const alustaPutkiKierto = (omaLoc, fokus) => {
   putkiHiekkaTaytto(true);
   putkiSeinaEsineet(true);
   if (typeof e.setRoomInstanceRenderingCanvasScale === 'function') {
-    e.setRoomInstanceRenderingCanvasScale(huone, 1, KAUKOPUTKI_ZOOM, null, null, false, true);
+    e.setRoomInstanceRenderingCanvasScale(huone, 1, KAUKOPUTKI_ZOOM / nakymaKerroin(cv), null, null, false, true);
   }
   pidaKeskella(cv, V, putkiKierto.fokus);
   const z = typeof e.getRoomInstanceRenderingCanvasOffset === 'function' ? e.getRoomInstanceRenderingCanvasOffset(huone, 1) : null;
@@ -2643,8 +2663,8 @@ const asetaPutkiPanAlku = (cv) => {
   const w = Math.max(1, Number(window.innerWidth) || 800);
   const h = Math.max(1, Number(window.innerHeight) || 600);
   putkiPanAlku = {
-    x: ox - (w / 2 - putkiHiiri.x) * KAUKOPUTKI_ZOOM,
-    y: oy - (h / 2 - putkiHiiri.y) * KAUKOPUTKI_ZOOM,
+    x: ox - (w / 2 - putkiHiiri.x) * (KAUKOPUTKI_ZOOM / nakymaKerroin(cv)),
+    y: oy - (h / 2 - putkiHiiri.y) * (KAUKOPUTKI_ZOOM / nakymaKerroin(cv)),
   };
 };
 const putkiPanoroi = () => {
@@ -2656,7 +2676,7 @@ const putkiPanoroi = () => {
     if (!o) return;
     const w = Math.max(1, Number(window.innerWidth) || 800);
     const h = Math.max(1, Number(window.innerHeight) || 600);
-    const k = KAUKOPUTKI_ZOOM;
+    const k = KAUKOPUTKI_ZOOM / nakymaKerroin(haeKanvas());
     const x = putkiPanAlku.x + (w / 2 - putkiHiiri.x) * k;
     const y = putkiPanAlku.y + (h / 2 - putkiHiiri.y) * k;
     if (Math.round(o.x) !== Math.round(x) || Math.round(o.y) !== Math.round(y)) {
@@ -2790,7 +2810,7 @@ const avaaKaukoputki = () => {
   if (typeof document === 'undefined' || !document.body) return false;
   const omaLoc = lueSijainti();
   if (!omaLoc) return false;
-  const ensi = haeEnsimmainenMerkittySijainti();
+  const ensi = kohteenViereen(haeEnsimmainenMerkittySijainti());
   const fokus = ensi || KAUKOPUTKI_OLETUS_KOHDE;
   putkiKeskelleAlustettu = Boolean(ensi);
   const w = Math.max(1, Number(window.innerWidth) || 800);
@@ -2920,7 +2940,7 @@ const piirraKillCamNyt = (nyt = Date.now()) => {
   if (!pt) return false;
   const k = luoKillCam();
   if (!k || !killCamCanvas) return false;
-  const sk = (pt.kangas && pt.kangas.scale) || 1;
+  const sk = pt.sk;
   const rx = pt.x + KILL_CAM_TV_RUUTU.x * sk;
   const ry = pt.y + KILL_CAM_TV_RUUTU.y * sk;
   const rw = KILL_CAM_TV_RUUTU.w * sk;
@@ -2991,7 +3011,7 @@ const synkronoiKaukoputki = () => {
       avaaKaukoputki();
     } else if (putkiCanvas) {
       if (!putkiKeskelleAlustettu && putkiKierto && putkiKierto.cv && putkiKierto.V) {
-        const ensi = haeEnsimmainenMerkittySijainti();
+        const ensi = kohteenViereen(haeEnsimmainenMerkittySijainti());
         if (ensi) {
           putkiKierto.fokus = ensi;
           pidaKeskella(putkiKierto.cv, putkiKierto.V, ensi);
@@ -3097,7 +3117,7 @@ const paivitaKohdeMerkit = () => {
     if (!nimiKartta.has(nimi)) continue;
     const pt = ruutuKohta(o.getLocation());
     if (!pt) continue;
-    const sk = (pt.kangas && pt.kangas.scale) || 1;
+    const sk = pt.sk;
     const box = laskeKohdeLaatikko(pt.x, pt.y, sk);
     uudet.push({ id: nimiKartta.get(nimi), nimi, objectId: o.id, ...box });
   }
@@ -3156,7 +3176,7 @@ const piirraEfektitNyt = (nyt = Date.now()) => {
     const ampujaPt = ruutuKohta(j.ampujaPos);
     const kohdePt = ruutuKohta(j.kohdePos);
     if (!ampujaPt || !kohdePt) continue;
-    const sk = (kohdePt.kangas && kohdePt.kangas.scale) || (ampujaPt.kangas && ampujaPt.kangas.scale) || 1;
+    const sk = kohdePt.sk;
     const paat = laskeJuovaPaat(ampujaPt, kohdePt, sk);
     if (paat) piirraLaukausEfekti(ctx, paat, nyt - j.alku);
   }
@@ -3781,10 +3801,14 @@ const ruutuKohta = (pos) => {
   const geo = typeof e.getRoomInstanceGeometry === 'function' ? e.getRoomInstanceGeometry(huone, 1) : null;
   const sp = geo && typeof geo.getScreenPosition === 'function' ? geo.getScreenPosition(pos) : null;
   if (!kangas || !sp) return null;
-  const sk = kangas.scale || 1;
+  const oma = kangas.scale || 1;
+  const nk = nakymaKerroin(kangas);
+  // x, y ja sk ovat ruudun pikseleitä; nk palauttaa ne kankaan pikseleiksi (kameran siirto).
   return {
-    x: sp.x * sk + kangas.width / 2 + kangas.screenOffsetX,
-    y: sp.y * sk + kangas.height / 2 + kangas.screenOffsetY,
+    x: (sp.x * oma + kangas.width / 2 + kangas.screenOffsetX) * nk,
+    y: (sp.y * oma + kangas.height / 2 + kangas.screenOffsetY) * nk,
+    sk: oma * nk,
+    nk,
     kangas,
   };
 };
@@ -3809,8 +3833,8 @@ const paivitaKamera = () => {
   const o = e.getRoomInstanceRenderingCanvasOffset(huone, 1);
   if (!o) return;
   viimKameraSijainti = { x: l.x, y: l.y, z: l.z };
-  const nx = Math.round(o.x + W / 2 - s.x);
-  const ny = Math.round(o.y + H / 2 - s.y);
+  const nx = Math.round(o.x + W / 2 - s.x / s.nk);
+  const ny = Math.round(o.y + H / 2 - s.y / s.nk);
   if (nx !== o.x || ny !== o.y) {
     o.x = nx;
     o.y = ny;
