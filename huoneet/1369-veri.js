@@ -389,7 +389,9 @@ function kaynnistaAjastin() {
 // ---- julkinen rajapinta
 let hitNro = 0;
 
-function osuma(x, y, z, suunta) {
+// vanha = { ika, siemen }: ennen huoneeseen tuloa syntynyt osuma palvelimelta. Piirretään valmiiksi levinneenä,
+// ja siemen (osuman numero) valitsee kuvat, joten uusi lataus näyttää aina saman jäljen.
+function osuma(x, y, z, suunta, vanha = null) {
   if (suljettu) return null;
   const lz = (z !== undefined && z !== null && Number.isFinite(Number(z))) ? Number(z) : 0;
 
@@ -404,13 +406,14 @@ function osuma(x, y, z, suunta) {
     return null;
   }
 
-  const lammikkoNimi = valitseEiSama(lammikkoLista, viimeLammikko);
+  const siemen = vanha ? Number(vanha.siemen) || 0 : 0;
+  const lammikkoNimi = vanha ? lammikkoLista[siemen % lammikkoLista.length] : valitseEiSama(lammikkoLista, viimeLammikko);
   viimeLammikko = lammikkoNimi;
-  const roiskeNimi = valitseEiSama(roiskeLista, viimeRoiske);
+  const roiskeNimi = vanha ? roiskeLista[siemen % roiskeLista.length] : valitseEiSama(roiskeLista, viimeRoiske);
   viimeRoiske = roiskeNimi;
 
   const lammikkoSarja = lammikkoKuvat.get(lammikkoNimi);
-  const kulmaAst = valitseKulmaAst(suunta);
+  const kulmaAst = vanha && !suunta ? KULMAT[(siemen * 7) % KULMAT.length] : valitseKulmaAst(suunta);
   const rKuva = roiskeKuvat.get(roiskeNimi).get(kulmaAst);
   if (!lammikkoSarja || !rKuva) {
     piirraHpBlood(x, y, lz, !lammikkoSarja ? lammikkoNimi : roiskeNimi + ':' + kulmaAst);
@@ -421,11 +424,12 @@ function osuma(x, y, z, suunta) {
   const roiske = luoVale('r:' + id, x, y, lz, rKuva, SYVYYS_ROISKE, {
     tyyppi: 'roiske', nimi: roiskeNimi, kulmaAst, kulma: kulmaAst * Math.PI / 180,
   });
-  const lammikko = luoVale('l:' + id, x, y, lz, lammikkoSarja[0], SYVYYS_LAMMIKKO, {
-    tyyppi: 'lammikko', nimi: lammikkoNimi, vaihe: 0,
+  const alkuVaihe = vanha ? lammikkoSarja.length - 1 : 0;
+  const lammikko = luoVale('l:' + id, x, y, lz, lammikkoSarja[alkuVaihe], SYVYYS_LAMMIKKO, {
+    tyyppi: 'lammikko', nimi: lammikkoNimi, vaihe: alkuVaihe,
   });
-  laajenevat.add(lammikko);
-  syntyi.set(id, Date.now());
+  if (!vanha) laajenevat.add(lammikko);
+  syntyi.set(id, Date.now() - (vanha ? Math.max(0, Number(vanha.ika) || 0) : 0));
   if (siivous === null) siivous = setInterval(siivoaVanhat, SIIVOUSVALI_MS);
   kaynnistaAjastin();
   return { id, roiske, lammikko };
@@ -493,6 +497,9 @@ function pois() {
 const rajapinta = w.squidVeri = {
   versio: VERSIO,
   osuma,
+  // kaikki kuvat ladattu tai todettu puuttuviksi
+  valmis: () => LAMMIKOT.every((n) => lammikkoKuvat.has(n) || vialliset.has(n))
+    && (vialliset.has('veri.json') || ROISKEET.every((n) => roiskeKuvat.has(n) || vialliset.has(n))),
   tyhjenna,
   maara: () => aktiiviset.size + hpVeret.size,
   loki,

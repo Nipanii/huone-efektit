@@ -4297,6 +4297,11 @@ const kasittelePalvelinViesti = (m) => {
     return;
   }
 
+  if (m.t === 'veret') {
+    if (window.squid1369 && typeof window.squid1369.veret === 'function') window.squid1369.veret(m);
+    return;
+  }
+
   if (m.t === 'laukaus') {
     const oliOma = kulutaOmaLaukaus(m);
     kohdeIdt.delete(Number(m.kohdeId));

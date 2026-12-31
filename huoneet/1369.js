@@ -148,6 +148,38 @@ const veri = (x, y, z, suunta) => {
   veriLatakot(x, y, z);
 };
 
+// Osumat, jotka tapahtuivat ennen kuin tämä sivu tuli huoneeseen: palvelimen 'veret'-viesti.
+// Palvelin lähettää listan myös uudelleenyhdistyksessä, joten jo piirretyt ohitetaan numeron perusteella.
+const piirretyt = new Set();
+let odottavat = [];
+let odotus = null;
+const piirraOdottavat = () => {
+  odotus = null;
+  if (!paalla || !odottavat.length) return;
+  const sv = window.squidVeri;
+  if (!sv || typeof sv.osuma !== 'function' || (typeof sv.valmis === 'function' && !sv.valmis())) {
+    odotus = setTimeout(piirraOdottavat, 250);
+    return;
+  }
+  const lista = odottavat;
+  odottavat = [];
+  for (const q of lista) {
+    const x = Number(q.x);
+    const y = Number(q.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y) || piirretyt.has(q.id)) continue;
+    piirretyt.add(q.id);
+    if (!onKentalla(Math.round(x), Math.round(y))) continue;
+    sv.osuma(x, y, 0, ampumasuunta({ ampuja: 'npc', sniperit: [q.sniperi] }, x, y), { ika: q.ika, siemen: q.id });
+  }
+  loki.push({ veret: lista.length });
+};
+const kasitteleVeret = (viesti) => {
+  if (!paalla || !viesti || !Array.isArray(viesti.veret)) return false;
+  odottavat.push(...viesti.veret.filter((q) => q && !piirretyt.has(q.id)));
+  if (odotus === null) piirraOdottavat();
+  return true;
+};
+
 // Palvelimen 'laukaus'-viestin käsittely:
 // { t: 'laukaus', kohdeId, kohdeNimi, ampuja, ampujaId, sniperit, x, y, d, pudotusX, pudotusY }
 const kasitteleLaukaus = (viesti) => {
@@ -159,6 +191,7 @@ const kasitteleLaukaus = (viesti) => {
     loki.push({ laukaus: 'alueen ulkopuolella', x, y });
     return false;
   }
+  if (viesti.veriId) piirretyt.add(viesti.veriId);
   const z = Number.isFinite(viesti.z) ? viesti.z : haeHahmonZ(viesti.kohdeNimi);
   const suunta = ampumasuunta(viesti, x, y);
   veri(x, y, z, suunta);
@@ -169,6 +202,8 @@ const kasitteleLaukaus = (viesti) => {
 const pois = () => {
   if (!paalla) return;
   paalla = false;
+  if (odotus !== null) clearTimeout(odotus);
+  odotus = null;
   tyhjennaLatakot();
   if (window.squid1369 === tila) delete window.squid1369;
 };
@@ -178,6 +213,7 @@ const tila = window.squid1369 = {
   latakot: () => veret.size,
   veri: (x, y, z) => veriLatakko(x, y, z),
   laukaus: kasitteleLaukaus,
+  veret: kasitteleVeret,
   tyhjenna: tyhjennaLatakot,
   loki,
   pois,

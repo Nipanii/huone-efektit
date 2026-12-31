@@ -383,6 +383,20 @@ function ajaTestit(src, nimi = 'normaali') {
     catch (err) { tulokset.push({ avain, ok: false, virhe: err.message }); }
   };
 
+  // vanha osuma palvelimelta: heti täysikokoinen, sama siemen antaa samat kuvat, ikä lasketaan osumasta
+  aja('vanha', () => {
+    const env = luoYmparisto();
+    env.aja(src);
+    const v = env.sandbox.squidVeri;
+    assert.strictEqual(v.valmis(), true, 'kuvat ladattu');
+    const r1 = v.osuma(6, 12, 0, null, { ika: 60000, siemen: 9 });
+    const r2 = v.osuma(6, 12, 0, null, { ika: 60000, siemen: 9 });
+    assert.strictEqual(r1.lammikko.vaihe, 3, 'lammikko heti täysi');
+    assert.strictEqual(r1.lammikko.nimi, r2.lammikko.nimi);
+    assert.strictEqual(r1.roiske.nimi, r2.roiske.nimi);
+    assert.strictEqual(r1.roiske.kulmaAst, r2.roiske.kulmaAst);
+  });
+
   // a) osuma tekee roiskeen ja lammikon oikeaan ruutuun ja korkeuteen; arkit ladataan kerran
   aja('a', () => {
     const env = luoYmparisto();
