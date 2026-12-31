@@ -1957,3 +1957,13 @@ test('25. oikea nappi avaa ja sulkee kaukoputken myös ammunnan ulkopuolella, ei
   assert.strictEqual(putki(), true, 'ja aukeaa uudestaan');
   ymp.pois();
 });
+
+test('muurilla selin seisova kaannetaan kentalle, sivuttain katsova jaa ennalleen', () => {
+  assert.equal(puhdas.muuriltaKentalle(0, 24, 270), 90);
+  assert.equal(puhdas.muuriltaKentalle(0, 24, 0), 90);
+  assert.equal(puhdas.muuriltaKentalle(0, 24, 45), null);
+  assert.equal(puhdas.muuriltaKentalle(0, 24, 90), null);
+  assert.equal(puhdas.muuriltaKentalle(20, 0, 0), 180);
+  assert.equal(puhdas.muuriltaKentalle(20, 0, 225), null);
+  assert.equal(puhdas.muuriltaKentalle(14, 25, 0), null);
+});

@@ -413,6 +413,15 @@ const onkoTyonnosKaiku = (teksti) => {
   return null;
 };
 
+// Muurilla paikallaan seisova ei saa olla selin kenttään: vasen muuri katsoo +x (90), takamuuri +y (180).
+// null = suunta kelpaa jo tai ruutu ei ole muurilla.
+const muuriltaKentalle = (x, y, asteet) => {
+  const kohti = Math.round(x) === 0 ? 90 : Math.round(y) === 0 ? 180 : null;
+  if (kohti === null) return null;
+  const ero = Math.abs(((((Number(asteet) || 0) - kohti) % 360) + 540) % 360 - 180);
+  return ero < 90 ? null : kohti;
+};
+
 const laskeJuovaPaat = (ampujaPt, kohdePt, sk = 1, kohdeNostoPx = KOHDE_NOSTO_PX, ampujaNostoPx = AMPUJA_NOSTO_PX) => {
   if (!ampujaPt || !kohdePt) return null;
   const s = Number.isFinite(sk) && sk > 0 ? sk : 1;
@@ -1123,6 +1132,7 @@ if (typeof module !== 'undefined' && module.exports) {
     laskeMuuriSuunta,
     laskeKaukoputkiSade,
     laskeJuovaPaat,
+    muuriltaKentalle,
     piirraIskuEfekti,
     ISKU_MS,
     laskeKohdeLaatikko,
@@ -1954,18 +1964,7 @@ const etsiVartijaObjekti = (m) => {
   return null;
 };
 
-const kaannaVartija = (m) => {
-  if (!paalla || !m || m.ampuja !== 'pelaaja') return;
-  const kx = Number(m.x);
-  const ky = Number(m.y);
-  if (!Number.isFinite(kx) || !Number.isFinite(ky)) return;
-  const o = etsiVartijaObjekti(m);
-  if (!o || typeof o.getLocation !== 'function') return;
-  const ol = o.getLocation();
-  if (!ol || !Number.isFinite(ol.x) || !Number.isFinite(ol.y)) return;
-  const deg = laskeSuunta8(ol.x, ol.y, kx, ky);
-  if (deg === null) return;
-
+const kaannaHahmo = (o, ol, deg) => {
   let k = vartijaKaannot.get(o.id);
   if (!k) {
     const d = typeof o.getDirection === 'function' ? o.getDirection() : null;
@@ -1987,6 +1986,31 @@ const kaannaVartija = (m) => {
   }
   asennaSijaintiKoukku();
   asetaHahmoSuunta(o, deg, deg, k.origDir);
+};
+
+const kaannaVartija = (m) => {
+  if (!paalla || !m || m.ampuja !== 'pelaaja') return;
+  const kx = Number(m.x);
+  const ky = Number(m.y);
+  if (!Number.isFinite(kx) || !Number.isFinite(ky)) return;
+  const o = etsiVartijaObjekti(m);
+  if (!o || typeof o.getLocation !== 'function') return;
+  const ol = o.getLocation();
+  if (!ol || !Number.isFinite(ol.x) || !Number.isFinite(ol.y)) return;
+  const deg = laskeSuunta8(ol.x, ol.y, kx, ky);
+  if (deg === null) return;
+  kaannaHahmo(o, ol, deg);
+};
+
+const kaannaMuurillaKentalle = (o) => {
+  if (vartijaKaannot.has(o.id) || typeof o.getLocation !== 'function' || typeof o.getDirection !== 'function') return;
+  const asento = o.model && typeof o.model.getValue === 'function' ? o.model.getValue('figure_posture') : null;
+  if (asento && asento !== 'std') return;
+  const ol = o.getLocation();
+  const d = o.getDirection();
+  if (!ol || !d || luoPelaajanAlue(ol.x, ol.y) !== 'parveke') return;
+  const deg = muuriltaKentalle(ol.x, ol.y, d.x);
+  if (deg !== null) kaannaHahmo(o, ol, deg);
 };
 
 const poistaAsuKoukku = () => {
@@ -2033,6 +2057,7 @@ const paivitaVartijaAsut = () => {
         asetaPaikallinenAsu(o.id, asu, orig.gender, orig.subType, orig.isRiding);
       }
       piilotaTehoste(o);
+      kaannaMuurillaKentalle(o);
     } else if (vartijaAlkuperaiset.has(o.id)) {
       palautaTehoste(o.id);
       const orig = vartijaAlkuperaiset.get(o.id);
