@@ -283,7 +283,7 @@ const onkoLopetaKomento = (viesti, puhujaId, vaihe) => {
 };
 
 // Testikomennot (samat sallitut kuin !lopeta): toimivat myös tauolla.
-const TESTIKOMENNOT = { '!restart': 'restart', '!lounge': 'lounge', '!sniper': 'sniper', '!scope': 'scope' };
+const TESTIKOMENNOT = { '!restart': 'restart', '!lounge': 'lounge', '!sniper': 'sniper', '!scope': 'scope', '!bots': 'bots' };
 const tulkkaaTestikomento = (viesti, puhujaId) => {
   if (typeof viesti !== 'string' || !LOPETA_SALLITUT.has(Number(puhujaId))) return null;
   const avain = viesti.trim().toLowerCase();
@@ -1194,6 +1194,15 @@ const yhteys = () => {
   etsi(dv(e, '_roomSessionManager'), 0);
   return c;
 };
+const onTestiBotti = (id) => Boolean(window.squid1369Testi && typeof window.squid1369Testi.onBotti === 'function' && window.squid1369Testi.onBotti(id));
+const haeHahmoTieto = (ud, id) => {
+  if (window.squid1369Testi && typeof window.squid1369Testi.tiedot === 'function') {
+    const bt = window.squid1369Testi.tiedot(id);
+    if (bt) return bt;
+  }
+  return ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(id) : null;
+};
+
 const haeKayttajaId = (roomIndex) => {
   const s = istunto();
   const ud = s && s.userDataManager;
@@ -2068,7 +2077,7 @@ const paivitaMakaavat = (synkronoiOma = true) => {
   for (const o of e.getRoomObjects(huone, KAT_HAHMOT) || []) {
     if (!o || o.type !== 'user') continue;
     nakyvat.add(o.id);
-    const u = ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(o.id) : null;
+    const u = haeHahmoTieto(ud, o.id);
     const nimi = u && u.name ? String(u.name) : '';
     if (nimi && makaavatNimet.has(nimi)) {
       asennaAsentoKoukku();
@@ -2298,10 +2307,11 @@ const luePutki3dHahmot = () => {
   }
   for (const o of e.getRoomObjects(huone, KAT_HAHMOT) || []) {
     // Miinus-id on 1369-veri.js:n näkymätön apuhahmo: se ei saa piirtyä pelaajan päälle eikä napata osumaa.
-    if (!o || o.type !== 'user' || o.id < 0 || o.id === omaObjId || typeof o.getLocation !== 'function') continue;
+    // Testipelaaja (1369-testi.js) päästetään läpi.
+    if (!o || o.type !== 'user' || (o.id < 0 && !onTestiBotti(o.id)) || o.id === omaObjId || typeof o.getLocation !== 'function') continue;
     const l = o.getLocation();
     if (!l || !Number.isFinite(l.x) || !Number.isFinite(l.y)) continue;
-    const u = ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(o.id) : null;
+    const u = haeHahmoTieto(ud, o.id);
     const nimi = u && u.name ? String(u.name) : '';
     const d = typeof o.getDirection === 'function' ? o.getDirection() : null;
     const suunta = d && Number.isFinite(d.x) ? ((Math.round(d.x / 45) % 8) + 8) % 8 : 0;
@@ -3547,10 +3557,10 @@ const haeKohteenSijainti = (m) => {
   const hahmot = e.getRoomObjects(huone, KAT_HAHMOT) || [];
   const s = istunto();
   const ud = s && s.userDataManager;
-  if (ud && typeof ud.getUserDataByIndex === 'function' && kohdeNimi) {
+  if (kohdeNimi) {
     for (const o of hahmot) {
       if (!o || o.type !== 'user' || typeof o.getLocation !== 'function') continue;
-      const u = ud.getUserDataByIndex(o.id);
+      const u = haeHahmoTieto(ud, o.id);
       if (u && String(u.name) === kohdeNimi) {
         const snap = kopioiSijainti(o.getLocation());
         if (snap) return snap;
@@ -3620,7 +3630,7 @@ const paivitaKohdeMerkit = () => {
   }
   for (const o of e.getRoomObjects(huone, KAT_HAHMOT) || []) {
     if (!o || o.type !== 'user' || typeof o.getLocation !== 'function') continue;
-    const u = ud.getUserDataByIndex(o.id);
+    const u = haeHahmoTieto(ud, o.id);
     if (!u || !u.name) continue;
     const nimi = String(u.name);
     if (!nimiKartta.has(nimi)) continue;
@@ -3872,7 +3882,7 @@ const kasitteleSniperKlikkaus = (ev) => {
   if (ev.category === KAT_HAHMOT && (omaIdx == null || ev.objectId !== omaIdx)) {
     const s = istunto();
     const ud = s && s.userDataManager;
-    const u = ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(ev.objectId) : null;
+    const u = haeHahmoTieto(ud, ev.objectId);
     if (u && u.name) {
       const kohdeObj = e.getRoomObject(huone, ev.objectId, KAT_HAHMOT);
       const kl = kohdeObj && typeof kohdeObj.getLocation === 'function' ? kohdeObj.getLocation() : null;
@@ -3966,6 +3976,9 @@ const kasittelePalvelinViesti = (m) => {
   if (m.t === 'tila') {
     const edVaihe = palvelinTila ? palvelinTila.vaihe : null;
     palvelinTila = m;
+    if (window.squid1369Testi && typeof window.squid1369Testi.paivita === 'function') {
+      window.squid1369Testi.paivita(m);
+    }
     if (m.vaihe !== 3) viimSuuntaPunaisella = false;
     if (m.sniperIkkuna && m.vaihe === 1) {
       sniperIkkunaLoppuuAt = nyt + (Number(m.ikkunaMs) || 0);
@@ -5212,6 +5225,9 @@ const pois = () => {
   palautaKaikkiEsineSuunnat();
   palautaEsineTilat();
   palautaEtualat();
+  if (window.squid1369Testi && typeof window.squid1369Testi.tyhjenna === 'function') {
+    window.squid1369Testi.tyhjenna();
+  }
   if (window.squid1369Peli === tila) delete window.squid1369Peli;
 };
 
