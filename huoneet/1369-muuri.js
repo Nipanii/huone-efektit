@@ -20,7 +20,7 @@ const VIIPALE_PAKSUUS = 36;           // peittää NPC-vartijan jalat (21-22 px)
 const KANVAS_KORKEUS = 17 + VIIPALE_PAKSUUS; // 17 px nousu + 36 px seinää = 53 px
 const VIIPALE_OX = -16;               // keskitetty palikan ruutupisteeseen [-16, +16)
 const VIIPALE_OY = -71;               // mitattu seina-live.png:stä (0 px ero molemmilla seinillä, scale 64)
-const SYVYYS_VIIPALE = -3;            // NPC-vartijan (Δx+y=2, <=2.83) ja muurilla kävelijän (0) edessä
+const SYVYYS_VIIPALE = -4.5;          // NPC-vartijan kohdalla on 4 ruutua taaemman palikan viipale: ero 3,98 (mitattu kankaalta); kello -5
 const TARKISTUS_MS = 2000;            // sama väli kuin aiemmassa palikoiden piilotuksessa
 
 // Seinätason tarkka 4x2-pisteinen kuvio ja yläreunan porrastus (mitattu seina-live.png:stä, scale 64).

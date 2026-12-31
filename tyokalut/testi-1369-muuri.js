@@ -239,7 +239,8 @@ ok('syvyysjärjestys on vartijan ja pelaajan edessä mutta kellon takana', () =>
   assert.strictEqual(palikat[0].s0.relativeDepth, d);
   assert.strictEqual(palikat[2].s0.relativeDepth, d);
   // NPC-vartija on Δ(x+y)=2 lähempänä (pahimmillaan -2*√2 ≈ -2.83), pelaaja samassa ruudussa (0).
-  assert.ok(d < -2 * Math.SQRT2, 'viipaleen syvyys on NPC-vartijan edessä');
+  // Vartija (1,7,9.75) 25,607 ja sen päälle osuva palikka (0,3,7.5) 29,588.
+  assert.ok(29.588 + d < 25.607, 'viipaleen syvyys on NPC-vartijan edessä');
   assert.ok(d < 0, 'viipaleen syvyys on muurilla kävelijän edessä');
   // Kello vasemmalla seinällä on ETUALA_KELLO = 5 -> relativeDepth = -5.
   assert.ok(d > -5, 'viipaleen syvyys jää kellon taakse');
