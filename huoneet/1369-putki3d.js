@@ -368,7 +368,7 @@
       return t;
     };
 
-    const teeHiekkaTekstuuri = (T, laatta) => {
+    const teeHiekkaTekstuuri = (T, laatta, tekstuurit = matkallaTekstuureihin) => {
       if (typeof document === 'undefined') return null;
       if (laatta && laatta.width > 0 && laatta.height > 0) {
         // Pelin oma hiekka: suoristettu laatta (128 px) on 2x2 ruutua, varalaatta noin 0,8 ruutua.
@@ -378,7 +378,7 @@
         tex.wrapT = T.RepeatWrapping;
         tex.repeat.set((KENTTA_X1 - KENTTA_X0) * ruutuPx / laatta.width, (KENTTA_Y1 - KENTTA_Y0) * ruutuPx / laatta.height);
         tex.anisotropy = 8;
-        matkallaTekstuureihin.push(tex);
+        tekstuurit.push(tex);
         return tex;
       }
       const c = document.createElement('canvas');
@@ -402,11 +402,11 @@
       tex.wrapS = T.RepeatWrapping;
       tex.wrapT = T.RepeatWrapping;
       tex.repeat.set(KENTTA_X1 - KENTTA_X0, KENTTA_Y1 - KENTTA_Y0);
-      matkallaTekstuureihin.push(tex);
+      tekstuurit.push(tex);
       return tex;
     };
 
-    const teeSeinaTekstuuri = (T, rx, ry) => {
+    const teeSeinaTekstuuri = (T, rx, ry, tekstuurit = matkallaTekstuureihin) => {
       if (typeof document === 'undefined') return null;
       const c = document.createElement('canvas');
       c.width = 64; c.height = 64;
@@ -430,7 +430,7 @@
       tex.wrapS = T.RepeatWrapping;
       tex.wrapT = T.ClampToEdgeWrapping;
       tex.repeat.set(rx, ry);
-      matkallaTekstuureihin.push(tex);
+      tekstuurit.push(tex);
       return tex;
     };
 
@@ -469,13 +469,61 @@
       return c;
     };
 
-    const lisaaStaattinen = (mesh) => {
-      scene.add(mesh);
-      staattisetObjektit.push(mesh);
+    const luoKenttaKohde = (sc) => ({
+      scene: sc,
+      staattiset: [],
+      tekstuurit: [],
+      kaantyvat: [],
+      mallit3d: [],
+      nukkeMesh: null,
+      nukkeTex: null,
+    });
+
+    const vapautaKohde = (kohde, vapautaMallit = false) => {
+      if (!kohde) return;
+      for (const obj of kohde.staattiset) {
+        if (kohde.scene && typeof kohde.scene.remove === 'function') kohde.scene.remove(obj);
+        if (obj && typeof obj.traverse === 'function') {
+          obj.traverse((o) => {
+            if (o.geometry && typeof o.geometry.dispose === 'function') o.geometry.dispose();
+            const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
+            for (const m of mats) {
+              if (m && typeof m.dispose === 'function') m.dispose();
+            }
+          });
+        } else {
+          if (obj && obj.geometry && typeof obj.geometry.dispose === 'function') obj.geometry.dispose();
+          const mats = obj && obj.material ? (Array.isArray(obj.material) ? obj.material : [obj.material]) : [];
+          for (const m of mats) {
+            if (m && typeof m.dispose === 'function') m.dispose();
+          }
+        }
+      }
+      kohde.staattiset.length = 0;
+      for (const t of kohde.tekstuurit) {
+        try { t.dispose(); } catch (err) {}
+      }
+      kohde.tekstuurit.length = 0;
+      kohde.kaantyvat.length = 0;
+      if (kohde.mallit3d.length) {
+        kohde.mallit3d.length = 0;
+        if (vapautaMallit) {
+          try { if (typeof window !== 'undefined' && window.__squid1369Mallit3d) window.__squid1369Mallit3d.vapauta(); } catch (err) {}
+        }
+      }
+      kohde.nukkeMesh = null;
+      kohde.nukkeTex = null;
+    };
+
+    const lisaaStaattinen = (mesh, kohde) => {
+      kohde.scene.add(mesh);
+      kohde.staattiset.push(mesh);
       return mesh;
     };
 
-    const rakennaKentta = (T, kuvat = {}) => {
+    const rakennaKentta = (T, kuvat = {}, kohdeOpt = null) => {
+      const kohde = kohdeOpt || luoKenttaKohde(scene);
+      const tekstuurit = kohde.tekstuurit;
       const wField = KENTTA_X1 - KENTTA_X0;
       const hField = KENTTA_Y1 - KENTTA_Y0;
 
@@ -485,16 +533,16 @@
       const apron = new T.Mesh(apronG, apronM);
       apron.rotation.x = -Math.PI / 2;
       apron.position.set(22, -0.05, 30);
-      lisaaStaattinen(apron);
+      lisaaStaattinen(apron, kohde);
 
       // Varsinainen hiekkakenttä (z = 0).
-      const floorTex = teeHiekkaTekstuuri(T, kuvat.hiekka);
+      const floorTex = teeHiekkaTekstuuri(T, kuvat.hiekka, tekstuurit);
       const floorG = new T.PlaneGeometry(wField, hField);
       const floorM = new T.MeshBasicMaterial(floorTex ? { map: floorTex } : { color: 0xdec996 });
       const floor = new T.Mesh(floorG, floorM);
       floor.rotation.x = -Math.PI / 2;
       floor.position.set(KENTTA_X0 + wField / 2, 0, KENTTA_Y0 + hField / 2);
-      lisaaStaattinen(floor);
+      lisaaStaattinen(floor, kohde);
 
       // Lähtöalue (y = 53..54).
       const startG = new T.PlaneGeometry(31, 0.25);
@@ -502,47 +550,47 @@
       const startLine = new T.Mesh(startG, startM);
       startLine.rotation.x = -Math.PI / 2;
       startLine.position.set(20.5, 0.03, 52.5);
-      lisaaStaattinen(startLine);
+      lisaaStaattinen(startLine, kohde);
 
       // Maaliviiva (y = 9).
       const goalLine = new T.Mesh(new T.PlaneGeometry(31, 0.35), new T.MeshBasicMaterial({ color: 0xe84855 }));
       goalLine.rotation.x = -Math.PI / 2;
       goalLine.position.set(20.5, 0.03, 9.5);
-      lisaaStaattinen(goalLine);
+      lisaaStaattinen(goalLine, kohde);
 
       // Ympäröivät muurit (x = 0 ja y = 0). Kamera on korkeudella z >= 10, joten oma muuri ei peitä kuvaa.
-      const leftWallTex = teeSeinaTekstuuri(T, 14, 1);
-      const backWallTex = teeSeinaTekstuuri(T, 9, 1);
+      const leftWallTex = teeSeinaTekstuuri(T, 14, 1, tekstuurit);
+      const backWallTex = teeSeinaTekstuuri(T, 9, 1, tekstuurit);
       const leftWallG = new T.BoxGeometry(SEINA_PAKSUUS, SEINA_KORKEUS, 56);
       const leftWallM = new T.MeshBasicMaterial(leftWallTex ? { map: leftWallTex } : { color: 0xa1c7c7 });
       const leftWall = new T.Mesh(leftWallG, leftWallM);
       leftWall.position.set(0.5, SEINA_KORKEUS / 2, 28);
-      lisaaStaattinen(leftWall);
+      lisaaStaattinen(leftWall, kohde);
 
       const backWallG = new T.BoxGeometry(37, SEINA_KORKEUS, SEINA_PAKSUUS);
       const backWallM = new T.MeshBasicMaterial(backWallTex ? { map: backWallTex } : { color: 0x99bfbf });
       const backWall = new T.Mesh(backWallG, backWallM);
       backWall.position.set(18.5, SEINA_KORKEUS / 2, 0.5);
-      lisaaStaattinen(backWall);
+      lisaaStaattinen(backWall, kohde);
 
       // Vastapuolen matala reunus (x = 36, y = 56), ettei kenttä leiju tyhjässä.
       const farWallM = new T.MeshBasicMaterial({ color: 0x8fb3b3 });
       const rightRim = new T.Mesh(new T.BoxGeometry(1, 0.1, 56), farWallM);
       rightRim.position.set(36.5, 0.02, 28);
-      lisaaStaattinen(rightRim);
+      lisaaStaattinen(rightRim, kohde);
 
       const southRim = new T.Mesh(new T.BoxGeometry(36, 0.1, 1), farWallM.clone());
       southRim.position.set(18.5, 0.02, 56.5);
-      lisaaStaattinen(southRim);
+      lisaaStaattinen(southRim, kohde);
 
       // Kentän sivuilla oleva sinertävä alue (x 1..4 ja y 1..4).
       const sidePadM = new T.MeshBasicMaterial({ color: 0x95b6b6 });
       const sideLeft = new T.Mesh(new T.BoxGeometry(3, 0.08, 56), sidePadM);
       sideLeft.position.set(2.5, 0.04, 28);
-      lisaaStaattinen(sideLeft);
+      lisaaStaattinen(sideLeft, kohde);
       const sideBack = new T.Mesh(new T.BoxGeometry(37, 0.08, 3), sidePadM.clone());
       sideBack.position.set(18.5, 0.04, 2.5);
-      lisaaStaattinen(sideBack);
+      lisaaStaattinen(sideBack, kohde);
 
       // Maalattu seinä kentän joka sivulla. Taso näkyy vain kentän puolelta, joten ampujan oma muuri ei peitä kuvaa.
       const seinat = kuvat.seinat;
@@ -557,7 +605,7 @@
           const t = teeTekstuuri(T, kanvas);
           t.anisotropy = 8;
           t.repeat.y = 1 - 4 / kanvas.height; // muurin yläreunan vaalea viiva pois
-          matkallaTekstuureihin.push(t);
+          tekstuurit.push(t);
           return new T.MeshBasicMaterial({ map: t });
         };
         const mVasen = mat(seinat.vasen);
@@ -571,7 +619,7 @@
           const seina = new T.Mesh(new T.PlaneGeometry(w, korkeus), m);
           seina.position.set(x, korkeus / 2, z);
           seina.rotation.y = kierto;
-          lisaaStaattinen(seina);
+          lisaaStaattinen(seina, kohde);
         }
         // Seinän yli näkyy vain samaa taivasta, ei ulkopuolen maata.
         floor.geometry.dispose();
@@ -579,7 +627,7 @@
         floor.position.set(KENTTA_X1 / 2, 0, KENTTA_Y1 / 2);
         if (floorTex) floorTex.repeat.set(floorTex.repeat.x * KENTTA_X1 / wField, floorTex.repeat.y * KENTTA_Y1 / hField);
         for (const m of [apron, leftWall, backWall, rightRim, southRim, sideLeft, sideBack]) m.visible = false;
-        if (scene) scene.background = new T.Color(SEINA_TAIVAS);
+        if (kohde.scene) kohde.scene.background = new T.Color(SEINA_TAIVAS);
       }
 
       // Nuken koroke (african_stage x 15..23, y 4..6).
@@ -595,14 +643,14 @@
         if (malli) {
           const [mx, my, mz] = maailmaan(q.x, q.y, q.z);
           malli.position.set(mx, my, mz);
-          lisaaStaattinen(malli);
-          mallit3d.push(malli);
+          lisaaStaattinen(malli, kohde);
+          kohde.mallit3d.push(malli);
           continue;
         }
         let mat = esineTex.get(q.avain);
         if (!mat) {
           const tex = teeTekstuuri(T, q.kanvas);
-          matkallaTekstuureihin.push(tex);
+          tekstuurit.push(tex);
           mat = new T.MeshBasicMaterial({ map: tex, alphaTest: 0.4, side: T.DoubleSide });
           esineTex.set(q.avain, mat);
         }
@@ -616,37 +664,49 @@
         const mesh = new T.Mesh(g, mat);
         const [ex, ey, ez] = maailmaan(q.x, q.y, q.z);
         mesh.position.set(ex, ey, ez);
-        lisaaStaattinen(mesh);
-        kaantyvat.push(mesh);
+        lisaaStaattinen(mesh, kohde);
+        kohde.kaantyvat.push(mesh);
       }
       const stageG = new T.BoxGeometry(9, 2.2, 3);
       const stageM = new T.MeshBasicMaterial({ color: 0x6f5846 });
       const stage = new T.Mesh(stageG, stageM);
       stage.position.set(19.5, 1.1, 5.5);
-      if (!esineet.length) lisaaStaattinen(stage);
+      if (!esineet.length) lisaaStaattinen(stage, kohde);
       else { stageG.dispose(); stageM.dispose(); }
 
       // Nukke (19, 5, 3.15).
       const oikeaNukke = kuvat.nukke && kuvat.nukke.kanvas ? kuvat.nukke.kanvas : null;
       const dollC = oikeaNukke || teeNukkeKanvas('#40d66f');
+      let paikNukkeTex = null;
       if (dollC) {
-        nukkeTex = teeTekstuuri(T, dollC);
-        matkallaTekstuureihin.push(nukkeTex);
+        paikNukkeTex = teeTekstuuri(T, dollC);
+        tekstuurit.push(paikNukkeTex);
       }
       const nl = oikeaNukke ? oikeaNukke.width * SPRITE_SCALE : 2.6;
       const nh = oikeaNukke ? oikeaNukke.height * SPRITE_SCALE : 5.2;
       const dollG = new T.PlaneGeometry(nl, nh);
       const dollM = new T.MeshBasicMaterial({
-        map: nukkeTex || null,
-        color: nukkeTex ? 0xffffff : 0xe65a28,
+        map: paikNukkeTex || null,
+        color: paikNukkeTex ? 0xffffff : 0xe65a28,
         transparent: true,
         alphaTest: 0.1,
         side: T.DoubleSide,
       });
-      nukkeMesh = new T.Mesh(dollG, dollM);
+      const dollMesh = new T.Mesh(dollG, dollM);
       const [nx, ny, nz] = maailmaan(NUKKE_SIJAINTI.x, NUKKE_SIJAINTI.y, NUKKE_SIJAINTI.z);
-      nukkeMesh.position.set(nx, oikeaNukke ? ny + nh / 2 - 0.5 : ny + 1.2, nz);
-      lisaaStaattinen(nukkeMesh);
+      dollMesh.position.set(nx, oikeaNukke ? ny + nh / 2 - 0.5 : ny + 1.2, nz);
+      lisaaStaattinen(dollMesh, kohde);
+      kohde.nukkeMesh = dollMesh;
+      kohde.nukkeTex = paikNukkeTex;
+      if (!kohdeOpt) {
+        staattisetObjektit = kohde.staattiset;
+        matkallaTekstuureihin = kohde.tekstuurit;
+        kaantyvat = kohde.kaantyvat;
+        mallit3d = kohde.mallit3d;
+        nukkeMesh = kohde.nukkeMesh;
+        nukkeTex = kohde.nukkeTex;
+      }
+      return kohde;
     };
 
     const haePiirtaja = (e, huone) => {
@@ -771,24 +831,202 @@
 
     const vapautaKaikkiObjektit = () => {
       for (const key of [...hahmoMeshit.keys()]) poistaHahmoMesh(key);
-      for (const obj of staattisetObjektit) {
-        if (scene) scene.remove(obj);
-        if (obj.geometry) obj.geometry.dispose();
-        if (obj.material) obj.material.dispose();
-      }
-      staattisetObjektit = [];
-      for (const t of matkallaTekstuureihin) {
-        try { t.dispose(); } catch (err) {}
-      }
-      matkallaTekstuureihin = [];
-      kaantyvat = [];
-      if (mallit3d.length) {
-        mallit3d = [];
-        try { if (window.__squid1369Mallit3d) window.__squid1369Mallit3d.vapauta(); } catch (err) {}
-      }
+      vapautaKohde({
+        scene,
+        staattiset: staattisetObjektit,
+        tekstuurit: matkallaTekstuureihin,
+        kaantyvat,
+        mallit3d,
+      }, true);
       nukkeMesh = null;
       nukkeTex = null;
       dynaamiset = [];
+    };
+
+    // Renders camera backgrounds & depth maps in an isolated hidden scene/renderer (matches taustat-b.js).
+    // Never touches the scope's renderer, scene, or state. Yields one frame between cameras.
+    const kuvaaTaustat = async (kamerat, opt = {}) => {
+      if (suljettu) throw new Error('closed');
+      if (!Array.isArray(kamerat) || !kamerat.length) return [];
+      const T = THREE_MOD || await lataaThree();
+      if (suljettu || (opt.signal && opt.signal.aborted) || (opt.peruttu && opt.peruttu())) {
+        return [];
+      }
+      const luoKanvas = opt.luoKanvas || ((w, h) => {
+        if (typeof document === 'undefined') return null;
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        return c;
+      });
+      const tauko = opt.tauko || (() => new Promise((r) => {
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(r);
+        else setTimeout(r, 0);
+      }));
+
+      let r = null;
+      let kohde = null;
+      const ulos = [];
+      try {
+        r = new T.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
+        const sc = new T.Scene();
+        sc.background = new T.Color(0x88a8b8);
+        kohde = luoKenttaKohde(sc);
+        rakennaKentta(T, opt.kuvat || {}, kohde);
+
+        const piirraKangas = (W, H, ow, oh, cam) => {
+          r.setPixelRatio(1);
+          r.setSize(W, H, false);
+          r.setViewport(0, 0, W, H);
+          r.setScissorTest(false);
+          r.render(sc, cam);
+          const c = luoKanvas(ow, oh);
+          if (!c) return null;
+          const g = c.getContext('2d', { willReadFrequently: oh !== undefined });
+          if (!g) return c;
+          g.imageSmoothingEnabled = true;
+          try { g.imageSmoothingQuality = 'high'; } catch (err) {}
+          g.drawImage(r.domElement, 0, 0, ow, oh);
+          return c;
+        };
+
+        for (let i = 0; i < kamerat.length; i++) {
+          if (suljettu || (opt.signal && opt.signal.aborted) || (opt.peruttu && opt.peruttu())) break;
+          const k = kamerat[i];
+          const nimi = k.nimi;
+          const m = k.pv;
+          const n = Math.hypot(m[3], m[11]);
+          const nx = k.orto ? k.nx : m[3] / n;
+          const nz = k.orto ? k.ny : m[11] / n;
+          const cx = k.orto ? 0 : k.pos[0] + 0.5;
+          const cz = k.orto ? 0 : k.pos[1] + 0.5;
+          const cam = new T.Camera();
+          cam.projectionMatrix.fromArray(m);
+          cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+          cam.matrixAutoUpdate = false;
+          cam.matrixWorldAutoUpdate = false;
+
+          const vanhaBg = sc.background;
+          const rot = [];
+          const vis = [];
+          const ennen = [];
+          let maa = null;
+          let syvKanvas = null;
+          try {
+            const kaantyvatJaNukke = kohde.kaantyvat.concat(kohde.nukkeMesh ? [kohde.nukkeMesh] : []);
+            for (const q of kaantyvatJaNukke) {
+              rot.push([q, q.quaternion.clone()]);
+              if (k.orto) {
+                q.lookAt(q.position.x + 9, q.position.y, q.position.z + 9);
+                q.scale.x *= Math.SQRT1_2;
+              } else {
+                q.lookAt(cx, q.position.y, cz);
+              }
+            }
+            const kaikki = kaantyvatJaNukke.concat(kohde.mallit3d);
+            for (const q of kaikki) {
+              vis.push([q, q.visible]);
+              q.visible = q !== kohde.nukkeMesh
+                && !((nimi === 'a3' || nimi === 'a4') && q.position.z < 8)
+                && !(/_/.test(nimi) && Math.hypot(q.position.x - cx, q.position.z - cz) < 4)
+                && !(nimi === 'nukke_taka' && q.position.z < 8);
+            }
+            if (k.orto || nimi === 'a1' || nimi === 'a2') {
+              let suurin = null;
+              let ala = 0;
+              sc.traverse((o) => {
+                if (!o.isMesh || !o.visible || !o.geometry || !o.geometry.parameters || Math.abs(o.rotation.x + Math.PI / 2) > 0.01 || !o.material || !o.material.map) return;
+                const p = o.geometry.parameters;
+                const A = p.width * p.height;
+                if (A > ala) { ala = A; suurin = o; }
+              });
+              if (suurin) {
+                const p = suurin.geometry.parameters;
+                maa = suurin.clone();
+                maa.material = suurin.material.clone();
+                maa.material.map = suurin.material.map.clone();
+                maa.material.map.repeat.multiplyScalar(3);
+                maa.material.map.needsUpdate = true;
+                maa.geometry = new T.PlaneGeometry(p.width * 3, p.height * 3);
+                maa.position.set(p.width * 1.5, -0.02, p.height * 1.5);
+                sc.add(maa);
+              }
+            }
+            sc.updateMatrixWorld(true);
+
+            const variKanvas = piirraKangas(k.w * 2, k.h * 2, k.w, k.h, cam);
+
+            const teko = (mm) => new T.ShaderMaterial({
+              side: mm.side,
+              uniforms: {
+                map: { value: mm.map || null },
+                on: { value: mm.map && mm.alphaTest > 0 ? 1 : 0 },
+                N: { value: new T.Vector2(nx, nz) },
+                s: { value: new T.Vector2(k.syvyys[0], k.syvyys[1]) },
+                ra: { value: mm.alphaTest || 0 },
+              },
+              vertexShader: 'varying vec3 vP;varying vec2 vU;void main(){vec4 p=modelMatrix*vec4(position,1.);vP=p.xyz;vU=uv;gl_Position=projectionMatrix*viewMatrix*p;}',
+              fragmentShader: 'uniform sampler2D map;uniform float on;uniform float ra;uniform vec2 N;uniform vec2 s;varying vec3 vP;varying vec2 vU;void main(){if(on>.5&&texture2D(map,vU).a<ra)discard;float v=ceil((dot(N,vP.xz)-s.x)/(s.y-s.x)*254.);v=clamp(v,0.,254.)/255.;gl_FragColor=vec4(v,v,v,1.);}',
+            });
+            sc.traverse((o) => {
+              if (!o.isMesh) return;
+              ennen.push([o, o.material]);
+              o.material = Array.isArray(o.material) ? o.material.map(teko) : teko(o.material);
+            });
+            sc.background = new T.Color(0xffffff);
+            const dw = k.dw || k.w;
+            const dh = k.dh || k.h;
+            syvKanvas = piirraKangas(dw, dh, dw, dh, cam);
+            let savy = null;
+            if (syvKanvas) {
+              const sg = syvKanvas.getContext('2d', { willReadFrequently: true });
+              if (sg && typeof sg.getImageData === 'function') {
+                const px = new Uint32Array(sg.getImageData(0, 0, dw, dh).data.buffer);
+                savy = Uint8Array.from(px, (v) => v & 255);
+              }
+              try { syvKanvas.width = 0; syvKanvas.height = 0; } catch (err) {}
+              syvKanvas = null;
+            }
+
+            const tulos = { nimi, kanvas: variKanvas, savy };
+            ulos.push(tulos);
+            if (typeof opt.onKuva === 'function') opt.onKuva(tulos);
+          } finally {
+            for (const [o, mm] of ennen) {
+              const nyk = Array.isArray(o.material) ? o.material : [o.material];
+              for (const q of nyk) { try { q.dispose(); } catch (err) {} }
+              o.material = mm;
+            }
+            sc.background = vanhaBg;
+            for (const [q, v] of vis) q.visible = v;
+            for (const [q, v] of rot) {
+              q.quaternion.copy(v);
+              if (k.orto) q.scale.x /= Math.SQRT1_2;
+            }
+            if (maa) {
+              sc.remove(maa);
+              try { maa.geometry.dispose(); } catch (err) {}
+              try { if (maa.material && maa.material.map) maa.material.map.dispose(); } catch (err) {}
+              try { if (maa.material) maa.material.dispose(); } catch (err) {}
+            }
+            if (syvKanvas) {
+              try { syvKanvas.width = 0; syvKanvas.height = 0; } catch (err) {}
+            }
+          }
+
+          if (i < kamerat.length - 1) await tauko();
+        }
+        return ulos;
+      } finally {
+        vapautaKohde(kohde, false);
+        if (r) {
+          try { r.dispose(); } catch (err) {}
+          try { if (typeof r.forceContextLoss === 'function') r.forceContextLoss(); } catch (err) {}
+          if (r.domElement) {
+            try { r.domElement.width = 0; r.domElement.height = 0; } catch (err) {}
+          }
+          r = null;
+        }
+      }
     };
 
     const sijoitaKanvas = (vw, vh, sade) => {
@@ -1109,6 +1347,7 @@
     return {
       esikata,
       lataaThree,
+      kuvaaTaustat,
       onValmis: () => Boolean(THREE_MOD) && !suljettu,
       onAuki: () => auki,
       avaa,

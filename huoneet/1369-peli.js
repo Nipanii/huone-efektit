@@ -5409,6 +5409,11 @@ const tila = window.squid1369Peli = {
   kalusteKuva: (id) => {
     try { return kokoaKalusteKuva(e.getRoomObject(huone, id, KAT_LATTIA)); } catch (err) { return null; }
   },
+  putki3dOhjain: () => haePutki3dOhjain(),
+  taustaKuvat: (tuore = false) => {
+    if (tuore && !putki3dAuki) vapautaPutki3dVarasto();
+    return luePutki3dKuvat();
+  },
   loki,
   pois,
 };

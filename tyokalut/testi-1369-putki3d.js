@@ -266,3 +266,177 @@ test('mouse wheel zooms the scope in and out within limits', () => {
   for (let i = 0; i < 40; i++) o.zoomaa(100);
   assert.ok(o.zoomaa(100) > alku);
 });
+
+function luoMockThree(opts = {}) {
+  const stats = {
+    renderers: 0,
+    disposedRenderers: 0,
+    contextLost: 0,
+    disposedGeoms: 0,
+    disposedMats: 0,
+    disposedTex: 0,
+    renders: 0,
+    renderErrorAt: opts.renderErrorAt || 0,
+  };
+  const makeMat = (kind) => ({
+    kind,
+    map: null,
+    alphaTest: 0,
+    side: 0,
+    dispose() { stats.disposedMats++; },
+    clone() { return makeMat(kind + '-clone'); },
+  });
+  const makeQuat = () => ({
+    x: 0, y: 0, z: 0, w: 1,
+    clone() { return makeQuat(); },
+    copy() {},
+  });
+  const makeVec2 = (x = 0, y = 0) => ({ x, y, multiplyScalar() { return this; } });
+  const makeTex = () => ({
+    wrapS: 0, wrapT: 0, magFilter: 0, anisotropy: 1, needsUpdate: false,
+    repeat: { set() {}, multiplyScalar() { return this; } },
+    clone() { return makeTex(); },
+    dispose() { stats.disposedTex++; },
+  });
+  const makeMesh = (g, m) => ({
+    isMesh: true,
+    geometry: g,
+    material: m,
+    visible: true,
+    rotation: { x: 0, y: 0, z: 0 },
+    position: { x: 0, y: 0, z: 0, set(x, y, z) { this.x = x; this.y = y; this.z = z; } },
+    scale: { x: 1, y: 1, z: 1, set() {} },
+    quaternion: makeQuat(),
+    lookAt() {},
+    clone() { return makeMesh(g, m); },
+    traverse(fn) { fn(this); },
+  });
+  const T = {
+    WebGLRenderer: function () {
+      stats.renderers++;
+      this.domElement = { width: 100, height: 100, style: {}, setAttribute() {}, remove() {} };
+      this.setClearColor = () => {};
+      this.setPixelRatio = () => {};
+      this.setSize = (w, h) => { this.domElement.width = w; this.domElement.height = h; };
+      this.setViewport = () => {};
+      this.setScissorTest = () => {};
+      this.render = () => {
+        stats.renders++;
+        if (stats.renderErrorAt && stats.renders >= stats.renderErrorAt) throw new Error('render boom');
+      };
+      this.dispose = () => { stats.disposedRenderers++; };
+      this.forceContextLoss = () => { stats.contextLost++; };
+    },
+    Scene: function () {
+      const objs = [];
+      this.background = null;
+      this.add = (o) => objs.push(o);
+      this.remove = (o) => { const i = objs.indexOf(o); if (i >= 0) objs.splice(i, 1); };
+      this.traverse = (fn) => { for (const o of objs.slice()) fn(o); };
+      this.updateMatrixWorld = () => {};
+    },
+    Color: function (c) { this.c = c; },
+    Camera: function () {
+      this.projectionMatrix = { fromArray() { return this; }, copy() { return this; }, invert() { return this; } };
+      this.projectionMatrixInverse = { copy() { return this; }, invert() { return this; } };
+      this.matrixAutoUpdate = true;
+      this.matrixWorldAutoUpdate = true;
+    },
+    PerspectiveCamera: function () {
+      this.position = { set() {} };
+      this.lookAt = () => {};
+      this.updateMatrixWorld = () => {};
+      this.updateProjectionMatrix = () => {};
+    },
+    Vector2: function (x, y) { return makeVec2(x, y); },
+    PlaneGeometry: function (w, h) {
+      this.parameters = { width: w, height: h };
+      this.translate = () => {};
+      this.dispose = () => { stats.disposedGeoms++; };
+    },
+    BoxGeometry: function () { this.dispose = () => { stats.disposedGeoms++; }; },
+    MeshBasicMaterial: function (cfg) {
+      const m = makeMat('basic');
+      if (cfg && cfg.map) m.map = cfg.map;
+      if (cfg && cfg.alphaTest) m.alphaTest = cfg.alphaTest;
+      return m;
+    },
+    ShaderMaterial: function () { return makeMat('shader'); },
+    Mesh: function (g, m) { return makeMesh(g, m); },
+    CanvasTexture: function () { return makeTex(); },
+    RepeatWrapping: 0, ClampToEdgeWrapping: 0, NearestFilter: 0, DoubleSide: 0,
+  };
+  return { T, stats };
+}
+
+const makeMockCanvas = (w, h) => ({
+  width: w,
+  height: h,
+  getContext: () => ({
+    imageSmoothingEnabled: true,
+    imageSmoothingQuality: 'low',
+    drawImage() {},
+    getImageData: () => ({ data: new Uint8ClampedArray(w * h * 4) }),
+  }),
+});
+
+test('kuvaaTaustat renders cameras one per frame in isolated scene and releases everything', async () => {
+  const { T, stats } = luoMockThree();
+  const ohj = p3d.luoPutki3dOhjain({ THREE: T });
+  const kamerat = [
+    { nimi: 'a1', w: 8, h: 6, dw: 4, dh: 3, pos: [38, 59, 25], syvyys: [-58, -4], pv: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1, 0, 0, 0, 1] },
+    { nimi: 'iso', orto: true, nx: -0.7, ny: -0.7, w: 8, h: 6, dw: 4, dh: 3, syvyys: [-72, -1], pv: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1] },
+  ];
+  let tauot = 0;
+  const saadut = [];
+  const res = await ohj.kuvaaTaustat(kamerat, {
+    kuvat: {},
+    luoKanvas: makeMockCanvas,
+    tauko: async () => { tauot++; },
+    onKuva: (t) => saadut.push(t.nimi),
+  });
+  assert.equal(res.length, 2);
+  assert.deepEqual(saadut, ['a1', 'iso']);
+  assert.equal(tauot, 1);
+  assert.equal(res[0].savy instanceof Uint8Array, true);
+  assert.equal(res[0].savy.length, 12);
+  assert.equal(stats.renderers, 1);
+  assert.equal(stats.disposedRenderers, 1);
+  assert.equal(stats.contextLost, 1);
+  assert.ok(stats.disposedGeoms > 0);
+  assert.ok(stats.disposedMats > 0);
+  assert.equal(ohj.onAuki(), false);
+  ohj.pois();
+});
+
+test('kuvaaTaustat releases resources on error and on cancellation', async () => {
+  // Error path
+  const eMock = luoMockThree({ renderErrorAt: 1 });
+  const ohjErr = p3d.luoPutki3dOhjain({ THREE: eMock.T });
+  const k = [{ nimi: 'a1', w: 4, h: 4, dw: 2, dh: 2, pos: [10, 10, 10], syvyys: [1, 10], pv: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1, 0, 0, 0, 1] }];
+  await assert.rejects(() => ohjErr.kuvaaTaustat(k, { kuvat: {}, luoKanvas: makeMockCanvas, tauko: async () => {} }), /render boom/);
+  assert.equal(eMock.stats.disposedRenderers, 1);
+  assert.equal(eMock.stats.contextLost, 1);
+  assert.ok(eMock.stats.disposedGeoms > 0);
+  ohjErr.pois();
+
+  // Cancellation path (stop after first camera)
+  const cMock = luoMockThree();
+  const ohjCancel = p3d.luoPutki3dOhjain({ THREE: cMock.T });
+  let count = 0;
+  const kamerat = [
+    { nimi: 'a1', w: 4, h: 4, dw: 2, dh: 2, pos: [10, 10, 10], syvyys: [1, 10], pv: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1, 0, 0, 0, 1] },
+    { nimi: 'a2', w: 4, h: 4, dw: 2, dh: 2, pos: [10, 10, 10], syvyys: [1, 10], pv: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -1, 0, 0, 0, 1] },
+  ];
+  const res = await ohjCancel.kuvaaTaustat(kamerat, {
+    kuvat: {},
+    luoKanvas: makeMockCanvas,
+    tauko: async () => {},
+    peruttu: () => count >= 1,
+    onKuva: () => { count++; },
+  });
+  assert.equal(res.length, 1);
+  assert.equal(cMock.stats.disposedRenderers, 1);
+  assert.equal(cMock.stats.contextLost, 1);
+  ohjCancel.pois();
+});

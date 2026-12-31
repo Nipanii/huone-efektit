@@ -541,3 +541,118 @@ test('14. vaihe-pohjainen live-ohjaus: nuken esineen tila, vuorottelu ja kuvakoo
   assert.strictEqual(tauko.kamera, 'nukke_etu');
   for (const vaihe of [0, 2]) assert.strictEqual(tv.valitseLiveKameraVaihe({ vaihe, hahmot: [], edellinen: 'a1', edellinenKoko: 'wide', kierrosIdx: 1 }).kamera, 'a1');
 });
+
+test('15. taustat: huoneTiiviste jättää tilan huomiotta ja havaitsee muuttuneet esineet', () => {
+  const es = (id, type, x, y, z, dir, state) => ({
+    id, type,
+    getLocation: () => ({ x, y, z }),
+    getDirection: () => ({ x: dir }),
+    getState: () => state,
+  });
+  const a1 = tv.huoneTiiviste([es(1, 'chair', 5, 6, 0, 90, 0), es(2, 'gate', 10, 12, 0, 0, 0)], [es(9, 'clock', 1, 2, 3, 0, 1)]);
+  const a2 = tv.huoneTiiviste([es(2, 'gate', 10, 12, 0, 0, 1), es(1, 'chair', 5, 6, 0, 90, 5)], [es(9, 'clock', 1, 2, 3, 0, 9)]);
+  assert.ok(a1);
+  assert.strictEqual(a1, a2, 'order and furniture state must not change digest');
+  const b = tv.huoneTiiviste([es(1, 'chair', 6, 6, 0, 90, 0), es(2, 'gate', 10, 12, 0, 0, 0)], [es(9, 'clock', 1, 2, 3, 0, 1)]);
+  assert.notStrictEqual(a1, b, 'position change must change digest');
+  const c = tv.huoneTiiviste([es(1, 'chair', 5, 6, 0, 90, 0), es(2, 'gate', 10, 12, 0, 0, 0)], []);
+  assert.notStrictEqual(a1, c, 'wall item removal must change digest');
+  assert.strictEqual(tv.huoneTiiviste([], []), '');
+});
+
+test('16. taustat: luoTaustaAjastin viive, odotusehdot ja virheesto', () => {
+  const aj = tv.luoTaustaAjastin({ tarkistusMs: 5000, viiveMs: 8000 });
+  assert.strictEqual(aj.pitaisiTarkistaa(0), true);
+  assert.strictEqual(aj.tarkista({ nytMs: 0, tiiviste: '', voiKuvata: true }).kuvaa, false);
+
+  // First capture runs immediately once unblocked
+  assert.strictEqual(aj.tarkista({ nytMs: 1000, tiiviste: 'd1', voiKuvata: false }).syy, 'estetty');
+  assert.strictEqual(aj.tarkista({ nytMs: 6000, tiiviste: 'd1', voiKuvata: true }).kuvaa, true);
+  aj.asetaKaynnissa(true);
+  assert.strictEqual(aj.tarkista({ nytMs: 11000, tiiviste: 'd1', voiKuvata: true }).syy, 'kaynnissa');
+  aj.merkitseKuvattu('d1');
+  assert.strictEqual(aj.tarkista({ nytMs: 16000, tiiviste: 'd1', voiKuvata: true }).syy, 'sama');
+
+  // Room edit must settle for 8s before re-capturing
+  assert.strictEqual(aj.tarkista({ nytMs: 20000, tiiviste: 'd2', voiKuvata: true }).syy, 'odottaa-viivetta');
+  assert.strictEqual(aj.tarkista({ nytMs: 25000, tiiviste: 'd2', voiKuvata: true }).syy, 'odottaa-viivetta');
+  // Blocked at 28s waits without resetting settle timer
+  assert.strictEqual(aj.tarkista({ nytMs: 28000, tiiviste: 'd2', voiKuvata: false }).syy, 'estetty');
+  assert.strictEqual(aj.tarkista({ nytMs: 29000, tiiviste: 'd2', voiKuvata: true }).kuvaa, true);
+
+  // Failure blocks infinite retry for the same digest, but allows a new digest
+  aj.merkitseVirhe('d2');
+  assert.strictEqual(aj.tarkista({ nytMs: 40000, tiiviste: 'd2', voiKuvata: true }).syy, 'virhe-jo-kokeiltu');
+  assert.strictEqual(aj.tarkista({ nytMs: 45000, tiiviste: 'd3', voiKuvata: true }).syy, 'odottaa-viivetta');
+  assert.strictEqual(aj.tarkista({ nytMs: 53000, tiiviste: 'd3', voiKuvata: true }).kuvaa, true);
+});
+
+test('17. taustat: onMobiiliLaite tunnistaa mobiilin ja kosketuksen', () => {
+  assert.strictEqual(tv.onMobiiliLaite({ userAgent: 'Mozilla/5.0 Windows NT', maxTouchPoints: 0 }, {}), false);
+  assert.strictEqual(tv.onMobiiliLaite({ userAgent: 'Mozilla/5.0 Android Mobile', maxTouchPoints: 0 }, {}), true);
+  assert.strictEqual(tv.onMobiiliLaite({ userAgent: 'Mozilla/5.0 Windows NT', maxTouchPoints: 5 }, {}), true);
+  assert.strictEqual(tv.onMobiiliLaite({ userAgent: 'Mozilla/5.0', maxTouchPoints: 0 }, { matchMedia: (q) => ({ matches: q === '(pointer: coarse)' }) }), true);
+});
+
+test('18. taustat: TV käyttää vain tarvittuja kameroita, jää webp:hen virheessä ja vapauttaa kankaat', async () => {
+  assert.ok(!tv.KAYTETYT_KAMERAT.includes('juoksija_matala'));
+  assert.ok(!tv.KAYTETYT_KAMERAT.includes('juoksija_sivu'));
+  assert.ok(tv.KAYTETYT_KAMERAT.includes('iso'));
+
+  const teeKanvas = () => ({ width: 8, height: 6 });
+  let kutsut = 0;
+  let palautetutKamerat = [];
+  const luodut = [];
+  const mockOhj = {
+    onValmis: () => true,
+    onAuki: () => false,
+    esikata: () => {},
+    kuvaaTaustat: async (kamerat, opt) => {
+      kutsut++;
+      palautetutKamerat = kamerat.map((k) => k.nimi);
+      const out = [];
+      for (const k of kamerat) {
+        const c = teeKanvas();
+        luodut.push(c);
+        const t = { nimi: k.nimi, kanvas: c, savy: new Uint8Array(4) };
+        out.push(t);
+        opt.onKuva(t);
+      }
+      return out;
+    },
+  };
+  const isoTv = { id: 99, type: 'cine_screen', getLocation: () => ({ x: 10, y: 10, z: 0 }), getDirection: () => ({ x: 0 }) };
+  const s = luoSelainMock({
+    kalusteet: [isoTv],
+    peli: { kaukoputki: false, putki3dOhjain: () => mockOhj, taustaKuvat: () => ({}) },
+  });
+  assert.strictEqual(s.win.tv1369.tila.taustat.lahde, 'webp');
+  s.win.tv1369.paivita();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(kutsut, 1);
+  assert.deepStrictEqual(Array.from(palautetutKamerat), tv.KAYTETYT_KAMERAT);
+  assert.strictEqual(s.win.tv1369.tila.taustat.lahde, 'huone');
+  assert.strictEqual(s.win.tv1369.tila.taustat.kuvattu, tv.KAYTETYT_KAMERAT.length);
+  s.win.tv1369.pura();
+  for (const c of luodut) {
+    assert.strictEqual(c.width, 0);
+    assert.strictEqual(c.height, 0);
+  }
+
+  // Error fallback: stays on webp, records error
+  const failOhj = {
+    onValmis: () => true,
+    onAuki: () => false,
+    esikata: () => {},
+    kuvaaTaustat: async () => { throw new Error('no webgl'); },
+  };
+  const sf = luoSelainMock({
+    kalusteet: [isoTv],
+    peli: { kaukoputki: false, putki3dOhjain: () => failOhj, taustaKuvat: () => ({}) },
+  });
+  sf.win.tv1369.paivita();
+  await new Promise((r) => setTimeout(r, 10));
+  assert.strictEqual(sf.win.tv1369.tila.taustat.lahde, 'webp');
+  assert.match(sf.win.tv1369.tila.taustat.virhe, /no webgl/);
+  sf.win.tv1369.pura();
+});

@@ -58,6 +58,9 @@ return (function (root) {
   const VERI_KUVAPOLKU_OLETUS = 'https://nipanii.github.io/huone-efektit/kuvat/1369/';
   const TAUSTA_VERSIO = 3; // bump when the background images are rendered again, browsers cache them
   const KUVAT_OLETUS = 'https://nipanii.github.io/huone-efektit/kuvat/1369-tv-';
+  const TAUSTA_TARKISTUS_MS = 5000;
+  const TAUSTA_VIIVE_MS = 8000;
+  const KAYTETYT_KAMERAT = ['a1', 'a2', 'a3', 'a4', 'a5', 'maali_sivu', 'nukke_etu', 'nukke_taka', 'iso'];
 
   const ISO_TYYPPI = 'cine_screen';
   const ISO_RUUTU = { x: -32, y: -170, w: 192, h: 138, kalle: 0.5 };
@@ -973,6 +976,92 @@ return (function (root) {
     return t.length > 14 ? t.slice(0, 13) + '…' : t;
   };
 
+  // Lightweight digest of floor + wall objects (id, type, x, y, z, dir); ignores states.
+  const huoneTiiviste = (lattia = [], seina = []) => {
+    const rivit = [];
+    const kerro = (kat, lista) => {
+      if (!Array.isArray(lista)) return;
+      for (const o of lista) {
+        if (!o) continue;
+        const l = typeof o.getLocation === 'function' ? o.getLocation() : o;
+        if (!l) continue;
+        const d = typeof o.getDirection === 'function' ? o.getDirection() : null;
+        const suunta = d ? (Number(d.x) || 0) : (Number(o.suunta) || 0);
+        const r2 = (v) => Math.round((Number(v) || 0) * 100);
+        rivit.push([kat, Number(o.id) || 0, String(o.type || o.tyyppi || ''), r2(l.x), r2(l.y), r2(l.z), Math.round(suunta)].join(','));
+      }
+    };
+    kerro(10, lattia);
+    kerro(20, seina);
+    if (!rivit.length) return '';
+    rivit.sort();
+    // FNV-1a 32-bit hash for compact digest string
+    let h = 2166136261;
+    const s = rivit.join(';');
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return rivit.length + ':' + (h >>> 0).toString(16);
+  };
+
+  const onMobiiliLaite = (nav, win) => {
+    if (nav) {
+      if (/Mobi|Android|iPhone|iPad|iPod/i.test(String(nav.userAgent || ''))) return true;
+      if (Number(nav.maxTouchPoints) > 0) return true;
+    }
+    if (win && typeof win.matchMedia === 'function') {
+      try { if (win.matchMedia('(pointer: coarse)').matches) return true; } catch (err) {}
+    }
+    return false;
+  };
+
+  // Pure scheduler state for background re-capture: 5s check, 8s settle delay on change,
+  // waits when blocked, never retries same digest after failure.
+  const luoTaustaAjastin = (opt = {}) => {
+    const tarkistusMs = opt.tarkistusMs != null ? Number(opt.tarkistusMs) : TAUSTA_TARKISTUS_MS;
+    const viiveMs = opt.viiveMs != null ? Number(opt.viiveMs) : TAUSTA_VIIVE_MS;
+    let viimeTiiviste = '';
+    let muuttuiAt = 0;
+    let kuvattuTiiviste = '';
+    let epaonnistunutTiiviste = '';
+    let viimeTarkistusAt = -Infinity;
+    let kaynnissa = false;
+
+    const pitaisiTarkistaa = (nytMs) => (Number(nytMs) - viimeTarkistusAt) >= tarkistusMs;
+
+    const tarkista = ({ nytMs = 0, tiiviste = '', voiKuvata = true } = {}) => {
+      const nyt = Number(nytMs) || 0;
+      viimeTarkistusAt = nyt;
+      if (!tiiviste) return { kuvaa: false, syy: 'tyhja' };
+      if (kaynnissa) return { kuvaa: false, syy: 'kaynnissa' };
+      if (tiiviste !== viimeTiiviste) {
+        viimeTiiviste = tiiviste;
+        muuttuiAt = nyt;
+      }
+      if (tiiviste === kuvattuTiiviste) return { kuvaa: false, syy: 'sama' };
+      if (tiiviste === epaonnistunutTiiviste) return { kuvaa: false, syy: 'virhe-jo-kokeiltu' };
+      // First capture runs once ready; subsequent room edits settle for viiveMs.
+      if (kuvattuTiiviste && (nyt - muuttuiAt) < viiveMs) return { kuvaa: false, syy: 'odottaa-viivetta' };
+      if (!voiKuvata) return { kuvaa: false, syy: 'estetty' };
+      return { kuvaa: true, syy: kuvattuTiiviste ? 'muuttunut' : 'ensimmainen' };
+    };
+
+    const asetaKaynnissa = (v) => { kaynnissa = Boolean(v); };
+    const merkitseKuvattu = (t) => { kuvattuTiiviste = t; epaonnistunutTiiviste = ''; kaynnissa = false; };
+    const merkitseVirhe = (t) => { epaonnistunutTiiviste = t; kaynnissa = false; };
+    const nollaa = () => {
+      viimeTiiviste = '';
+      muuttuiAt = 0;
+      kuvattuTiiviste = '';
+      epaonnistunutTiiviste = '';
+      viimeTarkistusAt = -Infinity;
+      kaynnissa = false;
+    };
+
+    return { pitaisiTarkistaa, tarkista, asetaKaynnissa, merkitseKuvattu, merkitseVirhe, nollaa };
+  };
+
   const exportsObj = {
     HUONE,
     W,
@@ -1040,6 +1129,12 @@ return (function (root) {
     laskeRajaus,
     luoKillCamJono,
     lyhytNimi,
+    TAUSTA_TARKISTUS_MS,
+    TAUSTA_VIIVE_MS,
+    KAYTETYT_KAMERAT,
+    huoneTiiviste,
+    onMobiiliLaite,
+    luoTaustaAjastin,
   };
 
   if (typeof module !== 'undefined' && module.exports) {
@@ -1089,7 +1184,10 @@ return (function (root) {
     ohitettuPiilo: 0,
     jonossa: 0,
     virhe: null,
+    taustat: { lahde: 'webp', kuvattu: 0, ms: 0, virhe: null },
   };
+  const taustaAjastin = luoTaustaAjastin();
+  let kuvausAbort = false;
 
   // Master offscreen canvas for big screen (480x345)
   const kuva = document.createElement('canvas');
@@ -1142,6 +1240,92 @@ return (function (root) {
     if (k && k.kanvas) {
       try { k.kanvas.width = 0; k.kanvas.height = 0; } catch (err) {}
     }
+  };
+  const vapautaKameraKangas = (k) => {
+    if (k && k.taustaOmistus && k.taustaValmis) {
+      try { k.taustaValmis.width = 0; k.taustaValmis.height = 0; } catch (err) {}
+    }
+    if (k) {
+      k.taustaOmistus = false;
+      k.taustaValmis = null;
+      k.savy = null;
+    }
+  };
+  const haeKaytetytKamerat = () => [...KAMERAT, ISO_KAMERA].filter((k) => KAYTETYT_KAMERAT.includes(k.nimi));
+  const voiKuvataTaustat = () => {
+    if (!paalla || kuvausAbort || document.hidden) return false;
+    if (jono.onAktiivinen()) return false;
+    const apiPeli = window.squid1369Peli;
+    if (!apiPeli) return false;
+    if (apiPeli.kaukoputki) return false;
+    if (typeof apiPeli.putki3dOhjain !== 'function' || typeof apiPeli.taustaKuvat !== 'function') return false;
+    const ohj = apiPeli.putki3dOhjain();
+    if (!ohj || typeof ohj.kuvaaTaustat !== 'function') return false;
+    if (typeof ohj.onAuki === 'function' && ohj.onAuki()) return false;
+    if (typeof ohj.onValmis === 'function' && !ohj.onValmis()) {
+      if (typeof ohj.esikata === 'function') ohj.esikata();
+      return false;
+    }
+    return true;
+  };
+  const ajaTaustaKuvaus = (tiiviste) => {
+    const apiPeli = window.squid1369Peli;
+    const ohj = apiPeli && typeof apiPeli.putki3dOhjain === 'function' ? apiPeli.putki3dOhjain() : null;
+    if (!ohj || typeof ohj.kuvaaTaustat !== 'function') return;
+    taustaAjastin.asetaKaynnissa(true);
+    const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const kamerat = haeKaytetytKamerat();
+    const kartta = new Map(kamerat.map((k) => [k.nimi, k]));
+    const kuvat = apiPeli.taustaKuvat(tila.taustat.lahde === 'huone');
+    Promise.resolve(ohj.kuvaaTaustat(kamerat, {
+      kuvat,
+      peruttu: () => !paalla || kuvausAbort || document.hidden || jono.onAktiivinen() || Boolean(apiPeli.kaukoputki) || (typeof ohj.onAuki === 'function' && ohj.onAuki()),
+      onKuva: (tulos) => {
+        if (!paalla || kuvausAbort || !tulos) return;
+        const k = kartta.get(tulos.nimi);
+        if (!k) return;
+        if (tulos.kanvas) {
+          for (const im of [k.tausta, k.etaisyydet]) {
+            if (im) { im.onload = null; im.onerror = null; im.src = ''; }
+          }
+          k.tausta = null;
+          k.etaisyydet = null;
+          if (k.taustaOmistus && k.taustaValmis) {
+            try { k.taustaValmis.width = 0; k.taustaValmis.height = 0; } catch (err) {}
+          }
+          k.taustaValmis = tulos.kanvas;
+          k.taustaOmistus = true;
+          if (tulos.savy) k.savy = tulos.savy;
+          tila.taustat.lahde = 'huone';
+          tila.taustat.kuvattu++;
+          tila.taustat.virhe = null;
+          viimePiirtoAvain = '';
+        }
+      },
+    })).then((tulokset) => {
+      const ms = Math.round((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t0);
+      tila.taustat.ms = ms;
+      if (Array.isArray(tulokset) && tulokset.length === kamerat.length) {
+        taustaAjastin.merkitseKuvattu(tiiviste);
+      } else {
+        taustaAjastin.asetaKaynnissa(false);
+      }
+    }).catch((err) => {
+      tila.taustat.virhe = String((err && err.message) || err);
+      taustaAjastin.merkitseVirhe(tiiviste);
+    });
+  };
+  const tarkistaTaustat = (nyt) => {
+    if (!paalla || kuvausAbort || !taustaAjastin.pitaisiTarkistaa(nyt)) return;
+    if (onMobiiliLaite(typeof navigator !== 'undefined' ? navigator : null, window)) {
+      taustaAjastin.tarkista({ nytMs: nyt, tiiviste: '', voiKuvata: false });
+      return;
+    }
+    const lattia = e.getRoomObjects ? e.getRoomObjects(HUONE, 10) || [] : [];
+    const seina = e.getRoomObjects ? e.getRoomObjects(HUONE, 20) || [] : [];
+    const tiiviste = huoneTiiviste(lattia, seina);
+    const paatos = taustaAjastin.tarkista({ nytMs: nyt, tiiviste, voiKuvata: voiKuvataTaustat() });
+    if (paatos.kuvaa) ajaTaustaKuvaus(tiiviste);
   };
   const haeKalusteKuva = (id) => {
     const apiPeli = window.squid1369Peli;
@@ -2219,6 +2403,7 @@ return (function (root) {
       const nukkeMuuttui = piirraNukkeRuutu();
       const hahmot = lueHuoneHahmot();
       const nyt = Date.now();
+      tarkistaTaustat(nyt);
       const kc = jono.hae(nyt);
       tila.jonossa = jono.koko();
       const piirretty = kc
@@ -2258,6 +2443,8 @@ return (function (root) {
   const pois = () => {
     if (!paalla) return;
     paalla = false;
+    kuvausAbort = true;
+    taustaAjastin.nollaa();
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
     jono.tyhjenna();
@@ -2269,8 +2456,7 @@ return (function (root) {
       }
       k.tausta = null;
       k.etaisyydet = null;
-      k.taustaValmis = null;
-      k.savy = null;
+      vapautaKameraKangas(k);
     }
     veriLammikko = null;
     veriRoiske = null;
