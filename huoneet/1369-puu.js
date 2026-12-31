@@ -3,7 +3,8 @@
 const w = window;
 const HUONE = 1369, PUU = 'BW_PlatanoPicchiatore';
 const KUVA = 'https://nipanii.github.io/huone-efektit/kuvat/1369/puu.png?v=1';
-const OX = -230, OY = -438; // kuvan vasen yläkulma puun juuresta, 64-skaalan pikseleinä
+const KOKO = 0.88; // latva jää kellotaulun taakse, kuten mallissa
+const OX = -230 * KOKO, OY = -438 * KOKO; // kuvan vasen yläkulma puun juuresta, 64-skaalan pikseleinä
 const e = w.NitroDevTools && w.NitroDevTools.roomEngine;
 const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && kupla.roomId()) || (e && e.activeRoomId) || 0);
 if (!e || huone !== HUONE) return () => {};
@@ -15,13 +16,10 @@ const tekstuurit = new Map();  // skaala -> tekstuuri
 
 const tekstuuri = (T, scale) => {
   if (tekstuurit.has(scale)) return tekstuurit.get(scale);
-  let k = kangas;
-  if (scale !== 64) {
-    k = document.createElement('canvas');
-    k.width = Math.max(1, Math.round(kangas.width * scale / 64));
-    k.height = Math.max(1, Math.round(kangas.height * scale / 64));
-    k.getContext('2d').drawImage(kangas, 0, 0, k.width, k.height);
-  }
+  const k = document.createElement('canvas');
+  k.width = Math.max(1, Math.round(kangas.width * KOKO * scale / 64));
+  k.height = Math.max(1, Math.round(kangas.height * KOKO * scale / 64));
+  k.getContext('2d').drawImage(kangas, 0, 0, k.width, k.height);
   const t = T.from(k);
   tekstuurit.set(scale, t);
   return t;
