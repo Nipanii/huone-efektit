@@ -2352,7 +2352,9 @@ const lueKentanEsineet = (oma = null) => {
   for (const o of e.getRoomObjects(huone, KAT_LATTIA) || []) {
     if (!o || o.id === PUTKI3D_NUKKE_ID || typeof o.getLocation !== 'function' || PUTKI3D_POIS.test(String(o.type || ''))) continue;
     const l = o.getLocation();
-    if (!l || l.x < 1 || l.x >= 36 || l.y < 1 || l.y > 56 || l.z >= 7) continue;
+    const tyyppi = String(o.type || '');
+    const onKelloTaiTausta = o.id === KELLO_ID || (tyyppi === 'habbox_store_linette' && l && Math.round(l.y) === 9);
+    if (!l || l.x < 1 || l.x >= 36 || l.y < 1 || l.y > 56 || (l.z >= 7 && !onKelloTaiTausta)) continue;
     const d = typeof o.getDirection === 'function' ? o.getDirection() : null;
     const sallitut = o.model && typeof o.model.getValue === 'function' ? o.model.getValue('furniture_allowed_directions') : null;
     const kulma = oma && d && Array.isArray(sallitut) && sallitut.length >= 4 ? katselukulma(String(o.type), d.x, oma.x, oma.y, l.x, l.y) : (d ? d.x : 0);
@@ -2567,6 +2569,8 @@ const paivitaPutki3d = () => {
     huone,
     hahmot: luePutki3dHahmot(),
     porttiAuki: Boolean(palvelinTila && palvelinTila.porttiAuki),
+    nukkeKatsoo: lueEsineTila(e.getRoomObject(huone, NUKKE_ID, KAT_LATTIA)) === 1,
+    kelloAika: lueEsineTila(etsiKello()),
   });
 };
 const ruudustaHuoneeksi = (sx, sy, tila = null) => {

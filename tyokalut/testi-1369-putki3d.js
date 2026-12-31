@@ -459,3 +459,166 @@ test('hutipiste taivaalle ja seinään jää palvelimen rajoihin säteen suunnas
   const s = p3d.projisoiPiste(...p3d.maailmaan(h.x, h.y, h.z), m, 800, 600, 200);
   assert.ok(Math.abs(s.x - 400) < 1 && Math.abs(s.y - 300) < 1, JSON.stringify(s));
 });
+
+test('doll angle selection and mirroring from 8 directions', () => {
+  const nx = 19;
+  const ny = 5;
+  const tapaukset = [
+    // [nimi, dx, dy, kulmaStr, peilaus]
+    ['suoraan kentältä', 0, 10, '000', false],
+    ['etu-vasen (pieni x, suuri y)', -10, 10, '045', false],
+    ['vasen muuri (pieni x)', -19, 0, '090', false],
+    ['taka-vasen (pieni x, pieni y)', -10, -10, '135', false],
+    ['suoraan takaa', 0, -10, '180', false],
+    ['taka-oikea (suuri x, pieni y)', 10, -10, '135', true],
+    ['oikea reuna (suuri x)', 19, 0, '090', true],
+    ['etu-oikea (suuri x, suuri y)', 10, 10, '045', true],
+  ];
+  for (const [nimi, dx, dy, odotKulma, odotPeili] of tapaukset) {
+    const suora = p3d.laskeNukkeKuva(nx + dx, ny + dy, nx, ny, true, null);
+    assert.equal(suora.kulmaStr, odotKulma, `${nimi} kulma`);
+    assert.equal(suora.peilaus, odotPeili, `${nimi} peilaus`);
+    assert.equal(suora.asento, 'suora', `${nimi} asento`);
+    assert.equal(suora.avain, `s-${odotKulma}-suora`, `${nimi} avain`);
+    assert.equal(p3d.nukkeKuvaPolku(suora.kulmaStr, suora.asento), `kuvat/1369/nukke/s-${odotKulma}-suora.png`);
+
+    const kaannetty = p3d.laskeNukkeKuva(nx + dx, ny + dy, nx, ny, false, null);
+    assert.equal(kaannetty.asento, 'kaannetty');
+    assert.equal(kaannetty.avain, `s-${odotKulma}-kaannetty`);
+  }
+});
+
+test('doll angle hysteresis prevents flapping across boundaries', () => {
+  const nx = 19;
+  const ny = 5;
+  const piste = (deg) => [nx + Math.sin((deg * Math.PI) / 180) * 10, ny + Math.cos((deg * Math.PI) / 180) * 10];
+  // Start at 000
+  const alku = p3d.laskeNukkeKuva(...piste(0), nx, ny, true, null, 6);
+  assert.equal(alku.kulmaStr, '000');
+  // At 26 deg (past 22.5, inside 22.5+6=28.5), sticks to 000
+  const rajalla = p3d.laskeNukkeKuva(...piste(26), nx, ny, true, alku, 6);
+  assert.equal(rajalla.kulmaStr, '000');
+  // At 30 deg (past 28.5), switches to 045
+  const yli = p3d.laskeNukkeKuva(...piste(30), nx, ny, true, rajalla, 6);
+  assert.equal(yli.kulmaStr, '045');
+  assert.equal(yli.peilaus, true);
+  // Stepping back to 20 deg stays on 045 until below 22.5-6=16.5
+  const takaisinRajalla = p3d.laskeNukkeKuva(...piste(20), nx, ny, true, yli, 6);
+  assert.equal(takaisinRajalla.kulmaStr, '045');
+  // Stepping to 15 deg returns to 000
+  const takaisinYli = p3d.laskeNukkeKuva(...piste(15), nx, ny, true, takaisinRajalla, 6);
+  assert.equal(takaisinYli.kulmaStr, '000');
+  assert.equal(takaisinYli.peilaus, false);
+});
+
+test('position correction table places doll, tree, clock, and backing tiles correctly', () => {
+  assert.deepEqual(p3d.oikaiseEsineSijainti({ id: 1031889, tyyppi: 'other', x: 22, y: 10, z: 3 }), { x: 19, y: 7, z: 0 });
+  assert.deepEqual(p3d.oikaiseEsineSijainti({ id: 1, tyyppi: 'BW_PlatanoPicchiatore', x: 22, y: 7, z: 3 }), { x: 19, y: 4, z: 0 });
+  assert.deepEqual(p3d.oikaiseEsineSijainti({ id: 1031920, tyyppi: 'bb_counter', x: 23, y: 9, z: 17.2 }), { x: 19, y: 4, z: 17.2 - 3.4 });
+  assert.deepEqual(p3d.oikaiseEsineSijainti({ id: 2, tyyppi: 'habbox_store_linette', x: 23, y: 9, z: 16 }), { x: 19, y: 4, z: 16 - 3.4 });
+  // Other tiles stay untouched
+  assert.deepEqual(p3d.oikaiseEsineSijainti({ id: 3, tyyppi: 'habbox_store_linette', x: 23, y: 12, z: 2 }), { x: 23, y: 12, z: 2 });
+  assert.deepEqual(p3d.oikaiseEsineSijainti({ id: 4, tyyppi: 'tuoli', x: 10, y: 20, z: 0 }), { x: 10, y: 20, z: 0 });
+});
+
+test('clock formatting and front/back visibility', () => {
+  assert.equal(p3d.muotoileKelloAika(null), '--:--');
+  assert.equal(p3d.muotoileKelloAika(undefined), '--:--');
+  assert.equal(p3d.muotoileKelloAika(0), '00:00');
+  assert.equal(p3d.muotoileKelloAika(65), '01:05');
+  assert.equal(p3d.muotoileKelloAika(180), '03:00');
+  assert.equal(p3d.nakyykoKelloEdesta(30, 5), true);
+  assert.equal(p3d.nakyykoKelloEdesta(5.1, 5), true);
+  assert.equal(p3d.nakyykoKelloEdesta(5, 5), false);
+  assert.equal(p3d.nakyykoKelloEdesta(0, 5), false);
+});
+
+test('scope doll uses fallback when images fail and disposes all preloaded textures on close', () => {
+  const origDoc = global.document;
+  const origImg = global.Image;
+  const kuvat = [];
+  const luodutTekstuurit = [];
+  const luodutMeshit = [];
+  let kuvatOnnistuu = false;
+
+  global.Image = function () {
+    const im = this;
+    this.crossOrigin = '';
+    this.width = 400;
+    this.height = 400;
+    this.naturalWidth = 400;
+    this.naturalHeight = 400;
+    Object.defineProperty(this, 'src', {
+      set(v) {
+        im._src = v;
+        kuvat.push(im);
+        if (kuvatOnnistuu && typeof im.onload === 'function') im.onload();
+        else if (!kuvatOnnistuu && typeof im.onerror === 'function') im.onerror();
+      },
+      get() { return im._src; },
+    });
+  };
+  global.document = {
+    body: { appendChild() {} },
+    createElement: () => ({
+      width: 0, height: 0, style: {}, setAttribute() {}, remove() {},
+      getContext: () => ({
+        clearRect() {}, fillRect() {}, strokeRect() {}, beginPath() {}, arc() {}, fill() {}, fillText() {},
+      }),
+    }),
+  };
+
+  try {
+    const { T, stats } = luoMockThree();
+    T.Texture = function (img) {
+      const t = { img, magFilter: 0, needsUpdate: false, disposed: false, dispose() { this.disposed = true; stats.disposedTex++; } };
+      luodutTekstuurit.push(t);
+      return t;
+    };
+    const origMesh = T.Mesh;
+    T.Mesh = function (g, m) {
+      const mesh = new origMesh(g, m);
+      mesh.scale = { x: 1, y: 1, z: 1, set(x, y, z) { this.x = x; this.y = y; this.z = z; } };
+      luodutMeshit.push(mesh);
+      return mesh;
+    };
+    T.FrontSide = 0;
+
+    // 1) Failure path -> falls back cleanly without throwing
+    const ohjFail = p3d.luoPutki3dOhjain({ THREE: T });
+    assert.equal(ohjFail.avaa({ omaLoc: { x: 0, y: 30, z: 8.5 }, leveys: 800, korkeus: 600, sade: 140 }), true);
+    ohjFail.paivita({ omaLoc: { x: 0, y: 30, z: 8.5 }, nukkeKatsoo: true, kelloAika: 90 });
+    assert.equal(kuvat.length, 11); // 10 doll + 1 tree
+    assert.equal(luodutTekstuurit.length, 0); // none created from failed images
+    ohjFail.sulje();
+    ohjFail.pois();
+
+    // 2) Loaded path -> all 10 doll textures + tree texture created & disposed on close, clock hides behind
+    kuvat.length = 0;
+    luodutTekstuurit.length = 0;
+    luodutMeshit.length = 0;
+    kuvatOnnistuu = true;
+    const ohjOk = p3d.luoPutki3dOhjain({ THREE: T });
+    assert.equal(ohjOk.avaa({ omaLoc: { x: 0, y: 30, z: 8.5 }, leveys: 800, korkeus: 600, sade: 140 }), true);
+    ohjOk.paivita({ omaLoc: { x: 0, y: 30, z: 8.5 }, nukkeKatsoo: true, kelloAika: 42 });
+    assert.equal(luodutTekstuurit.length, 11); // 10 doll + 1 tree shared textures
+
+    // Clock mesh is visible from front (y=30 > 5) and hidden from behind (y=0 < 5)
+    const kelloMesh = luodutMeshit.find((m) => Math.abs(m.position.y - 13.8) < 0.01 && Math.abs(m.position.x - 19.5) < 0.01);
+    assert.ok(kelloMesh, 'clock mesh must exist at (19.5, 13.8, ~4.62)');
+    assert.equal(kelloMesh.visible, true);
+    const puu = luodutMeshit.find((m) => m.position.x === 19.5 && m.position.z === 4.5 && m.material && m.material.opacity !== undefined);
+    assert.equal(puu && puu.material.opacity, 1, 'tree is solid from the field side');
+    ohjOk.paivita({ omaLoc: { x: 19, y: 0, z: 8.5 }, nukkeKatsoo: false, kelloAika: 41 });
+    assert.equal(kelloMesh.visible, false);
+    assert.equal(puu.material.opacity, 0.3, 'tree is see-through from the back wall');
+
+    ohjOk.sulje();
+    assert.equal(luodutTekstuurit.every((t) => t.disposed), true, 'every preloaded texture must be disposed on sulje()');
+    assert.ok(stats.disposedTex >= 11);
+    ohjOk.pois();
+  } finally {
+    global.document = origDoc;
+    global.Image = origImg;
+  }
+});

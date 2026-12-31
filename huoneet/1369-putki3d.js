@@ -4,7 +4,7 @@
 (function () {
   'use strict';
 
-  const VERSIO = '1369-putki3d-3';
+  const VERSIO = '1369-putki3d-4';
   const KAMERA_SILMA_NOSTO = 1.5;      // silmien korkeus muurin kävelytasosta: korkeampi kamera (12) kadotti ampujan paikan ja seinät näkymästä
   const MUURI_Z_OLETUS = 8.5;          // muurin kävelytason korkeus huoneessa 1369
   const PUTKI_FOV = 55;                // teleobjektiivin näkökenttä asteina
@@ -21,7 +21,39 @@
   const KENTTA_X1 = 36;
   const KENTTA_Y0 = 4;
   const KENTTA_Y1 = 56;
-  const NUKKE_SIJAINTI = { x: 19, y: 5, z: 0 }; // varalla: tarkka paikka luetaan huoneesta (kuvat.nukke.x/y/z)
+  const NUKKE_ID = 1031889;
+  const NUKKE_SIJAINTI = { x: 19, y: 7, z: 0 };
+  const NUKKE_KULMAT = [0, 45, 90, 135, 180];
+  const NUKKE_ASENNOT = ['suora', 'kaannetty'];
+  const NUKKE_HYSTEREESI_AST = 6;      // rajalle hystereesi, jotta kuva ei vaihtele edestakaisin
+  const NUKKE_KORKEUS_OLETUS = 5.2;    // varakorkeuden oletus, jos huoneen nukkespritea ei ole
+  const PUU_TYYPPI = 'BW_PlatanoPicchiatore';
+  const PUU_SIJAINTI = { x: 19, y: 4, z: 0 };
+  const PUU_KOKO = 0.8;               // sama kuin huoneet/1369-puu.js
+  const PUU_OY_SUHDE = 438 / 460;      // juuren pystysijainti kuvassa yläreunasta
+  const PUU_KUVA_POLKU = 'kuvat/1369/puu.png';
+  const PUU_OLETUS_PX = 460;
+  const KELLO_ID = 1031920;
+  const KELLO_TYYPPI = 'bb_counter';
+  const KELLO_TAUSTA_TYYPPI = 'habbox_store_linette';
+  const KELLO_TAUSTA_Y = 9;
+  const KELLO_SIIRTO = { x: -4, y: -5, z: -3.4 };
+  const KELLO_OLETUS_SIJAINTI = {
+    x: 23 + KELLO_SIIRTO.x,
+    y: 9 + KELLO_SIIRTO.y,
+    z: 17.2 + KELLO_SIIRTO.z,
+  };
+  const KELLO_LEVEYS = 3.2;
+  const KELLO_KORKEUS = 1.5;
+  const KELLO_ETUSIIRTO = 0.12;        // taulu aavistuksen taustapalojen etupuolelle
+
+  // Piirtojärjestyksen vuoksi huoneessa kameraa kohti siirrettyjen kalusteiden oikeat paikat tähtäimessä.
+  const PUTKI_SIJAINTI_SAANNOT = [
+    { nimi: 'nukke', id: NUKKE_ID, tyyppi: null, paikka: NUKKE_SIJAINTI },
+    { nimi: 'puu', id: null, tyyppi: PUU_TYYPPI, paikka: PUU_SIJAINTI },
+    { nimi: 'kello', id: KELLO_ID, tyyppi: KELLO_TYYPPI, siirto: KELLO_SIIRTO },
+    { nimi: 'kelloTausta', id: null, tyyppi: KELLO_TAUSTA_TYYPPI, ehtoY: KELLO_TAUSTA_Y, siirto: KELLO_SIIRTO },
+  ];
   const HAHMO_LEVEYS_OLETUS = 1.05;    // seisovan hahmon leveys ruutuina ennen spriten latautumista
   const HAHMO_KORKEUS_OLETUS = 2.45;   // seisovan hahmon korkeus ruutuina ennen spriten latautumista
   const MAKAA_LEVEYS_OLETUS = 2.25;    // makaavan hahmon leveys ruutuina
@@ -33,6 +65,73 @@
   // ---- Puhtaat matemaattiset apufunktiot (testattavissa nodessa ilman WebGL:ää) ----
 
   const maailmaan = (x, y, z = 0) => [Number(x) + 0.5, Number(z), Number(y) + 0.5];
+
+  const oikaiseEsineSijainti = (esine) => {
+    if (!esine) return null;
+    const x = Number(esine.x) || 0;
+    const y = Number(esine.y) || 0;
+    const z = Number(esine.z) || 0;
+    const id = esine.id != null ? Number(esine.id) : null;
+    const tyyppi = String(esine.tyyppi || '');
+    for (const s of PUTKI_SIJAINTI_SAANNOT) {
+      if (s.id != null && id === s.id) {
+        return s.paikka ? { ...s.paikka } : { x: x + s.siirto.x, y: y + s.siirto.y, z: z + s.siirto.z };
+      }
+      if (s.tyyppi && tyyppi === s.tyyppi && (s.ehtoY == null || Math.round(y) === s.ehtoY)) {
+        return s.paikka ? { ...s.paikka } : { x: x + s.siirto.x, y: y + s.siirto.y, z: z + s.siirto.z };
+      }
+    }
+    return { x, y, z };
+  };
+
+  const nukkeKuvaPolku = (kulmaStr, asento) => `kuvat/1369/nukke/s-${kulmaStr}-${asento}.png`;
+
+  // Kulma = nuken etusuunnan (+y, kentälle) ja katsojan suunnan välinen kulma nukesta mitattuna.
+  // Kuvissa s-045/090/135 nenä osoittaa ruudun oikealle: vasemmalta muurilta (dx < 0) katsottuna oikea on +y (arkut),
+  // joten peilaus on false; oikealta (dx > 0) katsottuna kuva peilataan (peilaus = true).
+  const laskeNukkeKuva = (katsojaX, katsojaY, nukkeX = NUKKE_SIJAINTI.x, nukkeY = NUKKE_SIJAINTI.y, katsoo = false, edellinen = null, hystereesiAst = NUKKE_HYSTEREESI_AST) => {
+    const dx = (Number(katsojaX) || 0) - (Number(nukkeX) || 0);
+    const dy = (Number(katsojaY) || 0) - (Number(nukkeY) || 0);
+    const deg = (Math.atan2(dx, dy) * 180) / Math.PI;
+    const absDeg = Math.abs(deg);
+    const h = Math.max(0, Number(hystereesiAst) || 0);
+
+    let kulma;
+    if (edellinen && Number.isFinite(edellinen.kulma) && NUKKE_KULMAT.includes(edellinen.kulma)) {
+      if (Math.abs(absDeg - edellinen.kulma) <= 22.5 + h) {
+        kulma = edellinen.kulma;
+      } else {
+        kulma = Math.min(180, Math.max(0, Math.round(absDeg / 45) * 45));
+      }
+    } else {
+      kulma = Math.min(180, Math.max(0, Math.round(absDeg / 45) * 45));
+    }
+
+    let peilaus = false;
+    if (kulma > 0 && kulma < 180) {
+      if (edellinen && typeof edellinen.peilaus === 'boolean' && edellinen.kulma > 0 && edellinen.kulma < 180 && (absDeg <= h || absDeg >= 180 - h)) {
+        peilaus = edellinen.peilaus;
+      } else {
+        peilaus = dx > 0;
+      }
+    }
+
+    const kulmaStr = String(kulma).padStart(3, '0');
+    const asento = katsoo ? 'suora' : 'kaannetty';
+    const avain = `s-${kulmaStr}-${asento}`;
+    return { kulma, kulmaStr, peilaus, asento, avain, asteet: deg };
+  };
+
+  const muotoileKelloAika = (sekunnit) => {
+    if (sekunnit == null || !Number.isFinite(Number(sekunnit))) return '--:--';
+    const s = Math.max(0, Math.floor(Number(sekunnit)));
+    const m = Math.floor(s / 60);
+    const ss = s % 60;
+    return `${String(m).padStart(2, '0')}:${String(ss).padStart(2, '0')}`;
+  };
+
+  // Kello osoittaa +y-suuntaan (kentälle): takaa katsottuna numeroita ei näy.
+  const nakyykoKelloEdesta = (katsojaY, kelloY = KELLO_OLETUS_SIJAINTI.y) => Number(katsojaY) > Number(kelloY);
 
   const onOmaMuuriPalikka = (x, y, z) => {
     const rx = Math.round(Number(x));
@@ -333,6 +432,22 @@
     let kaantyvat = [];
     let mallit3d = [];                  // oikeat 3D-mallit (1369-mallit3d.js), eivät käänny kameraan
     let nukkeTex = null;
+    let puuMesh = null;
+    let kelloMesh = null;
+    let kelloTex = null;
+    let kelloKanvas = null;
+    let kelloViimTeksti = null;
+    let nukkeKorkeus = NUKKE_KORKEUS_OLETUS;
+    let nukkeVaraKorkeus = NUKKE_KORKEUS_OLETUS;
+    let nukkeVaraLeveys = 2.6;
+    let nukkeVaraY = 1.2;
+    let nukkeVarakuvaTex = null;
+    let viimNukkeKulma = null;
+    let nukkeKayttaaSettia = false;
+    const nukkeKuvat = new Map();       // s-000-suora -> { polku, kuva, tex, valmis, virhe }
+    let nukkeLatausAloitettu = false;
+    const puuKuva = { kuva: null, tex: null, w: 0, h: 0, valmis: false, virhe: false };
+    let puuLatausAloitettu = false;
 
     let viimMatriisit = null;
     let viimLaatikot = [];
@@ -369,8 +484,105 @@
       return latausPromise;
     };
 
+    const varmistaNukkeJaPuuKuvat = () => {
+      if (suljettu || typeof Image !== 'function') return;
+      if (!nukkeLatausAloitettu) {
+        nukkeLatausAloitettu = true;
+        for (const kulma of NUKKE_KULMAT) {
+          const kulmaStr = String(kulma).padStart(3, '0');
+          for (const asento of NUKKE_ASENNOT) {
+            const avain = `s-${kulmaStr}-${asento}`;
+            const polku = nukkeKuvaPolku(kulmaStr, asento);
+            const q = { polku, kuva: null, tex: null, valmis: false, virhe: false };
+            nukkeKuvat.set(avain, q);
+            try {
+              const im = new Image();
+              im.crossOrigin = 'anonymous';
+              im.onload = () => {
+                if (suljettu) return;
+                q.kuva = im;
+                q.valmis = true;
+              };
+              im.onerror = () => {
+                if (suljettu) return;
+                q.virhe = true;
+              };
+              im.src = pohja + polku;
+            } catch (err) {
+              q.virhe = true;
+            }
+          }
+        }
+      }
+      if (!puuLatausAloitettu) {
+        puuLatausAloitettu = true;
+        try {
+          const im = new Image();
+          im.crossOrigin = 'anonymous';
+          im.onload = () => {
+            if (suljettu) return;
+            puuKuva.kuva = im;
+            puuKuva.w = im.naturalWidth || im.width || PUU_OLETUS_PX;
+            puuKuva.h = im.naturalHeight || im.height || PUU_OLETUS_PX;
+            puuKuva.valmis = true;
+          };
+          im.onerror = () => {
+            if (suljettu) return;
+            puuKuva.virhe = true;
+          };
+          im.src = pohja + PUU_KUVA_POLKU;
+        } catch (err) {
+          puuKuva.virhe = true;
+        }
+      }
+    };
+
+    const onNukkeSettiValmis = () => {
+      const tarvitaan = NUKKE_KULMAT.length * NUKKE_ASENNOT.length;
+      if (nukkeKuvat.size < tarvitaan) return false;
+      for (const q of nukkeKuvat.values()) {
+        if (!q || !q.valmis || !q.kuva) return false;
+      }
+      return true;
+    };
+
+    const haeKuvaTekstuuri = (T, kuva) => {
+      if (!T || !kuva) return null;
+      const Ctor = T.Texture || T.CanvasTexture;
+      if (!Ctor) return null;
+      const t = new Ctor(kuva);
+      if (T.SRGBColorSpace) t.colorSpace = T.SRGBColorSpace;
+      t.magFilter = T.NearestFilter;
+      t.needsUpdate = true;
+      return t;
+    };
+
+    const paivitaKelloKanvas = (aikaTeksti) => {
+      if (typeof document === 'undefined') return null;
+      if (!kelloKanvas) {
+        kelloKanvas = document.createElement('canvas');
+        kelloKanvas.width = 256;
+        kelloKanvas.height = 120;
+      }
+      const ctx = kelloKanvas.getContext && kelloKanvas.getContext('2d');
+      if (!ctx) return kelloKanvas;
+      ctx.fillStyle = '#18181b';
+      ctx.fillRect(0, 0, kelloKanvas.width, kelloKanvas.height);
+      ctx.strokeStyle = '#d94854';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, kelloKanvas.width - 6, kelloKanvas.height - 6);
+      ctx.fillStyle = '#ff4b5c';
+      ctx.font = 'bold 68px monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(aikaTeksti, kelloKanvas.width / 2, kelloKanvas.height / 2 + 2);
+      return kelloKanvas;
+    };
+
     const esikata = () => {
-      if (suljettu || THREE_MOD || latausPromise) return;
+      if (suljettu) return;
+      varmistaNukkeJaPuuKuvat();
+      if (THREE_MOD || latausPromise) return;
       lataaThree().catch(() => {});
     };
 
@@ -490,7 +702,25 @@
       mallit3d: [],
       nukkeMesh: null,
       nukkeTex: null,
+      puuMesh: null,
+      kelloMesh: null,
+      kelloTex: null,
     });
+
+    const vapautaNukkeJaPuuTekstuurit = () => {
+      for (const q of nukkeKuvat.values()) {
+        if (q && q.tex) {
+          try { q.tex.dispose(); } catch (err) {}
+          q.tex = null;
+        }
+      }
+      if (puuKuva.tex) {
+        try { puuKuva.tex.dispose(); } catch (err) {}
+        puuKuva.tex = null;
+      }
+      nukkeVarakuvaTex = null;
+      nukkeKayttaaSettia = false;
+    };
 
     const vapautaKohde = (kohde, vapautaMallit = false) => {
       if (!kohde) return;
@@ -526,6 +756,9 @@
       }
       kohde.nukkeMesh = null;
       kohde.nukkeTex = null;
+      kohde.puuMesh = null;
+      kohde.kelloMesh = null;
+      kohde.kelloTex = null;
     };
 
     const lisaaStaattinen = (mesh, kohde) => {
@@ -619,7 +852,7 @@
           t.anisotropy = 8;
           t.repeat.y = 1 - 4 / kanvas.height; // muurin yläreunan vaalea viiva pois
           tekstuurit.push(t);
-          return new T.MeshBasicMaterial({ map: t });
+          return new T.MeshBasicMaterial({ map: t, depthWrite: false }); // kameraan kääntyvä leveä puu ei saa leikkautua seinään
         };
         const mVasen = mat(seinat.vasen);
         const mTaka = mat(seinat.taka);
@@ -632,6 +865,7 @@
           const seina = new T.Mesh(new T.PlaneGeometry(w, korkeus), m);
           seina.position.set(x, korkeus / 2, z);
           seina.rotation.y = kierto;
+          seina.renderOrder = -10; // seinä ensin, kaikki kentän esineet sen päälle
           lisaaStaattinen(seina, kohde);
         }
         // Seinän yli näkyy vain samaa taivasta, ei ulkopuolen maata.
@@ -646,15 +880,23 @@
       // Huoneen esineet
       const esineet = Array.isArray(kuvat.esineet) ? kuvat.esineet : [];
       const esineTex = new Map();
+      let kelloSijainti = KELLO_OLETUS_SIJAINTI;
       for (const q of esineet) {
         if (!q || !q.kanvas || !q.kanvas.width) continue;
+        const tyyppiStr = String(q.tyyppi || '');
+        const oikaistu = oikaiseEsineSijainti(q) || { x: q.x, y: q.y, z: q.z };
+        if (tyyppiStr === PUU_TYYPPI) continue; // puu piirretään omasta kuvastaan koossa PUU_KOKO
+        if (Number(q.id) === KELLO_ID || tyyppiStr === KELLO_TYYPPI) {
+          kelloSijainti = oikaistu;
+          continue; // kello piirretään litteänä tauluna kentälle päin
+        }
         let malli = null;
         try {
           const M3 = typeof window !== 'undefined' ? window.__squid1369Mallit3d : null;
           malli = M3 && q.tyyppi ? M3.malli(T, q.tyyppi, q.suunta, q.tila) : null;
         } catch (err) {}
         if (malli) {
-          const [mx, my, mz] = maailmaan(q.x, q.y, q.z);
+          const [mx, my, mz] = maailmaan(oikaistu.x, oikaistu.y, oikaistu.z);
           malli.position.set(mx, my, mz);
           lisaaStaattinen(malli, kohde);
           kohde.mallit3d.push(malli);
@@ -672,15 +914,61 @@
         const g = new T.PlaneGeometry(w, h);
         // Kalusteen oma piste kuvassa on tason nollakohta: taso kääntyy sen ympäri kameraan.
         // Vartijafiguurin kuva on piirretty noin kaksi ruutua ankkurin taakse: jalat omaan ruutuun, muuten se leijuu.
-        if (/^SG_Yvess5_Figurine/.test(String(q.tyyppi || ''))) g.translate(0, h / 2, 0);
+        if (/^SG_Yvess5_Figurine/.test(tyyppiStr)) g.translate(0, h / 2, 0);
         else g.translate(w / 2 - q.ax * SPRITE_SCALE, q.ay * SPRITE_SCALE - h / 2, 0);
         const mesh = new T.Mesh(g, mat);
-        const [ex, ey, ez] = maailmaan(q.x, q.y, q.z);
+        const [ex, ey, ez] = maailmaan(oikaistu.x, oikaistu.y, oikaistu.z);
         mesh.position.set(ex, ey, ez);
         lisaaStaattinen(mesh, kohde);
         kohde.kaantyvat.push(mesh);
       }
-      // Nukke seisoo maassa.
+
+      // Puu nuken takana: aina katsojaan päin, kuva kuvat/1369/puu.png koossa PUU_KOKO.
+      const puuPxW = puuKuva.w || PUU_OLETUS_PX;
+      const puuPxH = puuKuva.h || PUU_OLETUS_PX;
+      const puuW = puuPxW * PUU_KOKO * SPRITE_SCALE;
+      const puuH = puuPxH * PUU_KOKO * SPRITE_SCALE;
+      const puuG = new T.PlaneGeometry(puuW, puuH);
+      if (typeof puuG.translate === 'function') {
+        puuG.translate(0, (PUU_OY_SUHDE - 0.5) * puuH, 0);
+      }
+      if (puuKuva.valmis && puuKuva.kuva && !puuKuva.tex) {
+        puuKuva.tex = haeKuvaTekstuuri(T, puuKuva.kuva);
+      }
+      const puuM = new T.MeshBasicMaterial({
+        map: puuKuva.tex || null,
+        transparent: true,
+        alphaTest: 0.1,
+        side: T.DoubleSide,
+      });
+      const localPuuMesh = new T.Mesh(puuG, puuM);
+      const [px, py, pz] = maailmaan(PUU_SIJAINTI.x, PUU_SIJAINTI.y, PUU_SIJAINTI.z);
+      localPuuMesh.position.set(px, py, pz);
+      localPuuMesh.visible = Boolean(puuKuva.tex);
+      lisaaStaattinen(localPuuMesh, kohde);
+      kohde.puuMesh = localPuuMesh;
+
+      // Kello: litteä taulu kentälle päin (+y), takaa katsottuna numeroita ei näy (FrontSide + näkyvyystarkistus).
+      const localKelloKanvas = paivitaKelloKanvas(muotoileKelloAika(null));
+      let localKelloTex = null;
+      if (localKelloKanvas) {
+        localKelloTex = teeTekstuuri(T, localKelloKanvas);
+        tekstuurit.push(localKelloTex);
+      }
+      const kelloG = new T.PlaneGeometry(KELLO_LEVEYS, KELLO_KORKEUS);
+      const kelloM = new T.MeshBasicMaterial({
+        map: localKelloTex || null,
+        color: localKelloTex ? 0xffffff : 0x18181b,
+        side: T.FrontSide != null ? T.FrontSide : 0,
+      });
+      const localKelloMesh = new T.Mesh(kelloG, kelloM);
+      const [kx, ky, kz] = maailmaan(kelloSijainti.x, kelloSijainti.y, kelloSijainti.z);
+      localKelloMesh.position.set(kx, ky, kz + KELLO_ETUSIIRTO);
+      lisaaStaattinen(localKelloMesh, kohde);
+      kohde.kelloMesh = localKelloMesh;
+      kohde.kelloTex = localKelloTex;
+
+      // Nukke seisoo maassa (jalat alareunassa 400x400-kuvissa; jos kuvia ei ole, käytetään varakuvaa).
       const oikeaNukke = kuvat.nukke && kuvat.nukke.kanvas ? kuvat.nukke.kanvas : null;
       const dollC = oikeaNukke || teeNukkeKanvas('#40d66f');
       let paikNukkeTex = null;
@@ -689,8 +977,9 @@
         tekstuurit.push(paikNukkeTex);
       }
       const nl = oikeaNukke ? oikeaNukke.width * SPRITE_SCALE : 2.6;
-      const nh = oikeaNukke ? oikeaNukke.height * SPRITE_SCALE : 5.2;
-      const dollG = new T.PlaneGeometry(nl, nh);
+      const nh = oikeaNukke ? oikeaNukke.height * SPRITE_SCALE : NUKKE_KORKEUS_OLETUS;
+      const varaY = oikeaNukke ? nh / 2 - 0.5 : 1.2;
+      const dollG = new T.PlaneGeometry(1, 1);
       const dollM = new T.MeshBasicMaterial({
         map: paikNukkeTex || null,
         color: paikNukkeTex ? 0xffffff : 0xe65a28,
@@ -700,7 +989,8 @@
       });
       const dollMesh = new T.Mesh(dollG, dollM);
       const [nx, ny, nz] = maailmaan(NUKKE_SIJAINTI.x, NUKKE_SIJAINTI.y, NUKKE_SIJAINTI.z);
-      dollMesh.position.set(nx, oikeaNukke ? ny + nh / 2 - 0.5 : ny + 1.2, nz);
+      dollMesh.position.set(nx, ny + varaY, nz);
+      if (dollMesh.scale && typeof dollMesh.scale.set === 'function') dollMesh.scale.set(nl, nh, 1);
       lisaaStaattinen(dollMesh, kohde);
       kohde.nukkeMesh = dollMesh;
       kohde.nukkeTex = paikNukkeTex;
@@ -711,6 +1001,16 @@
         mallit3d = kohde.mallit3d;
         nukkeMesh = kohde.nukkeMesh;
         nukkeTex = kohde.nukkeTex;
+        nukkeVarakuvaTex = paikNukkeTex;
+        nukkeKorkeus = nh;
+        nukkeVaraKorkeus = nh;
+        nukkeVaraLeveys = nl;
+        nukkeVaraY = varaY;
+        nukkeKayttaaSettia = false;
+        puuMesh = kohde.puuMesh;
+        kelloMesh = kohde.kelloMesh;
+        kelloTex = kohde.kelloTex;
+        kelloViimTeksti = muotoileKelloAika(null);
       }
       return kohde;
     };
@@ -842,6 +1142,7 @@
 
     const vapautaKaikkiObjektit = () => {
       for (const key of [...hahmoMeshit.keys()]) poistaHahmoMesh(key);
+      vapautaNukkeJaPuuTekstuurit();
       vapautaKohde({
         scene,
         staattiset: staattisetObjektit,
@@ -851,6 +1152,14 @@
       }, true);
       nukkeMesh = null;
       nukkeTex = null;
+      puuMesh = null;
+      kelloMesh = null;
+      kelloTex = null;
+      kelloViimTeksti = null;
+      if (kelloKanvas) {
+        try { kelloKanvas.width = 0; kelloKanvas.height = 0; } catch (err) {}
+        kelloKanvas = null;
+      }
       dynaamiset = [];
     };
 
@@ -1077,6 +1386,7 @@
         camera = new T.PerspectiveCamera(PUTKI_FOV, 1, PUTKI_NEAR, PUTKI_FAR);
 
         rakennaKentta(T, opt.kuvat || {});
+        varmistaNukkeJaPuuKuvat();
         sijoitaKanvas(vw, vh, sade);
         viimVw = vw;
         viimVh = vh;
@@ -1125,9 +1435,74 @@
 
       viimMatriisit = rakennaKameraMatriisit(viimCamPos, lookAt, fov, 1, PUTKI_NEAR, PUTKI_FAR);
 
-      // Nukke kääntyy kameraan.
+      // Esineet, puu, kello ja nukke päivitetään katsojan sijainnin ja kalusteiden todellisen tilan mukaan.
       for (const m of kaantyvat) m.lookAt(viimCamPos.x, m.position.y, viimCamPos.z);
-      if (nukkeMesh) nukkeMesh.lookAt(viimCamPos.x, nukkeMesh.position.y, viimCamPos.z);
+
+      if (puuMesh) {
+        if (puuKuva.valmis && puuKuva.kuva && !puuKuva.tex) {
+          puuKuva.tex = haeKuvaTekstuuri(THREE_MOD, puuKuva.kuva);
+          if (puuKuva.tex && puuMesh.material) {
+            puuMesh.material.map = puuKuva.tex;
+            puuMesh.material.needsUpdate = true;
+            puuMesh.visible = true;
+          }
+        }
+        puuMesh.lookAt(viimCamPos.x, puuMesh.position.y, viimCamPos.z);
+        // Takaseinältä ammuttaessa puu on aivan edessä: läpikuultava, jotta kenttä näkyy.
+        if (puuMesh.material) puuMesh.material.opacity = viimCamPos.z < puuMesh.position.z ? 0.3 : 1;
+      }
+
+      if (kelloMesh) {
+        const aikaTeksti = muotoileKelloAika(opt.kelloAika);
+        if (aikaTeksti !== kelloViimTeksti) {
+          paivitaKelloKanvas(aikaTeksti);
+          if (kelloTex) kelloTex.needsUpdate = true;
+          kelloViimTeksti = aikaTeksti;
+        }
+        kelloMesh.visible = nakyykoKelloEdesta(viimCamPos.z - 0.5, kelloMesh.position.z - 0.5);
+      }
+
+      if (nukkeMesh) {
+        const katsojaX = viimCamPos.x - 0.5;
+        const katsojaY = viimCamPos.z - 0.5;
+        const nukkeVal = laskeNukkeKuva(
+          katsojaX,
+          katsojaY,
+          NUKKE_SIJAINTI.x,
+          NUKKE_SIJAINTI.y,
+          Boolean(opt.nukkeKatsoo),
+          viimNukkeKulma,
+        );
+        viimNukkeKulma = { kulma: nukkeVal.kulma, peilaus: nukkeVal.peilaus };
+        if (onNukkeSettiValmis()) {
+          if (!nukkeKayttaaSettia) {
+            // Ladataan kaikki 10 tekstuuria kerralla, ettei kulmanvaihto välähdä.
+            for (const q of nukkeKuvat.values()) {
+              if (!q.tex && q.kuva) q.tex = haeKuvaTekstuuri(THREE_MOD, q.kuva);
+            }
+            nukkeKayttaaSettia = true;
+          }
+          const q = nukkeKuvat.get(nukkeVal.avain);
+          if (q && q.tex && nukkeMesh.material) {
+            if (nukkeMesh.material.map !== q.tex) {
+              nukkeMesh.material.map = q.tex;
+              nukkeMesh.material.color = new THREE_MOD.Color(0xffffff);
+              nukkeMesh.material.needsUpdate = true;
+            }
+            const sx = nukkeVal.peilaus ? -nukkeKorkeus : nukkeKorkeus;
+            if (nukkeMesh.scale && typeof nukkeMesh.scale.set === 'function') nukkeMesh.scale.set(sx, nukkeKorkeus, 1);
+            nukkeMesh.position.y = nukkeKorkeus / 2;
+          }
+        } else if (nukkeMesh.material) {
+          if (nukkeVarakuvaTex && nukkeMesh.material.map !== nukkeVarakuvaTex) {
+            nukkeMesh.material.map = nukkeVarakuvaTex;
+            nukkeMesh.material.needsUpdate = true;
+          }
+          if (nukkeMesh.scale && typeof nukkeMesh.scale.set === 'function') nukkeMesh.scale.set(nukkeVaraLeveys, nukkeVaraKorkeus, 1);
+          nukkeMesh.position.y = nukkeVaraY;
+        }
+        nukkeMesh.lookAt(viimCamPos.x, nukkeMesh.position.y, viimCamPos.z);
+      }
 
       // Hahmojen päivitys: pehmeä liike + oikea sprite + kameraan kääntyminen.
       const e = opt.e || null;
@@ -1368,6 +1743,15 @@
         q.alfaData = null;
       }
       hahmoKuvat.clear();
+      nukkeKuvat.clear();
+      nukkeLatausAloitettu = false;
+      puuKuva.kuva = null;
+      puuKuva.w = 0;
+      puuKuva.h = 0;
+      puuKuva.valmis = false;
+      puuKuva.virhe = false;
+      puuLatausAloitettu = false;
+      viimNukkeKulma = null;
       suljettu = true;
       latausPromise = null;
     };
@@ -1410,6 +1794,26 @@
     PUTKI_FOV,
     laskeFov,
     PUTKI_RAJAT,
+    NUKKE_ID,
+    NUKKE_SIJAINTI,
+    NUKKE_KULMAT,
+    NUKKE_ASENNOT,
+    NUKKE_HYSTEREESI_AST,
+    PUU_TYYPPI,
+    PUU_SIJAINTI,
+    PUU_KOKO,
+    KELLO_ID,
+    KELLO_TYYPPI,
+    KELLO_TAUSTA_TYYPPI,
+    KELLO_TAUSTA_Y,
+    KELLO_SIIRTO,
+    KELLO_OLETUS_SIJAINTI,
+    PUTKI_SIJAINTI_SAANNOT,
+    oikaiseEsineSijainti,
+    nukkeKuvaPolku,
+    laskeNukkeKuva,
+    muotoileKelloAika,
+    nakyykoKelloEdesta,
     maailmaan,
     onOmaMuuriPalikka,
     laskeKameranPaikka,
