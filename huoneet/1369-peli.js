@@ -4388,7 +4388,7 @@ const kasittelePalvelinViesti = (m) => {
       window.squid1369.laukaus(m);
     }
     varmistaEfektiSilmukka();
-    loki.push({ laukaus: m.kohdeId, ampuja: m.ampuja });
+    loki.push({ laukaus: m.kohdeId, ampuja: m.ampuja, sniperit: m.sniperit });
     return;
   }
 
