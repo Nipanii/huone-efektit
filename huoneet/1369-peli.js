@@ -281,6 +281,14 @@ const onkoLopetaKomento = (viesti, puhujaId, vaihe) => {
   return LOPETA_SALLITUT.has(Number(puhujaId));
 };
 
+// Testikomennot (samat sallitut kuin !lopeta): toimivat myös tauolla.
+const TESTIKOMENNOT = { '!restart': 'restart', '!lounge': 'lounge', '!sniper': 'sniper' };
+const tulkkaaTestikomento = (viesti, puhujaId) => {
+  if (typeof viesti !== 'string' || !LOPETA_SALLITUT.has(Number(puhujaId))) return null;
+  const avain = viesti.trim().toLowerCase();
+  return Object.prototype.hasOwnProperty.call(TESTIKOMENNOT, avain) ? TESTIKOMENNOT[avain] : null;
+};
+
 const luoEleMuisti = () => ({
   tanssi: new Map(), // unitId -> danceId
   asento: new Map(), // unitId -> 'std' | 'sit' | 'lay'
@@ -1097,6 +1105,7 @@ if (typeof module !== 'undefined' && module.exports) {
     luoViestiTila,
     paivitaViesti,
     onkoLopetaKomento,
+    tulkkaaTestikomento,
     onkoOmaPiiloKaiku,
     onkoTyonnosKaiku,
     luoEleMuisti,
@@ -4044,6 +4053,12 @@ const asennaKoukku = () => {
             loki.push({ ele: tyonnos, unitId: p.roomIndex });
           }
           const vaiheNyt = palvelinTila ? palvelinTila.vaihe : null;
+          // Vain puhujan oma selain lähettää: komento koskee puhujaa itseään.
+          const testikomento = omaIdx != null && p.roomIndex === omaIdx ? tulkkaaTestikomento(p.message, haeKayttajaId(p.roomIndex)) : null;
+          if (testikomento) {
+            lahetaPalvelimelle({ t: 'komento', nimi: testikomento });
+            loki.push({ testikomento });
+          }
           if (onkoLopetaKomento(p.message, haeKayttajaId(p.roomIndex), vaiheNyt)) {
             lahetaPalvelimelle({ t: 'lopeta' });
             loki.push({ lopeta: p.roomIndex, vaihe: vaiheNyt });

@@ -386,6 +386,15 @@ test('eleiden tulkinta kattaa kaikki speksatut eleet ja asennonmuutokset', () =>
   assert.deepEqual(peli.tulkkaaEle({ message: 'moi', roomIndex: 1 }, m), []);
 });
 
+test('!restart, !lounge ja !sniper: vain sallituille', () => {
+  assert.equal(peli.tulkkaaTestikomento('!restart', 245), 'restart');
+  assert.equal(peli.tulkkaaTestikomento(' !SNIPER ', 282), 'sniper');
+  assert.equal(peli.tulkkaaTestikomento('!lounge', 245), 'lounge');
+  assert.equal(peli.tulkkaaTestikomento('!sniper', 999), null);
+  assert.equal(peli.tulkkaaTestikomento('sniper', 245), null);
+  assert.equal(peli.tulkkaaTestikomento('toString', 245), null);
+});
+
 test('!lopeta: vain sallittu userId [245, 282] ja vain pelin aikana', () => {
   assert.equal(peli.onkoLopetaKomento('!lopeta', 245, 2), true);
   assert.equal(peli.onkoLopetaKomento(' !LOPETA ', 282, 3), true);
