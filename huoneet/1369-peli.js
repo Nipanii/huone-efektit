@@ -375,13 +375,13 @@ const onkoTyonnosKaiku = (teksti) => {
   return null;
 };
 
-const laskeJuovaPaat = (ampujaPt, kohdePt, sk = 1) => {
+const laskeJuovaPaat = (ampujaPt, kohdePt, sk = 1, kohdeNostoPx = KOHDE_NOSTO_PX) => {
   if (!ampujaPt || !kohdePt) return null;
   const s = Number.isFinite(sk) && sk > 0 ? sk : 1;
   const ax = ampujaPt.x;
   const ay = ampujaPt.y - AMPUJA_NOSTO_PX * s;
   const x2 = kohdePt.x;
-  const y2 = kohdePt.y - KOHDE_NOSTO_PX * s;
+  const y2 = kohdePt.y - kohdeNostoPx * s;
   const dx = x2 - ax;
   const dy = y2 - ay;
   const pit = Math.hypot(dx, dy);
@@ -2047,6 +2047,14 @@ let klikkausX = null;
 let klikkausY = null;
 const aktiivisetJuovat = [];
 let piirretytKohdeMerkit = [];
+const omatOdotettavatLaukaukset = [];
+const omatOdotettavatOhilaukaukset = [];
+let painallusAuki = false;
+let painallusLaji = '';
+let painallusKasitelty = false;
+let sniperPainallusOsui = false;
+let putkiPainallusOsui = false;
+let putkiPainallusValitetty = false;
 
 // Kaukoputken tila (pohja: huoneet/kaukoputki-kierto.js ja huoneet/682.js:255-360)
 let putkiCanvas = null;
@@ -2753,24 +2761,137 @@ const kasittelePutkiNappain = (ev) => {
     suljeKaukoputki();
   }
 };
+const onOmaLaukaus = (m) => Boolean(m && omaPalvelinId && Number(m.ampujaId) === Number(omaPalvelinId));
+
+const nollaaOmatLaukausTilat = () => {
+  omatOdotettavatLaukaukset.length = 0;
+  omatOdotettavatOhilaukaukset.length = 0;
+};
+
+const nollaaPainallusTilat = () => {
+  painallusAuki = false;
+  painallusLaji = '';
+  painallusKasitelty = false;
+  sniperPainallusOsui = false;
+  putkiPainallusOsui = false;
+  putkiPainallusValitetty = false;
+};
+
+const onEnsisijainenPainallus = (ev) => {
+  if (!ev) return false;
+  if (ev.pointerType === 'touch' || ev.pointerType === 'pen') return true;
+  return ev.button == null || ev.button === 0;
+};
+
+const onOmaUiKohde = (target) => {
+  // Laukaus vain pelikankaalta: chattikenttä, valikot ja ikkunat toimivat normaalisti myös ammunnan aikana.
+  const tagi = target && typeof target.tagName === 'string' ? target.tagName.toUpperCase() : '';
+  if (tagi && tagi !== 'CANVAS') return true;
+  let el = target;
+  while (el) {
+    if (el === aaniNappi || el === tauluNappi || el === tauluPaneeli) return true;
+    el = el.parentNode || null;
+  }
+  return false;
+};
+
+const kulutaOmaLaukaus = (m) => {
+  if (!m || m.ampuja !== 'pelaaja' || !onOmaLaukaus(m)) return false;
+  const kid = Number(m.kohdeId) || 0;
+  const knimi = m.kohdeNimi ? String(m.kohdeNimi) : '';
+  const idx = omatOdotettavatLaukaukset.findIndex((o) => (
+    (kid && o.kohdeId && o.kohdeId === kid) || (knimi && o.kohdeNimi && o.kohdeNimi === knimi)
+  ));
+  if (idx < 0) return false;
+  omatOdotettavatLaukaukset.splice(idx, 1);
+  return true;
+};
+
+const kulutaOmaOhilaukaus = (m) => {
+  if (!m || !onOmaLaukaus(m)) return false;
+  const x = Number(m.x);
+  const y = Number(m.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  const idx = omatOdotettavatOhilaukaukset.findIndex((o) => (
+    Math.abs(o.x - x) < 0.011 && Math.abs(o.y - y) < 0.011
+  ));
+  if (idx < 0) return false;
+  omatOdotettavatOhilaukaukset.splice(idx, 1);
+  return true;
+};
+
+const lisaaOhilaukausEfekti = (m) => {
+  if (!paalla || !m) return;
+  const x = Number(m.x);
+  const y = Number(m.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+  const haku = { ampuja: 'pelaaja', ampujaId: m.ampujaId, ampujaNimi: m.ampujaNimi };
+  const o = onOmaLaukaus(m) ? (omaHahmo() || etsiVartijaObjekti(haku)) : etsiVartijaObjekti(haku);
+  const l = o && typeof o.getLocation === 'function' ? o.getLocation() : null;
+  const ampujaPos = kopioiSijainti(l);
+  if (!ampujaPos) return;
+  aktiivisetJuovat.push({ ampujaPos, kohdePos: { x, y, z: 0 }, alku: Date.now(), ohi: true });
+  varmistaEfektiSilmukka();
+};
+
+const ammuPisteesta = (px, py, { kaukoputki = false } = {}) => {
+  paivitaKohdeMerkit();
+  const osuma = osuuKohdeMerkkiin(px, py, piirretytKohdeMerkit);
+  if (osuma && osuma.nimi) {
+    const kohdeId = Number(osuma.id) || 0;
+    const kohdeNimi = String(osuma.nimi);
+    lahetaPalvelimelle(rakennaAmmuViesti(kohdeNimi));
+    omatOdotettavatLaukaukset.push({ kohdeId, kohdeNimi });
+    lisaaLaukausEfekti({ ampuja: 'pelaaja', ampujaId: omaPalvelinId, kohdeId, kohdeNimi });
+    soitaLaukaus();
+    loki.push({ sniperAmmu: kohdeNimi, objectId: osuma.objectId, kaukoputki: Boolean(kaukoputki), anteeksiantava: !kaukoputki });
+    return 'osuma';
+  }
+  const pt = ruudustaHuoneeksi(px, py);
+  if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
+    lahetaPalvelimelle({ t: 'ohilaukaus', x: pt.x, y: pt.y });
+    omatOdotettavatOhilaukaukset.push({ x: pt.x, y: pt.y });
+    lisaaOhilaukausEfekti({ ampujaId: omaPalvelinId, x: pt.x, y: pt.y });
+    soitaLaukaus();
+    loki.push({ sniperOhi: true, x: pt.x, y: pt.y, kaukoputki: Boolean(kaukoputki) });
+    return 'ohi';
+  }
+  soitaLaukaus();
+  return 'ohi';
+};
+
 const kasittelePutkiKlikki = (ev) => {
   if (!putkiCanvas || !ev) return;
   if (!ev.isTrusted && ev._s1369Test !== true) return;
   if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
   if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
   if (typeof ev.preventDefault === 'function') ev.preventDefault();
-  if (ev.type !== 'click' && ev.type !== 'mousedown') return;
-  if (ev.type === 'mousedown' && ev._s1369Test !== true) return;
+  if (ev.type === 'click') {
+    if (putkiPainallusOsui) {
+      putkiPainallusOsui = false;
+      return;
+    }
+    if (putkiPainallusValitetty) {
+      putkiPainallusValitetty = false;
+      return;
+    }
+    return;
+  }
+  if (ev.type !== 'pointerdown' && ev.type !== 'mousedown') return;
+  if (!onEnsisijainenPainallus(ev)) return;
+  if (ev.type === 'mousedown' && painallusAuki && painallusLaji === 'pointerdown') return;
+  painallusAuki = true;
+  painallusLaji = ev.type;
+  painallusKasitelty = true;
+
   const cx = Math.max(1, Number(window.innerWidth) || 800) / 2;
   const cy = Math.max(1, Number(window.innerHeight) || 600) / 2;
   // Ammutaan ristikon keskipisteestä.
-  paivitaKohdeMerkit();
-  const osuma = osuuKohdeMerkkiin(cx, cy, piirretytKohdeMerkit);
-  if (osuma && osuma.nimi) {
-    lahetaPalvelimelle(rakennaAmmuViesti(osuma.nimi));
-    loki.push({ sniperAmmu: String(osuma.nimi), objectId: osuma.objectId, kaukoputki: true });
-    return;
-  }
+  const tulos = ammuPisteesta(cx, cy, { kaukoputki: true });
+  putkiPainallusOsui = tulos === 'osuma';
+  putkiPainallusValitetty = false;
+  if (tulos === 'osuma') return;
+
   // Jos keskellä ei ole kohdemerkkiä, välitetään klikkaus alla olevalle kanvakselle (väärä osuma / tyhjä).
   if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
     const prev = putkiCanvas.style.pointerEvents;
@@ -2781,6 +2902,7 @@ const kasittelePutkiKlikki = (ev) => {
       const MouseCtor = typeof MouseEvent === 'function' ? MouseEvent : null;
       if (MouseCtor) {
         try {
+          putkiPainallusValitetty = true;
           alla.dispatchEvent(new MouseCtor('click', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, button: 0 }));
         } catch (err) {}
       }
@@ -2832,8 +2954,9 @@ const avaaKaukoputki = () => {
   c.setAttribute('data-squid1369', 'kaukoputki');
   c.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:99994;pointer-events:auto;cursor:none;';
   if (typeof c.addEventListener === 'function') {
-    c.addEventListener('click', kasittelePutkiKlikki);
+    c.addEventListener('pointerdown', kasittelePutkiKlikki);
     c.addEventListener('mousedown', kasittelePutkiKlikki);
+    c.addEventListener('click', kasittelePutkiKlikki);
   }
   document.body.appendChild(c);
   putkiCanvas = c;
@@ -2873,14 +2996,17 @@ const suljeKaukoputki = () => {
       }
     } catch (err) {}
     if (typeof c.removeEventListener === 'function') {
-      c.removeEventListener('click', kasittelePutkiKlikki);
+      c.removeEventListener('pointerdown', kasittelePutkiKlikki);
       c.removeEventListener('mousedown', kasittelePutkiKlikki);
+      c.removeEventListener('click', kasittelePutkiKlikki);
     }
     try { c.width = 0; c.height = 0; } catch (err) {}
     if (typeof c.remove === 'function') c.remove();
     else if (c.parentNode && typeof c.parentNode.removeChild === 'function') c.parentNode.removeChild(c);
   }
   putkiOliLukittu = false;
+  putkiPainallusOsui = false;
+  putkiPainallusValitetty = false;
   nollaaTahtaysTallenne();
   if (putkiTyyli) {
     if (typeof putkiTyyli.remove === 'function') putkiTyyli.remove();
@@ -3177,7 +3303,7 @@ const piirraEfektitNyt = (nyt = Date.now()) => {
     const kohdePt = ruutuKohta(j.kohdePos);
     if (!ampujaPt || !kohdePt) continue;
     const sk = kohdePt.sk;
-    const paat = laskeJuovaPaat(ampujaPt, kohdePt, sk);
+    const paat = laskeJuovaPaat(ampujaPt, kohdePt, sk, j.ohi ? 0 : KOHDE_NOSTO_PX);
     if (paat) piirraLaukausEfekti(ctx, paat, nyt - j.alku);
   }
   ctx.restore();
@@ -3209,13 +3335,40 @@ const kasitteleHiiriLiike = (ev) => {
   if (sniperIkkunaAukiOma() && !onKosketusnaytto()) piirraEfektitNyt(Date.now());
 };
 
+const kasitteleOsoitinYlos = (ev) => {
+  if (!ev) return;
+  if (ev.type === 'pointerup' || ev.type === 'pointercancel') {
+    if (painallusLaji === 'pointerdown') {
+      painallusAuki = false;
+      painallusLaji = '';
+    }
+  } else if (ev.type === 'mouseup') {
+    painallusAuki = false;
+    painallusLaji = '';
+  }
+};
+
 const kasitteleOsoitinAlas = (ev) => {
   if (!ev || !Number.isFinite(ev.clientX) || !Number.isFinite(ev.clientY)) return;
+  if (ev.isTrusted === false && ev._s1369Test !== true) return;
   klikkausX = ev.clientX;
   klikkausY = ev.clientY;
   hiiriX = ev.clientX;
   hiiriY = ev.clientY;
   hiiriAlustettu = true;
+
+  // Kun kaukoputki on auki, putkiCanvas käsittelee laukauksen ristikon keskipisteestä.
+  if (putkiCanvas) return;
+  if (!sniperIkkunaAukiOma()) return;
+  if (!onEnsisijainenPainallus(ev)) return;
+  if (onOmaUiKohde(ev.target)) return;
+  if (ev.type === 'mousedown' && painallusAuki && painallusLaji === 'pointerdown') return;
+
+  painallusAuki = true;
+  painallusLaji = ev.type;
+  painallusKasitelty = true;
+  const tulos = ammuPisteesta(ev.clientX, ev.clientY, { kaukoputki: false });
+  sniperPainallusOsui = tulos === 'osuma';
 };
 
 const asennaEfektiKuuntelijat = () => {
@@ -3223,6 +3376,9 @@ const asennaEfektiKuuntelijat = () => {
   window.addEventListener('mousemove', kasitteleHiiriLiike, true);
   window.addEventListener('mousedown', kasitteleOsoitinAlas, true);
   window.addEventListener('pointerdown', kasitteleOsoitinAlas, true);
+  window.addEventListener('mouseup', kasitteleOsoitinYlos, true);
+  window.addEventListener('pointerup', kasitteleOsoitinYlos, true);
+  window.addEventListener('pointercancel', kasitteleOsoitinYlos, true);
   efektiKuuntelijatAsennettu = true;
 };
 
@@ -3231,6 +3387,9 @@ const poistaEfektiKuuntelijat = () => {
   window.removeEventListener('mousemove', kasitteleHiiriLiike, true);
   window.removeEventListener('mousedown', kasitteleOsoitinAlas, true);
   window.removeEventListener('pointerdown', kasitteleOsoitinAlas, true);
+  window.removeEventListener('mouseup', kasitteleOsoitinYlos, true);
+  window.removeEventListener('pointerup', kasitteleOsoitinYlos, true);
+  window.removeEventListener('pointercancel', kasitteleOsoitinYlos, true);
   efektiKuuntelijatAsennettu = false;
 };
 
@@ -3241,6 +3400,8 @@ const poistaEfektiCanvas = () => {
   piirretytKohdeMerkit = [];
   kohdeIdt.clear();
   sniperIkkunaLoppuuAt = 0;
+  nollaaOmatLaukausTilat();
+  nollaaPainallusTilat();
   if (efektiCanvas) {
     try { efektiCanvas.width = 0; efektiCanvas.height = 0; } catch (err) {}
     if (typeof efektiCanvas.remove === 'function') efektiCanvas.remove();
@@ -3283,20 +3444,22 @@ const kasitteleSniperKlikkaus = (ev) => {
   // Kesken sniperi-ikkunan klikkaus lattiaan tai esineeseen ei saa kävelyttää ampujaa pois muurilta.
   pysaytaKlikkaus(ev);
 
-  // Väärä osuma (0b): jos klikkaus osuu piirretyn kohdemerkin alueelle, ammutaan merkitty kohde,
-  // vaikka alla olisi toinen hahmo. Merkin ulkopuolella oleva väärä hahmo vie roolin kuten nyt.
-  const px = putkiCanvas
-    ? Math.max(1, Number(window.innerWidth) || 800) / 2
-    : (Number.isFinite(ev.clientX) ? ev.clientX : Number.isFinite(ev.x) ? ev.x : (klikkausX != null ? klikkausX : (hiiriAlustettu ? hiiriX : null)));
-  const py = putkiCanvas
-    ? Math.max(1, Number(window.innerHeight) || 600) / 2
-    : (Number.isFinite(ev.clientY) ? ev.clientY : Number.isFinite(ev.y) ? ev.y : (klikkausY != null ? klikkausY : (hiiriAlustettu ? hiiriY : null)));
-  paivitaKohdeMerkit();
-  const osuma = osuuKohdeMerkkiin(px, py, piirretytKohdeMerkit);
-  if (osuma && osuma.nimi) {
-    lahetaPalvelimelle(rakennaAmmuViesti(osuma.nimi));
-    loki.push({ sniperAmmu: String(osuma.nimi), objectId: osuma.objectId, anteeksiantava: true });
-    return;
+  // Väärä osuma (0b): jos painallus osui piirretyn kohdemerkin alueelle, ammuttiin jo painalluksesta.
+  const oliDown = painallusKasitelty;
+  const osuiDown = sniperPainallusOsui;
+  painallusKasitelty = false;
+  sniperPainallusOsui = false;
+  if (oliDown && osuiDown) return;
+
+  if (!oliDown && !putkiCanvas) {
+    const px = Number.isFinite(ev.clientX) ? ev.clientX : Number.isFinite(ev.x) ? ev.x : (klikkausX != null ? klikkausX : (hiiriAlustettu ? hiiriX : null));
+    const py = Number.isFinite(ev.clientY) ? ev.clientY : Number.isFinite(ev.y) ? ev.y : (klikkausY != null ? klikkausY : (hiiriAlustettu ? hiiriY : null));
+    paivitaKohdeMerkit();
+    const osuma = osuuKohdeMerkkiin(px, py, piirretytKohdeMerkit);
+    if (osuma && osuma.nimi) {
+      ammuPisteesta(px, py, { kaukoputki: false });
+      return;
+    }
   }
 
   const omaIdx = omaIndeksi();
@@ -3403,9 +3566,11 @@ const kasittelePalvelinViesti = (m) => {
     } else {
       sniperIkkunaLoppuuAt = 0;
       kohdeIdt.clear();
+      nollaaOmatLaukausTilat();
     }
     if (!sniperIkkunaAukiOma()) {
       kohdeIdt.clear();
+      nollaaOmatLaukausTilat();
     }
     if (edVaihe === 0 && m.vaihe === 2) {
       nollaaKuolemaIlmoitukset();
@@ -3471,6 +3636,7 @@ const kasittelePalvelinViesti = (m) => {
   }
 
   if (m.t === 'laukaus') {
+    const oliOma = kulutaOmaLaukaus(m);
     kohdeIdt.delete(Number(m.kohdeId));
     if (m.ampuja === 'pelaaja') {
       kaannaVartija(m);
@@ -3481,10 +3647,12 @@ const kasittelePalvelinViesti = (m) => {
       }
       asetaSniperit([...aktiivisetSniperit], sniperKohde, sniperKohteet);
     }
-    lisaaLaukausEfekti(m);
+    if (!oliOma) {
+      lisaaLaukausEfekti(m);
+      soitaLaukaus();
+    }
     lisaaKuolemaIlmoitus(m, nyt);
     naytaKillCamLaukaus(m);
-    soitaLaukaus();
     if (m.kohdeId === omaPalvelinId) {
       suljeKaukoputki();
       const aikaLoppui = palvelinTila && Number(palvelinTila.aikaMs) <= 0;
@@ -3496,6 +3664,21 @@ const kasittelePalvelinViesti = (m) => {
     }
     varmistaEfektiSilmukka();
     loki.push({ laukaus: m.kohdeId, ampuja: m.ampuja });
+    return;
+  }
+
+  if (m.t === 'ohilaukaus') {
+    const x = Number(m.x);
+    const y = Number(m.y);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (kulutaOmaOhilaukaus(m)) {
+      loki.push({ ohilaukaus: m.ampujaId, x, y, oma: true });
+      return;
+    }
+    lisaaOhilaukausEfekti(m);
+    soitaLaukaus();
+    varmistaEfektiSilmukka();
+    loki.push({ ohilaukaus: m.ampujaId, x, y });
     return;
   }
 
@@ -3519,6 +3702,7 @@ const kasittelePalvelinViesti = (m) => {
   }
 
   if (m.t === 'vaara_kohde') {
+    nollaaOmatLaukausTilat();
     asetaViesti(viestiTila, 'Väärä kohde, menetit vartijan paikan', nyt);
     paivitaUi(nyt);
     loki.push({ vaaraKohde: true });
@@ -3528,6 +3712,7 @@ const kasittelePalvelinViesti = (m) => {
   if (m.t === 'kaadu') {
     omaMakaa = true;
     vapautaPerilla = false;
+    nollaaOmatLaukausTilat();
     suljeKaukoputki();
     asetaOmaJaa(true);
     paivitaMakaavat(false);
@@ -3599,6 +3784,8 @@ const yhteysKatkesi = () => {
   sniperIkkunaLoppuuAt = 0;
   aktiivisetJuovat.length = 0;
   piirretytKohdeMerkit = [];
+  nollaaOmatLaukausTilat();
+  nollaaPainallusTilat();
   if (efektiCanvas) {
     efektiCanvas.style.display = 'none';
     if (efektiCanvas.dataset) efektiCanvas.dataset.tahtain = '0';
