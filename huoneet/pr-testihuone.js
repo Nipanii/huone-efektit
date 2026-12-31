@@ -12,6 +12,7 @@ const AVAIN_LS = 'kuplaPrTesti.avain';
 const AVAIN_TUNNISTE = 'prtesti:';
 const KATEGORIAT = [10, 20];
 const PAIKKA_LS = 'kuplaPrTesti.tunnistePaikka';
+const NAPPI_PAIKKA_LS = 'kuplaPrTesti.nappiPaikka';
 const ROOT_ID = 'kupla-pr-testi-root';
 const KEHYS_ID = 'kupla-pr-testi-kehys';
 const KEHYS_NIMI = 'kupla-pr-testi-kehys';
@@ -107,7 +108,11 @@ const etsiAvainHuoneesta = () => {
             if (!Array.isArray(oliot)) continue;
             for (const obj of oliot) {
                 const avain = etsiAvainObjektista(obj);
-                if (avain) return avain;
+                if (avain) {
+                    // Kaluste ilman kuvaa näkyy harmaana laatikkona huoneen takana.
+                    try { obj.model.setValue('furniture_alpha_multiplier', 0); } catch {}
+                    return avain;
+                }
             }
         }
     } catch {}
@@ -121,7 +126,7 @@ const CSS = `
   .avausnappi {
     position: fixed;
     left: max(8px, env(safe-area-inset-left));
-    bottom: max(8px, env(safe-area-inset-bottom));
+    top: max(8px, env(safe-area-inset-top));
     z-index: 2147483646;
     min-width: 44px;
     min-height: 44px;
@@ -133,8 +138,13 @@ const CSS = `
     font-size: 14px;
     font-weight: 700;
     cursor: pointer;
-    touch-action: manipulation;
+    touch-action: none;
+    user-select: none;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+  }
+  /* Puhelimessa valuuttapalkki on ylhäällä: nappi sen alle, ei alapalkin päälle. */
+  @media (max-width: 768px) {
+    .avausnappi { top: calc(max(8px, env(safe-area-inset-top)) + 50px); }
   }
   .tausta {
     position: fixed;
@@ -519,7 +529,7 @@ rekisteroi(() => {
     if (host.remove) host.remove();
 });
 
-const teeRaahattava = (el) => {
+const teeRaahattava = (el, paikkaAvain) => {
     const aseta = (x, y) => {
         const w = el.offsetWidth || 120;
         const h = el.offsetHeight || 38;
@@ -530,7 +540,7 @@ const teeRaahattava = (el) => {
         el.style.right = 'auto';
         el.style.bottom = 'auto';
     };
-    const tallennettu = lsGet(PAIKKA_LS);
+    const tallennettu = lsGet(paikkaAvain);
     if (tallennettu) {
         try {
             const p = JSON.parse(tallennettu);
@@ -543,7 +553,8 @@ const teeRaahattava = (el) => {
     let siirretty = false;
     kuuntele(el, 'pointerdown', (e) => {
         if (e.button !== undefined && e.button !== 0) return;
-        if (e.target && e.target.closest && e.target.closest('button')) return;
+        const nappi = e.target && e.target.closest ? e.target.closest('button') : null;
+        if (nappi && nappi !== el) return;
         const r = el.getBoundingClientRect ? el.getBoundingClientRect() : { left: 0, top: 0 };
         veto = { sx: e.clientX, sy: e.clientY, left: r.left, top: r.top };
         siirretty = false;
@@ -563,7 +574,7 @@ const teeRaahattava = (el) => {
     const lopeta = () => {
         if (veto && siirretty && el.getBoundingClientRect) {
             const r = el.getBoundingClientRect();
-            lsSet(PAIKKA_LS, JSON.stringify({ x: Math.round(r.left), y: Math.round(r.top) }));
+            lsSet(paikkaAvain, JSON.stringify({ x: Math.round(r.left), y: Math.round(r.top) }));
         }
         veto = null;
         if (el.classList) el.classList.remove('vetaa');
@@ -576,6 +587,8 @@ const teeRaahattava = (el) => {
             aseta(r.left, r.top);
         }
     });
+    // Vedon jälkeinen click ei saa avata listaa.
+    return { siirrettiin: () => siirretty };
 };
 
 const lataaTakaisin = () => {
@@ -599,7 +612,7 @@ const naytaTunniste = (nimiTeksti) => {
     palkki.appendChild(takaisin);
     juurisailio.appendChild(palkki);
     liitaHost();
-    teeRaahattava(palkki);
+    teeRaahattava(palkki, PAIKKA_LS);
     return palkki;
 };
 
@@ -775,12 +788,15 @@ const naytaAvausNappi = () => {
     if (avausNappi && avausNappi.isConnected) return;
     avausNappi = tee('button', 'avausnappi', 'PR-testi');
     avausNappi.type = 'button';
-    avausNappi.title = 'Avaa testiversioiden lista';
+    avausNappi.title = 'Avaa testiversioiden lista. Vedä siirtääksesi.';
+    let raahaus = null;
     kuuntele(avausNappi, 'click', () => {
+        if (raahaus && raahaus.siirrettiin()) return;
         void avaaPaneeli();
     });
     juurisailio.appendChild(avausNappi);
     liitaHost();
+    raahaus = teeRaahattava(avausNappi, NAPPI_PAIKKA_LS);
 };
 
 const naytaListaVirhe = (sisalto) => {
