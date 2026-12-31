@@ -81,7 +81,8 @@ const pysaytaSilmukka = () => {
 
 const piirraBotti = (b, x, y, asento, suunta, eleNimi = '') => {
   const Vec = haeV();
-  const z = korkeus(x, y);
+  const h = korkeus(x, y);
+  const z = h < 2 ? h : 0; // TV:n tai muurin päällä oleva ruutu ei nosta bottia ilmaan
   const aste = ((Number(suunta) || 0) % 8 + 8) % 8 * 45;
   const o = e.getRoomObject(HUONE, b.objectId, 100);
   if (!o) {

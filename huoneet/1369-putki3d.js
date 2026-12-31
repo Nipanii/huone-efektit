@@ -874,7 +874,9 @@
         const ky = KENTTA_Y1 - wVasen / 2;
         const mat = (kanvas) => {
           const t = teeTekstuuri(T, kanvas);
-          t.anisotropy = 8;
+          // Viistosta katsottuna mipmap sumensi vehnän taivaaseen: terävä tekstuuri ilman mipmappeja.
+          t.generateMipmaps = false;
+          if (T.LinearFilter) t.minFilter = T.LinearFilter;
           t.repeat.y = 1 - 4 / kanvas.height; // muurin yläreunan vaalea viiva pois
           tekstuurit.push(t);
           return new T.MeshBasicMaterial({ map: t, depthWrite: false }); // kameraan kääntyvä leveä puu ei saa leikkautua seinään
@@ -890,9 +892,11 @@
           const seina = new T.Mesh(new T.PlaneGeometry(w, korkeus), m);
           seina.position.set(x, korkeus / 2, z);
           seina.rotation.y = kierto;
-          seina.renderOrder = -10; // seinä ensin, kaikki kentän esineet sen päälle
+          // Seinät ensin, kaikki kentän esineet niiden päälle. Lähiseinä peittää kaukoseinän ruutuihin 0-3 jatkuvan osan.
+          seina.renderOrder = x === KENTTA_X0 || z === KENTTA_Y0 ? -9 : -10;
           lisaaStaattinen(seina, kohde);
         }
+        floor.renderOrder = -11; // ennen seiniä: seinä peittää takanaan olevan hiekan (ruudut 0-3)
         // Seinän yli näkyy vain samaa taivasta, ei ulkopuolen maata.
         floor.geometry.dispose();
         floor.geometry = new T.PlaneGeometry(KENTTA_X1, KENTTA_Y1);
