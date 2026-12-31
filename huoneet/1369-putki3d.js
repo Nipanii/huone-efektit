@@ -305,6 +305,7 @@
     const hahmoKuvat = new Map();        // figure|sex|asento|suunta -> { url, c, w, h, alfaCanvas, valmis, odottaa }
     let nukkeMesh = null;
     let kaantyvat = [];
+    let mallit3d = [];                  // oikeat 3D-mallit (1369-mallit3d.js), eivät käänny kameraan
     let nukkeTex = null;
     let porttiMesh = null;
 
@@ -541,6 +542,18 @@
       const esineTex = new Map();
       for (const q of esineet) {
         if (!q || !q.kanvas || !q.kanvas.width) continue;
+        let malli = null;
+        try {
+          const M3 = typeof window !== 'undefined' ? window.__squid1369Mallit3d : null;
+          malli = M3 && q.tyyppi ? M3.malli(T, q.tyyppi, q.suunta, q.tila) : null;
+        } catch (err) {}
+        if (malli) {
+          const [mx, my, mz] = maailmaan(q.x, q.y, q.z);
+          malli.position.set(mx, my, mz);
+          lisaaStaattinen(malli);
+          mallit3d.push(malli);
+          continue;
+        }
         let mat = esineTex.get(q.avain);
         if (!mat) {
           const tex = teeTekstuuri(T, q.kanvas);
@@ -722,6 +735,10 @@
       }
       matkallaTekstuureihin = [];
       kaantyvat = [];
+      if (mallit3d.length) {
+        mallit3d = [];
+        try { if (window.__squid1369Mallit3d) window.__squid1369Mallit3d.vapauta(); } catch (err) {}
+      }
       nukkeMesh = null;
       nukkeTex = null;
       porttiMesh = null;
@@ -819,6 +836,7 @@
       // Takamuurin vartija ampuu nuken ja puun yli: ne eivät saa tulla linssin eteen (kp 31.12.2026).
       const takamuurilta = viimCamPos.z < 1 && viimCamPos.x > 1;
       for (const m of kaantyvat) m.visible = !(takamuurilta && m.position.z < NUKEN_ALUE_Y);
+      for (const m of mallit3d) m.visible = !(takamuurilta && m.position.z < NUKEN_ALUE_Y);
       if (nukkeMesh) nukkeMesh.visible = !takamuurilta;
       // Portti näkyy kiinni/auki.
       if (porttiMesh) porttiMesh.visible = opt.porttiAuki !== true;

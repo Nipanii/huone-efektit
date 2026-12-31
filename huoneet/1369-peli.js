@@ -2978,6 +2978,8 @@ const piirraPutkiNyt = () => {
     paivitaPutki3d();
   }
   piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, putki3dAuki ? 'Click to shoot · right-click to toggle' : undefined);
+  // Joka ruudulla: 200 ms:n tahdissa juokseva kohde oli kuvassa ja osumatarkistuksessa myöhässä.
+  if (putki3dAuki) pyydaPutkiPiirto();
 };
 const pyydaPutkiPiirto = () => {
   if (!putkiPiirtoRaf && putkiCanvas && typeof requestAnimationFrame === 'function') {
@@ -3363,7 +3365,7 @@ const haeHahmonObjektiId = (nimi) => {
   if (!nimi || !e || typeof e.getRoomObjects !== 'function') return null;
   for (const o of e.getRoomObjects(HUONE, KAT_HAHMOT) || []) {
     if (!o || o.type !== 'user') continue;
-    const u = haeHahmoTieto(ud, o.id);
+    const u = ud ? haeHahmoTieto(ud, o.id) : null;
     if (u && String(u.name) === String(nimi)) return o.id;
   }
   return null;

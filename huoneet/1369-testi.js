@@ -179,7 +179,7 @@ const paivita = (tila) => {
       piirraBotti(b, tx, ty, b.asento, td);
     } else {
       const matka = Math.hypot(tx - b.x, ty - b.y);
-      const vali = Math.max(50, Math.min(1000, nyt - (b.viimeTilaMs || nyt)));
+      const vali = Math.max(50, Math.min(250, nyt - (b.viimeTilaMs || nyt)));
       b.viimeTilaMs = nyt;
       b.nimi = nimi;
       b.figure = figure;
