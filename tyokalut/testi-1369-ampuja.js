@@ -922,6 +922,9 @@ test('9. kill cam TV: ei tee mitään ilman televisiota; TV:n kanssa välittää
   assert.strictEqual(camMoved, 0, 'kill cam ei saa siirtää kameraa');
   ympTv.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'R', ampuja: 'pelaaja', ampujaId: 1, ampujaNimi: 'Vartija', ohi: true, sniperit: [], x: 15, y: 25 });
   assert.strictEqual(kutsut.length, 1, 'ohilaukaus ei saa käynnistää kill camia');
+  ympTv.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'R', ampuja: 'npc', ampujaNimi: 'Vartija', sniperit: [1031897], x: 15, y: 25 });
+  assert.strictEqual(kutsut.length, 2, 'NPC-osuma tulee välittää tv1369:lle');
+  assert.deepStrictEqual(kutsut[1].sniperit, [1031897], 'sniperit tulee välittää tv1369:lle');
   ympTv.ws.close();
   assert.strictEqual(poisKutsuja, 0, 'yhteyskatko ei saa purkaa TV:tä');
   ympTv.pois();

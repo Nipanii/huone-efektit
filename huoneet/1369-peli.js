@@ -3418,7 +3418,7 @@ const haeHahmonObjektiId = (nimi) => {
   return null;
 };
 const naytaKillCamLaukaus = (m) => {
-  if (!paalla || !m || m.ampuja !== 'pelaaja' || m.ohi) return;
+  if (!paalla || !m || m.ohi) return;
   const onPieniTv = Boolean(haeKillCamTvObjekti());
   let onIsoTv = false;
   if (!onPieniTv && e && typeof e.getRoomObjects === 'function') {
@@ -3432,7 +3432,10 @@ const naytaKillCamLaukaus = (m) => {
   if (!onPieniTv && !onIsoTv) return;
   let ax = 0;
   let ay = 0;
-  const ampObj = etsiVartijaObjekti(m);
+  const sniperit = Array.isArray(m.sniperit) ? m.sniperit.slice() : [];
+  const ampObj = m.ampuja === 'pelaaja'
+    ? etsiVartijaObjekti(m)
+    : (sniperit.length && e && typeof e.getRoomObject === 'function' ? e.getRoomObject(HUONE, sniperit[0], 10) : null);
   if (ampObj && typeof ampObj.getLocation === 'function') {
     const l = ampObj.getLocation();
     if (l && Number.isFinite(l.x) && Number.isFinite(l.y)) { ax = l.x; ay = l.y; }
@@ -3441,7 +3444,9 @@ const naytaKillCamLaukaus = (m) => {
     alku: Date.now(),
     ampuja: m.ampuja,
     ampujaId: m.ampujaId,
+    ampujaObjId: m.ampuja === 'pelaaja' ? haeHahmonObjektiId(m.ampujaNimi) : null,
     ampujaNimi: m.ampujaNimi || 'Guard',
+    sniperit,
     kohdeId: haeHahmonObjektiId(m.kohdeNimi), // televisio etsii hahmon huoneesta, palvelimen numero on eri
     kohdeNimi: m.kohdeNimi || 'Player',
     ax,
@@ -5263,6 +5268,9 @@ const tila = window.squid1369Peli = {
   vartija: (paalla_) => lahetaPalvelimelle({ t: 'vartija', paalla: Boolean(paalla_) }),
   get mykka() { return mykka; },
   mykista: asetaMykka,
+  kalusteKuva: (id) => {
+    try { return kokoaKalusteKuva(e.getRoomObject(huone, id, KAT_LATTIA)); } catch (err) { return null; }
+  },
   loki,
   pois,
 };

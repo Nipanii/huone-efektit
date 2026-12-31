@@ -27,9 +27,21 @@ function luoSelainMock(opts = {}) {
   };
   const makeEl = (tag) => {
     const children = [];
+    const elDrawCalls = [];
+    const ctxObj = {
+      fillStyle: '', strokeStyle: '', lineWidth: 1, font: '', textAlign: '', textBaseline: '', globalAlpha: 1,
+      imageSmoothingEnabled: true, imageSmoothingQuality: 'low',
+      fillRect() {}, clearRect() {}, beginPath() {}, rect() {}, arc() {}, ellipse() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {},
+      drawImage(...args) { drawCalls.push(args); elDrawCalls.push(args); },
+      measureText: (t) => ({ width: String(t).length * 8 }),
+      fillText() {}, save() {}, restore() {}, setTransform() {}, translate() {},
+      createPattern: () => null,
+      createLinearGradient: () => ({ addColorStop() {} }),
+      createRadialGradient: () => ({ addColorStop() {} }),
+    };
     const el = {
       tag, style: { cssText: '', display: '', transform: '' }, width: 0, height: 0, isConnected: true,
-      attrs: {}, children,
+      attrs: {}, children, drawCalls: elDrawCalls,
       setAttribute(k, v) { this.attrs[k] = v; },
       getAttribute(k) { return this.attrs[k]; },
       appendChild(c) { c.parentNode = el; children.push(c); return c; },
@@ -37,7 +49,7 @@ function luoSelainMock(opts = {}) {
         const i = bodyChildren.indexOf(el);
         if (i >= 0) bodyChildren.splice(i, 1);
       },
-      getContext: () => mockCtx,
+      getContext: () => ctxObj,
       getBoundingClientRect: () => ({ left: 0, top: 0, width: 1200, height: 900 }),
       onmousedown: () => {},
     };
@@ -59,6 +71,8 @@ function luoSelainMock(opts = {}) {
   };
   const win = {
     NitroDevTools: { roomEngine: engine },
+    devicePixelRatio: opts.dpr || 1,
+    squid1369Peli: opts.peli || undefined,
     requestAnimationFrame: (fn) => { const id = rafId++; rafs.push({ id, fn }); return id; },
     cancelAnimationFrame: (id) => { const i = rafs.findIndex((r) => r.id === id); if (i >= 0) rafs.splice(i, 1); },
     Image: class { constructor() { this.onload = null; this.onerror = null; this.src = ''; createdImages.push(this); } },
@@ -125,37 +139,85 @@ test('3. kameran valinta: live (laaja vs lähtö) ja kill cam (lähin parveke)',
   assert.strictEqual(tv.valitseKillCamKamera(0, 28).nimi, 'a5');
 });
 
-test('4. jono: ohilaukaus ei käynnistä, monta laukausta peräkkäin -> uusin voittaa, palaa liveen', () => {
+test('4. jono: ohilaukaus hylätään, npc-osuma hyväksytään, 4 osumaa peräkkäin näytetään järjestyksessä ja viimeisen down on täysi', () => {
   const j = tv.luoKillCamJono();
-  assert.strictEqual(j.lisaa({ ampuja: 'pelaaja', ohi: true, kohdeNimi: 'X' }, 1000), false);
-  assert.strictEqual(j.lisaa({ ampuja: 'npc', ohi: false, kohdeNimi: 'X' }, 1000), false);
-  assert.strictEqual(j.hae(1000), null);
+  assert.strictEqual(j.lisaa({ ampuja: 'pelaaja', ohi: true, kohdeId: 1, kohdeNimi: 'X' }, 1000), false);
+  assert.strictEqual(j.lisaa({ ampuja: 'npc', ohi: false, kohdeId: 1, kohdeNimi: 'N' }, 1000), true);
+  assert.strictEqual(j.koko(), 1);
+  j.tyhjenna();
 
-  assert.strictEqual(j.lisaa({ ampuja: 'pelaaja', kohdeNimi: 'A', ax: 10, ay: 0 }, 1000), true);
-  assert.strictEqual(j.lisaa({ ampuja: 'pelaaja', kohdeNimi: 'B', ax: 20, ay: 0 }, 1500), true);
-  assert.strictEqual(j.lisaa({ ampuja: 'pelaaja', kohdeNimi: 'C', ax: 30, ay: 0 }, 2000), true);
-  assert.strictEqual(j.koko(), 2, 'active + latest only');
-  assert.strictEqual(j.hae(2500).kohdeNimi, 'A');
+  let t = 1000;
+  assert.strictEqual(j.lisaa({ ampuja: 'npc', kohdeId: 1, kohdeNimi: 'A', sniperit: [10] }, t), true);
+  assert.strictEqual(j.lisaa({ ampuja: 'npc', kohdeId: 2, kohdeNimi: 'B', sniperit: [10] }, t + 100), true);
+  assert.strictEqual(j.lisaa({ ampuja: 'npc', kohdeId: 3, kohdeNimi: 'C', sniperit: [10] }, t + 200), true);
+  assert.strictEqual(j.lisaa({ ampuja: 'npc', kohdeId: 4, kohdeNimi: 'D', sniperit: [10] }, t + 300), true);
+  assert.strictEqual(j.koko(), 4, 'kaikki 4 osumaa jonossa');
 
-  const c = j.hae(1000 + tv.KILL_CAM_KESTO_MS);
-  assert.ok(c && c.kohdeNimi === 'C');
-  assert.strictEqual(j.hae(1000 + tv.KILL_CAM_KESTO_MS * 2), null);
+  // 1. osuma: shooter 700 + victim 900 + lyhyt down 800 = 2400 ms
+  assert.strictEqual(j.hae(t).kohdeNimi, 'A');
+  assert.strictEqual(j.haeAjat().shooterMs, 700);
+  assert.strictEqual(j.haeAjat().victimMs, 900);
+  assert.strictEqual(j.haeAjat().downMs, 800);
+  t += 2400;
+
+  // 2. osuma: suoraan victim 600 + lyhyt down 800 = 1400 ms
+  assert.strictEqual(j.hae(t).kohdeNimi, 'B');
+  assert.strictEqual(j.haeAjat().shooterMs, 0);
+  assert.strictEqual(j.haeAjat().victimMs, 600);
+  assert.strictEqual(j.haeAjat().downMs, 800);
+  t += 1400;
+
+  // 3. osuma: suoraan victim 600 + lyhyt down 800 = 1400 ms
+  assert.strictEqual(j.hae(t).kohdeNimi, 'C');
+  assert.strictEqual(j.haeAjat().shooterMs, 0);
+  assert.strictEqual(j.haeAjat().victimMs, 600);
+  assert.strictEqual(j.haeAjat().downMs, 800);
+  t += 1400;
+
+  // 4. (viimeinen) osuma: suoraan victim 600 + täysi down 1700 = 2300 ms
+  assert.strictEqual(j.hae(t).kohdeNimi, 'D');
+  assert.strictEqual(j.haeAjat().shooterMs, 0);
+  assert.strictEqual(j.haeAjat().victimMs, 600);
+  assert.strictEqual(j.haeAjat().downMs, 1700);
+  t += 2300;
+  assert.strictEqual(j.hae(t), null);
   assert.strictEqual(j.onAktiivinen(), false);
 });
 
-test('5. otosten järjestys laukauksen jälkeen: 3D-tähtäys -> laukaus -> isometrinen kaatunut lähikuva', () => {
-  const v1 = tv.killCamVaihe(100);
-  assert.strictEqual(v1.vaihe, 'aim');
-  assert.strictEqual(v1.osunut, false);
+test('5. otosten järjestys ja leikkaukset: shooter/replay -> victim -> down, pelaajavaihto, ruuhka ja puuttuva kohde', () => {
+  // Ensimmäinen osuma
+  const a1 = tv.laskeKillCamAjat({ ampuja: 'npc', kohdeId: 2 });
+  assert.deepStrictEqual([a1.shooterMs, a1.victimMs, a1.osumaMs, a1.downMs], [700, 900, 350, 1700]);
+  assert.strictEqual(tv.killCamVaihe(100, a1).vaihe, 'shooter');
+  assert.strictEqual(tv.killCamVaihe(800, a1).vaihe, 'victim');
+  assert.strictEqual(tv.killCamVaihe(800, a1).osunut, false);
+  assert.strictEqual(tv.killCamVaihe(1100, a1).vaihe, 'victim');
+  assert.strictEqual(tv.killCamVaihe(1100, a1).osunut, true);
+  assert.strictEqual(tv.killCamVaihe(1700, a1).vaihe, 'down');
 
-  const v2 = tv.killCamVaihe(tv.KILL_CAM_KESTO_MS * (tv.KILL_CAM_AMPUMIS_OSUUS + 0.05));
-  assert.strictEqual(v2.vaihe, 'shot');
-  assert.strictEqual(v2.osunut, true);
-  assert.ok(v2.ikaJalkeenMs > 0);
+  // Pelaajan osuma jossa uusinta: enintään 2000 ms
+  const aRep = tv.laskeKillCamAjat({
+    ampuja: 'pelaaja', kohdeId: 2,
+    uusinta: { tahtays: [{ t: 0, x: 1, y: 1 }, { t: 5000, x: 2, y: 2 }] },
+  });
+  assert.strictEqual(aRep.ampujaTyyppi, 'replay');
+  assert.strictEqual(aRep.shooterMs, 2000);
+  assert.strictEqual(tv.killCamVaihe(500, aRep).vaihe, 'replay');
 
-  const v3 = tv.killCamVaihe(tv.KILL_CAM_KESTO_MS * (tv.KILL_CAM_LEIKKAUS_OSUUS + 0.1));
-  assert.strictEqual(v3.vaihe, 'down');
-  assert.strictEqual(v3.osunut, true);
+  // Yli 6 jonossa -> ruuhka: victim 450, down 450
+  const aRuuhka = tv.laskeKillCamAjat({ ampuja: 'npc', kohdeId: 2 }, { jatkoa: true, onSeuraava: true, jonoPituus: 7 });
+  assert.strictEqual(aRuuhka.victimMs, 450);
+  assert.strictEqual(aRuuhka.downMs, 450);
+
+  // KohdeId 0 -> victim hypätään yli
+  const aNo = tv.laskeKillCamAjat({ ampuja: 'npc', kohdeId: 0 });
+  assert.strictEqual(aNo.victimMs, 0);
+  assert.strictEqual(tv.killCamVaihe(750, aNo).vaihe, 'down');
+
+  // Ampujan vaihto pelaajasta toiseen
+  assert.strictEqual(tv.samaAmpuja({ ampuja: 'pelaaja', ampujaId: 1 }, { ampuja: 'pelaaja', ampujaId: 1 }), true);
+  assert.strictEqual(tv.samaAmpuja({ ampuja: 'pelaaja', ampujaId: 1 }, { ampuja: 'pelaaja', ampujaId: 2 }), false);
+  assert.strictEqual(tv.samaAmpuja({ ampuja: 'npc' }, { ampuja: 'pelaaja', ampujaId: 1 }), false);
 });
 
 test('6. rajaus ja zoom pysyvät kamerakuvan sisällä', () => {
@@ -211,31 +273,85 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   assert.strictEqual(hiddenEnv.createdImages.length, 0);
   hiddenEnv.stop();
 
-  // 8b. Both screens present and visible -> same master canvas copied to both slots
+  // 8b. Both screens present and visible -> small draws doll only, big draws master canvas
   const pieniTv = { id: 1034154, type: 'tv_flat', getLocation: () => ({ x: 10, y: 10, z: 2 }) };
   const isoTv = { id: 7777777, type: 'cine_screen', getDirection: () => ({ x: 0 }), getLocation: () => ({ x: 15, y: 12, z: 1 }) };
-  const dualEnv = luoSelainMock({ kalusteet: [pieniTv, isoTv] });
+  let nukkeKutsuja = 0;
+  let nukkeTila = 'etu';
+  const nukkeObj = {
+    id: tv.NUKKE_ID,
+    type: 'doll',
+    visualization: {
+      totalSprites: 1,
+      getSprite: () => ({ name: 'doll_' + nukkeTila, visible: true, alpha: 1, flipH: false, offsetX: 0, offsetY: 0 }),
+    },
+  };
+  const dualEnv = luoSelainMock({
+    kalusteet: [pieniTv, isoTv, nukkeObj],
+    peli: {
+      kalusteKuva: (id) => {
+        if (id !== tv.NUKKE_ID) return null;
+        nukkeKutsuja++;
+        return { kanvas: { width: 66, height: 157, tag: 'doll_' + nukkeTila }, ax: 33, ay: 157 };
+      },
+    },
+  });
   dualEnv.win.tv1369.paivita();
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.pieni, true);
   assert.strictEqual(dualEnv.win.tv1369.tila.ruudut.iso, true);
+  assert.strictEqual(dualEnv.win.tv1369.versio, 'huone-1369-tv-5');
   const kerros = dualEnv.bodyChildren[0];
   assert.strictEqual(kerros.children.length, 2, 'two screen canvases inside overlay');
-  assert.strictEqual(kerros.children[0].style.display, '');
-  assert.strictEqual(kerros.children[1].style.display, '');
-  // Both canvases must have received the master canvas via drawImage
-  assert.strictEqual(dualEnv.drawCalls.length, 2, 'same master canvas copied to both visible screens');
-  assert.strictEqual(dualEnv.drawCalls[0][0], dualEnv.drawCalls[1][0], 'identical source canvas');
+  const pieniC = kerros.children[0];
+  const isoC = kerros.children[1];
+  assert.strictEqual(pieniC.style.display, '');
+  assert.strictEqual(isoC.style.display, '');
+  // Small TV receives doll sprite, NEVER the 480x345 master canvas
+  assert.strictEqual(pieniC.drawCalls.length, 1);
+  assert.strictEqual(pieniC.drawCalls[0][0].tag, 'doll_etu');
+  assert.strictEqual(nukkeKutsuja, 1);
+  // Big TV receives master canvas (different from doll sprite)
+  assert.ok(isoC.drawCalls.length >= 1);
+  assert.notStrictEqual(isoC.drawCalls[0][0], pieniC.drawCalls[0][0]);
+  // Kill cam does not alter small TV
+  dualEnv.win.tv1369.naytaLaukaus({ ampuja: 'npc', kohdeId: 2, kohdeNimi: 'B', sniperit: [10] });
+  dualEnv.win.tv1369.paivita();
+  assert.strictEqual(nukkeKutsuja, 1, 'doll not rebuilt during kill cam');
+  assert.strictEqual(pieniC.drawCalls.length, 1, 'small TV not redrawn during kill cam');
+  // Changing doll sprite updates small TV on the very same paivita() call
+  nukkeTila = 'taka';
+  dualEnv.win.tv1369.paivita();
+  assert.strictEqual(nukkeKutsuja, 2, 'doll rebuilt when sprite key changed');
+  assert.strictEqual(pieniC.drawCalls.length, 2);
+  assert.strictEqual(pieniC.drawCalls[1][0].tag, 'doll_taka');
+  // Backing canvas size follows visible size * DPR (clamped 32..W/H)
+  const k1 = tv.laskeKangasKoko(152, 186, 1, 0, 0);
+  assert.deepStrictEqual(k1, { w: 152, h: 186, vaihda: true });
+  const k2 = tv.laskeKangasKoko(153, 187, 1, 152, 186);
+  assert.strictEqual(k2.vaihda, false, 'muutos <= 2 px ei vaihda kokoa');
+  const k3 = tv.laskeKangasKoko(900, 900, 2, 152, 186);
+  assert.deepStrictEqual(k3, { w: tv.W, h: tv.H, vaihda: true });
   dualEnv.stop();
   assert.strictEqual(dualEnv.bodyChildren.length, 0);
   assert.strictEqual(dualEnv.rafs.length, 0);
   assert.strictEqual(dualEnv.win.tv1369, undefined);
 
-  // 8c. Only big screen (cine_screen with arbitrary id) works alone
+  // 8b2. Only small TV visible -> big screen master canvas is NOT drawn
+  const smallOnlyEnv = luoSelainMock({ kalusteet: [pieniTv, nukkeObj] });
+  smallOnlyEnv.win.tv1369.paivita();
+  assert.strictEqual(smallOnlyEnv.win.tv1369.tila.ruudut.pieni, true);
+  assert.strictEqual(smallOnlyEnv.win.tv1369.tila.ruudut.iso, false);
+  assert.strictEqual(smallOnlyEnv.win.tv1369.tila.piirrot, 0, 'isoa ei piirretä kun vain pieni näkyy');
+  smallOnlyEnv.stop();
+
+  // 8c. Only big screen (cine_screen with arbitrary id) works alone, downscales in 2 steps (>2x)
   const bigOnlyEnv = luoSelainMock({ kalusteet: [{ id: 888999, type: 'cine_screen', getDirection: () => ({ x: 0 }), getLocation: () => ({ x: 15, y: 12, z: 1 }) }] });
   bigOnlyEnv.win.tv1369.paivita();
   assert.strictEqual(bigOnlyEnv.win.tv1369.tila.ruudut.pieni, false);
   assert.strictEqual(bigOnlyEnv.win.tv1369.tila.ruudut.iso, true);
-  assert.strictEqual(bigOnlyEnv.drawCalls.length, 1);
+  assert.strictEqual(bigOnlyEnv.bodyChildren[0].children[0].drawCalls.length, 0);
+  assert.strictEqual(bigOnlyEnv.bodyChildren[0].children[1].drawCalls.length, 1);
+  assert.strictEqual(bigOnlyEnv.drawCalls.length, 2, 'halved via intermediate canvas when >2x downscale');
   bigOnlyEnv.stop();
 
   // 8d. Neither visible (both off-screen) -> no draw, no image load
@@ -259,14 +375,14 @@ test('9. kuvabudjetti: 1369-tv-*.webp yhteensä alle 1 MB', () => {
   assert.ok(yhteensa < 1024 * 1024, `kuvat liian isot: ${yhteensa} B >= 1 MB`);
 });
 
-test('10. kill camin kohde on neljäsosa kuvasta alussa ja puolet laukauksessa kaikista kameroista', () => {
+test('10. kill camin kohde kasvaa 0,55 -> 0,85 kuvan korkeudesta kaikista kameroista', () => {
   for (const k of tv.KAMERAT) {
     for (const [x, y] of [[10, 20], [20, 35], [15, 50]]) {
       const { koko } = tv.kuvaan(k, x, y, 1.45);
       if (!(koko > 0)) continue;
-      const osuus = (t) => tv.KORKEUS * koko * tv.tappokuvanZoom(koko, t) / 345;
-      assert.ok(Math.abs(osuus(0) - 0.26) < 1e-9);
-      assert.ok(Math.abs(osuus(1) - 0.5) < 1e-9);
+      const osuus = (t) => tv.KORKEUS * koko * tv.tappokuvanZoom(koko, t) / tv.H;
+      assert.ok(Math.abs(osuus(0) - 0.55) < 1e-9);
+      assert.ok(Math.abs(osuus(1) - 0.85) < 1e-9);
     }
   }
 });
@@ -305,7 +421,24 @@ test('lähikuvan rajaus: koko hahmo hattuineen kuvassa, pään päällä tilaa, 
       }
     }
   }
-  const oikealle = tv.sovitaLahikuva(hahmot.tavallinen, 2, 1);
-  const vasemmalle = tv.sovitaLahikuva(hahmot.tavallinen, 2, 5);
+  const oikealle = tv.sovitaLahikuva(hahmot.tavallinen, 3, 1);
+  const vasemmalle = tv.sovitaLahikuva(hahmot.tavallinen, 3, 5);
   assert.ok(oikealle.jalkaX < tv.W / 2 && vasemmalle.jalkaX > tv.W / 2, 'tilaa katsesuuntaan');
+});
+
+test('puolikuvan rajaus: pää kuvassa, päätilaa 6-10 % (tavallinen, iso hattu, matala hahmo)', () => {
+  const hahmot = {
+    tavallinen: { yla: 95, ala: 6, vasen: 25, oikea: 25 },
+    isoHattu: { yla: 150, ala: 10, vasen: 60, oikea: 60 },
+    matala: { yla: 60, ala: 5, vasen: 20, oikea: 20 },
+  };
+  for (const [nimi, r] of Object.entries(hahmot)) {
+    const s = tv.sovitaPuolikuva(r);
+    const paaY = s.jalkaY - r.yla * s.zoom;
+    const paaOsuus = paaY / tv.H;
+    assert.ok(paaOsuus >= 0.06 - 1e-6 && paaOsuus <= 0.10 + 1e-6, `${nimi}: päätila ${paaOsuus}`);
+    const tayttoOsuus = (s.osaKorkeus * s.zoom) / tv.H;
+    assert.ok(tayttoOsuus >= 0.75 - 1e-6 && tayttoOsuus <= 0.90 + 1e-6, `${nimi}: täyttö ${tayttoOsuus}`);
+    assert.ok(s.jalkaX - r.vasen * s.zoom >= 7.9 && s.jalkaX + r.oikea * s.zoom <= tv.W - 7.9, `${nimi}: sivut`);
+  }
 });
