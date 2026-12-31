@@ -13,7 +13,6 @@
   const RAJAUS_MAX = 9;                // rulla loitontaa tähän
   const PUTKI_NEAR = 0.2;
   const PUTKI_FAR = 200;
-  const NUKEN_ALUE_Y = 16;             // nukke, puu ja kiviaskelmat ovat tätä lähempänä takamuuria
   const PUTKI_RAJAT = [2, 2, 70, 100];  // tähtäyspiste on maassa: lähtöviivalla seisovan päähän tähdätessä se on monta ruutua hänen takanaan
   const SEINA_KORKEUS = 8.5;           // muurin yläreuna (kamera 10.0 katsoo yli)
   const SEINA_PAKSUUS = 1.0;
@@ -321,7 +320,6 @@
     let kaantyvat = [];
     let mallit3d = [];                  // oikeat 3D-mallit (1369-mallit3d.js), eivät käänny kameraan
     let nukkeTex = null;
-    let porttiMesh = null;
 
     let viimMatriisit = null;
     let viimLaatikot = [];
@@ -512,13 +510,6 @@
       goalLine.position.set(20.5, 0.03, 9.5);
       lisaaStaattinen(goalLine);
 
-      // Lasiporttirivi (y = 52).
-      const gateG = new T.BoxGeometry(32, 0.4, 0.5);
-      const gateM = new T.MeshBasicMaterial({ color: 0x7fd4e6, transparent: true, opacity: 0.42 });
-      porttiMesh = new T.Mesh(gateG, gateM);
-      porttiMesh.position.set(20, 0.2, 52.5);
-      lisaaStaattinen(porttiMesh);
-
       // Ympäröivät muurit (x = 0 ja y = 0). Kamera on korkeudella z >= 10, joten oma muuri ei peitä kuvaa.
       const leftWallTex = teeSeinaTekstuuri(T, 14, 1);
       const backWallTex = teeSeinaTekstuuri(T, 9, 1);
@@ -619,7 +610,9 @@
         const h = q.kanvas.height * SPRITE_SCALE;
         const g = new T.PlaneGeometry(w, h);
         // Kalusteen oma piste kuvassa on tason nollakohta: taso kääntyy sen ympäri kameraan.
-        g.translate(w / 2 - q.ax * SPRITE_SCALE, q.ay * SPRITE_SCALE - h / 2, 0);
+        // Vartijafiguurin kuva on piirretty noin kaksi ruutua ankkurin taakse: jalat omaan ruutuun, muuten se leijuu.
+        if (/^SG_Yvess5_Figurine/.test(String(q.tyyppi || ''))) g.translate(0, h / 2, 0);
+        else g.translate(w / 2 - q.ax * SPRITE_SCALE, q.ay * SPRITE_SCALE - h / 2, 0);
         const mesh = new T.Mesh(g, mat);
         const [ex, ey, ez] = maailmaan(q.x, q.y, q.z);
         mesh.position.set(ex, ey, ez);
@@ -795,7 +788,6 @@
       }
       nukkeMesh = null;
       nukkeTex = null;
-      porttiMesh = null;
       dynaamiset = [];
     };
 
@@ -887,13 +879,6 @@
       // Nukke kääntyy kameraan.
       for (const m of kaantyvat) m.lookAt(viimCamPos.x, m.position.y, viimCamPos.z);
       if (nukkeMesh) nukkeMesh.lookAt(viimCamPos.x, nukkeMesh.position.y, viimCamPos.z);
-      // Takamuurin vartija ampuu nuken ja puun yli: ne eivät saa tulla linssin eteen (kp 31.12.2026).
-      const takamuurilta = viimCamPos.z < 1 && viimCamPos.x > 1;
-      for (const m of kaantyvat) m.visible = !(takamuurilta && m.position.z < NUKEN_ALUE_Y);
-      for (const m of mallit3d) m.visible = !(takamuurilta && m.position.z < NUKEN_ALUE_Y);
-      if (nukkeMesh) nukkeMesh.visible = !takamuurilta;
-      // Portti näkyy kiinni/auki.
-      if (porttiMesh) porttiMesh.visible = opt.porttiAuki !== true;
 
       // Hahmojen päivitys: pehmeä liike + oikea sprite + kameraan kääntyminen.
       const e = opt.e || null;

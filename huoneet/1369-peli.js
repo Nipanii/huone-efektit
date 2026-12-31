@@ -5278,6 +5278,7 @@ const nostaEteen = (o, maara) => {
   etualat.set(vis, k);
   nosta();
 };
+const piilotetutPortit = new Set();
 const paivitaEtualat = () => {
   for (const o of e.getRoomObjects(huone, KAT_LATTIA) || []) {
     if (!o || !o.model || typeof o.model.getValue !== 'function' || typeof o.getLocation !== 'function') continue;
@@ -5285,6 +5286,11 @@ const paivitaEtualat = () => {
     if (Number(o.model.getValue('furniture_type_id')) !== PORTTI_TYPE_ID) continue;
     const l = o.getLocation();
     if (l && Math.round(l.x) === PORTTI.xMin && Math.round(l.y) === PORTTI.y) nostaEteen(o, ETUALA_PORTTI);
+    // Lasiportti on näkymätön este: kävely estyy ja aukeaa kuten ennen, kuvaa ei piirretä.
+    if (l && Math.round(l.y) === PORTTI.y && typeof o.model.setValue === 'function' && o.model.getValue('furniture_alpha_multiplier') !== 0) {
+      o.model.setValue('furniture_alpha_multiplier', 0);
+      piilotetutPortit.add(o);
+    }
   }
   nostaEteen(etsiKello(), ETUALA_KELLO);
 };
@@ -5295,6 +5301,8 @@ const palautaEtualat = () => {
     if (typeof vis.updateSpriteCounter === 'number') vis.updateSpriteCounter++;
   }
   etualat.clear();
+  for (const o of piilotetutPortit) { try { o.model.setValue('furniture_alpha_multiplier', 1); } catch (err) {} }
+  piilotetutPortit.clear();
 };
 
 // ---- Käynnistys
