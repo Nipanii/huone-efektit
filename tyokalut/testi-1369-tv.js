@@ -204,7 +204,11 @@ test('5. otosten järjestys ja leikkaukset: shooter/replay -> victim -> down, pe
     uusinta: { tahtays: [{ t: 0, x: 1, y: 1 }, { t: 5000, x: 2, y: 2 }] },
   });
   assert.strictEqual(aRep.ampujaTyyppi, 'replay');
-  assert.strictEqual(aRep.shooterMs, 2000);
+  assert.strictEqual(aRep.shooterMs, 2000 + tv.KC_UUSINTA_OSUMA_MS);
+  // Osuma näkyy uusinnassa vasta laukauksen hetkellä (veriroiske, omistaja 1.1.2027 01:14)
+  assert.strictEqual(tv.killCamVaihe(1999, aRep).osunut, false);
+  assert.strictEqual(tv.killCamVaihe(2100, aRep).osunut, true);
+  assert.strictEqual(tv.killCamVaihe(2100, aRep).ikaJalkeenMs, 100);
   assert.strictEqual(tv.killCamVaihe(500, aRep).vaihe, 'replay');
 
   // Yli 6 jonossa -> ruuhka: victim 450, down 450
@@ -234,13 +238,13 @@ test('uusinta: viimeiset 2 s oikealla nopeudella, lyhyt lyhyempänä, ja saman a
   // Pitkä tähtäys: 5 s nauhasta näkyy 3000-5000 ms, ei puristettuna.
   const pitka = osuma(1, 0, 5000);
   const aPitka = tv.laskeKillCamAjat(pitka);
-  assert.strictEqual(aPitka.shooterMs, 2000);
+  assert.strictEqual(aPitka.shooterMs, 2000 + tv.KC_UUSINTA_OSUMA_MS);
   assert.strictEqual(tv.uusinnanHetki(pitka.uusinta, 0), 3000);
   assert.strictEqual(tv.uusinnanHetki(pitka.uusinta, 500), 3500);
   assert.strictEqual(tv.uusinnanHetki(pitka.uusinta, 2000), 5000);
   // Lyhyt tähtäys lyhyempänä.
   const lyhyt = osuma(2, 5000, 5700);
-  assert.strictEqual(tv.laskeKillCamAjat(lyhyt).shooterMs, 700);
+  assert.strictEqual(tv.laskeKillCamAjat(lyhyt).shooterMs, 700 + tv.KC_UUSINTA_OSUMA_MS);
   assert.strictEqual(tv.uusinnanHetki(lyhyt.uusinta, 300), 5300);
 
   // Kaksi osumaa nopeasti peräkkäin: molemmat saavat tähtäyskuvan.
@@ -252,7 +256,7 @@ test('uusinta: viimeiset 2 s oikealla nopeudella, lyhyt lyhyempänä, ja saman a
   const t = 1000 + j.haeAjat().kestoMs;
   assert.strictEqual(j.hae(t).kohdeNimi, 'K2');
   assert.strictEqual(j.haeAjat().ampujaTyyppi, 'replay', 'toisen osuman tähtäys jäi pois');
-  assert.strictEqual(j.haeAjat().shooterMs, 700);
+  assert.strictEqual(j.haeAjat().shooterMs, 700 + tv.KC_UUSINTA_OSUMA_MS);
 
   // Kaksi osumaa kaukana toisistaan: jono ehtii tyhjentyä.
   const j2 = tv.luoKillCamJono();
@@ -260,7 +264,7 @@ test('uusinta: viimeiset 2 s oikealla nopeudella, lyhyt lyhyempänä, ja saman a
   assert.strictEqual(j2.hae(1000 + j2.haeAjat().kestoMs), null);
   j2.lisaa(lyhyt, 9000);
   assert.strictEqual(j2.hae(9000).kohdeNimi, 'K2');
-  assert.strictEqual(j2.haeAjat().shooterMs, 700);
+  assert.strictEqual(j2.haeAjat().shooterMs, 700 + tv.KC_UUSINTA_OSUMA_MS);
 
   // Ruuhka ennallaan: ei tähtäyskuvaa.
   assert.strictEqual(tv.laskeKillCamAjat(pitka, { jatkoa: true, onSeuraava: true, jonoPituus: 7 }).shooterMs, 0);
@@ -1686,6 +1690,14 @@ test('33d. nuken silmät: kaikki kuvassa liikkuvat ovat punaisia, paikallaan sei
     assert.ok(r.yhdessa >= 20, `alku ${alku2}: ${JSON.stringify(r)}`);
     assert.ok(r.liikkuuPunaisena >= 20 && r.liikkuuVihreana <= 4, `alku ${alku2}: ${JSON.stringify(r)}`);
   }
+});
+
+test('33f. maalikuvan nukke katsoo samaan suuntaan kuin huoneessa', () => {
+  const k = tv.haeKamera('maali_sivu');
+  assert.deepStrictEqual(tv.nukkeKuvaKamerasta(k.pos, true), { nimi: 's-080-suora', peilaus: false });
+  assert.deepStrictEqual(tv.nukkeKuvaKamerasta(k.pos, false), { nimi: 's-080-kaannetty', peilaus: false });
+  assert.deepStrictEqual(tv.nukkeKuvaKamerasta([33, 8.5, 1.6], true), { nimi: 's-080-suora', peilaus: true });
+  assert.strictEqual(tv.nukkeKuvaKamerasta([19, 40, 5], false).nimi, 's-000-kaannetty');
 });
 
 test('33e. kill cam: ei ilman osumaa, eikä poissa näkyvistä jääneitä osumia seuraavassa pelissä', () => {

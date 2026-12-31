@@ -25,6 +25,7 @@ return (function (root) {
   const KC_AMPUJA_MS = 700;
   const KC_AMPUJA_REKYYLI_MS = 350;
   const KC_UUSINTA_MAX_MS = 2000;
+  const KC_UUSINTA_OSUMA_MS = 550; // the hit stays in the scope picture this long after the shot: blood splash
   const AMPUJAN_SILMA_Z = 10; // muurin kävelytaso 8,5 + silmät 1,5, sama kuin 1369-putki3d.js
   const KC_MAALI_MS = 550;
   const KC_UHRI_MS = 900;
@@ -88,6 +89,8 @@ return (function (root) {
   const NUKKE_ID = 1031889;
   const NUKKE_PAIKKA = { x: 19, y: 7, z: 0 }; // feet on the sand
   const NUKKE_KAMERAT = ['a1', 'a2', 'maali_sivu'];
+  const NUKKE_KUVAKULMAT = [0, 45, 67, 72, 80, 90, 135, 180]; // kuvat/1369/nukke/s-<angle>-<suora|kaannetty>.png
+  const NUKKE_KORKEUS_PX = 122;
   const NUKKE_YLA_PX = 70; // doll head + shoulders crop height
   const VARTIJA_YLA_PX = 62; // guard furni head + shoulders crop height
   const ISO_RUUTU_W = 32;
@@ -479,7 +482,7 @@ return (function (root) {
     // Saman ampujan seuraava osuma näyttää oman tähtäyksensä, mutta ei ampujan lähikuvaa uudestaan.
     if (!ruuhka && laukaus && laukaus.ampuja === 'pelaaja' && laukaus.ampujaNimi) {
       if (uusintaMs > 0) {
-        shooterMs = uusintaMs;
+        shooterMs = uusintaMs + KC_UUSINTA_OSUMA_MS;
         ampujaTyyppi = 'replay';
       } else if (!jatkoa) {
         shooterMs = KC_AMPUJA_MS;
@@ -521,12 +524,13 @@ return (function (root) {
     const ajat = ajatOlio || laskeKillCamAjat({});
     const t = Math.max(0, Number(ikaMs) || 0);
     if (t < ajat.shooterMs) {
+      const laukausMs = ajat.ampujaTyyppi === 'replay' ? ajat.shooterMs - KC_UUSINTA_OSUMA_MS : KC_AMPUJA_REKYYLI_MS;
       const osuus = ajat.shooterMs > 0 ? t / ajat.shooterMs : 1;
       return {
         vaihe: ajat.ampujaTyyppi || 'shooter',
         osuus,
-        osunut: ajat.ampujaTyyppi === 'shooter' && t >= KC_AMPUJA_REKYYLI_MS,
-        ikaJalkeenMs: ajat.ampujaTyyppi === 'shooter' ? Math.max(0, t - KC_AMPUJA_REKYYLI_MS) : 0,
+        osunut: t >= laukausMs,
+        ikaJalkeenMs: Math.max(0, t - laukausMs),
         kestoMs: ajat.kestoMs,
         valmis: false,
       };
@@ -1903,6 +1907,15 @@ return (function (root) {
     return { s, vasen, yla, vw, vh };
   };
 
+  // Pure: which doll picture a camera sees. Angle between the doll's front (+y, the field) and the camera; the head
+  // faces the field only while the doll watches. Pictures 045-135 look right, seen from the other side they are mirrored.
+  const nukkeKuvaKamerasta = (pos, katsoo) => {
+    const dx = pos[0] - NUKKE_PAIKKA.x, dy = pos[1] - NUKKE_PAIKKA.y;
+    const ast = Math.abs(Math.atan2(dx, dy) * 180 / Math.PI);
+    const kulma = NUKKE_KUVAKULMAT.reduce((a, b) => (Math.abs(b - ast) < Math.abs(a - ast) ? b : a));
+    return { nimi: `s-${String(kulma).padStart(3, '0')}-${katsoo ? 'suora' : 'kaannetty'}`, peilaus: dx > 0 && kulma > 0 && kulma < 180 };
+  };
+
   // Kill camin zoom: kohde kasvaa 0,55 -> 0,85 kuvan korkeudesta etäisyydestä riippumatta.
   const tappokuvanZoom = (koko, t) => {
     if (!(koko > 0)) return 1;
@@ -2123,6 +2136,7 @@ return (function (root) {
     KC_AMPUJA_MS,
     KC_AMPUJA_REKYYLI_MS,
     KC_UUSINTA_MAX_MS,
+    KC_UUSINTA_OSUMA_MS,
     KC_MAALI_MS,
     KC_UHRI_MS,
     KC_UHRI_OSUMA_MS,
@@ -2182,6 +2196,7 @@ return (function (root) {
     LAHI_PUOLI_PX,
     NUKKE_ID,
     NUKKE_YLA_PX,
+    nukkeKuvaKamerasta,
     VARTIJA_YLA_PX,
     tappokuvanZoom,
     KAMERAT,
@@ -3124,6 +3139,13 @@ return (function (root) {
     return false;
   };
 
+  // Same doll pictures as in the scope: the furniture picture is drawn for the room's own angle and looks wrong elsewhere.
+  const haeNukkeKamerasta = (k) => {
+    const q = nukkeKuvaKamerasta(k.pos, lueNukkeKatsoo());
+    const im = haeKohtiKuva(q.nimi);
+    return im ? { im, peilaus: q.peilaus, nimi: q.nimi } : null;
+  };
+
   // Shared renderer for perspective cameras (falls back to sand floor + projected sprites if bg missing).
   const piirraKameraNakyma = (k, hahmot, rajausOlio = null) => {
     lataaKamera(k);
@@ -3137,7 +3159,19 @@ return (function (root) {
       piirraHiekkaLattia(k.look[0], k.look[1], 1.2);
     }
     // The doll is not baked into the backgrounds: it is drawn in its real current pose.
-    if (k.taustaValmis && nukkeKuva && NUKKE_KAMERAT.includes(k.nimi)) {
+    const nukkeNyt = k.taustaValmis && NUKKE_KAMERAT.includes(k.nimi) ? haeNukkeKamerasta(k) : null;
+    if (nukkeNyt) {
+      const r = kuvaan(k, NUKKE_PAIKKA.x, NUKKE_PAIKKA.y, NUKKE_PAIKKA.z);
+      if (r.w > 0) {
+        const koko = (nukkeKuva ? nukkeKuva.kanvas.height : NUKKE_KORKEUS_PX) * r.koko * s;
+        cx.save();
+        cx.imageSmoothingEnabled = true;
+        cx.translate((r.x - vasen) * s, (r.y - yla) * s);
+        if (nukkeNyt.peilaus) cx.scale(-1, 1);
+        cx.drawImage(nukkeNyt.im, -koko / 2, -koko, koko, koko);
+        cx.restore();
+      }
+    } else if (k.taustaValmis && nukkeKuva && NUKKE_KAMERAT.includes(k.nimi)) {
       const r = kuvaan(k, NUKKE_PAIKKA.x, NUKKE_PAIKKA.y, NUKKE_PAIKKA.z);
       if (r.w > 0) {
         const m = r.koko * s;
@@ -3358,6 +3392,7 @@ return (function (root) {
     const rajaus = laskeRajaus(k, nukkeSilmatKamera.fx, nukkeSilmatKamera.fy, nukkeSilmatKamera.zoom, true);
     const { s, vasen, yla, vw, vh } = rajaus;
     const punaisetSet = new Set(toistoTila.punaiset || []);
+    tila.punaiset = [...punaisetSet];
     nukkeSilmatPerilla = toistoTila.naytaPalkki ? toistoTila.aktiivinenId : null;
 
     const avain = [
@@ -3769,6 +3804,11 @@ return (function (root) {
     cx.imageSmoothingEnabled = false;
     for (const p of piirrettavat) cx.drawImage(p.pala.c, p.pala.ax, p.pala.ay, p.pala.aw, p.pala.ah);
     cx.imageSmoothingEnabled = true;
+
+    if (info.osunut) {
+      const osuma = loppuKuvassa && loppuKuvassa.w > 0 ? loppuKuvassa : kohdeKuvassa;
+      piirraVeriRoiske((osuma.x - vasen) * s, (osuma.y - yla) * s, Math.max(2, kohdeKuvassa.koko * s * 1.7), info.ikaJalkeenMs);
+    }
 
     // Kuvan reunalla rajaus ei pääse tähtäimen kohdalle, silloin ristikko siirtyy.
     piirraTahtainRistikko(Math.max(0, Math.min(W, (focus.x - vasen) * s)), Math.max(0, Math.min(H, (focus.y - yla) * s)), 54, false);
