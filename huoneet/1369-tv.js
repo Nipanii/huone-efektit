@@ -715,7 +715,10 @@
     return a;
   };
 
-  const mallinKuva = (m, vis, kierto, pakotaMakuu = false) => {
+  // pakko: true = makaa, 'std' tai 'mv' = seisoo tai kävelee, vaikka hahmo makaisi jo huoneessa
+  const mallinKuva = (m, vis, kierto, pakko = false) => {
+    const pakotaMakuu = pakko === true;
+    const pakkoAsento = pakotaMakuu ? 'lay' : (pakko || '');
     const a = vis && vis._avatarImage;
     if (!a || !a._actions || (a.isPlaceholder && a.isPlaceholder())) return null;
     const asu = vis._figure + '|' + vis._gender;
@@ -729,15 +732,19 @@
       Object.assign(m, { avatar: uusi, asu, toiminnot: null, avain: '', kuvat: new Map(), kuva: null, peite: null, omaKangas: null, makuuAvatar: null });
     }
     const o = m.avatar;
-    const runko = (a._mainDirection + kierto + 8) % 8;
-    const paa = (a._headDirection + kierto + 8) % 8;
-    const vaihe = pakotaMakuu ? 0 : (vis._posture === 'mv' ? a._frameCounter % KAVELY : 0);
-    const avain = runko + '|' + paa + '|' + vaihe + '|' + (pakotaMakuu ? 'lay' : vis._posture);
-    if (m.toiminnot === a._actions && m.avain === avain && m.kuva) return m.kuva;
+    // Makuukuvia on vain suunnissa 2 ja 4, muissa kuva olisi tyhjä.
+    const katse = (a._mainDirection + kierto + 8) % 8;
+    const runko = pakotaMakuu && katse !== 2 && katse !== 4 ? (katse === 3 || katse === 5 || katse === 0 ? 4 : 2) : katse;
+    const paa = pakotaMakuu ? runko : (a._headDirection + kierto + 8) % 8;
+    const vaihe = pakkoAsento
+      ? (pakkoAsento === 'mv' ? Math.floor(Date.now() / 90) % KAVELY : 0)
+      : (vis._posture === 'mv' ? a._frameCounter % KAVELY : 0);
+    const avain = runko + '|' + paa + '|' + vaihe + '|' + (pakkoAsento ? '!' + pakkoAsento : vis._posture);
+    if ((pakkoAsento || m.toiminnot === a._actions) && m.avain === avain && m.kuva) return m.kuva;
 
-    if (pakotaMakuu) {
+    if (pakkoAsento) {
       o.initActionAppends();
-      o.appendAction('posture', 'lay');
+      o.appendAction('posture', pakkoAsento);
       o.endActionAppends();
       m.toiminnot = null;
     } else if (m.toiminnot !== a._actions) {
@@ -767,18 +774,21 @@
       tila.muistista++;
     }
     const [sx = 0, sy = 0] = o.getCanvasOffsets() || [];
-    const offset = pakotaMakuu ? 0 : (vis._postureOffset || 0);
+    const offset = pakkoAsento ? 0 : (vis._postureOffset || 0);
     return (m.kuva = { c, x: c.width / 2 - sx, y: c.height - 16 - sy - offset });
   };
 
   // Per-character foreground occlusion mask (own canvas, no shared atlas!)
-  const leikkaaEdesta = (m, k, c, r, h, vasen, yla, s, jalat) => {
+  // Makaavan asennon siirtymä veisi jalat lattian alle, jolloin lattia peittäisi koko hahmon.
+  const jalkaZ = (q) => (q.vis._posture === 'lay' ? q.z : q.z - (q.vis._postureOffset || 0) * PIKSELI);
+
+  const leikkaaEdesta = (m, k, c, r, h, vasen, yla, s, jalat, eiPeittoa = false) => {
     const ax = Math.round((r.x - h.x * r.koko - vasen) * s);
     const ay = Math.round((r.y - h.y * r.koko - yla) * s);
     const aw = Math.round(c.width * r.koko * s);
     const ah = Math.round(c.height * r.koko * s);
     if (ax >= W || ay >= H || ax + aw <= 0 || ay + ah <= 0 || aw <= 0 || ah <= 0) return null;
-    if (!k.savy) return { c, ax, ay, aw, ah, peitetty: false };
+    if (!k.savy || eiPeittoa) return { c, ax, ay, aw, ah, peitetty: false };
 
     const dw = k.dw || k.w;
     const dh = k.dh || k.h;
@@ -1107,7 +1117,7 @@
       if (r.w <= 0) continue;
       const h = mallinKuva(q.m, q.vis, k.kierto, q.vis._posture === 'lay');
       if (!h) continue;
-      const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, q.z - (q.vis._postureOffset || 0) * PIKSELI);
+      const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, jalkaZ(q));
       if (pala) piirrettavat.push({ pala, etaisyys: r.etaisyys });
     }
     piirrettavat.sort((a, b) => b.etaisyys - a.etaisyys);
@@ -1192,14 +1202,16 @@
       piirraVeriLammikko(sx, sy, Math.max(0.7, focus.koko * s * 0.7), info.ikaJalkeenMs);
     }
 
+    const ennen = interpoloiPolku(polku, toistoT - 150);
+    const kohdeLiikkuu = Boolean(ennen) && Math.hypot(kohdePos.x - ennen.x, kohdePos.y - ennen.y) > 0.05;
     const piirrettavat = [];
     for (const q of hahmot) {
       const onKohde = kohdeId && q.id === kohdeId;
-      const r = kuvaan(k, onKohde ? kohdePos.x : q.x, onKohde ? kohdePos.y : q.y, q.z);
+      const r = kuvaan(k, onKohde ? kohdePos.x : q.x, onKohde ? kohdePos.y : q.y, onKohde ? 0 : q.z);
       if (r.w <= 0) continue;
-      const h = mallinKuva(q.m, q.vis, k.kierto, onKohde ? info.osunut : q.vis._posture === 'lay');
+      const h = mallinKuva(q.m, q.vis, k.kierto, onKohde ? (info.osunut || (kohdeLiikkuu ? 'mv' : 'std')) : q.vis._posture === 'lay');
       if (!h) continue;
-      const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, q.z - (q.vis._postureOffset || 0) * PIKSELI);
+      const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, jalkaZ(q), onKohde);
       if (pala) piirrettavat.push({ pala, etaisyys: r.etaisyys });
     }
     piirrettavat.sort((a, b) => b.etaisyys - a.etaisyys);
