@@ -17,6 +17,25 @@ const PIILO_NOUSE = 'squid-nouse';              // vapauttaa pelaajan kävelyn (
 const PIILO_PORTTI_AUKI = 'squid-auki';         // avaa kaikki 32 lasiporttia (tila 1)
 const PIILO_PORTTI_KIINNI = 'squid-kiinni';     // sulkee kaikki 32 lasiporttia (tila 0)
 const ON_LOUNGE = true;                         // voittajien lounge ja pelaajasniperi käytössä
+// Pelaajien verkkariasu (kp 31.12.2026 06:30), piirretään vain tässä selaimessa. Pää ja hiukset pysyvät omina.
+const VERKKARIT = {
+  M: 'ch-215-1408.cc-3512-1430-1408.lg-3521-1430-1408.sh-290-1408',
+  F: 'ch-630-1408.cc-3513-1430-1408.lg-3521-1430-1408.sh-725-1408',
+};
+const PAAN_OSAT = new Set(['hd', 'hr', 'ha', 'he', 'ea', 'fa']);
+const teeVerkkariAsu = (figure, sex) => {
+  const paa = String(figure || '').split('.').filter((o) => PAAN_OSAT.has(o.split('-')[0]));
+  if (!paa.length) return '';
+  return paa.concat(VERKKARIT[String(sex || 'M').toUpperCase() === 'F' ? 'F' : 'M']).join('.');
+};
+// Palauttaa 'vartija', 'verkkarit' tai '' (oma asu).
+const valitsePeliasu = (p) => {
+  if (!p || p.botti) return '';
+  if (p.vartija) return 'vartija';
+  if (p.katsoja) return '';
+  if (p.alue === 'lounge' || p.alue === 'parveke') return p.verkkarit ? 'verkkarit' : '';
+  return 'verkkarit';
+};
 const VARTIJA_ASU = 'hd-180-1.ch-6589-1856-1408.lg-270-1856.sh-290-1408.ha-910000053-1856.fa-61156507';
 const UUDELLEEN_MS = 5000;                      // sama kuin huoneet/1259-sim.js:34
 
@@ -43,7 +62,7 @@ const LOUNGE_ALUEET = [
   [37, 4, 14, 10],
 ];
 const PUKUKOPIT = [
-  { x: 48, y: 4 },
+  { x: 48, y: 4, verkkarit: true },
   { x: 49, y: 4 },
 ];
 const PALUU = { xMin: 49, xMax: 50, yMin: 11, yMax: 12 };
@@ -106,6 +125,8 @@ const KOHDE_KEHYS_L = 44;           // EHDOTUS (30.12.2026): kohdemerkin kehykse
 const KOHDE_KEHYS_K = 74;           // EHDOTUS (30.12.2026): kohdemerkin kehyksen korkeus px (skaalalla 1)
 const HOTELLI_AANI_TAPAHTUMA = 'NSE_SETTINGS_UPDATED'; // NitroSettingsEvent.SETTINGS_UPDATED
 const KOPPI_PUE_VIESTI = 'Sait vartijan asun ja sniperin paikan. Astu koppiin uudelleen riisuaksesi sen.';
+const VERKKARIT_PUE_VIESTI = 'Puit pelaajan verkkarit. Astu koppiin uudelleen saadaksesi omat vaatteesi.';
+const VERKKARIT_RIISU_VIESTI = 'Sait omat vaatteesi takaisin.';
 const KOPPI_RIISU_VIESTI = 'Vartijan asu ja sniperin paikka poistettu.';
 const AANI_KUVA_PAALLA = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.8 5.2a9.5 9.5 0 0 1 0 13.6"/></svg>';
 const AANI_KUVA_POIS = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4V5z" fill="currentColor" stroke="none"/><path d="M16 9l5 6"/><path d="M21 9l-5 6"/></svg>';
@@ -160,6 +181,12 @@ const onkoPukukoppi = (x, y) => {
   return PUKUKOPIT.some((k) => k.x === rx && k.y === ry);
 };
 
+const onkoVerkkarikoppi = (x, y) => {
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  return PUKUKOPIT.some((k) => k.verkkarit && k.x === rx && k.y === ry);
+};
+
 const onkoPaluu = (x, y) => {
   const rx = Math.round(x);
   const ry = Math.round(y);
@@ -196,7 +223,7 @@ const laskeSuunta8 = (ax, ay, bx, by) => {
 
 const MAALI_VIESTI = 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.';
 const PALUU_RADALLE_VIESTI = 'Palasit radalle. Olet taas pelissä ja sinuun voidaan osua.';
-const LOUNGE_VIHJE = 'Pukukopista saat vartijan asun ja sniperin paikan.';
+const LOUNGE_VIHJE = 'Vasen pukukoppi: pelaajan verkkarit. Oikea: vartijan asu ja sniperin paikka.';
 const LAHTO_VIESTI = 'Pääse maaliin ennen kuin aika loppuu. Älä liiku, kun nukke katsoo.';
 const ETULAHTO_VIESTI = 'Olit kentän puolella, sinut siirrettiin lähtöön.';
 
@@ -1018,6 +1045,10 @@ if (typeof module !== 'undefined' && module.exports) {
     PIILO_PORTTI_KIINNI,
     ON_LOUNGE,
     VARTIJA_ASU,
+    VERKKARIT,
+    teeVerkkariAsu,
+    valitsePeliasu,
+    onkoVerkkarikoppi,
     UUDELLEEN_MS,
     UUSINTA_MS,
     YHTEYS_KATKESI,
@@ -1716,7 +1747,7 @@ const omaPalvelinTila = () => {
 
 // ---- Vartija-asu (vain paikallinen renderöinti, ei asupaketteja palvelimelle)
 
-const vartijaNimet = new Set();
+const vartijaNimet = new Map(); // nimi -> 'vartija' | 'verkkarit'
 const vartijaAlkuperaiset = new Map(); // roomIndex -> { figure, gender, subType, isRiding }
 let asuAlkup = null;
 let asuKaare = null;
@@ -1727,6 +1758,17 @@ const onkoVartijaIndeksi = (roomIndex) => {
   const ud = s && s.userDataManager;
   const u = ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(roomIndex) : null;
   return Boolean(u && u.name && vartijaNimet.has(String(u.name)));
+};
+// Asu, jolla pelaaja piirretään: vartijan puku, verkkarit tai oma.
+const haePeliAsu = (nimi, figure, sex) => {
+  const laji = vartijaNimet.get(String(nimi || ''));
+  if (laji === 'vartija') return VARTIJA_ASU;
+  return (laji === 'verkkarit' && teeVerkkariAsu(figure, sex)) || String(figure || '');
+};
+const haeNimi = (roomIndex) => {
+  const ud = (istunto() || {}).userDataManager;
+  const u = ud && typeof ud.getUserDataByIndex === 'function' ? ud.getUserDataByIndex(roomIndex) : null;
+  return u && u.name ? String(u.name) : '';
 };
 
 const lueAlkuperainenAsu = (roomIndex) => {
@@ -1764,7 +1806,7 @@ const asennaAsuKoukku = () => {
         subType: subType ?? null,
         isRiding: Boolean(isRiding),
       });
-      return asuAlkup.call(this, roomId, objectId, VARTIJA_ASU, gender || 'M', subType ?? null, Boolean(isRiding));
+      return asuAlkup.call(this, roomId, objectId, haePeliAsu(haeNimi(objectId), figure, gender), gender || 'M', subType ?? null, Boolean(isRiding));
     }
     return asuAlkup.apply(this, arguments);
   };
@@ -1916,7 +1958,8 @@ const paivitaVartijaAsut = () => {
   vartijaNimet.clear();
   if (palvelinTila && Array.isArray(palvelinTila.pelaajat)) {
     for (const p of palvelinTila.pelaajat) {
-      if (p && p.vartija && p.nimi) vartijaNimet.add(String(p.nimi));
+      const laji = valitsePeliasu(p);
+      if (laji && p.nimi) vartijaNimet.set(String(p.nimi), laji);
     }
   }
   if (vartijaNimet.size > 0) asennaAsuKoukku();
@@ -1937,8 +1980,9 @@ const paivitaVartijaAsut = () => {
       const orig = vartijaAlkuperaiset.get(o.id);
       let nytFig = null;
       try { nytFig = o.model && typeof o.model.getValue === 'function' ? o.model.getValue('figure') : null; } catch (err) {}
-      if (nytFig !== VARTIJA_ASU) {
-        asetaPaikallinenAsu(o.id, VARTIJA_ASU, orig.gender, orig.subType, orig.isRiding);
+      const asu = haePeliAsu(nimi, orig.figure, orig.gender);
+      if (nytFig !== asu) {
+        asetaPaikallinenAsu(o.id, asu, orig.gender, orig.subType, orig.isRiding);
       }
     } else if (vartijaAlkuperaiset.has(o.id)) {
       const orig = vartijaAlkuperaiset.get(o.id);
@@ -1979,7 +2023,12 @@ const tarkistaVoittajaRuudut = (s) => {
   const kopissa = onkoPukukoppi(s.x, s.y);
   const nyt = Date.now();
   if (kopissa && !viimKopissa) {
-    if (omaT && omaT.voittaja) {
+    if (omaT && omaT.voittaja && onkoVerkkarikoppi(s.x, s.y)) {
+      lahetaPalvelimelle({ t: 'verkkarit', paalla: !omaT.verkkarit });
+      asetaViesti(viestiTila, omaT.verkkarit ? VERKKARIT_RIISU_VIESTI : VERKKARIT_PUE_VIESTI, nyt);
+      paivitaUi(nyt);
+      loki.push({ koppi: 'verkkarit' });
+    } else if (omaT && omaT.voittaja) {
       if (omaT.vartija) {
         lahetaPalvelimelle({ t: 'vartija', paalla: false });
         asetaViesti(viestiTila, KOPPI_RIISU_VIESTI, nyt);
@@ -2494,7 +2543,7 @@ const luePutki3dHahmot = () => {
       y: Number(l.y),
       z: Number.isFinite(Number(l.z)) ? Number(l.z) : 0,
       suunta,
-      figure: u && u.figure ? String(u.figure) : '',
+      figure: u && u.figure ? haePeliAsu(nimi, u.figure, u.sex) : '',
       sex: u && u.sex ? String(u.sex) : 'M',
       makaako: posture === 'lay' || makaavatIndeksit.has(o.id),
       kavelee: posture === 'mv',
@@ -3157,8 +3206,12 @@ const pyydaPutkiPiirto = () => {
     putkiPiirtoRaf = requestAnimationFrame(piirraPutkiNyt);
   }
 };
+let putkiOsoitinLiikkui = false;
 const kasittelePutkiLiike = (ev) => {
   if (!putkiCanvas || !ev) return;
+  // Selain lähettää samasta liikkeestä sekä pointermoven että mousemoven: lasketaan vain toinen.
+  if (ev.type === 'pointermove') putkiOsoitinLiikkui = true;
+  else if (ev.type === 'mousemove' && putkiOsoitinLiikkui) return;
   const w = Math.max(1, Number(window.innerWidth) || 800);
   const h = Math.max(1, Number(window.innerHeight) || 600);
   if (putkiLukittu()) {
@@ -3307,7 +3360,7 @@ const ammuPisteesta = (px, py, { kaukoputki = false } = {}) => {
     const kohdeNimi = String(osuma.nimi);
     lahetaPalvelimelle(rakennaAmmuViesti(kohdeNimi));
     omatOdotettavatLaukaukset.push({ kohdeId, kohdeNimi });
-    lisaaLaukausEfekti({ ampuja: 'pelaaja', ampujaId: omaPalvelinId, kohdeId, kohdeNimi });
+    lisaaLaukausEfekti({ ampuja: 'pelaaja', ampujaId: omaPalvelinId, kohdeId, kohdeNimi, tahtays: { x: px, y: py } });
     omaLaukausTuntu();
     soitaLaukaus();
     loki.push({ sniperAmmu: kohdeNimi, objectId: osuma.objectId, kaukoputki: Boolean(kaukoputki), anteeksiantava: !kaukoputki });
@@ -3784,8 +3837,11 @@ const lisaaLaukausEfekti = (m) => {
       if (snap) lahteet.push(snap);
     }
   }
+  const tarkka = m.tahtays && putki3dAuki && putki3dOhjain && typeof putki3dOhjain.osumaPiste === 'function'
+    ? putki3dOhjain.osumaPiste(m.tahtays.x, m.tahtays.y, kohdePos)
+    : null;
   for (const ampujaPos of lahteet) {
-    aktiivisetJuovat.push({ ampujaPos, kohdePos: { ...kohdePos }, alku: nyt });
+    aktiivisetJuovat.push({ ampujaPos, kohdePos: { ...kohdePos }, tarkka, alku: nyt, oma: onOmaLaukaus(m) });
   }
   if (lahteet.length) varmistaEfektiSilmukka();
 };
@@ -3890,14 +3946,14 @@ const piirraEfektitNyt = (nyt = Date.now()) => {
   for (const m of merkit) piirraKohdeMerkki(ctx, m);
   for (const j of aktiivisetJuovat) {
     const in3d = putki3dAuki && putki3dOhjain;
-    const kohdePt = in3d ? putki3dOhjain.kohta(j.kohdePos) : ruutuKohta(j.kohdePos);
+    const kohdePt = in3d ? putki3dOhjain.kohta(j.tarkka || j.kohdePos) : ruutuKohta(j.kohdePos);
     // Oma luoti lähtee putken alareunasta, muiden vartijoiden heidän paikaltaan.
     const ampujaPt = in3d
       ? ((j.oma ? null : putki3dOhjain.kohta(j.ampujaPos)) || { x: w / 2 + laskeKaukoputkiSade(w, h) * 0.3, y: h / 2 + laskeKaukoputkiSade(w, h) * 1.15 })
       : ruutuKohta(j.ampujaPos);
     if (!ampujaPt || !kohdePt) continue;
     const sk = kohdePt.sk;
-    const paat = laskeJuovaPaat(ampujaPt, kohdePt, sk, j.ohi ? 0 : KOHDE_NOSTO_PX, in3d ? 0 : j.ampujaPos.pelaaja ? PELAAJA_AMPUJA_NOSTO_PX : AMPUJA_NOSTO_PX);
+    const paat = laskeJuovaPaat(ampujaPt, kohdePt, sk, j.ohi || (in3d && j.tarkka) ? 0 : KOHDE_NOSTO_PX, in3d ? 0 : j.ampujaPos.pelaaja ? PELAAJA_AMPUJA_NOSTO_PX : AMPUJA_NOSTO_PX);
     if (paat) {
       piirraLaukausEfekti(ctx, paat, nyt - j.alku);
       piirraIskuEfekti(ctx, paat, nyt - j.alku, j);

@@ -49,7 +49,7 @@ return (function (root) {
   const PUOLI_YLA_OSUUS = 0.08; // 8% headroom (within 6-10%)
   const PUOLI_TAYTTO_OSUUS = 0.85; // 85% height fill (within 75-90%)
   const NUKKE_ID = 1031889;
-  const NUKKE_PAIKKA = { x: 19, y: 5, z: 2.65 }; // feet on top of the pedestal
+  const NUKKE_PAIKKA = { x: 19, y: 5, z: 0 }; // feet on the sand
   const NUKKE_KAMERAT = ['a1', 'a2', 'maali_sivu'];
   const NUKKE_YLA_PX = 70; // doll head + shoulders crop height
   const VARTIJA_YLA_PX = 62; // guard furni head + shoulders crop height

@@ -441,6 +441,14 @@ test('kuvaaTaustat releases resources on error and on cancellation', async () =>
   ohjCancel.pois();
 });
 
+test('osumapiste kohteen etäisyydellä piirtyy täsmälleen ristikkoon', () => {
+  const camPos = p3d.laskeKameranPaikka({ x: 0, y: 30, z: 10 });
+  const [lx, ly, lz] = p3d.maailmaan(20, 30, 0.8);
+  const m = p3d.rakennaKameraMatriisit(camPos, { x: lx, y: ly, z: lz }, p3d.PUTKI_FOV, 1);
+  const h = p3d.kaanteisprojisoiMaahan(400, 300, m, 800, 600, 200, false, Math.hypot(lx - camPos.x, lz - camPos.z));
+  assert.ok(Math.abs(h.x - 20) < 0.02 && Math.abs(h.y - 30) < 0.02 && Math.abs(h.z - 0.8) < 0.02, JSON.stringify(h));
+});
+
 test('hutipiste taivaalle ja seinään jää palvelimen rajoihin säteen suunnassa', () => {
   const camPos = p3d.laskeKameranPaikka({ x: 0, y: 30, z: 10 });
   const [lx, ly, lz] = p3d.maailmaan(20, 30, 14);

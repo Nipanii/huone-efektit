@@ -468,14 +468,14 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   c1.ajaIntervalit();
 
   // Ei-voittaja c2 käy pukukopilla (jos sinne pääsisi) -> ei valintaa eikä roolia
-  c2.omaHahmo.move(48, 4);
+  c2.omaHahmo.move(49, 4);
   c2.ajaIntervalit();
   assert.equal(c2.haeKoppiUi(), null, 'ei-voittajalle ei näytetä pukukoppivalintaa');
   c2.omaHahmo.move(12, 30);
   c2.ajaIntervalit();
 
-  // Voittaja c1 astuu koppiin 48,4 -> ei valikkoa, vaan asu ja rooli menevät heti päälle + ilmoitus
-  c1.omaHahmo.move(48, 4);
+  // Voittaja c1 astuu koppiin 49,4 -> ei valikkoa, vaan asu ja rooli menevät heti päälle + ilmoitus
+  c1.omaHahmo.move(49, 4);
   c1.ajaIntervalit();
   assert.equal(c1.haeKoppiUi(), null, 'pukukoppivalikkoa ei enää näytetä');
   assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, true);
@@ -492,7 +492,7 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   c1.omaHahmo.move(48, 5);
   c1.ajaIntervalit();
   assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, true);
-  c1.omaHahmo.move(48, 4);
+  c1.omaHahmo.move(49, 4);
   c1.ajaIntervalit();
   assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, false);
   assert.equal(c1.omaHahmo.model.getValue('figure'), 'hd-180-1.ch-100-1');
@@ -572,10 +572,29 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   assert.equal(ydin.tila().vaihe, 2, 'peli palasi vihreälle');
 
   // Roolista luopuminen koppiin astumalla palauttaa hotellin päivittämän uuden asun
-  c1.omaHahmo.move(48, 4);
+  c1.omaHahmo.move(49, 4);
   c1.ajaIntervalit();
   assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, false);
   assert.equal(c1.omaHahmo.model.getValue('figure'), 'hd-180-1.ch-999-9', 'päivitetty alkuperäinen asu palautui');
+
+  // Vasen koppi 48,4: pelaajan verkkarit takaisin päälle, uudelleen astuminen palauttaa oman asun
+  const VERKKARIASU = peli.teeVerkkariAsu('hd-180-1.ch-999-9', 'M');
+  assert.equal(VERKKARIASU, `hd-180-1.${peli.VERKKARIT.M}`, 'pää säilyy omana');
+  c1.omaHahmo.move(48, 5);
+  c1.ajaIntervalit();
+  c1.omaHahmo.move(48, 4);
+  c1.ajaIntervalit();
+  assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').verkkarit, true);
+  assert.equal(ydin.tila().pelaajat.find((p) => p.nimi === 'Voittaja').vartija, false);
+  assert.equal(c1.omaHahmo.model.getValue('figure'), VERKKARIASU);
+  c1.omaHahmo.move(48, 5);
+  c1.ajaIntervalit();
+  c1.omaHahmo.move(48, 4);
+  c1.ajaIntervalit();
+  assert.equal(c1.omaHahmo.model.getValue('figure'), 'hd-180-1.ch-100-1', 'oma asu takaisin (istunnon tiedoista)');
+  // Kentällä oleva pelaaja piirretään verkkareissa, asupaketteja ei lähetetä
+  assert.ok(String(c3.omaHahmo.model.getValue('figure')).endsWith(peli.VERKKARIT.M), 'kentällä verkkarit');
+  assert.equal(ymp.lahetetytPaketit.length, 0, 'asupakettia ei saa lähettää palvelimelle');
 
   // Paluulaatta (49,11) lähettää squid-paluu
   c1.omaHahmo.move(49, 11);
@@ -601,7 +620,7 @@ test('sniperi: väärä klikkaus vie roolin, näyttää viestin, siirtää loung
   ydin.tikki();
   c1.omaHahmo.move(10, 8);
   c1.ajaIntervalit();
-  c1.omaHahmo.move(48, 4);
+  c1.omaHahmo.move(49, 4);
   c1.ajaIntervalit();
   c1.omaHahmo.move(10, 0);
   c1.ajaIntervalit();
@@ -649,7 +668,7 @@ test('asu palautuu pelaajan lähtiessä ja pois() poistaa kuuntelijat, elementit
   ydin.tikki();
   c1.omaHahmo.move(10, 8);
   c1.ajaIntervalit();
-  c1.omaHahmo.move(48, 4);
+  c1.omaHahmo.move(49, 4);
   c1.ajaIntervalit();
 
   assert.equal(c1.omaHahmo.model.getValue('figure'), VARTIJA_ASU);

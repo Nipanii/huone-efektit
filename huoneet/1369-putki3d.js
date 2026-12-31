@@ -21,7 +21,7 @@
   const KENTTA_X1 = 36;
   const KENTTA_Y0 = 4;
   const KENTTA_Y1 = 56;
-  const NUKKE_SIJAINTI = { x: 19, y: 5, z: 3.15 };
+  const NUKKE_SIJAINTI = { x: 19, y: 5, z: 0 }; // varalla: tarkka paikka luetaan huoneesta (kuvat.nukke.x/y/z)
   const HAHMO_LEVEYS_OLETUS = 1.05;    // seisovan hahmon leveys ruutuina ennen spriten latautumista
   const HAHMO_KORKEUS_OLETUS = 2.45;   // seisovan hahmon korkeus ruutuina ennen spriten latautumista
   const MAKAA_LEVEYS_OLETUS = 2.25;    // makaavan hahmon leveys ruutuina
@@ -172,7 +172,8 @@
   // Palvelin hyväksyy hutipisteet väliltä -10..80.
   const HUTI_MIN = -8;
   const HUTI_MAX = 78;
-  const kaanteisprojisoiMaahan = (sx, sy, m, vw, vh, sade, kauas = false) => {
+  // matka: vaakaetäisyys kamerasta, jolla piste otetaan (osuma hahmoon); muuten maan pinta.
+  const kaanteisprojisoiMaahan = (sx, sy, m, vw, vh, sade, kauas = false, matka = null) => {
     if (!m || !m.camPos || !m.forward || !m.right || !m.up) return null;
     const halfW = (Number(vw) || 800) / 2;
     const halfH = (Number(vh) || 600) / 2;
@@ -186,7 +187,9 @@
     const rz = m.forward[2] + m.right[2] * ndcX * tanHalf * aspect + m.up[2] * ndcY * tanHalf;
     if (!Number.isFinite(ry)) return null;
     let t = ry < -1e-6 ? -m.camPos.y / ry : Infinity;
-    if (kauas) {
+    if (matka > 0) {
+      t = matka / Math.max(1e-6, Math.hypot(rx, rz));
+    } else if (kauas) {
       // Taivas tai kaukainen seinä: piste rajataan kentän ympärille säteen suunnassa.
       for (const [alku, suunta] of [[m.camPos.x, rx], [m.camPos.z, rz]]) {
         if (Math.abs(suunta) > 1e-6) t = Math.min(t, ((suunta > 0 ? HUTI_MAX : HUTI_MIN) - alku) / suunta);
@@ -198,7 +201,7 @@
     return {
       x: Math.round((hitX - 0.5) * 100) / 100,
       y: Math.round((hitZ - 0.5) * 100) / 100,
-      ...(kauas ? { z: Math.max(0, m.camPos.y + ry * t) } : {}),
+      ...(kauas || matka > 0 ? { z: Math.max(0, m.camPos.y + ry * t) } : {}),
     };
   };
 
@@ -640,7 +643,7 @@
         if (kohde.scene) kohde.scene.background = new T.Color(SEINA_TAIVAS);
       }
 
-      // Nuken koroke (african_stage x 15..23, y 4..6).
+      // Huoneen esineet
       const esineet = Array.isArray(kuvat.esineet) ? kuvat.esineet : [];
       const esineTex = new Map();
       for (const q of esineet) {
@@ -677,14 +680,7 @@
         lisaaStaattinen(mesh, kohde);
         kohde.kaantyvat.push(mesh);
       }
-      const stageG = new T.BoxGeometry(9, 2.2, 3);
-      const stageM = new T.MeshBasicMaterial({ color: 0x6f5846 });
-      const stage = new T.Mesh(stageG, stageM);
-      stage.position.set(19.5, 1.1, 5.5);
-      if (!esineet.length) lisaaStaattinen(stage, kohde);
-      else { stageG.dispose(); stageM.dispose(); }
-
-      // Nukke (19, 5, 3.15).
+      // Nukke seisoo maassa.
       const oikeaNukke = kuvat.nukke && kuvat.nukke.kanvas ? kuvat.nukke.kanvas : null;
       const dollC = oikeaNukke || teeNukkeKanvas('#40d66f');
       let paikNukkeTex = null;
@@ -1337,6 +1333,13 @@
       return kaanteisprojisoiMaahan(sx, sy, viimMatriisit, viimVw, viimVh, viimSade, kauas);
     };
 
+    // Piste ristikon kohdalta kohteen etäisyydellä: osumajälki tulee siihen, mihin tähdättiin.
+    const osumaPiste = (sx, sy, pos) => {
+      if (!auki || !viimMatriisit || !pos || !viimCamPos) return null;
+      const [x, , z] = maailmaan(pos.x, pos.y, 0);
+      return kaanteisprojisoiMaahan(sx, sy, viimMatriisit, viimVw, viimVh, viimSade, false, Math.hypot(x - viimCamPos.x, z - viimCamPos.z));
+    };
+
     const sulje = () => {
       auki = false;
       viimMatriisit = null;
@@ -1386,6 +1389,7 @@
       zoomaa,
       haeFokus: () => ({ x: viimFokus.x, y: viimFokus.y }),
       ruudustaHuoneeksi,
+      osumaPiste,
       haeTila: () => ({
         auki,
         ladattu: Boolean(THREE_MOD),
