@@ -8,8 +8,9 @@
   const KAMERA_SILMA_NOSTO = 1.5;      // silmien korkeus muurin kävelytasosta: korkeampi kamera (12) kadotti ampujan paikan ja seinät näkymästä
   const MUURI_Z_OLETUS = 8.5;          // muurin kävelytason korkeus huoneessa 1369
   const PUTKI_FOV = 55;                // teleobjektiivin näkökenttä asteina
-  const RAJAUS_OLETUS = 3.4;           // kuvan korkeus = 2 x tämä x hahmon korkeus: sivuseinä tai kulma mahtuu kuvaan, joten oma paikka muurilla näkyy
-  const RAJAUS_MIN = 1.2;              // rulla lähentää tähän
+  const RAJAUS_OLETUS = 2.2;           // kuvan korkeus = 2 x tämä x hahmon korkeus (omistaja 1.1.2027 01:18: 3.4 oli liian kaukana)
+  const ZOOM_VERTAILU = 25;            // käsizoom: rajaus on tarkka tällä etäisyydellä (ruutua), kuvakulma ei muutu tähdätessä
+  const RAJAUS_MIN = 0.6;              // rulla lähentää tähän
   const RAJAUS_MAX = 9;                // rulla loitontaa tähän
   const PUTKI_NEAR = 0.2;
   const PUTKI_FAR = 200;
@@ -168,8 +169,9 @@
   };
 
   // Zoom etäisyyden mukaan: seisova hahmo on putkessa yhtä iso läheltä ja kaukaa. Rajaus muuttuu hiiren rullalla.
-  const laskeFov = (camPos, kohde, rajaus = RAJAUS_OLETUS) => {
-    const d = Math.hypot(kohde.x - camPos.x, kohde.y - camPos.y, kohde.z - camPos.z);
+  // Käsizoomissa (auto = false) etäisyys ei vaikuta.
+  const laskeFov = (camPos, kohde, rajaus = RAJAUS_OLETUS, auto = true) => {
+    const d = !auto ? ZOOM_VERTAILU : Math.hypot(kohde.x - camPos.x, kohde.y - camPos.y, kohde.z - camPos.z);
     const fov = (Math.atan((HAHMO_KORKEUS_OLETUS * rajaus) / Math.max(1, d)) * 360) / Math.PI;
     return Math.max(4, Math.min(PUTKI_FOV, fov));
   };
@@ -483,6 +485,7 @@
     let viimSade = 140;
     let viimFokus = { x: 20, y: 30 };
     let viimRajaus = RAJAUS_OLETUS;
+    let autoZoom = false;
     let viimCamPos = laskeKameranPaikka({ x: 0, y: 30, z: MUURI_Z_OLETUS });
     let viimRenderMs = 0;
     let viimAika = 0;
@@ -1510,7 +1513,7 @@
       camera.position.set(viimCamPos.x, viimCamPos.y, viimCamPos.z);
       camera.lookAt(lookAt.x, lookAt.y, lookAt.z);
       camera.updateMatrixWorld();
-      const fov = laskeFov(viimCamPos, lookAt, viimRajaus);
+      const fov = laskeFov(viimCamPos, lookAt, viimRajaus, autoZoom);
       if (camera.fov !== fov) {
         camera.fov = fov;
         camera.updateProjectionMatrix();
@@ -1787,6 +1790,14 @@
       return viimRajaus;
     };
 
+    // Nipistys: sormien välin suhde edelliseen (yli 1 lähentää).
+    const zoomaaKerroin = (kerroin) => {
+      const q = Number(kerroin);
+      if (q > 0 && Number.isFinite(q)) viimRajaus = Math.max(RAJAUS_MIN, Math.min(RAJAUS_MAX, viimRajaus / q));
+      return viimRajaus;
+    };
+    const asetaAutoZoom = (arvo) => { autoZoom = Boolean(arvo); return autoZoom; };
+
     const asetaFokus = (fx, fy) => {
       viimFokus = rajaaFokus(fx, fy, rajatKameralle(viimCamPos));
       return viimFokus;
@@ -1860,6 +1871,8 @@
       panoroi,
       asetaFokus,
       zoomaa,
+      zoomaaKerroin,
+      asetaAutoZoom,
       haeFokus: () => ({ x: viimFokus.x, y: viimFokus.y }),
       ruudustaHuoneeksi,
       osumaPiste,

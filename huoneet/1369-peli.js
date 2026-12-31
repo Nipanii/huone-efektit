@@ -109,7 +109,7 @@ const TAHTAIN_SADE_PX = 120;        // EHDOTUS (30.12.2026): tähtäimen kirkkaa
 const TAHTAIN_TUMMENNUS = 0.58;     // EHDOTUS (30.12.2026): tähtäimen ulkopuolisen ruudun tummennus
 const KAUKOPUTKI_ZOOM = 2;          // EHDOTUS (31.12.2026): kaukoputken suurennos (sama oletus kuin huoneet/kaukoputki-kierto.js:22)
 const KAUKOPUTKI_MIN_SADE = 90;     // EHDOTUS (31.12.2026): sama kuin huoneet/kaukoputki-kierto.js:173
-const KAUKOPUTKI_MAX_SADE = 170;    // EHDOTUS (31.12.2026): sama kuin huoneet/kaukoputki-kierto.js:173
+const KAUKOPUTKI_MAX_SADE = 520;    // EHDOTUS (31.12.2026): sama kuin huoneet/kaukoputki-kierto.js:173
 const KAUKOPUTKI_OHI_MIN = 1.2;       // EHDOTUS (31.12.2026): kaukoputki aukeaa näin monen ruudun päähän kohteesta
 const KAUKOPUTKI_OHI_MAX = 2.2;       // EHDOTUS (31.12.2026)
 const KAUKOPUTKI_OLETUS_KOHDE = { x: 20, y: 50, z: 0 }; // lähtöviivan edusta, josta pelaajat tulevat, jos ketään ei ole kentällä
@@ -654,7 +654,7 @@ const laskeMuuriSuunta = (x, y) => {
 const laskeKaukoputkiSade = (leveys, korkeus) => {
   const w = Math.max(1, Number(leveys) || 800);
   const h = Math.max(1, Number(korkeus) || 600);
-  return Math.max(KAUKOPUTKI_MIN_SADE, Math.min(KAUKOPUTKI_MAX_SADE, Math.min(w, h) * 0.24));
+  return Math.max(KAUKOPUTKI_MIN_SADE, Math.min(KAUKOPUTKI_MAX_SADE, w * 0.46, h * 0.36));
 };
 
 const piirraKaukoputki = (ctx, leveys, korkeus, jaljellaS, vihje = 'Klikkaa ampuaksesi · oikea nappi avaa ja sulkee') => {
@@ -750,7 +750,7 @@ const piirraKaukoputki = (ctx, leveys, korkeus, jaljellaS, vihje = 'Klikkaa ampu
   if (vihje) {
     ctx.font = '13px sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.68)';
-    ctx.fillText(vihje, x, korkeus - 18);
+    ctx.fillText(vihje, x, korkeus > leveys ? Math.max(14, y - R - 76) : korkeus - 18); // pystypuhelimessa alareuna on valikon alla
   }
   ctx.restore();
 };
@@ -3418,7 +3418,7 @@ const piirraPutkiNyt = () => {
   if (putki3dAuki && putki3dOhjain) {
     paivitaPutki3d();
   }
-  piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, putki3dAuki ? 'Click to shoot · right-click to toggle' : undefined);
+  piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, putki3dAuki ? (onKosketusnaytto() ? 'Drag to aim · tap to shoot · pinch to zoom' : `Click to shoot · scroll to zoom · middle-click: auto zoom ${autoZoomPaalla() ? 'off' : 'on'} · right-click to toggle`) : undefined);
   // Joka ruudulla: 200 ms:n tahdissa juokseva kohde oli kuvassa ja osumatarkistuksessa myöhässä.
   if (putki3dAuki) pyydaPutkiPiirto();
 };
@@ -3428,8 +3428,63 @@ const pyydaPutkiPiirto = () => {
   }
 };
 let putkiOsoitinLiikkui = false;
+// Zoom on käsin; etäisyyden mukaan säätyvä automaatti on valinta ja muistetaan selaimessa.
+const AUTOZOOM_AVAIN = 'squid1369AutoZoom';
+const autoZoomPaalla = () => {
+  try { return window.localStorage.getItem(AUTOZOOM_AVAIN) === '1'; } catch (err) { return false; }
+};
+const vaihdaAutoZoom = () => {
+  const arvo = !autoZoomPaalla();
+  try { window.localStorage.setItem(AUTOZOOM_AVAIN, arvo ? '1' : '0'); } catch (err) {}
+  if (putki3dOhjain && typeof putki3dOhjain.asetaAutoZoom === 'function') putki3dOhjain.asetaAutoZoom(arvo);
+  paivitaKiikariNapit();
+  pyydaPutkiPiirto();
+};
+// Kosketus: yksi sormi vetää tähtäintä, lyhyt napautus ampuu, kaksi sormea zoomaa.
+const NAPAUTUS_LIIKE_PX = 10;
+const NAPAUTUS_MS = 350;
+const kosketukset = new Map();
+let napautus = null; // {id, x, y, alku}; null = vedettiin tai käytettiin kahta sormea
+const sormienVali = () => {
+  const [a, b] = [...kosketukset.values()];
+  return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+};
+const onKosketus = (ev) => Boolean(ev && (ev.pointerType === 'touch' || ev.pointerType === 'pen'));
+const kosketusAlas = (ev) => {
+  kosketukset.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  napautus = kosketukset.size === 1 ? { id: ev.pointerId, x: ev.clientX, y: ev.clientY, alku: Date.now() } : null;
+};
+const kosketusLiike = (ev) => {
+  const ed = kosketukset.get(ev.pointerId);
+  if (!ed) return;
+  const vali = sormienVali();
+  const dx = ev.clientX - ed.x;
+  const dy = ev.clientY - ed.y;
+  if (kosketukset.size === 1 && napautus) {
+    if (Math.hypot(ev.clientX - napautus.x, ev.clientY - napautus.y) < NAPAUTUS_LIIKE_PX) return; // sormen tärinä ei siirrä tähtäintä
+    napautus = null;
+  }
+  kosketukset.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (kosketukset.size >= 2) {
+    const uusi = sormienVali();
+    if (vali > 0 && uusi > 0 && putki3dOhjain && typeof putki3dOhjain.zoomaaKerroin === 'function') putki3dOhjain.zoomaaKerroin(uusi / vali);
+  } else {
+    putkiHiiri = { x: putkiHiiri.x + dx, y: putkiHiiri.y + dy };
+    putkiPanoroi();
+    tallennaTahtaysNayte(Date.now());
+  }
+  pyydaPutkiPiirto();
+};
+const kosketusYlos = (ev) => {
+  if (!kosketukset.delete(ev.pointerId)) return;
+  const n = napautus;
+  napautus = null;
+  if (ev.type === 'pointerup' && n && n.id === ev.pointerId && Date.now() - n.alku <= NAPAUTUS_MS) ammuPutkesta();
+};
 const kasittelePutkiLiike = (ev) => {
   if (!putkiCanvas || !ev) return;
+  if (onKosketus(ev)) { kosketusLiike(ev); return; }
+  if (onKosketusnaytto()) return; // napin napautuksesta selain tekee myös hiiren liikkeen
   // Selain lähettää samasta liikkeestä sekä pointermoven että mousemoven: lasketaan vain toinen.
   if (ev.type === 'pointermove') putkiOsoitinLiikkui = true;
   else if (ev.type === 'mousemove' && putkiOsoitinLiikkui) return;
@@ -3629,10 +3684,15 @@ const kasittelePutkiKlikki = (ev) => {
     return;
   }
   if (ev.type !== 'pointerdown' && ev.type !== 'mousedown') return;
+  if (onKosketus(ev)) { if (ev.type === 'pointerdown') kosketusAlas(ev); return; }
+  if (Number(ev.button) === 1) { if (ev.type === 'pointerdown') vaihdaAutoZoom(); return; }
   if (!onEnsisijainenPainallus(ev)) return;
   if (ev.type === 'mousedown' && painallusAuki && painallusLaji === 'pointerdown') return;
   painallusAuki = true;
   painallusLaji = ev.type;
+  ammuPutkesta();
+};
+const ammuPutkesta = () => {
   painallusKasitelty = true;
 
   const cx = Math.max(1, Number(window.innerWidth) || 800) / 2;
@@ -3678,6 +3738,8 @@ const asennaPutkiKuuntelijat = () => {
   document.addEventListener('pointerlockerror', kasittelePutkiLukkoVirhe);
   document.addEventListener('keydown', kasittelePutkiNappain, true);
   document.addEventListener('wheel', kasittelePutkiRulla, { capture: true, passive: false });
+  document.addEventListener('pointerup', kosketusYlos, true);
+  document.addEventListener('pointercancel', kosketusYlos, true);
   putkiKuuntelijatAsennettu = true;
 };
 const poistaPutkiKuuntelijat = () => {
@@ -3688,6 +3750,10 @@ const poistaPutkiKuuntelijat = () => {
   document.removeEventListener('pointerlockerror', kasittelePutkiLukkoVirhe);
   document.removeEventListener('keydown', kasittelePutkiNappain, true);
   document.removeEventListener('wheel', kasittelePutkiRulla, true);
+  document.removeEventListener('pointerup', kosketusYlos, true);
+  document.removeEventListener('pointercancel', kosketusYlos, true);
+  kosketukset.clear();
+  napautus = null;
   putkiKuuntelijatAsennettu = false;
 };
 // Käsin avattu putki aukeaa lähimmän kentällä seisovan pelaajan viereen eikä tyhjään hiekkaan.
@@ -3702,7 +3768,7 @@ const lahinKentalla = (omaLoc) => {
   return paras;
 };
 const avaaKaukoputki = () => {
-  if (!paalla || putkiCanvas || putkiEscSuljettu || onKosketusnaytto()) return false;
+  if (!paalla || putkiCanvas || putkiEscSuljettu) return false;
   if (typeof document === 'undefined' || !document.body) return false;
   const omaLoc = lueSijainti();
   if (!omaLoc) return false;
@@ -3742,6 +3808,7 @@ const avaaKaukoputki = () => {
   }
   if (avattu3d) {
     putki3dAuki = true;
+    if (typeof ohj3d.asetaAutoZoom === 'function') ohj3d.asetaAutoZoom(autoZoomPaalla());
     paivitaPutki3d();
   } else {
     putki3dAuki = false;
@@ -3757,7 +3824,7 @@ const avaaKaukoputki = () => {
 
   const c = document.createElement('canvas');
   c.setAttribute('data-squid1369', 'kaukoputki');
-  c.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:99994;pointer-events:auto;cursor:none;';
+  c.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:99994;pointer-events:auto;cursor:none;touch-action:none;';
   if (typeof c.addEventListener === 'function') {
     c.addEventListener('pointerdown', kasittelePutkiKlikki);
     c.addEventListener('mousedown', kasittelePutkiKlikki);
@@ -3785,7 +3852,7 @@ const avaaKaukoputki = () => {
   window.hahmoPiilossa = 'kiikari';
   loki.push({ kaukoputki: 'auki', seina: putkiSeina, zoom: KAUKOPUTKI_ZOOM });
   try {
-    if (typeof c.requestPointerLock === 'function') {
+    if (typeof c.requestPointerLock === 'function' && !onKosketusnaytto()) {
       const p = c.requestPointerLock();
       if (p && typeof p.catch === 'function') p.catch(() => {});
     }
@@ -3973,7 +4040,56 @@ const kasitteleOikeaNappi = (ev) => {
   avaaPutkiKasin();
 };
 
+// Kosketusnäytöllä ei ole oikeaa nappia: kiikari avataan ja suljetaan napista.
+let kiikariNapit = null;
+const paivitaKiikariNapit = () => {
+  if (typeof document === 'undefined' || !document.body) return;
+  if (!onKosketusnaytto() || !putkiSallittu()) {
+    if (kiikariNapit) { kiikariNapit.laatikko.remove(); kiikariNapit = null; }
+    return;
+  }
+  if (!kiikariNapit) {
+    const laatikko = document.createElement('div');
+    laatikko.setAttribute('data-squid1369', 'kiikarinapit');
+    laatikko.style.cssText = 'position:fixed;right:12px;top:50%;z-index:99997;display:flex;flex-direction:column;gap:10px;';
+    const tee = (fn) => {
+      const n = document.createElement('button');
+      n.type = 'button';
+      n.style.cssText = 'min-width:76px;height:48px;padding:0 12px;border:2px solid #9aa4b2;border-radius:10px;background:rgba(16,18,24,.96);color:#fff;font:700 14px sans-serif;touch-action:manipulation;';
+      n.addEventListener('click', (ev) => { ev.stopPropagation(); fn(); });
+      laatikko.appendChild(n);
+      return n;
+    };
+    const avaa = tee(() => {
+      if (putkiCanvas) {
+        putkiKasin = false;
+        putkiVapaa = false;
+        putkiEscSuljettu = true;
+        suljeKaukoputki();
+      } else {
+        avaaPutkiKasin();
+      }
+      paivitaKiikariNapit();
+    });
+    const auto = tee(vaihdaAutoZoom);
+    document.body.appendChild(laatikko);
+    kiikariNapit = { laatikko, avaa, auto };
+  }
+  // Pystyssä linssi täyttää leveyden: napit sen yläpuolelle. Vaakana ne mahtuvat linssin viereen.
+  const ylos = putkiCanvas && window.innerHeight > window.innerWidth;
+  Object.assign(kiikariNapit.laatikko.style, ylos
+    ? { left: '50%', right: 'auto', top: `${Math.max(8, Math.round(window.innerHeight / 2 - laskeKaukoputkiSade(window.innerWidth, window.innerHeight) - 62))}px`, transform: 'translateX(-50%)', flexDirection: 'row' }
+    : { left: 'auto', right: '12px', top: '50%', transform: 'none', flexDirection: 'column' });
+  kiikariNapit.avaa.textContent = putkiCanvas ? 'Close' : 'Scope';
+  kiikariNapit.auto.textContent = `Auto zoom: ${autoZoomPaalla() ? 'on' : 'off'}`;
+  kiikariNapit.auto.style.display = putkiCanvas && putki3dAuki ? '' : 'none';
+};
+
 const synkronoiKaukoputki = () => {
+  synkronoiKaukoputkiTila();
+  paivitaKiikariNapit();
+};
+const synkronoiKaukoputkiTila = () => {
   if (putkiSallittu()) {
     const ohj3d = haePutki3dOhjain();
     if (ohj3d) {
@@ -3986,7 +4102,7 @@ const synkronoiKaukoputki = () => {
   if (putkiVapaaOdottaa && putkiSallittu() && avaaPutkiKasin()) putkiVapaaOdottaa = false;
   if (putkiKasin && !sniperIkkunaAukiOma() && putkiSallittu()) {
     pyydaPutkiPiirto();
-  } else if (sniperIkkunaAukiOma() && !onKosketusnaytto()) {
+  } else if (sniperIkkunaAukiOma() && (putkiCanvas || !onKosketusnaytto())) {
     if (!putkiCanvas && !putkiEscSuljettu) {
       avaaKaukoputki();
     } else if (putkiCanvas) {

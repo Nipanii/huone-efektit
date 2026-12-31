@@ -27,7 +27,7 @@ test('zoom keeps a standing character the same size near and far', () => {
     const d = Math.hypot(kohde.x - cam.x, cam.y, kohde.z - cam.z);
     return 2.45 / (2 * d * Math.tan((p3d.laskeFov(cam, kohde) * Math.PI) / 360));
   });
-  for (const o of osuus) assert.ok(Math.abs(o - 1 / 6.8) < 0.01, String(o));
+  for (const o of osuus) assert.ok(Math.abs(o - 1 / 4.4) < 0.01, String(o));
 });
 
 test('own wall blocks are filtered out', () => {
@@ -262,9 +262,20 @@ test('mouse wheel zooms the scope in and out within limits', () => {
   assert.ok(o.zoomaa(-100) < alku);
   for (let i = 0; i < 40; i++) o.zoomaa(-100);
   const lahin = o.zoomaa(-100);
-  assert.ok(lahin > 1 && lahin < alku, String(lahin));
+  assert.ok(lahin > 0.5 && lahin < alku, String(lahin));
   for (let i = 0; i < 40; i++) o.zoomaa(100);
   assert.ok(o.zoomaa(100) > alku);
+  // Nipistys: sormet kaksi kertaa kauempana toisistaan = kaksi kertaa lähempi kuva.
+  const ennen = o.zoomaaKerroin(1);
+  assert.ok(Math.abs(o.zoomaaKerroin(2) - ennen / 2) < 1e-9);
+  assert.strictEqual(o.zoomaaKerroin(NaN), ennen / 2);
+});
+
+test('manual zoom keeps the same angle at every distance, auto zoom follows the distance', () => {
+  const cam = { x: 0, y: 10, z: 0 };
+  const lahi = { x: 12, y: 0, z: 0 }, kauko = { x: 45, y: 0, z: 0 };
+  assert.strictEqual(p3d.laskeFov(cam, lahi, 2.2, false), p3d.laskeFov(cam, kauko, 2.2, false));
+  assert.ok(p3d.laskeFov(cam, lahi, 2.2, true) > p3d.laskeFov(cam, kauko, 2.2, true));
 });
 
 function luoMockThree(opts = {}) {
