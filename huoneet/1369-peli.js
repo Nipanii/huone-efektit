@@ -2253,7 +2253,32 @@ const kokoaKalusteKuva = (o) => {
 const PUTKI3D_NUKKE_ID = 1031889;
 const PUTKI3D_POIS = /^(xmas14_sand|Yvess5_MKart_Border|bc_block|SG_Hohenheim_MurBle|cine_screen|tv_flat|wf_|tile_|invisible)/;
 let putki3dVarasto = null; // hiekka ja kentän kalusteiden kuvat, kootaan kerran vartijalle
-const lueKentanEsineet = () => {
+// Litteä kaluste näytetään katsojan suunnasta, jos sillä on kaikki neljä suuntaa (vartijafiguurit, vehnä).
+// Hotellin oma kamera on suunnassa 135°. Vartijafiguurin kuvat kiertävät peilattuna (ks. 270 - suunta).
+const katselukulma = (tyyppi, suunta, kx, ky, x, y) => {
+  const suuntima = laskeKulma(x, y, kx, ky);
+  if (suuntima === null) return suunta;
+  const kierto = Math.round((suuntima - 135) / 90) * 90;
+  const kulma = /Figurine/.test(tyyppi) ? suunta + kierto : suunta - kierto;
+  return ((kulma % 360) + 360) % 360;
+};
+// Kuva toisesta suunnasta: esine käännetään, piirretään kankaalle ja palautetaan saman ruudun aikana.
+const kokoaKalusteKuvaSuunnasta = (o, kulma) => {
+  const d = o.getDirection();
+  const cv = haeKanvas();
+  if (!d || d.x === kulma || !cv || !cv.geometry || typeof o.setDirection !== 'function' || typeof o.visualization?.update !== 'function') return kokoaKalusteKuva(o);
+  const paivita = () => o.visualization.update(cv.geometry, performance.now(), true, false);
+  const alku = new d.constructor(d.x, d.y, d.z);
+  try {
+    o.setDirection(new d.constructor(kulma, d.y, d.z));
+    paivita();
+    return kokoaKalusteKuva(o);
+  } finally {
+    o.setDirection(alku);
+    paivita();
+  }
+};
+const lueKentanEsineet = (oma = null) => {
   const kuvat = new Map();
   const ulos = [];
   for (const o of e.getRoomObjects(huone, KAT_LATTIA) || []) {
@@ -2261,8 +2286,10 @@ const lueKentanEsineet = () => {
     const l = o.getLocation();
     if (!l || l.x < 1 || l.x > 36 || l.y < 1 || l.y > 56 || l.z >= 7) continue;
     const d = typeof o.getDirection === 'function' ? o.getDirection() : null;
-    const avain = `${o.type}|${d ? d.x : 0}|${typeof o.getState === 'function' ? o.getState(0) : 0}`;
-    if (!kuvat.has(avain)) kuvat.set(avain, kokoaKalusteKuva(o));
+    const sallitut = o.model && typeof o.model.getValue === 'function' ? o.model.getValue('furniture_allowed_directions') : null;
+    const kulma = oma && d && Array.isArray(sallitut) && sallitut.length >= 4 ? katselukulma(String(o.type), d.x, oma.x, oma.y, l.x, l.y) : (d ? d.x : 0);
+    const avain = `${o.type}|${kulma}|${typeof o.getState === 'function' ? o.getState(0) : 0}`;
+    if (!kuvat.has(avain)) kuvat.set(avain, kokoaKalusteKuvaSuunnasta(o, kulma));
     const q = kuvat.get(avain);
     if (q) ulos.push({ avain, id: o.id, tyyppi: String(o.type), suunta: d ? d.x : 0, tila: typeof o.getState === 'function' ? Number(o.getState(0)) || 0 : 0, x: l.x, y: l.y, z: l.z, ...q });
   }
@@ -2276,6 +2303,9 @@ const vapautaPutki3dVarasto = () => {
 };
 const luePutki3dKuvat = () => {
   const kuvat = { hiekka: null, nukke: null, esineet: [] };
+  const oma = lueSijainti();
+  const paikka = oma ? `${Math.round(oma.x)},${Math.round(oma.y)}` : '';
+  if (putki3dVarasto && putki3dVarasto.paikka !== paikka) vapautaPutki3dVarasto(); // toinen paikka muurilla = toiset suunnat
   if (putki3dVarasto) {
     Object.assign(kuvat, putki3dVarasto);
     try { kuvat.nukke = kokoaKalusteKuva(e.getRoomObject(huone, PUTKI3D_NUKKE_ID, KAT_LATTIA)); } catch (err) {}
@@ -2287,8 +2317,8 @@ const luePutki3dKuvat = () => {
       kuvat.hiekka = luoHiekkaLaatta(h);
       if (h.luettu) { h.luettu.width = 0; h.luettu.height = 0; }
     }
-    kuvat.esineet = lueKentanEsineet();
-    if (kuvat.hiekka && kuvat.esineet.length) putki3dVarasto = { hiekka: kuvat.hiekka, esineet: kuvat.esineet };
+    kuvat.esineet = lueKentanEsineet(oma);
+    if (kuvat.hiekka && kuvat.esineet.length) putki3dVarasto = { hiekka: kuvat.hiekka, esineet: kuvat.esineet, paikka };
     kuvat.nukke = kokoaKalusteKuva(e.getRoomObject(huone, PUTKI3D_NUKKE_ID, KAT_LATTIA));
   } catch (err) {}
   return kuvat;
