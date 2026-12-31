@@ -188,6 +188,7 @@
         "huoneet/1369-muuri.js",
         "huoneet/1369.js",
         "huoneet/1369-putki3d.js",
+        "huoneet/1369-testi.js",
         "huoneet/1369-peli.js"
       ]
     }
@@ -253,8 +254,9 @@
     "huoneet/1259-tehosteet.js": "bf671b0e9d29ed41db77686de6afb212233d1c25ea10991e629e6350606512f9",
     "huoneet/1259-vinot.js": "6234a010ee6f36a2159f630dbb5266c8f17733b755d42b0536b546594f9afa0c",
     "huoneet/1369-muuri.js": "e3951c62628f59b07f692a944622f7832c2682973d1e943eb2761accbdc425fd",
-    "huoneet/1369-peli.js": "14f6953b369adb9a5f2d812cd5b8debbd3890eb4ee54391525e1dcb4eda6e657",
+    "huoneet/1369-peli.js": "14ebc6d89653748c65bd407a66ca1a043865aa25a11d6fdc346d13b134e309f6",
     "huoneet/1369-putki3d.js": "a5392c9c4ccd709da2b28e7a7c19d06f4a078467313028129fb603020e61fc40",
+    "huoneet/1369-testi.js": "792f5fe0ff13927c278eb82dfb9fc355ddd59cceb909e51c35701a3ac953ed0b",
     "huoneet/1369-tv.js": "fc2f727e1c9c3ee2042e96f482f4e10a62731931d6f2e0bf1209ee6972a3a2fe",
     "huoneet/1369-veri.js": "91ed91bb470a94267c2dbf21cb88daeea481537e60bedea584f54835a263eec8",
     "huoneet/1369.js": "7d8ec3982a12a0629ad661db3d027c5185ac980a11d102afb8dcbaf5a22c82c0",

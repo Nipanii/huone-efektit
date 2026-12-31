@@ -1,0 +1,197 @@
+// Testit huoneet/1369-testi.js: synteettisten testipelaajien luonti, liike, asennot, tunnukset ja purku.
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const KOODI = fs.readFileSync(path.join(__dirname, '..', 'huoneet', '1369-testi.js'), 'utf8');
+
+let lapaisseet = 0;
+const testi = (nimi, fn) => {
+  fn();
+  lapaisseet++;
+  console.log('OK:', nimi);
+};
+
+function luoYmp({ huone = 1369 } = {}) {
+  const oliot = new Map();
+  const loki = [];
+  const ajastimet = new Set();
+  let seuraavaTimer = 1;
+  let nytMs = 1000;
+
+  function Vec3(x, y, z) { this.x = x; this.y = y || 0; this.z = z || 0; }
+
+  const roomEngine = {
+    activeRoomId: huone,
+    getRoomObjects: () => [...oliot.values()],
+    getRoomObject: (r, id) => oliot.get(id) || null,
+    getFurnitureStackingHeightMap: () => ({ getTileHeight: () => 0 }),
+    addRoomObjectUser: (r, id, loc, dir, headDir, type, figure) => {
+      const o = {
+        id,
+        type: 'user',
+        loc: { x: loc.x, y: loc.y, z: loc.z },
+        dir: { x: dir.x, y: dir.y, z: dir.z },
+        figure,
+        sex: 'M',
+        posture: 'std',
+        getLocation: function () { return this.loc; },
+        getDirection: function () { return this.dir; },
+      };
+      oliot.set(id, o);
+      loki.push({ t: 'add', id, x: loc.x, y: loc.y, figure });
+      return true;
+    },
+    updateRoomObjectUserFigure: (r, id, figure, sex) => {
+      const o = oliot.get(id);
+      if (o) { o.figure = figure; o.sex = sex; }
+      loki.push({ t: 'figure', id, figure, sex });
+    },
+    updateRoomObjectUserLocation: (r, id, loc, _a, _b, _c, dir) => {
+      const o = oliot.get(id);
+      if (o) {
+        o.loc = { x: loc.x, y: loc.y, z: loc.z };
+        if (dir) o.dir = { x: dir.x, y: dir.y, z: dir.z };
+      }
+      loki.push({ t: 'loc', id, x: loc.x, y: loc.y, dir: dir ? dir.x : null });
+    },
+    updateRoomObjectUserPosture: (r, id, posture) => {
+      const o = oliot.get(id);
+      if (o) o.posture = posture;
+      loki.push({ t: 'posture', id, posture });
+    },
+    removeRoomObjectUser: (r, id) => {
+      oliot.delete(id);
+      loki.push({ t: 'remove', id });
+    },
+  };
+
+  const sandbox = {
+    window: { NitroDevTools: { roomEngine } },
+    kupla: { roomId: () => huone },
+    Date: { now: () => nytMs },
+    setTimeout: (fn) => {
+      const id = seuraavaTimer++;
+      ajastimet.add(id);
+      return id;
+    },
+    clearTimeout: (id) => { ajastimet.delete(id); },
+    requestAnimationFrame: (fn) => {
+      const id = seuraavaTimer++;
+      ajastimet.add(id);
+      return id;
+    },
+    cancelAnimationFrame: (id) => { ajastimet.delete(id); },
+    console,
+  };
+  sandbox.window.window = sandbox.window;
+
+  const pois = vm.runInNewContext(`(function () {\n${KOODI}\n})()`, sandbox, { filename: 'huoneet/1369-testi.js' });
+  return {
+    window: sandbox.window,
+    api: sandbox.window.squid1369Testi,
+    oliot,
+    loki,
+    ajastimet,
+    pois,
+    etene: (ms) => { nytMs += ms; },
+  };
+}
+
+testi('ei asennu väärään huoneeseen', () => {
+  const ymp = luoYmp({ huone: 424 });
+  assert.strictEqual(ymp.api, undefined);
+  assert.strictEqual(typeof ymp.pois, 'function');
+  ymp.pois();
+});
+
+testi('luo testihahmot omalle tunnusalueelle ja erottaa ne ihmisistä sekä apuhahmoista', () => {
+  const ymp = luoYmp();
+  assert.ok(ymp.api);
+  ymp.api.paivita({
+    pelaajat: [
+      { id: 1, nimi: 'Oikea', x: 10, y: 50, d: 0 },
+      { id: 2, nimi: 'Testi-1', botti: true, x: 9, y: 53, d: 0, figure: 'hr-115-42', sex: 'M', makaa: false },
+      { id: 3, nimi: 'Testi-2', botti: true, x: 14, y: 53, d: 0, figure: 'hr-515-33', sex: 'F', makaa: false },
+    ],
+  });
+  assert.strictEqual(ymp.api.maara(), 2);
+  const idt = ymp.api.idt();
+  assert.strictEqual(idt.length, 2);
+  for (const id of idt) {
+    assert.ok(id < -10000000, 'tunnuksen on oltava < -10000000');
+    assert.notStrictEqual(id, -960001, 'ei saa törmätä 1369-veri.js:ään');
+    assert.strictEqual(ymp.api.onBotti(id), true);
+  }
+  assert.strictEqual(ymp.api.onBotti(-960001), false, '1369-veri.js apuhahmo ei ole testibotti');
+  assert.strictEqual(ymp.api.onBotti(1), false, 'oikea pelaaja ei ole testibotti');
+  assert.strictEqual(ymp.api.tiedot(idt[0]).name, 'Testi-1');
+  assert.strictEqual(ymp.api.tiedot(idt[1]).name, 'Testi-2');
+  ymp.pois();
+});
+
+testi('liike asettaa kävelyanimaation (mv) ja kulkusuunnan, kaatuminen asettaa lay', () => {
+  const ymp = luoYmp();
+  ymp.api.paivita({
+    pelaajat: [
+      { id: 2, nimi: 'Testi-1', botti: true, x: 10, y: 53, d: 0, figure: 'hr-115-42', sex: 'M', makaa: false },
+    ],
+  });
+  const id = ymp.api.idt()[0];
+  assert.strictEqual(ymp.oliot.get(id).posture, 'std');
+
+  ymp.etene(120);
+  ymp.api.paivita({
+    pelaajat: [
+      { id: 2, nimi: 'Testi-1', botti: true, x: 10, y: 52.5, d: 0, figure: 'hr-115-42', sex: 'M', makaa: false },
+    ],
+  });
+  assert.strictEqual(ymp.oliot.get(id).posture, 'mv', 'liikkuva botti käyttää mv-asentoa');
+  assert.strictEqual(ymp.oliot.get(id).dir.x, 0, 'pohjoiseen (y pienenee) suunta on 0');
+  assert.ok(ymp.ajastimet.size > 0, 'animaatiosilmukka käynnissä liikkeen aikana');
+
+  ymp.etene(120);
+  ymp.api.paivita({
+    pelaajat: [
+      { id: 2, nimi: 'Testi-1', botti: true, x: 10, y: 52.5, d: 0, figure: 'hr-115-42', sex: 'M', makaa: true },
+    ],
+  });
+  assert.strictEqual(ymp.oliot.get(id).posture, 'lay', 'ammuttu botti kaatuu lay-asentoon');
+  ymp.pois();
+  assert.strictEqual(ymp.ajastimet.size, 0, 'purku siivoaa kaikki ajastimet');
+});
+
+testi('tyhjä lista ja pois() poistavat kaikki hahmot ja ajastimet', () => {
+  const ymp = luoYmp();
+  ymp.api.paivita({
+    pelaajat: [
+      { id: 2, nimi: 'Testi-1', botti: true, x: 10, y: 53, d: 0, figure: 'hr-115-42', sex: 'M', makaa: false },
+      { id: 3, nimi: 'Testi-2', botti: true, x: 14, y: 53, d: 0, figure: 'hr-515-33', sex: 'F', makaa: false },
+    ],
+  });
+  assert.strictEqual(ymp.oliot.size, 2);
+  ymp.api.paivita({ pelaajat: [] });
+  assert.strictEqual(ymp.oliot.size, 0, 'tyhjä lista poisti kaikki hahmot');
+  assert.strictEqual(ymp.api.maara(), 0);
+  assert.strictEqual(ymp.ajastimet.size, 0, 'ajastimia ei jäänyt');
+
+  ymp.api.paivita({
+    pelaajat: [
+      { id: 2, nimi: 'Testi-1', botti: true, x: 10, y: 53, d: 0, figure: 'hr-115-42', sex: 'M', makaa: false },
+    ],
+  });
+  ymp.etene(120);
+  ymp.api.paivita({
+    pelaajat: [
+      { id: 2, nimi: 'Testi-1', botti: true, x: 10, y: 52.5, d: 0, figure: 'hr-115-42', sex: 'M', makaa: false },
+    ],
+  });
+  ymp.pois();
+  assert.strictEqual(ymp.oliot.size, 0, 'pois() poisti kaikki hahmot');
+  assert.strictEqual(ymp.ajastimet.size, 0, 'pois() perui kaikki ajastimet');
+  assert.strictEqual(ymp.window.squid1369Testi, undefined, 'globaali viite poistettu');
+});
+
+console.log(`\nKAIKKI ${lapaisseet} TESTIÄ LÄPI`);
