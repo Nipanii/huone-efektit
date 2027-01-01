@@ -1704,6 +1704,7 @@
               return alfaData[(py * aw + px) * 4 + 3] || 0;
             };
           }
+          box.makaako = makaako;
           laatikot.push(box);
         }
       }
@@ -1796,6 +1797,7 @@
       if (q > 0 && Number.isFinite(q)) viimRajaus = Math.max(RAJAUS_MIN, Math.min(RAJAUS_MAX, viimRajaus / q));
       return viimRajaus;
     };
+    const haeFov = () => (auki && viimMatriisit ? viimMatriisit.fovDeg : 0);
     const asetaAutoZoom = (arvo) => { autoZoom = Boolean(arvo); return autoZoom; };
 
     const asetaFokus = (fx, fy) => {
@@ -1873,6 +1875,7 @@
       zoomaa,
       zoomaaKerroin,
       asetaAutoZoom,
+      haeFov,
       haeFokus: () => ({ x: viimFokus.x, y: viimFokus.y }),
       ruudustaHuoneeksi,
       osumaPiste,

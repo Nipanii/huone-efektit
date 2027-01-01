@@ -1692,6 +1692,16 @@ test('33d. nuken silmät: kaikki kuvassa liikkuvat ovat punaisia, paikallaan sei
   }
 });
 
+test('33h. uusinnan zoom tulee ampujan kiikarista', () => {
+  const n = [{ t: 0, x: 1, y: 1, f: 10 }, { t: 100, x: 1, y: 1, f: 20 }];
+  assert.strictEqual(tv.uusinnanKulma(n, 50), 15);
+  assert.strictEqual(tv.uusinnanKulma(n, 999), 20);
+  assert.strictEqual(tv.uusinnanKulma([{ t: 0, x: 1, y: 1 }], 0), 0, 'vanha tallenne');
+  // 32 px hahmoa = 1 ruutu: 20 ruudun päässä 53,13 asteen kulmassa linssiin mahtuu 20 ruutua.
+  const z = tv.kiikarinZoom(0.5, 2 * Math.atan(0.5) * 180 / Math.PI, 20, 300);
+  assert.ok(Math.abs(z * 0.5 * 32 - 300 / 20) < 1e-9, String(z));
+});
+
 test('33g. saman pelaajan peräkkäiset tapot näkyvät samasta kiikarista, uhrikuva vasta viimeisestä', () => {
   const o = (id, a, b, ampuja = 'pelaaja') => ({ ampuja, ampujaId: 7, ampujaNimi: 'P', kohdeId: id, kohdeNimi: 'K' + id, kx: 19, ky: 30,
     uusinta: ampuja === 'pelaaja' ? { tahtays: [{ t: a, x: 1, y: 1 }, { t: b, x: 2, y: 2 }], kohdePolku: [{ t: a, x: 19, y: 30 }] } : null });

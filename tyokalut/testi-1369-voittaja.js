@@ -11,7 +11,8 @@ if (!process.env.SQUID_YDIN) throw new Error('Aseta SQUID_YDIN = pelipalvelimen 
 const palvelin = require(process.env.SQUID_YDIN);
 const { luoYdin, paikanAlue, VAKIOT } = palvelin;
 
-const PELI_KOODI = fs.readFileSync(path.join(__dirname, '..', 'huoneet', '1369-peli.js'), 'utf8');
+const PELI_KOODI = fs.readFileSync(path.join(__dirname, '..', 'huoneet', '1369-peli.js'), 'utf8')
+  .replace('const AMMU_ILMAN_KIIKARIA = false;', 'const AMMU_ILMAN_KIIKARIA = true;'); // testi ampuu klikkaamalla hahmoa, sama viesti palvelimelle
 const VARTIJA_ASU = 'hd-180-1.ch-6589-1856-1408.lg-270-1856.sh-290-1408.ha-910000053-1856.fa-61156507';
 
 class Vec3 {

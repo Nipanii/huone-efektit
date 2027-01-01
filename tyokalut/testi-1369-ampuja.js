@@ -784,6 +784,38 @@ test('5b. ilman kiikaria ei ammuta: klikkaus avaa kiikarin, kosketusnäytölläk
   }
 });
 
+test('5c. kiikari ei ammu merkitsemätöntä: ristikko näyttää eston, merkitty ja tyhjä kohta toimivat', () => {
+  const g = luoHahmo(1, 'Vartija', 0, 20, 0), r = luoHahmo(2, 'R', 15, 25, 0), s = luoHahmo(3, 'S', 22, 40, 0);
+  g._nimi = 'Vartija'; r._nimi = 'R'; s._nimi = 'S';
+  const ymp = luoSelainYmp({ hahmot: [g, r, s], omaIdx: 1 });
+  ymp.ws.viesti({
+    t: 'tila', vaihe: 1, nukke: 1, sniperIkkuna: true, ikkunaMs: 4000, sniperit: [],
+    pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }, { id: 2, nimi: 'R', alue: 'kentta' }, { id: 3, nimi: 'S', alue: 'kentta' }],
+  });
+  const c = ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki');
+  assert.ok(c);
+  const viestit = () => ymp.lahetetytWs.filter((m) => m.t === 'ammu' || m.t === 'ohilaukaus').map((m) => m.t + ':' + (m.kohde || ''));
+  const ammu = () => {
+    odotaLaukausvali();
+    for (const type of ['pointerdown', 'click']) for (const fn of c._listeners.get(type) || []) fn({ type, button: 0, isTrusted: true, pointerType: 'mouse', clientX: 400, clientY: 300, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {} });
+    ymp.events.dispatchEvent({ type: 'ROE_MOUSE_CLICK', category: 100, objectId: 3, eventId: Date.now(), stopPropagation: () => {} });
+    ymp.win.lahetaWinTapahtuma('pointerup', { type: 'pointerup', button: 0 });
+  };
+  // S:n kohdemerkki keskelle kuvaa (sama tapa kuin testissä 22).
+  const cv = ymp.engine.getRoomInstanceRenderingCanvas();
+  const sp = cv.geometry.getScreenPosition(s.getLocation());
+  const W = ymp.win.innerWidth, H = ymp.win.innerHeight;
+  cv.screenOffsetX = cv._screenOffsetX = W / 2 - (sp.x * cv.scale + cv.width / 2);
+  cv.screenOffsetY = cv._screenOffsetY = H / 2 + (puhdas.KOHDE_KEHYS_K * cv.scale) / 2 - (sp.y * cv.scale + cv.height / 2);
+  ymp.ws.viesti({ t: 'kohteet', idt: [2] });
+  ammu();
+  assert.deepStrictEqual(viestit(), [], 'merkitsemätöntä ammuttiin');
+  ymp.ws.viesti({ t: 'kohteet', idt: [2, 3] });
+  ammu();
+  assert.deepStrictEqual(viestit(), ['ammu:S']);
+  ymp.pois();
+});
+
 test('6. äänten voimakkuus noudattaa hotellin efektiääniasetusta ja oma mykistys toimii lisäksi', () => {
   assert.strictEqual(puhdas.laskeHotelliAani({ furniVolume: 0.4 }), 0.4);
   assert.strictEqual(puhdas.laskeHotelliAani({ getVolumesSnapshot: () => ({ furni: 0.25 }) }), 0.25);

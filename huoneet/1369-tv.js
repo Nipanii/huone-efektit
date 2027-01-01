@@ -12,6 +12,8 @@ return (function (root) {
   const HUONE = 1369;
   const W = 480;
   const H = 345; // 2.5x big screen (192x138), matches huoneet/1161-tv.js aspect ratio
+  const KIIKARI_SADE = 150; // kiikarin linssin säde TV-kuvassa (px)
+  const KIIKARI_PIKSELI = 1 / 32; // hahmon pikseli ruutuina kiikarissa (1369-putki3d.js SPRITE_SCALE)
   const KORKEUS = 110; // standing avatar height in pixels
   const PIKSELI = 1 / 39; // avatar pixel in room tiles (matches 1167-3d-nakyma.js SC)
   const RAKO = 0.1;
@@ -1922,6 +1924,21 @@ return (function (root) {
     return { nimi: `s-${String(kulma).padStart(3, '0')}-${katsoo ? 'suora' : 'kaannetty'}`, peilaus: dx > 0 && kulma > 0 && kulma < 180 };
   };
 
+  // Kiikarin kuvakulma tallenteen hetkellä (asteina), 0 = vanha tallenne ilman zoomia.
+  const uusinnanKulma = (tahtays, tMs) => {
+    const n = (tahtays || []).filter((q) => q.f > 0);
+    if (!n.length) return 0;
+    let i = n.findIndex((q) => q.t >= tMs);
+    if (i < 0) i = n.length - 1;
+    const b = n[i], a = n[Math.max(0, i - 1)];
+    const u = b.t > a.t ? Math.max(0, Math.min(1, (tMs - a.t) / (b.t - a.t))) : 1;
+    return a.f + (b.f - a.f) * u;
+  };
+  // Sama suurennos kuin ampujan kiikarissa: kohde täyttää linssistä (halkaisija px) saman osan.
+  const kiikarinZoom = (koko, kulma, etaisyys, halkaisija) => (
+    (KIIKARI_PIKSELI * halkaisija) / (2 * Math.max(1, etaisyys) * Math.tan((kulma * Math.PI) / 360) * koko)
+  );
+
   // Kill camin zoom: kohde kasvaa 0,55 -> 0,85 kuvan korkeudesta etäisyydestä riippumatta.
   const tappokuvanZoom = (koko, t) => {
     if (!(koko > 0)) return 1;
@@ -2212,6 +2229,8 @@ return (function (root) {
     NUKKE_ID,
     NUKKE_YLA_PX,
     nukkeKuvaKamerasta,
+    uusinnanKulma,
+    kiikarinZoom,
     VARTIJA_YLA_PX,
     tappokuvanZoom,
     KAMERAT,
@@ -3646,6 +3665,20 @@ return (function (root) {
     return true;
   };
 
+  // Ampujan kiikarin linssi pelin omalla piirtäjällä, kaksi kertaa ruudun kokoisena: ristikon voi siirtää reunalle.
+  let kiikariKuva = null;
+  const kiikariKehys = () => {
+    if (kiikariKuva) return kiikariKuva;
+    const peli = window.squid1369Peli;
+    if (!peli || typeof peli.piirraKaukoputki !== 'function') return null;
+    const c = document.createElement('canvas');
+    c.width = 2 * W;
+    c.height = 2 * H;
+    peli.piirraKaukoputki(c.getContext('2d'), c.width, c.height, 0, '', false, KIIKARI_SADE);
+    kiikariKuva = c;
+    return c;
+  };
+
   // Returns true (always animates during active kill cam replay)
   const piirraKillCam = (laukaus, ikaMs, hahmot, ajat, tulevat = []) => {
     const info = killCamVaihe(ikaMs, ajat);
@@ -3804,7 +3837,10 @@ return (function (root) {
     const loppuKohde = kuvaan(k, loppuPos.x, loppuPos.y, 0);
     const paanYla = (loppuKuvassa && loppuKuvassa.koko > 0 ? loppuKuvassa.y : kuvaan(k, loppuPos.x, loppuPos.y, 1.45).y) - (loppuKohde.y - ur.yla * loppuKohde.koko);
     const paaVara = H * 0.06;
-    const zoom = Math.min(tappokuvanZoom(focus.koko, laukaus.ketjussa ? 1 : info.osuus), (H / 2 - paaVara) / Math.max(1, paanYla));
+    const kulma = uusinta ? uusinnanKulma(uusinta.tahtays, toistoT) : 0;
+    const linssi = kiikariKehys();
+    const matka = Math.hypot(kohdePos.x - silma.x, kohdePos.y - silma.y, silma.z - 1.2);
+    const zoom = kulma > 0 ? kiikarinZoom(kohdeKuvassa.koko, kulma, matka, linssi ? 2 * KIIKARI_SADE : H) : Math.min(tappokuvanZoom(focus.koko, laukaus.ketjussa ? 1 : info.osuus), (H / 2 - paaVara) / Math.max(1, paanYla));
 
     const { s, vasen, yla, vw, vh } = laskeRajaus(k, focus.x, focus.y, zoom);
     cx.imageSmoothingEnabled = true;
@@ -3833,13 +3869,25 @@ return (function (root) {
     for (const p of piirrettavat) cx.drawImage(p.pala.c, p.pala.ax, p.pala.ay, p.pala.aw, p.pala.ah);
     cx.imageSmoothingEnabled = true;
 
+    const ristiX = Math.max(0, Math.min(W, (focus.x - vasen) * s));
+    const ristiY = Math.max(0, Math.min(H, (focus.y - yla) * s));
+    if (linssi) {
+      // Sama linssi ja rekyyli kuin ampujalla.
+      const r = info.osunut ? info.ikaJalkeenMs / 220 : 1;
+      const nyk = r < 1 ? 7 * (1 - r) * Math.cos(r * 5) : 0;
+      cx.drawImage(linssi, ristiX - W, ristiY - H + nyk);
+    } else {
+      piirraTahtainRistikko(ristiX, ristiY, 54, false);
+    }
+    const peliApi = window.squid1369Peli;
+    if (linssi && info.osunut && peliApi && typeof peliApi.piirraLaukausEfekti === 'function') {
+      peliApi.piirraLaukausEfekti(cx, { x1: ristiX + KIIKARI_SADE * 0.3, y1: ristiY + KIIKARI_SADE * 1.15, x2: ristiX, y2: ristiY, sk: Math.max(0.6, kohdeKuvassa.koko * s) }, info.ikaJalkeenMs);
+    }
     if (info.osunut) {
       const osuma = loppuKuvassa && loppuKuvassa.w > 0 ? loppuKuvassa : kohdeKuvassa;
       piirraVeriRoiske((osuma.x - vasen) * s, (osuma.y - yla) * s, Math.max(1.5, kohdeKuvassa.koko * s), info.ikaJalkeenMs);
     }
 
-    // Kuvan reunalla rajaus ei pääse tähtäimen kohdalle, silloin ristikko siirtyy.
-    piirraTahtainRistikko(Math.max(0, Math.min(W, (focus.x - vasen) * s)), Math.max(0, Math.min(H, (focus.y - yla) * s)), 54, false);
     piirraYlarivi('KILL CAM', '#ff4040');
     piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
     return true;
