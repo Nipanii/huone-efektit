@@ -1692,6 +1692,26 @@ test('33d. nuken silmät: kaikki kuvassa liikkuvat ovat punaisia, paikallaan sei
   }
 });
 
+test('33g. saman pelaajan peräkkäiset tapot näkyvät samasta kiikarista, uhrikuva vasta viimeisestä', () => {
+  const o = (id, a, b, ampuja = 'pelaaja') => ({ ampuja, ampujaId: 7, ampujaNimi: 'P', kohdeId: id, kohdeNimi: 'K' + id, kx: 19, ky: 30,
+    uusinta: ampuja === 'pelaaja' ? { tahtays: [{ t: a, x: 1, y: 1 }, { t: b, x: 2, y: 2 }], kohdePolku: [{ t: a, x: 19, y: 30 }] } : null });
+  const j = tv.luoKillCamJono();
+  j.lisaa(o(1, 0, 1000), 0);
+  j.lisaa(o(9, 0, 0, 'npc'), 10); // konevartijan osuma välissä
+  j.lisaa(o(2, 1000, 1800), 20);
+  j.lisaa(o(3, 1800, 2400), 30);
+  let t = 0;
+  const nahty = [];
+  for (; j.hae(t) && t < 20000; t += 20) {
+    const q = j.hae(t);
+    const v = tv.killCamVaihe(t - q.alku, j.haeAjat()).vaihe;
+    const n = q.kohdeNimi + ':' + v;
+    if (nahty.at(-1) !== n) nahty.push(n);
+  }
+  assert.deepStrictEqual(nahty.slice(0, 5), ['K1:replay', 'K2:replay', 'K3:replay', 'K3:victim', 'K3:down']);
+  assert.ok(nahty.slice(5).every((n) => n.startsWith('K9:')) && nahty.length > 5, String(nahty));
+});
+
 test('33f. maalikuvan nukke katsoo samaan suuntaan kuin huoneessa', () => {
   const k = tv.haeKamera('maali_sivu');
   assert.deepStrictEqual(tv.nukkeKuvaKamerasta(k.pos, true), { nimi: 's-080-suora', peilaus: false });

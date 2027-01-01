@@ -3739,7 +3739,7 @@ const asennaPutkiKuuntelijat = () => {
   document.addEventListener('pointerlockchange', kasittelePutkiLukko);
   document.addEventListener('pointerlockerror', kasittelePutkiLukkoVirhe);
   document.addEventListener('keydown', kasittelePutkiNappain, true);
-  document.addEventListener('wheel', kasittelePutkiRulla, { capture: true, passive: false });
+  window.addEventListener('wheel', kasittelePutkiRulla, { capture: true, passive: false });
   document.addEventListener('pointerup', kosketusYlos, true);
   document.addEventListener('pointercancel', kosketusYlos, true);
   putkiKuuntelijatAsennettu = true;
@@ -3751,7 +3751,7 @@ const poistaPutkiKuuntelijat = () => {
   document.removeEventListener('pointerlockchange', kasittelePutkiLukko);
   document.removeEventListener('pointerlockerror', kasittelePutkiLukkoVirhe);
   document.removeEventListener('keydown', kasittelePutkiNappain, true);
-  document.removeEventListener('wheel', kasittelePutkiRulla, true);
+  window.removeEventListener('wheel', kasittelePutkiRulla, true);
   document.removeEventListener('pointerup', kosketusYlos, true);
   document.removeEventListener('pointercancel', kosketusYlos, true);
   kosketukset.clear();

@@ -25,6 +25,7 @@ return (function (root) {
   const KC_AMPUJA_MS = 700;
   const KC_AMPUJA_REKYYLI_MS = 350;
   const KC_UUSINTA_MAX_MS = 2000;
+  const KC_KETJU_OSUMAKUVA_MS = 400; // saman ampujan seuraava tappo jatkaa samasta kiikarikuvasta tämän jälkeen
   const KC_UUSINTA_OSUMA_MS = 700; // the hit stays in the scope picture this long after the shot: blood splash
   const AMPUJAN_SILMA_Z = 10; // muurin kävelytaso 8,5 + silmät 1,5, sama kuin 1369-putki3d.js
   const KC_MAALI_MS = 550;
@@ -482,6 +483,11 @@ return (function (root) {
     // Saman ampujan seuraava osuma näyttää oman tähtäyksensä, mutta ei ampujan lähikuvaa uudestaan.
     if (!ruuhka && laukaus && laukaus.ampuja === 'pelaaja' && laukaus.ampujaNimi) {
       if (uusintaMs > 0) {
+        // Peräkkäiset tapot samasta kiikarista ilman muita kuvakulmia välissä (omistaja 1.1.2027 02:20).
+        if (opts.ketju) {
+          const ms = uusintaMs + KC_KETJU_OSUMAKUVA_MS;
+          return { ampujaTyyppi: 'replay', osumakuvaMs: KC_KETJU_OSUMAKUVA_MS, shooterMs: ms, finishMs: 0, victimMs: 0, osumaMs: 0, downMs: 0, kestoMs: ms };
+        }
         shooterMs = uusintaMs + KC_UUSINTA_OSUMA_MS;
         ampujaTyyppi = 'replay';
       } else if (!jatkoa) {
@@ -524,7 +530,7 @@ return (function (root) {
     const ajat = ajatOlio || laskeKillCamAjat({});
     const t = Math.max(0, Number(ikaMs) || 0);
     if (t < ajat.shooterMs) {
-      const laukausMs = ajat.ampujaTyyppi === 'replay' ? ajat.shooterMs - KC_UUSINTA_OSUMA_MS : KC_AMPUJA_REKYYLI_MS;
+      const laukausMs = ajat.ampujaTyyppi === 'replay' ? ajat.shooterMs - (ajat.osumakuvaMs || KC_UUSINTA_OSUMA_MS) : KC_AMPUJA_REKYYLI_MS;
       const osuus = ajat.shooterMs > 0 ? t / ajat.shooterMs : 1;
       return {
         vaihe: ajat.ampujaTyyppi || 'shooter',
@@ -1923,6 +1929,8 @@ return (function (root) {
     return (0.55 + 0.30 * u * u) * H / (KORKEUS * koko);
   };
 
+  const onTahtaysUusinta = (m) => Boolean(m && m.ampuja === 'pelaaja' && m.ampujaNimi && m.uusinta && Array.isArray(m.uusinta.tahtays) && m.uusinta.tahtays.length);
+
   // FIFO queue for all hits (player and NPC). Misses are ignored.
   const luoKillCamJono = () => {
     let aktiivinen = null;
@@ -1931,6 +1939,9 @@ return (function (root) {
     let viimeHakuMs = null;
     const jono = [];
 
+    // Saman pelaajan jonossa olevat uusinnat: ne näytetään peräkkäin ennen muiden osumia.
+    const ketju = () => (onTahtaysUusinta(aktiivinen) ? jono.filter((m) => onTahtaysUusinta(m) && samaAmpuja(aktiivinen, m)) : []);
+
     const otaSeuraava = (nyt) => {
       if (!jono.length) {
         aktiivinen = null;
@@ -1938,8 +1949,10 @@ return (function (root) {
         aktiivinenJatkoa = false;
         return null;
       }
-      const seuraava = jono.shift();
+      const jatko = ketju()[0];
+      const seuraava = jatko ? jono.splice(jono.indexOf(jatko), 1)[0] : jono.shift();
       aktiivinenJatkoa = Boolean(edellinen && samaAmpuja(edellinen, seuraava));
+      if (jatko) Object.assign(seuraava, { ketjussa: true, edellinenKamera: aktiivinen.kuvattu || null });
       aktiivinen = seuraava;
       aktiivinen.alku = nyt;
       edellinen = seuraava;
@@ -1964,7 +1977,8 @@ return (function (root) {
       return laskeKillCamAjat(aktiivinen, {
         jatkoa: aktiivinenJatkoa,
         onSeuraava: jono.length > 0,
-        jonoPituus: jono.length,
+        jonoPituus: jono.length - ketju().length,
+        ketju: ketju().length > 0,
       });
     };
 
@@ -1998,6 +2012,7 @@ return (function (root) {
       lisaa,
       hae,
       haeAjat,
+      ketju,
       tyhjenna,
       onAktiivinen,
       koko: () => (aktiivinen ? 1 : 0) + jono.length,
@@ -3632,7 +3647,7 @@ return (function (root) {
   };
 
   // Returns true (always animates during active kill cam replay)
-  const piirraKillCam = (laukaus, ikaMs, hahmot, ajat) => {
+  const piirraKillCam = (laukaus, ikaMs, hahmot, ajat, tulevat = []) => {
     const info = killCamVaihe(ikaMs, ajat);
     lataaVerikuvat();
     const kohdeId = Number(laukaus.kohdeId) || 0;
@@ -3758,7 +3773,9 @@ return (function (root) {
 
     // SHOT: 3D shooter POV replay (for player shots with tahtays)
     const loppuPos = polku[polku.length - 1];
-    const k = valitseKillCamKamera(laukaus.ax, laukaus.ay, loppuPos.x, loppuPos.y);
+    const edK = laukaus.edellinenKamera;
+    const k = edK && kohdeKeskella(edK, loppuPos.x, loppuPos.y) ? edK : valitseKillCamKamera(laukaus.ax, laukaus.ay, loppuPos.x, loppuPos.y);
+    laukaus.kuvattu = k;
     lataaKamera(k);
     tila.kamera = k.nimi;
     if (!k.taustaValmis) {
@@ -3787,7 +3804,7 @@ return (function (root) {
     const loppuKohde = kuvaan(k, loppuPos.x, loppuPos.y, 0);
     const paanYla = (loppuKuvassa && loppuKuvassa.koko > 0 ? loppuKuvassa.y : kuvaan(k, loppuPos.x, loppuPos.y, 1.45).y) - (loppuKohde.y - ur.yla * loppuKohde.koko);
     const paaVara = H * 0.06;
-    const zoom = Math.min(tappokuvanZoom(focus.koko, info.osuus), (H / 2 - paaVara) / Math.max(1, paanYla));
+    const zoom = Math.min(tappokuvanZoom(focus.koko, laukaus.ketjussa ? 1 : info.osuus), (H / 2 - paaVara) / Math.max(1, paanYla));
 
     const { s, vasen, yla, vw, vh } = laskeRajaus(k, focus.x, focus.y, zoom);
     cx.imageSmoothingEnabled = true;
@@ -3799,11 +3816,16 @@ return (function (root) {
     const piirrettavat = [];
     for (const q of hahmot) {
       const onKohde = kohdeId && q.id === kohdeId;
-      const r = kuvaan(k, onKohde ? kohdePos.x : q.x, onKohde ? kohdePos.y : q.y, onKohde ? 0 : q.z);
+      // Ketjun myöhempi uhri on jo kaatunut huoneessa, mutta tässä kohdassa uusintaa hän on vielä pystyssä.
+      const tuleva = onKohde ? null : tulevat.find((m) => Number(m.kohdeId) === q.id);
+      const tp = tuleva && (interpoloiPolku(tuleva.uusinta.kohdePolku || [], toistoT) || { x: Number(tuleva.kx), y: Number(tuleva.ky) });
+      const paikka = onKohde ? kohdePos : tp || q;
+      const pysty = onKohde || Boolean(tp);
+      const r = kuvaan(k, paikka.x, paikka.y, pysty ? 0 : q.z);
       if (r.w <= 0) continue;
-      const h = mallinKuva(q.m, q.vis, laskeKierto(k, onKohde ? kohdePos.x : q.x, onKohde ? kohdePos.y : q.y), onKohde ? (kohdeLiikkuu ? 'mv' : 'std') : q.vis._posture === 'lay');
+      const h = mallinKuva(q.m, q.vis, laskeKierto(k, paikka.x, paikka.y), pysty ? (onKohde && kohdeLiikkuu ? 'mv' : 'std') : q.vis._posture === 'lay');
       if (!h) continue;
-      const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, jalkaZ(q), onKohde);
+      const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, pysty ? 0 : jalkaZ(q), pysty);
       if (pala) piirrettavat.push({ pala, etaisyys: r.etaisyys });
     }
     piirrettavat.sort((a, b) => b.etaisyys - a.etaisyys);
@@ -3984,7 +4006,7 @@ return (function (root) {
       tila.jonossa = jono.koko();
       if (kc) liikeToisto.keskeyta();
       const piirretty = kc
-        ? piirraKillCam(kc, nyt - kc.alku, hahmot, jono.haeAjat())
+        ? piirraKillCam(kc, nyt - kc.alku, hahmot, jono.haeAjat(), jono.ketju())
         : piirraLive(hahmot, nyt, nukkeKatsoo, silmaTila);
       for (const slot of slotit) if (piirretty || nukkeMuuttui || !slot.synced) kopioiRuutuun(slot);
       naytaKerros(true);
