@@ -1103,12 +1103,14 @@ const ajaTahtays = (fn) => {
   }
 };
 const kesto = (m) => m.tahtays[m.tahtays.length - 1].t - m.tahtays[0].t;
+const vahvista = (ymp, nimi) => ymp.ws.viesti({ t: 'laukaus', ampuja: 'pelaaja', ampujaId: 1, ampujaNimi: 'Vartija', kohdeId: nimi === 'R' ? 2 : 3, kohdeNimi: nimi, sniperit: [], x: 15, y: 25 });
 
-test('uusinta: toisen laukauksen tallenne alkaa edellisestä omasta laukauksesta, myös ohilaukauksesta', () => {
-  ajaTahtays(({ tila, ammu, laukaukset, etene }) => {
+test('uusinta: tallenne jatkuu hudin yli ja lyhenee vasta vahvistetusta omasta taposta', () => {
+  ajaTahtays(({ ymp, tila, ammu, laukaukset, etene }) => {
     tila(8000);
     etene(4000);
     ammu('R');
+    vahvista(ymp, 'R');
     etene(700);
     ammu('S');
     assert.deepStrictEqual(laukaukset().map((m) => m.kohde), ['R', 'S']);
@@ -1121,7 +1123,7 @@ test('uusinta: toisen laukauksen tallenne alkaa edellisestä omasta laukauksesta
     ammu(null);
     etene(900);
     ammu('R');
-    assert.strictEqual(kesto(laukaukset()[0]), 900);
+    assert.strictEqual(kesto(laukaukset()[0]), 3900, 'huti katkaisi nauhan');
   });
 });
 
@@ -1176,6 +1178,32 @@ test('uusinta: palvelin siirtää tähtäyksen kohteen kelloon, ja kohde seisoo 
   assert.deepStrictEqual(u.tahtays.map((n) => n.t), [jo + 4300, jo + 5000]);
   assert.strictEqual(puhdas.interpoloiPolku(u.kohdePolku, jo + 3000).x, 10, 'kohde liukuu ennen askelta');
   assert.strictEqual(puhdas.interpoloiPolku(u.kohdePolku, jo + 4000).x, 11);
+});
+
+test('uusinta: nukke tuijottaa, kunnes koko kiikariotos on näytetty', () => {
+  const kello = luoKello(1000);
+  const ydin = luoYdin({ botitAlussa: false, kello: kello.nyt, arpa: () => 0.1 });
+  const [v, k, l, m] = [1, 2, 3, 4].map(() => luoYhteys(ydin));
+  [[v, 'V'], [k, 'K'], [l, 'L'], [m, 'M']].forEach(([q, nimi], i) => q.laheta({ t: 'hei', nimi, x: 10 + i * 3, y: 54, d: 0 }));
+  kello.etene(16000, ydin);
+  v.laheta({ t: 'sijainti', x: 10, y: 9, d: 0 });
+  v.laheta({ t: 'sijainti', x: 48, y: 4, d: 0 });
+  v.laheta({ t: 'vartija', paalla: true });
+  v.laheta({ t: 'sijainti', x: 0, y: 20, d: 0 });
+  [k, l, m].forEach((q, i) => q.laheta({ t: 'sijainti', x: 10 + i * 5, y: 30, d: 0 }));
+  while (ydin.tila().vaihe === 2) kello.etene(100, ydin);
+  kello.etene(1000, ydin);
+  [k, l].forEach((q, i) => q.laheta({ t: 'sijainti', x: 10 + i * 5, y: 29, d: 0 }));
+  while (ydin.tila().vaihe === 3) kello.etene(100, ydin);
+  const ammu = (kohde) => v.laheta({ t: 'ammu', kohde, tahtays: [{ t: 0, x: 10, y: 29 }, { t: 700, x: 11, y: 29 }] });
+  kello.etene(3000, ydin);
+  ammu('K');
+  kello.etene(4000, ydin);
+  ammu('L');
+  let ms = 0;
+  while (ydin.tila().vaihe === 1 && ms < 20000) { kello.etene(100, ydin); ms += 100; }
+  // 2 s ennen ensimmäistä tappoa + 4 s tappojen väli + 1,5 s viimeinen osuma
+  assert.ok(ms >= 7500 && ms <= 7700, 'nukke kääntyi ' + ms + ' ms kohdalla');
 });
 
 test('11b. virheellinen tähtäysnauhoite hylätään, mutta laukaus menee silti perille', () => {

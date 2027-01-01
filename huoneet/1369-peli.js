@@ -2979,7 +2979,9 @@ const ruudustaHuoneeksi = (sx, sy, tila = null) => {
     return null;
   }
 };
+const laukaustenHetket = new Map(); // kohteen nimi -> viimeisimmän häneen ammutun laukauksen hetki nauhalla
 const nollaaTahtaysTallenne = () => {
+  laukaustenHetket.clear();
   tahtaysTallenne = [];
   tahtaysAlkuAt = 0;
   tahtaysViimAt = 0;
@@ -3011,7 +3013,8 @@ const tallennaTahtaysNayte = (nyt = Date.now(), pakota = false) => {
   // Liian tiheä näyte jää odottamaan: nopean rullauksen tai vedon loppu puuttui uusinnasta ja kuva jäi liian kauas (omistaja 1.1.2027 03:06).
   if (!pakota && tahtaysViimAt && (nyt - tahtaysViimAt) < TAHTAYS_VALI_MS) { tahtaysOhitettu = nayte; return; }
   const lisaa = (n) => {
-    while (tahtaysTallenne.length >= TAHTAYS_MAX_NAYTE) tahtaysTallenne.shift();
+    // Pitkä vuoro ei mahdu: vanhempi puolikas harvennetaan, ettei otoksen alku katoa.
+    if (tahtaysTallenne.length >= TAHTAYS_MAX_NAYTE) tahtaysTallenne = tahtaysTallenne.filter((q, i) => i % 2 === 0 || i >= TAHTAYS_MAX_NAYTE / 2);
     tahtaysTallenne.push(n);
   };
   if (tahtaysOhitettu) lisaa(tahtaysOhitettu);
@@ -3022,7 +3025,8 @@ const tallennaTahtaysNayte = (nyt = Date.now(), pakota = false) => {
   tahtaysViimAt = nyt;
   lisaa(nayte);
 };
-// Jokainen pätkä alkaa ampumaikkunan alusta tai edellisestä omasta laukauksesta (kp 31.12.2026 18:12).
+// Nauha kulkee koko ampumavuoron läpi, myös hutien ja raajaosumien yli: TV näyttää vuoron yhtenä otoksena (omistaja 1.1.2027 03:59).
+// Tappoon asti nauhoitettu osa lähtee tapon mukana, ja seuraava pätkä jatkaa siitä.
 const aloitaTahtaysTallenne = () => {
   nollaaTahtaysTallenne();
   if (putkiCanvas) tallennaTahtaysNayte(Date.now(), true);
@@ -3030,9 +3034,18 @@ const aloitaTahtaysTallenne = () => {
 const rakennaAmmuViesti = (kohde, kohta = '') => {
   tallennaTahtaysNayte(Date.now(), true);
   const viesti = { t: 'ammu', kohde: String(kohde), ...(kohta ? { kohta } : {}) };
-  if (tahtaysTallenne.length > 0) viesti.tahtays = tahtaysTallenne.slice();
-  aloitaTahtaysTallenne();
+  if (tahtaysTallenne.length > 0) {
+    viesti.tahtays = tahtaysTallenne.slice();
+    laukaustenHetket.set(viesti.kohde, tahtaysTallenne[tahtaysTallenne.length - 1].t);
+  }
   return viesti;
+};
+// Palvelin vahvisti oman tapon: sitä vanhempi nauha on jo lähetetty.
+const lyhennaTahtaysTallenne = (kohdeNimi) => {
+  const t = laukaustenHetket.get(String(kohdeNimi));
+  if (t === undefined) return;
+  laukaustenHetket.delete(String(kohdeNimi));
+  tahtaysTallenne = tahtaysTallenne.filter((q) => q.t >= t);
 };
 const pidaKeskella = (cv, V, k) => {
   if (!cv || !V || !k || !cv.geometry || typeof cv.geometry.getScreenPoint !== 'function') return;
@@ -3896,7 +3909,6 @@ const ammuPisteesta = (px, py, { kaukoputki = false } = {}) => {
   const pt = putki3dAuki && putki3dOhjain ? putki3dOhjain.ruudustaHuoneeksi(px, py, true) : ruudustaHuoneeksi(px, py);
   if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
     lahetaPalvelimelle({ t: 'ohilaukaus', x: pt.x, y: pt.y });
-    aloitaTahtaysTallenne();
     omatOdotettavatOhilaukaukset.push({ x: pt.x, y: pt.y });
     lisaaOhilaukausEfekti({ ampujaId: omaPalvelinId, x: pt.x, y: pt.y, z: pt.z });
     omaLaukausTuntu();
@@ -5012,6 +5024,7 @@ const kasittelePalvelinViesti = (m) => {
 
   if (m.t === 'laukaus') {
     const oliOma = kulutaOmaLaukaus(m);
+    if (m.ampuja === 'pelaaja' && onOmaLaukaus(m)) lyhennaTahtaysTallenne(m.kohdeNimi);
     kohdeIdt.delete(Number(m.kohdeId));
     if (m.ampuja === 'pelaaja') {
       kaannaVartija(m);

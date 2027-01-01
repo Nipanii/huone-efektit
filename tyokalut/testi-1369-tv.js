@@ -1769,14 +1769,25 @@ test('33g. saman pelaajan peräkkäiset tapot näkyvät samasta kiikarista, uhri
   j.lisaa(o(3, 1800, 2400), 30);
   let t = 0;
   const nahty = [];
+  const otos = [];
   for (; j.hae(t) && t < 20000; t += 20) {
     const q = j.hae(t);
     const v = tv.killCamVaihe(t - q.alku, j.haeAjat()).vaihe;
+    if (v === 'replay' && q.uusinta) otos.push([t, tv.uusinnanHetki(q.uusinta, t - q.alku, q.jatkuuT)]);
     const n = q.kohdeNimi + ':' + v;
     if (nahty.at(-1) !== n) nahty.push(n);
   }
+  // Yksi otos: nauhan kello kulkee samaa tahtia kuin katselukello viimeiseen tappoon (2400 ms) asti.
+  for (const [nyt, hetki] of otos) assert.strictEqual(hetki, Math.min(nyt, 2400), 'otos pysähtyi tai hyppäsi kohdassa ' + nyt);
   assert.deepStrictEqual(nahty.slice(0, 5), ['K1:replay', 'K2:replay', 'K3:replay', 'K3:victim', 'K3:down']);
   assert.ok(nahty.slice(5).every((n) => n.startsWith('K9:')) && nahty.length > 5, String(nahty));
+});
+
+test('33k. pitkäkin siirtymä seuraavaan kohteeseen näkyy leikkaamatta', () => {
+  const u = { tahtays: [{ t: 1000, x: 1, y: 1 }, { t: 9000, x: 2, y: 2 }] };
+  assert.strictEqual(tv.laskeKillCamAjat({ ampuja: 'pelaaja', ampujaNimi: 'P', kohdeId: 2, jatkuuT: 1000, uusinta: u }, { ketju: true }).kestoMs, 8000);
+  assert.strictEqual(tv.uusinnanHetki(u, 3000, 1000), 4000);
+  assert.strictEqual(tv.uusinnanHetki(u, 9000, 1000), 9000);
 });
 
 test('33f. maalikuvan nukke katsoo samaan suuntaan kuin huoneessa', () => {

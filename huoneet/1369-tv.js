@@ -27,8 +27,7 @@ return (function (root) {
   const KC_AMPUJA_MS = 700;
   const KC_AMPUJA_REKYYLI_MS = 350;
   const KC_UUSINTA_MAX_MS = 2000;
-  const KC_KETJU_OSUMAKUVA_MS = 400; // saman ampujan seuraava tappo jatkaa samasta kiikarikuvasta tämän jälkeen
-  const KC_UUSINTA_OSUMA_MS = 700; // the hit stays in the scope picture this long after the shot: blood splash
+  const KC_UUSINTA_OSUMA_MS = 1500; // viimeinen osuma jää kiikarikuvaan näin pitkäksi: 0,7 s oli "very short" (omistaja 1.1.2027 04:03)
   const AMPUJAN_SILMA_Z = 10; // muurin kävelytaso 8,5 + silmät 1,5, sama kuin 1369-putki3d.js
   const KC_MAALI_MS = 550;
   const KC_UHRI_MS = 900;
@@ -452,6 +451,20 @@ return (function (root) {
     return paras;
   };
 
+  // Otoksen kamera: näyttää mahdollisimman monen kohteen hyvin, sitten lähimpänä ampujaa. Ensimmäinen kohde painaa eniten.
+  const valitseOtosKamera = (ax, ay, kohteet) => {
+    if (kohteet.length < 2) return valitseKillCamKamera(ax, ay, kohteet[0].x, kohteet[0].y);
+    let paras = null;
+    let parasArvo = Infinity;
+    for (const k of KAMERAT) {
+      if (!k.rooli || !k.rooli.startsWith('kill_')) continue;
+      const ohi = kohteet.filter((q) => !kohdeKeskella(k, q.x, q.y)).length;
+      const arvo = ohi * 1000 + Math.hypot((Number(ax) || 0) - k.pos[0], (Number(ay) || 0) - k.pos[1]);
+      if (arvo < parasArvo) { parasArvo = arvo; paras = k; }
+    }
+    return paras || KAMERAT[2];
+  };
+
   // Returns true if we should skip repeating the shooter cut for consecutive hits.
   const samaAmpuja = (ed, uusi) => {
     if (!ed || !uusi) return false;
@@ -464,15 +477,20 @@ return (function (root) {
     return true;
   };
 
-  // Uusinta näyttää tallenteen viimeiset KC_UUSINTA_MAX_MS oikealla nopeudella, lyhyemmän sellaisenaan.
-  const uusinnanAika = (tahtays) => {
+  // Ampujan vuoro on yksi otos: se alkaa KC_UUSINTA_MAX_MS ennen ensimmäistä tappoa ja jatkuu siitä viimeiseen leikkaamatta
+  // (omistaja 1.1.2027 04:02: "maybe not cut at all"). jatkuuT = edellisen tapon hetki, josta tämä pätkä jatkaa.
+  const uusinnanAika = (tahtays, jatkuuT = null) => {
     const eka = Number(tahtays[0].t) || 0;
     const loppuT = Number(tahtays[tahtays.length - 1].t) || eka;
+    if (Number.isFinite(jatkuuT)) {
+      const kestoMs = Math.max(0, loppuT - jatkuuT);
+      return { alkuT: loppuT - kestoMs, kestoMs };
+    }
     const kestoMs = Math.max(0, Math.min(KC_UUSINTA_MAX_MS, loppuT - eka));
     return { alkuT: loppuT - kestoMs, kestoMs };
   };
-  const uusinnanHetki = (uusinta, ms) => {
-    const { alkuT, kestoMs } = uusinnanAika(uusinta.tahtays);
+  const uusinnanHetki = (uusinta, ms, jatkuuT = null) => {
+    const { alkuT, kestoMs } = uusinnanAika(uusinta.tahtays, jatkuuT);
     return alkuT + Math.max(0, Math.min(kestoMs, Number(ms) || 0));
   };
 
@@ -486,18 +504,18 @@ return (function (root) {
     const tahtays = laukaus && laukaus.ampuja === 'pelaaja' && laukaus.uusinta && Array.isArray(laukaus.uusinta.tahtays)
       ? laukaus.uusinta.tahtays
       : null;
-    const uusintaMs = tahtays && tahtays.length > 0 ? uusinnanAika(tahtays).kestoMs : 0;
+    const uusintaMs = tahtays && tahtays.length > 0 ? uusinnanAika(tahtays, laukaus.jatkuuT).kestoMs : 0;
 
     let shooterMs = 0;
     let ampujaTyyppi = null;
     // Konevartijat ovat samannäköisiä: ampuja näytetään vain, kun hän on nimetty pelaaja.
     // Saman ampujan seuraava osuma näyttää oman tähtäyksensä, mutta ei ampujan lähikuvaa uudestaan.
     if (!ruuhka && laukaus && laukaus.ampuja === 'pelaaja' && laukaus.ampujaNimi) {
-      if (uusintaMs > 0) {
+      if (uusintaMs > 0 || (opts.ketju && tahtays)) {
         // Peräkkäiset tapot samasta kiikarista ilman muita kuvakulmia välissä (omistaja 1.1.2027 02:20).
         if (opts.ketju) {
-          const ms = uusintaMs + KC_KETJU_OSUMAKUVA_MS;
-          return { ampujaTyyppi: 'replay', osumakuvaMs: KC_KETJU_OSUMAKUVA_MS, shooterMs: ms, finishMs: 0, victimMs: 0, osumaMs: 0, downMs: 0, kestoMs: ms };
+          // Ei pysähdystä osumaan: osuma jää näkyviin seuraavan pätkän alkuun (osumat).
+          return { ampujaTyyppi: 'replay', shooterMs: uusintaMs, finishMs: 0, victimMs: 0, osumaMs: 0, downMs: 0, kestoMs: uusintaMs, ketju: true };
         }
         shooterMs = uusintaMs + KC_UUSINTA_OSUMA_MS;
         ampujaTyyppi = 'replay';
@@ -541,7 +559,7 @@ return (function (root) {
     const ajat = ajatOlio || laskeKillCamAjat({});
     const t = Math.max(0, Number(ikaMs) || 0);
     if (t < ajat.shooterMs) {
-      const laukausMs = ajat.ampujaTyyppi === 'replay' ? ajat.shooterMs - (ajat.osumakuvaMs || KC_UUSINTA_OSUMA_MS) : KC_AMPUJA_REKYYLI_MS;
+      const laukausMs = ajat.ampujaTyyppi === 'replay' ? ajat.shooterMs - (ajat.ketju ? 0 : KC_UUSINTA_OSUMA_MS) : KC_AMPUJA_REKYYLI_MS;
       const osuus = ajat.shooterMs > 0 ? t / ajat.shooterMs : 1;
       return {
         vaihe: ajat.ampujaTyyppi || 'shooter',
@@ -2020,9 +2038,16 @@ return (function (root) {
       const jatko = ketju()[0];
       const seuraava = jatko ? jono.splice(jono.indexOf(jatko), 1)[0] : jono.shift();
       aktiivinenJatkoa = Boolean(edellinen && samaAmpuja(edellinen, seuraava));
-      if (jatko) Object.assign(seuraava, { ketjussa: true, edellinenKamera: aktiivinen.kuvattu || null });
+      let alku = nyt;
+      if (jatko) {
+        const jatkuuT = Number(aktiivinen.uusinta.tahtays.at(-1).t) || 0;
+        Object.assign(seuraava, { ketjussa: true, jatkuuT, edellinenKamera: aktiivinen.kuvattu || null, osumat: [...(aktiivinen.osumat || []), { t: jatkuuT, laukaus: aktiivinen }] });
+        // Otos jatkuu tasan siitä mihin edellinen pätkä päättyi: ruutujen välit eivät kasvata viivettä.
+        const loppu = aktiivinen.alku + uusinnanAika(aktiivinen.uusinta.tahtays, aktiivinen.jatkuuT).kestoMs;
+        if (nyt - loppu < 100) alku = loppu;
+      }
       aktiivinen = seuraava;
-      aktiivinen.alku = nyt;
+      aktiivinen.alku = alku;
       edellinen = seuraava;
       return aktiivinen;
     };
@@ -2062,10 +2087,8 @@ return (function (root) {
         }
       }
       if (!aktiivinen) return otaSeuraava(nyt);
-      let ajat = haeAjat();
-      if (nyt - aktiivinen.alku >= ajat.kestoMs) {
-        otaSeuraava(nyt);
-      }
+      // Kaksi tappoa voi osua samaan ruutuun: pätkät käydään läpi, kunnes löytyy se, jossa otos on nyt.
+      while (aktiivinen && nyt - aktiivinen.alku >= haeAjat().kestoMs) otaSeuraava(nyt);
       return aktiivinen;
     };
 
@@ -3770,7 +3793,7 @@ return (function (root) {
     const polku = uusinta && Array.isArray(uusinta.kohdePolku) && uusinta.kohdePolku.length > 0
       ? uusinta.kohdePolku
       : [{ t: 0, x: Number(laukaus.kx) || 19, y: Number(laukaus.ky) || 30 }];
-    const toistoT = uusinta ? uusinnanHetki(uusinta, ikaMs) : 0;
+    const toistoT = uusinta ? uusinnanHetki(uusinta, ikaMs, laukaus.jatkuuT) : 0;
     const kohdePos = interpoloiPolku(polku, toistoT) || { x: Number(laukaus.kx) || 19, y: Number(laukaus.ky) || 30 };
 
     // SHOT: Shooter close-up (NPC guard furni or player guard avatar facing camera)
@@ -3885,7 +3908,8 @@ return (function (root) {
     // SHOT: 3D shooter POV replay (for player shots with tahtays)
     const loppuPos = polku[polku.length - 1];
     const edK = laukaus.edellinenKamera;
-    const k = edK && kohdeKeskella(edK, loppuPos.x, loppuPos.y) ? edK : valitseKillCamKamera(laukaus.ax, laukaus.ay, loppuPos.x, loppuPos.y);
+    // Koko otos samalla kameralla: kameran vaihto näyttäisi leikkaukselta.
+    const k = edK || valitseOtosKamera(laukaus.ax, laukaus.ay, [{ x: loppuPos.x, y: loppuPos.y }, ...tulevat.map((m) => ({ x: Number(m.kx), y: Number(m.ky) }))]);
     laukaus.kuvattu = k;
     lataaKamera(k);
     tila.kamera = k.nimi;
@@ -3929,18 +3953,21 @@ return (function (root) {
     const ennen = interpoloiPolku(polku, toistoT - 150);
     const kohdeLiikkuu = Boolean(ennen) && Math.hypot(kohdePos.x - ennen.x, kohdePos.y - ennen.y) > 0.05;
     const piirrettavat = [];
+    const osumat = laukaus.osumat || [];
     for (const q of hahmot) {
       const onKohde = kohdeId && q.id === kohdeId;
+      // Otoksen aiemmat uhrit makaavat siinä, mihin heidät ammuttiin.
+      const ammuttu = onKohde ? null : osumat.find((o) => Number(o.laukaus.kohdeId) === q.id);
       // Ketjun myöhempi uhri on jo kaatunut huoneessa, mutta tässä kohdassa uusintaa hän on vielä pystyssä.
-      const tuleva = onKohde ? null : tulevat.find((m) => Number(m.kohdeId) === q.id);
+      const tuleva = onKohde || ammuttu ? null : tulevat.find((m) => Number(m.kohdeId) === q.id);
       const tp = tuleva && (interpoloiPolku(tuleva.uusinta.kohdePolku || [], toistoT) || { x: Number(tuleva.kx), y: Number(tuleva.ky) });
-      const paikka = onKohde ? kohdePos : tp || q;
-      const pysty = onKohde || Boolean(tp);
+      const paikka = onKohde ? kohdePos : ammuttu ? { x: Number(ammuttu.laukaus.kx), y: Number(ammuttu.laukaus.ky) } : tp || q;
+      const pysty = onKohde || Boolean(tp) || Boolean(ammuttu);
       const r = kuvaan(k, paikka.x, paikka.y, pysty ? 0 : q.z);
       if (r.w <= 0) continue;
-      const katse = onKohde ? (kohdeLiikkuu ? kulkuSuunta(ennen, kohdePos) : laukaus.kd) : tuleva ? tuleva.kd : null;
+      const katse = onKohde ? (kohdeLiikkuu ? kulkuSuunta(ennen, kohdePos) : laukaus.kd) : ammuttu ? ammuttu.laukaus.kd : tuleva ? tuleva.kd : null;
       const nykyKatse = (q.vis._avatarImage && q.vis._avatarImage._mainDirection) || 0;
-      const h = mallinKuva(q.m, q.vis, laskeUusinnanKierto(silma, paikka.x, paikka.y, Number.isFinite(katse) ? katse : null, nykyKatse), pysty ? (onKohde && (laukaus.makasi || info.osunut) ? true : onKohde && kohdeLiikkuu ? 'mv' : 'std') : q.vis._posture === 'lay');
+      const h = mallinKuva(q.m, q.vis, laskeUusinnanKierto(silma, paikka.x, paikka.y, Number.isFinite(katse) ? katse : null, nykyKatse), pysty ? (ammuttu || (onKohde && (laukaus.makasi || info.osunut)) ? true : onKohde && kohdeLiikkuu ? 'mv' : 'std') : q.vis._posture === 'lay');
       if (!h) continue;
       const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, pysty ? 0 : jalkaZ(q), pysty);
       if (pala) piirrettavat.push({ pala, etaisyys: r.etaisyys });
@@ -3960,6 +3987,18 @@ return (function (root) {
     const peliApi = window.squid1369Peli;
     if (linssi && info.osunut && peliApi && typeof peliApi.piirraLaukausEfekti === 'function') {
       peliApi.piirraLaukausEfekti(cx, { x1: ristiX + KIIKARI_SADE * 0.3, y1: ristiY + KIIKARI_SADE * 1.15, x2: ristiX, y2: ristiY, sk: Math.max(0.6, kohdeKuvassa.koko * s) }, info.ikaJalkeenMs);
+    }
+    // Otoksen edellinen osuma: laukaus ja veri näkyvät loppuun, vaikka tähtäin jatkaa jo seuraavaan.
+    for (const o of osumat) {
+      const ika = toistoT - o.t;
+      if (ika < 0 || ika >= KC_UUSINTA_OSUMA_MS) continue;
+      const q = kuvaan(k, Number(o.laukaus.kx), Number(o.laukaus.ky), o.laukaus.makasi ? 0.3 : 1.2);
+      if (!(q.w > 0)) continue;
+      const qx = (q.x - vasen) * s, qy = (q.y - yla) * s;
+      if (linssi && peliApi && typeof peliApi.piirraLaukausEfekti === 'function') {
+        peliApi.piirraLaukausEfekti(cx, { x1: ristiX + KIIKARI_SADE * 0.3, y1: ristiY + KIIKARI_SADE * 1.15, x2: qx, y2: qy, sk: Math.max(0.6, q.koko * s) }, ika);
+      }
+      if (Math.hypot(qx - ristiX, qy - ristiY) < KIIKARI_SADE) piirraVeriRoiske(qx, qy, Math.max(1.5, q.koko * s), ika);
     }
     if (info.osunut) {
       const osuma = loppuKuvassa && loppuKuvassa.w > 0 ? loppuKuvassa : kohdeKuvassa;
