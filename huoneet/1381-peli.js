@@ -7319,6 +7319,7 @@ const tila = window.squid1369Peli = {
   piirraKaukoputki,
   piirraLaukausEfekti,
   piirraKohdeMerkki,
+  suomi: onSuomi, // telkkari näyttää tekstit samalla kielellä
   taustaKuvat: (tuore = false) => {
     if (tuore && !putki3dAuki) vapautaPutki3dVarasto();
     return luePutki3dKuvat();

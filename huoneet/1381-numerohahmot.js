@@ -147,11 +147,22 @@ const siivoa = () => {
     t.destroy(true);
   }
 };
+// Numeroiden muodot valmiiksi pelin taustalla: muuten ne laskettaisiin kaikki kierroksen alussa, kun joukko lähtee liikkeelle.
+let lammitys = null;
+const lammitaSeuraava = () => {
+  lammitys = null;
+  const api = w.squidNumerot;
+  let tehtiin = false;
+  try { tehtiin = Boolean(api && typeof api.lammita === 'function' && !document.hidden && api.lammita(numerot.values())); } catch (err) {}
+  lammitys = setTimeout(lammitaSeuraava, tehtiin ? 30 : 500);
+};
+lammitaSeuraava();
 const ajastin = setInterval(tarkista, TARKISTUS_MS);
 const siivous = setInterval(siivoa, 10000);
 const pois = () => {
   clearInterval(ajastin);
   clearInterval(siivous);
+  clearTimeout(lammitys);
   for (const k of [...koukut.values()]) irrota(k);
   for (const t of valmiit.values()) t.destroy(true);
   valmiit.clear();

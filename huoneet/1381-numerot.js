@@ -398,21 +398,24 @@ return (() => {
     const tarkka = tctx.getImageData(0, 0, maskW * T, maskH * T).data;
     // Enintään puolen pisteen siirto niin, että reunat osuvat pikselirajoihin
     let parasVirhe = Infinity, parasImg = null;
+    // Kertymäsummat: ruudun T x T summa neljällä luvulla. Suora summa vei noin 4 ms jokaiselta numerolta ja suunnalta.
+    const TW = maskW * T, TH = maskH * T, kert = new Uint32Array((TW + 1) * (TH + 1));
+    for (let y = 0; y < TH; y++) {
+      let rivi = 0;
+      for (let x = 0; x < TW; x++) {
+        rivi += tarkka[(y * TW + x) * 4 + 3];
+        kert[(y + 1) * (TW + 1) + x + 1] = kert[y * (TW + 1) + x + 1] + rivi;
+      }
+    }
+    const rajaa = (v, yla) => (v < 0 ? 0 : v > yla ? yla : v);
     for (let ox = -4; ox < 4; ox += 2) {
       for (let oy = -4; oy < 4; oy += 2) {
         const img = new Uint8Array(maskW * maskH);
         let virhe = 0;
         for (let y = 0; y < maskH; y++) for (let x = 0; x < maskW; x++) {
-          let summa = 0;
-          for (let b = 0; b < T; b++) {
-            const ty = y * T + b - oy;
-            if (ty < 0 || ty >= maskH * T) continue;
-            for (let a = 0; a < T; a++) {
-              const tx = x * T + a - ox;
-              if (tx >= 0 && tx < maskW * T) summa += tarkka[(ty * maskW * T + tx) * 4 + 3];
-            }
-          }
-          const q = summa / (T * T);
+          const ya = rajaa(y * T - oy, TH) * (TW + 1), yb = rajaa(y * T + T - oy, TH) * (TW + 1);
+          const xa = rajaa(x * T - ox, TW), xb = rajaa(x * T + T - ox, TW);
+          const q = (kert[yb + xb] - kert[yb + xa] - kert[ya + xb] + kert[ya + xa]) / (T * T);
           img[y * maskW + x] = q;
           if (q > 8) virhe += Math.min(q, 255 - q);
         }
@@ -422,6 +425,19 @@ return (() => {
     const maski = { maskW, maskH, parasImg, x0, y0 };
     maskit.set(avain, maski);
     return maski;
+  };
+
+  // Laskee yhden vielä puuttuvan numeron muodon valmiiksi. Palauttaa false, kun kaikki on tehty.
+  const lammita = (numerot, teeKangas = oletusTeeKangas) => {
+    for (const n of numerot) {
+      const teksti = muotoileNumero(n);
+      if (!teksti) continue;
+      for (const d of [...Object.keys(SUUNTA_PARAMS), ...Object.keys(MAKUU_PARAMS)]) {
+        if (maskit.has(teksti + '|' + d)) continue;
+        return Boolean(haeMaski(teksti, d, teeKangas));
+      }
+    }
+    return false;
   };
 
   // Piirtää tyylin C puvun + numeron annettuun hahmokuvaan (palauttaa uuden 2x-kankaan)
@@ -473,8 +489,6 @@ return (() => {
     if (!maski) return out;
     const { maskW, maskH, parasImg, x0, y0 } = maski;
 
-    const outImg = octx.getImageData(0, 0, ow, oh);
-    const op = outImg.data;
 
     // Laske numeron todellinen rajalaatikko vetoketjun poistoa varten
     let bbMinX = ow, bbMaxX = -1, bbMinY = oh, bbMaxY = -1;
@@ -494,6 +508,9 @@ return (() => {
     }
 
     if (bbMaxX >= bbMinX) {
+      const bbW = bbMaxX - bbMinX + 1; // vain numeron alue luetaan ja kirjoitetaan
+      const outImg = octx.getImageData(bbMinX, bbMinY, bbW, bbMaxY - bbMinY + 1);
+      const op = outImg.data;
       for (let oy = bbMinY; oy <= bbMaxY; oy++) {
         for (let ox = bbMinX; ox <= bbMaxX; ox++) {
           const sx = Math.min(w - 1, Math.floor(ox / S));
@@ -504,7 +521,7 @@ return (() => {
           // Jos käsi tai esine peittää rinnan/selän, numero jää sen alle.
           if (onkoIhoTaiKasivarsi(sr, sg, sb, sa)) continue;
 
-          const oi = (oy * ow + ox) * 4;
+          const oi = ((oy - bbMinY) * bbW + ox - bbMinX) * 4;
           const onVetoketjuAlue = p.puoli === 'etu'; // koko numeron alue: vetoketju on joka suunnassa eri numeron kohdalla
           // Rintapuolella vetoketjun tummat pikselit numeron alta korvataan verkkarin vihreällä
           if (p.puoli === 'etu' && onVetoketjuAlue && onkoTumma(op[oi], op[oi + 1], op[oi + 2], op[oi + 3])) {
@@ -530,7 +547,7 @@ return (() => {
           }
         }
       }
-      octx.putImageData(outImg, 0, 0);
+      octx.putImageData(outImg, bbMinX, bbMinY);
     }
 
     return out;
@@ -607,6 +624,7 @@ return (() => {
     return {
       kuva,
       piirraKuva: piirraKuvaTyyliC,
+      lammita,
       muunnaPuku,
       onkoVerkkari,
       muotoileNumero,

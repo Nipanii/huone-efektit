@@ -1697,14 +1697,17 @@ return (function (root) {
   // The corner doll is left out when the big picture is the doll itself, her own view, or the elimination board.
   const naytaKulmaruutu = (vaihe) => vaihe !== 'doll_eyes' && vaihe !== KOHTI_KAMERA && vaihe !== 'eliminointi';
 
-  // Teksti ruudulla: vain numero ("Player N" / "Guard"), ei koskaan pelaajan nimeä (kp 1.1.2027 09:19).
+  // Teksti ruudulla: vain numero ("Pelaaja N" / "Vartija" katsojan kielellä), ei koskaan pelaajan nimeä (kp 1.1.2027 09:19).
+  const suomeksi = () => Boolean(typeof window !== 'undefined' && window.squid1369Peli && window.squid1369Peli.suomi);
+  const pelaajaSana = () => (suomeksi() ? 'Pelaaja' : 'Player');
+  const vartijaSana = () => (suomeksi() ? 'Vartija' : 'Guard');
   const naytaPelaajaTeksti = (laukaus, onAmpuja = false) => {
-    if (!laukaus) return onAmpuja ? 'Guard' : 'Player';
+    if (!laukaus) return onAmpuja ? vartijaSana() : pelaajaSana();
     if (onAmpuja) {
-      if (laukaus.ampuja === 'pelaaja' && Number.isInteger(laukaus.ampujaNumero)) return 'Player ' + String(laukaus.ampujaNumero).padStart(3, '0');
-      return 'Guard';
+      if (laukaus.ampuja === 'pelaaja' && Number.isInteger(laukaus.ampujaNumero)) return pelaajaSana() + ' ' + String(laukaus.ampujaNumero).padStart(3, '0');
+      return vartijaSana();
     }
-    return Number.isInteger(laukaus.kohdeNumero) ? 'Player ' + String(laukaus.kohdeNumero).padStart(3, '0') : 'Player';
+    return Number.isInteger(laukaus.kohdeNumero) ? pelaajaSana() + ' ' + String(laukaus.kohdeNumero).padStart(3, '0') : pelaajaSana();
   };
 
   // Straight-on shot right after the doll turned: null = not now, otherwise whether the face is already visible.
@@ -2756,6 +2759,11 @@ return (function (root) {
     return a;
   };
 
+  // Uusien hahmokuvien teko yhdessä ruudussa. Kameran vaihtuessa ja kierroksen alussa kaikki tarvitsevat uuden kuvan yhtä aikaa:
+  // yli menevät näyttävät edellisen kuvansa vielä muutaman ruudun ajan.
+  const MALLI_TYO_MS = 10;
+  let malliTyoMs = 0;
+
   // pakko: true = makaa, 'std' tai 'mv' = seisoo tai kävelee, vaikka hahmo makaisi jo huoneessa
   const mallinKuva = (m, vis, kierto, pakko = false) => {
     const pakotaMakuu = pakko === true;
@@ -2809,6 +2817,10 @@ return (function (root) {
     const pohja = o._structure.getCanvas(o._scale, o._mainAction.definition.geometryType);
     const kAvain = kuvanAvain(o, pohja) + (pakotaMakuu ? '|lay' : '');
     let c = kAvain && m.kuvat.get(kAvain);
+    const asentoRyhma = (q) => (q === 'mv' ? 'std' : q); // lähdössä kaikki vaihtavat seisomisesta kävelyyn samassa ruudussa
+    const edellinen = m.kuva && pakko === false && m.kuva.asento === asentoRyhma(pakkoAsento || vis._posture) ? m.kuva : null; // numerot vaihtuvat lähdössä kaikilta: vanha saa näkyä muutaman ruudun
+    if (!c && edellinen && malliTyoMs >= MALLI_TYO_MS) { m.avain = ''; return edellinen; }
+    const tyoAlku = performance.now();
     if (!c) {
       const r = renderoija();
       const t = r && o.processAsTexture('full', false);
@@ -2847,7 +2859,8 @@ return (function (root) {
         } catch (err) {}
       }
     }
-    return (m.kuva = { c: drawC, w: c.width, h: c.height, s: drawScale, x: c.width / 2 - sx, y: c.height - 16 - sy - offset, kAvain });
+    malliTyoMs += performance.now() - tyoAlku;
+    return (m.kuva = { asento: asentoRyhma(pakkoAsento || vis._posture), c: drawC, w: c.width, h: c.height, s: drawScale, x: c.width / 2 - sx, y: c.height - 16 - sy - offset, kAvain });
   };
 
   // Hahmon näkyvät rajat jalkapisteestä. Kävelyn ja kääntymisen kuvat yhdistetään, jotta rajaus ei nyi.
@@ -4370,6 +4383,7 @@ return (function (root) {
 
   const paivita = () => {
     if (!paalla) return;
+    malliTyoMs = 0;
     try {
       if (document.hidden || Number(e.activeRoomId) !== HUONE) {
         tila.ohitettuPiilo++;
