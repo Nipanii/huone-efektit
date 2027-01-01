@@ -5672,6 +5672,16 @@ const kasittelePalvelinViesti = (m) => {
   }
 
   // Pelaajien laukaukset vuoron lopussa: huone näkee kaatumiset samassa tahdissa kuin uusinta (omistaja 1.1.2027 04:36).
+  // Konevartija ampuu loput: heidän liikkeensä näkyy alusta kaatumispaikkaan (omistaja 1.1.2027 19:35 ja 19:41).
+  if (m.t === 'liikkeet') {
+    for (const nimi of Object.keys(m.viiveet || {})) {
+      const id = haeHahmonObjektiId(nimi), v = viivastetyt.get(id);
+      if (v && v.elava) vapautaViive(id); // ampuja näki liikkeen jo livenä
+    }
+    kaynnistaViiveet(m.viiveet);
+    return;
+  }
+
   if (m.t === 'uusinnat') {
     kaynnistaViiveet(m.viiveet);
     const otokset = [];
@@ -5690,7 +5700,7 @@ const kasittelePalvelinViesti = (m) => {
       viimTappoAt = nyt;
       if (putkiCanvas) lisaajat.push(nyt);
     }
-    if (m.uusinnassa) vapautaViive(haeHahmonObjektiId(m.kohdeNimi));
+    if (m.uusinnassa || m.myohassa) vapautaViive(haeHahmonObjektiId(m.kohdeNimi));
     else if (m.heti) palautaAlkuun(haeHahmonObjektiId(m.kohdeNimi));
     kohdeIdt.delete(Number(m.kohdeId));
     if (m.ampuja === 'pelaaja') {
