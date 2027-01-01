@@ -173,6 +173,7 @@ function luoSelainYmp({
   ilmanKiikaria = kosketus, // vanha tapa (AMMU_ILMAN_KIIKARIA) on pois pelistä, mutta koodi säilyy ja testataan
   soundManager = null,
   audioTapahtumat = null,
+  siirto = null,
 } = {}) {
   const kalusteet = new Map();
   kalusteet.set(1031889, luoKaluste(1031889, 19, 5, 180, 0));
@@ -224,6 +225,7 @@ function luoSelainYmp({
   const engine = {
     activeRoomId: 1369,
     moveBlocked: false,
+    ...(siirto ? { updateRoomObjectUserLocation: siirto } : {}),
     events,
     _roomSessionManager: { getSession: (id) => (id === 1369 ? session : null) },
     _sessionDataManager: { _userId: omaIdx * 10, _name: (userMap.get(omaIdx) || {}).name || '' },
@@ -364,6 +366,7 @@ function luoSelainYmp({
     NitroDevTools: soundManager ? { roomEngine: engine, soundManager } : { roomEngine: engine },
     S1369_PALVELIMET: ['ws://testi'],
     localStorage: { getItem: (k) => (k === 'squid1369AutoScope' ? '1' : null), setItem: () => {} }, // pelissä oletus on pois
+    __squidAutoScopeTesti: true, // 1381: asetusta ei ole, vain testit
     innerWidth: 800,
     innerHeight: 600,
     Audio: FakeAudio,
@@ -2425,6 +2428,43 @@ const ajaViivekoe = (omaNimi, fn) => {
   const ymp = luoSelainYmp({ hahmot: [g, p], omaIdx: 1 });
   return fn(ymp);
 };
+// 1381: uusinta alkaa askeleesta, josta liike huomattiin (omistaja 1.1.2027 19:35). 1369 alkaa 0,6 s myöhemmin.
+const ALUSTA_ASTI = require('fs').readFileSync(require('path').join(__dirname, '../huoneet/1369-peli.js'), 'utf8').includes('const viimeLiike = ');
+if (ALUSTA_ASTI) test('uusinta toistaa myös paljastaneen askeleen ja alkaa sen lähtöruudusta', async () => {
+  for (const omaNimi of ['Vartija', 'Katsoja']) {
+    const g = luoHahmo(1, omaNimi, 14, 0, 0), p = luoHahmo(2, 'P', 15, 28, 0);
+    g._nimi = omaNimi; p._nimi = 'P';
+    const siirrot = [];
+    const ymp = luoSelainYmp({ hahmot: [g, p], omaIdx: 1, siirto: (rid, id, l, t) => { siirrot.push([l.y, t && t.y]); return true; } });
+    const nyt = Date.now;
+    let t = nyt();
+    Date.now = () => t;
+    try {
+      const tila = (ikkuna, vaihe) => ymp.ws.viesti({ t: 'tila', vaihe, nukke: 1, jaljellaMs: 9000, sniperIkkuna: ikkuna, ikkunaMs: ikkuna ? 6000 : 0, sniperit: [], pelaajat: [{ id: 1, nimi: omaNimi, vartija: omaNimi === 'Vartija', alue: omaNimi === 'Vartija' ? 'parveke' : 'kentta' }, { id: 2, nimi: 'P', alue: 'kentta' }] });
+      ymp.ws.viesti({ t: 'sinut', id: 1 });
+      tila(true, 3);
+      const V = p.getLocation().constructor, v = (x, y) => Object.assign(Object.create(V.prototype), { x, y, z: 0 });
+      const askel = (y) => ymp.engine.updateRoomObjectUserLocation(1369, 2, v(15, y), v(15, y - 1), false, 0, v(0, 0), 0);
+      const alku = ymp.engine.updateRoomObjectUserLocation;
+      assert.strictEqual(typeof alku, 'function');
+      askel(30);
+      t += 100;
+      ymp.ws.viesti({ t: 'merkitty', nimi: 'P' });
+      for (const y of [29, 28, 27]) { t += 500; askel(y); }
+      const api = ymp.win.squid1369Peli._viive;
+      const jono = api.jono(2);
+      assert.strictEqual(jono.maara, 4, `${omaNimi}: paljastanut askel ja kolme seuraavaa`);
+      assert.strictEqual(jono.alku.y, 30, `${omaNimi}: alkaa paljastaneen askeleen lähtöruudusta`);
+      siirrot.length = 0;
+      ymp.ws.viesti({ t: 'uusinnat', laukaukset: [], viiveet: { P: 5000 } });
+      tila(false, 1);
+      ymp.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'P', ampuja: 'pelaaja', ampujaId: 9, ampujaNimi: 'V', sniperit: [], x: 15, y: 26, d: 0, uusinnassa: true });
+      assert.deepStrictEqual(siirrot, [[30, 30], [30, 29], [29, 28], [28, 27], [27, 26]], `${omaNimi}: paluu alkuun ja jokainen askel`);
+      tila(false, 2);
+      assert.strictEqual(api.jono(2), null, 'ampumatta jäänyt: viive päättyy');
+    } finally { Date.now = nyt; ymp.pois(); }
+  }
+});
 test('ampuja näkee kiinni jääneen livenä ja uusinnassa uudestaan alusta', async () => {
   const g = luoHahmo(1, 'Vartija', 14, 0, 0), p = luoHahmo(2, 'P', 15, 30, 0);
   g._nimi = 'Vartija'; p._nimi = 'P';
@@ -2484,14 +2524,14 @@ test('kiinni jääneen pelaajan liike ja puhe tulevat muille uusinnan viiveellä
       tila(false, 1);
       assert.deepStrictEqual(nahty, [], 'odottaa uusinnan kohtaa');
       ymp.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'P', ampuja: 'pelaaja', ampujaId: 9, ampujaNimi: 'V', sniperit: [], x: 15, y: 30, d: 0, uusinnassa: true });
-      assert.deepStrictEqual(nahty, ['a', 'b'], 'viimeistään kaatuessa kaikki on näytetty');
+      assert.deepStrictEqual(nahty, [...(ALUSTA_ASTI ? ['askel0'] : []), 'a', 'b'], 'viimeistään kaatuessa kaikki on näytetty');
       assert.strictEqual(api.viivasta(2, () => {}), false, 'viive päättyi');
       tila(true);
       ymp.ws.viesti({ t: 'merkitty', nimi: 'P' });
       t += 700;
       api.viivasta(2, () => nahty.push('c'));
       tila(false, 1);
-      assert.deepStrictEqual(nahty, ['a', 'b', 'c'], 'ampumatta jäänyt näkyy heti vuoron loputtua');
+      assert.deepStrictEqual(nahty.slice(-3), ['a', 'b', 'c'], 'ampumatta jäänyt näkyy heti vuoron loputtua');
     } finally { Date.now = nyt; ymp.pois(); }
   });
 });
@@ -2503,6 +2543,7 @@ test('Auto-scope: päällä aukeaa ja sulkeutuu itse, pois päältä pysyy niin 
   Object.assign(ymp.engine.getRoomInstanceRenderingCanvas(), { scale: 1, _scale: 1 });
   let arvo = '1';
   ymp.win.localStorage = { getItem: (k) => (k === 'squid1369AutoScope' ? arvo : null), setItem: () => {} };
+  Object.defineProperty(ymp.win, '__squidAutoScopeTesti', { get: () => arvo === '1' });
   const putki = () => ymp.body.children.some((el) => el.getAttribute('data-squid1369') === 'kaukoputki');
   const tila = (ikkuna, vaihe) => {
     ymp.ws.viesti({ t: 'tila', vaihe, nukke: 1, jaljellaMs: 9000, sniperIkkuna: ikkuna, ikkunaMs: ikkuna ? 6000 : 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }] });
@@ -2579,8 +2620,14 @@ test('oikea nappi kallon tai hahmon päällä avaa kiikarin häneen, tyhjässä 
   const f = new Function('paivitaKohdeMerkit', 'kallonPikseli', 'KALLO', 'luePutki3dHahmot', 'ruutuKohta', 'laskeKohdeLaatikko', 'osuuKohdeMerkkiin', 'kentanKohta', osa + '\nreturn klikatunKohta;')(
     () => [{ objectId: 5, huone: true, ...laatikko(100, 200) }], () => 2, Array(10).fill('...........'), () => hahmot,
     (h) => ({ x: h.objectId === 5 ? 100 : 300, y: 200, sk: 1 }), laatikko, puhdas.osuuKohdeMerkkiin, () => 'kentta');
-  assert.deepStrictEqual(f(100, 110), { x: 10, y: 20, z: 0 }, 'kallo');
-  assert.deepStrictEqual(f(300, 150), { x: 12, y: 24, z: 0 }, 'merkitsemätön hahmo');
+  if (ALUSTA_ASTI) { // 1381: klikattu korkeus säilyy
+    assert.deepStrictEqual(f(100, 110), { x: 10, y: 20, z: 1.75, tarkka: true }, 'kallo: päähän');
+    assert.deepStrictEqual(f(300, 168), { x: 12, y: 24, z: 1, tarkka: true }, 'rintaan');
+    assert.deepStrictEqual(f(300, 199), { x: 12, y: 24, z: 0.15, tarkka: true }, 'jalkoihin');
+  } else {
+    assert.deepStrictEqual(f(100, 110), { x: 10, y: 20, z: 0 }, 'kallo');
+    assert.deepStrictEqual(f(300, 150), { x: 12, y: 24, z: 0 }, 'merkitsemätön hahmo');
+  }
   assert.strictEqual(f(300, 110), 'kentta', 'kallon korkeudella ilman merkkiä');
   assert.strictEqual(f(200, 150), 'kentta');
 });

@@ -313,8 +313,6 @@ const ENGLANNIKSI = {
   'Autozoom: pois': 'Auto zoom: off',
   Tulokset: 'Scores',
   'Tulokset (Tab)': 'Scores (Tab)',
-  'Autokiikari: päällä': 'Auto-scope: on',
-  'Autokiikari: pois': 'Auto-scope: off',
   'AMPUJAN SILMIN': "SHOOTER'S VIEW",
   UUSINTA: 'REPLAY',
   Ohje: 'Help',
@@ -2666,19 +2664,25 @@ const VIIVE_ALKAA_MS = 600; // kiinni jäämisen paljastanut askel saa näkyä l
 const VIIVE_METODIT = ['updateRoomObjectUserLocation', 'updateRoomObjectUserPosture', 'updateRoomObjectUserAction', 'updateRoomObjectUserGesture'];
 const viivastetyt = new Map(); // huoneen hahmo -> { alkaa, viive, jono }
 const viiveKoukut = [];
+// Hahmon viimeisin siirto ja asento: uusinta alkaa askeleesta, josta liike huomattiin (omistaja 1.1.2027 19:35).
+const viimeLiike = new Map(); // huoneen hahmo -> { metodi: { at, aja, alku } }
+const VIIME_LIIKE_MS = 1000;
 const viivasta = (roomIndex, aja) => {
   const v = viivastetyt.get(roomIndex);
-  if (!v || Date.now() < v.alkaa) return false;
-  // Ampuja näkee liikkeen livenä ja uusinnassa uudestaan tästä paikasta alkaen (omistaja 1.1.2027 05:57).
-  if (v.elava && v.viive === null && !v.alku) v.alku = hahmonPaikka(roomIndex);
-  const q = { at: Date.now(), aja, ajastin: 0 };
+  if (!v) return false;
+  if (Date.now() < v.alkaa && v.viive === null) { // näkyy nyt ja uusinnassa uudestaan
+    v.jono.push({ at: Date.now(), aja, ajastin: 0, nahty: true });
+    return false;
+  }
+  // Ampuja näkee liikkeen livenä ja uusinnassa uudestaan (omistaja 1.1.2027 05:57).
+  const q = { at: Date.now(), aja, ajastin: 0, nahty: v.elava && v.viive === null };
   v.jono.push(q);
   if (v.viive !== null) ajoitaViive(v, q);
   return !(v.elava && v.viive === null);
 };
 const nakeeLivena = (roomIndex) => {
   const v = viivastetyt.get(roomIndex);
-  return Boolean(v && v.elava && v.viive === null);
+  return Boolean(v && v.viive === null && (v.elava || Date.now() < v.alkaa));
 };
 const ajaViive = (v, q) => {
   const i = v.jono.indexOf(q);
@@ -2694,7 +2698,7 @@ const vapautaViive = (roomIndex) => {
   const v = viivastetyt.get(roomIndex);
   if (!v) return;
   viivastetyt.delete(roomIndex);
-  if (v.elava && v.viive === null) return; // kaikki näkyi jo livenä
+  if (v.viive === null) v.jono = v.jono.filter((q) => !q.nahty); // ilman uusintaa nähtyä ei toisteta
   if (v.jono.length) ajaViive(v, v.jono[v.jono.length - 1]);
 };
 const vapautaViiveet = (vainOdottavat = false) => {
@@ -2724,14 +2728,21 @@ const aloitaViive = (roomIndex, nimi) => {
   if (nimi === omaNimi()) return;
   const p = (palvelinTila.pelaajat || []).find((q) => q && q.nimi === nimi);
   if (!p || p.botti) return;
-  viivastetyt.set(roomIndex, { alkaa: Date.now() + VIIVE_ALKAA_MS, viive: null, jono: [], elava: vartijanaParvekkeella(), alku: null });
+  const nyt = Date.now();
+  const tuoreet = Object.values(viimeLiike.get(roomIndex) || {}).filter((q) => nyt - q.at <= VIIME_LIIKE_MS).sort((a, b) => a.at - b.at);
+  const siirto = tuoreet.find((q) => q.alku);
+  viivastetyt.set(roomIndex, {
+    alkaa: nyt + VIIVE_ALKAA_MS, viive: null, elava: vartijanaParvekkeella(),
+    alku: siirto ? siirto.alku : hahmonPaikka(roomIndex),
+    jono: tuoreet.map((q) => ({ at: q.at, aja: q.aja, ajastin: 0, nahty: true })),
+  });
 };
 const kaynnistaViiveet = (viiveet) => {
   for (const [nimi, ms] of Object.entries(viiveet || {})) {
     const v = viivastetyt.get(haeHahmonObjektiId(nimi));
     if (!v || !Number.isFinite(Number(ms))) continue;
     v.viive = Math.max(0, Number(ms));
-    if (v.elava && v.alku && v.jono.length) ohiViiveen(() => e.updateRoomObjectUserLocation(huone, haeHahmonObjektiId(nimi), v.alku.l, v.alku.l, false, 0, v.alku.d, v.alku.d.x));
+    if (v.alku && v.jono.length && typeof e.updateRoomObjectUserLocation === 'function') ohiViiveen(() => e.updateRoomObjectUserLocation(huone, haeHahmonObjektiId(nimi), v.alku.l, v.alku.l, false, 0, v.alku.d, v.alku.d.x));
     for (const q of [...v.jono]) ajoitaViive(v, q);
   }
 };
@@ -2750,9 +2761,16 @@ const asennaViiveKoukut = () => {
   for (const nimi of VIIVE_METODIT) {
     koukku(e, nimi, (alku) => function viiveKoukku(rid, roomIndex, arvo) {
       // Kaatuneen asento tulee pelistä, ei hotellista: se näytetään heti.
-      if (viivastetyt.size && !viiveOhi && rid === huone && !(nimi === 'updateRoomObjectUserPosture' && arvo === 'lay')) {
-        const a = [...arguments];
-        if (viivasta(roomIndex, () => alku.apply(this, a))) return true;
+      if (!viiveOhi && rid === huone && !(nimi === 'updateRoomObjectUserPosture' && arvo === 'lay')) {
+        const a = [...arguments], aja = () => alku.apply(this, a);
+        const siirto = nimi === 'updateRoomObjectUserLocation';
+        // Testihahmoja (negatiivinen tunnus) ei viivästetä.
+        if (roomIndex >= 0 && (siirto || nimi === 'updateRoomObjectUserPosture')) {
+          let m = viimeLiike.get(roomIndex);
+          if (!m) viimeLiike.set(roomIndex, m = {});
+          m[nimi] = { at: Date.now(), aja, alku: siirto && a[2] && a[6] ? { l: a[2], d: a[6] } : null };
+        }
+        if (viivastetyt.size && viivasta(roomIndex, aja)) return true;
       }
       return alku.apply(this, arguments);
     });
@@ -2764,6 +2782,7 @@ const asennaViiveKoukut = () => {
 };
 const poistaViiveKoukut = () => {
   vapautaViiveet();
+  viimeLiike.clear();
   for (const pura of viiveKoukut.splice(0).reverse()) pura();
 };
 asennaViiveKoukut(); // ensimmäisenä: muut koukut asettuvat tämän päälle
@@ -4097,14 +4116,9 @@ let putkiOsoitinLiikkui = false;
 const AUTOZOOM_AVAIN = 'squid1369AutoZoom';
 // Auto-scope (omistaja 1.1.2027 05:02): päällä kiikari aukeaa nuken kääntyessä ja sulkeutuu vuoron lopussa,
 // pois päältä (oletus, omistaja 05:14) se on auki tai kiinni niin kuin ampuja sen jättää.
-const AUTOSCOPE_AVAIN = 'squid1369AutoScope';
+// Nappi poistettu (omistaja 1.1.2027 19:40): kiikari ei aukea enää itse. Vain testit avaavat sen näin.
 const autoScopePaalla = () => {
-  try { return window.localStorage.getItem(AUTOSCOPE_AVAIN) === '1'; } catch (err) { return false; }
-};
-const vaihdaAutoScope = () => {
-  try { window.localStorage.setItem(AUTOSCOPE_AVAIN, autoScopePaalla() ? '0' : '1'); } catch (err) {}
-  if (autoScopePaalla()) { putkiSuljettuKasin = false; putkiEscSuljettu = false; }
-  paivitaKiikariNapit();
+  try { return window.__squidAutoScopeTesti === true; } catch (err) { return false; }
 };
 const autoZoomPaalla = () => {
   try { return window.localStorage.getItem(AUTOZOOM_AVAIN) === '1'; } catch (err) { return false; }
@@ -4815,6 +4829,7 @@ const vaihdaVapaaPutki = () => {
 };
 // Kallo tai hahmo hiiren alla: kiikari aukeaa häneen, ei kenttään hänen takanaan (omistaja 1.1.2027 05:12). Muuten kentän kohta.
 const klikatunKohta = (px, py) => {
+  const KLIKKAUS_YLIN_Z = 1.75; // kallo on pään yllä: sitä klikattaessa tähdätään päähän
   const kallot = paivitaKohdeMerkit().map((m) => {
     const p = kallonPikseli(m), lev = Math.max(m.w, KALLO[0].length * p), ylos = (KALLO.length + 3) * p;
     return { objectId: m.objectId, x: m.x + m.w / 2 - lev / 2, y: m.y - ylos, w: lev, h: m.h + ylos };
@@ -4823,7 +4838,10 @@ const klikatunKohta = (px, py) => {
   const laatikot = hahmot.map((h) => { const q = ruutuKohta(h); return q && { objectId: h.objectId, ...laskeKohdeLaatikko(q.x, q.y, q.sk) }; });
   const osuma = osuuKohdeMerkkiin(px, py, kallot) || osuuKohdeMerkkiin(px, py, laatikot);
   const h = osuma && hahmot.find((q) => q.objectId === osuma.objectId);
-  return h ? { x: h.x, y: h.y, z: h.z } : kentanKohta(px, py);
+  if (!h) return kentanKohta(px, py);
+  // Tähtäin juuri klikattuun kohtaan, pää on pää (omistaja 1.1.2027 19:39). Huoneen kuvassa ruudun korkeus on 32 px.
+  const jalat = ruutuKohta(h), ylos = (jalat.y - py) / (32 * jalat.sk);
+  return { x: h.x, y: h.y, z: (h.z || 0) + (h.makaako ? 0.25 : Math.max(0.15, Math.min(KLIKKAUS_YLIN_Z, ylos))), tarkka: true };
 };
 const kasitteleOikeaNappi = (ev) => {
   if (!ev || (ev.isTrusted === false && ev._s1369Test !== true) || onKosketusnaytto()) return;
@@ -4899,10 +4917,9 @@ const paivitaKiikariNapit = () => {
       }
       paivitaKiikariNapit();
     });
-    const scope = tee(vaihdaAutoScope);
     const auto = tee(vaihdaAutoZoom);
     document.body.appendChild(laatikko);
-    kiikariNapit = { laatikko, avaa, scope, auto };
+    kiikariNapit = { laatikko, avaa, auto };
   }
   // Pystyssä linssi täyttää leveyden: napit sen yläpuolelle. Vaakana ne mahtuvat linssin viereen.
   const ylos = putkiCanvas && window.innerHeight > window.innerWidth;
@@ -4911,8 +4928,6 @@ const paivitaKiikariNapit = () => {
     : { left: 'auto', right: '12px', top: '50%', transform: 'none', flexDirection: 'column' });
   kiikariNapit.avaa.textContent = putkiCanvas ? kaanna('Sulje') : kaanna('Kiikari') + (kosketus ? '' : ' (M2)');
   kiikariNapit.auto.textContent = kaanna(autoZoomPaalla() ? 'Autozoom: päällä' : 'Autozoom: pois');
-  kiikariNapit.scope.textContent = kaanna(autoScopePaalla() ? 'Autokiikari: päällä' : 'Autokiikari: pois');
-  kiikariNapit.scope.style.display = kosketus && putkiCanvas ? 'none' : '';
   kiikariNapit.auto.style.display = !kosketus || (putkiCanvas && putki3dAuki) ? '' : 'none';
 };
 
@@ -7348,7 +7363,7 @@ const pois = () => {
 const tila = window.squid1369Peli = {
   versio: 'huone-1369-peli',
   get yhteysAuki() { return yhteysAuki; },
-  _viive: { viivasta },
+  _viive: { viivasta, jono: (id) => { const v = viivastetyt.get(id); return v ? { maara: v.jono.length, alku: v.alku && v.alku.l } : null; } },
   _kiikarissaMaassa: kiikarissaMaassa,
   get kaukoputki() { return Boolean(putkiKierto || putki3dAuki); },
   vaihe: () => (palvelinTila ? palvelinTila.vaihe : null),

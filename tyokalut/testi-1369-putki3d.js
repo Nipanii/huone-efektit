@@ -166,6 +166,21 @@ test('bounds clamping and immediate edge turn-back', () => {
   assert.ok(kulmat(p3d.panoroiFokus(pushed, 0, 50, camPos, m, VW, VH, R))[1] < kulmat(pushed)[1]);
 });
 
+if (p3d.fokusPisteenLapi) test('opening on a clicked head puts the crosshair on the head, not the feet', () => {
+  for (const paikka of [{ x: 0, y: 42, z: 8.5 }, { x: 7, y: 0, z: 8.5 }, { x: 34, y: 0, z: 8.5 }]) {
+    const cam = p3d.laskeKameranPaikka(paikka);
+    for (const [x, y] of [[10, 15], [18, 35], [33, 53], [5, 50]]) {
+      for (const z of [0.15, 1, 1.75]) {
+        const k = p3d.katseenKohde(p3d.fokusPisteenLapi({ x, y, z }, cam));
+        const [px, py, pz] = p3d.maailmaan(x, y, z);
+        const a = [k.x - cam.x, k.y - cam.y, k.z - cam.z], c = [px - cam.x, py - cam.y, pz - cam.z];
+        const kulma = Math.acos(Math.min(1, (a[0] * c[0] + a[1] * c[1] + a[2] * c[2]) / Math.hypot(...a) / Math.hypot(...c)));
+        assert.ok(kulma * Math.hypot(...c) < 0.02, `${x},${y},${z}: ${kulma * Math.hypot(...c)}`);
+      }
+    }
+  }
+});
+
 test('aim moves with the mouse inside the arena and slides along its edges', () => {
   for (const paikka of [{ x: 0, y: 42, z: 8.5 }, { x: 27, y: 0, z: 8.5 }, { x: 0, y: 0, z: 8.5 }]) {
     const cam = p3d.laskeKameranPaikka(paikka);

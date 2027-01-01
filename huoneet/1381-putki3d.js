@@ -369,6 +369,16 @@
     }
     return [sisaan, Math.max(ulos, sisaan + 0.1)];
   };
+  // Kentän (tai takaseinän) kohta, johon katse osuu, kun tähtäin on annetun pisteen päällä: hahmon pää on sen jalkojen takana.
+  const fokusPisteenLapi = (piste, camPos) => {
+    const [px, py, pz] = maailmaan(piste.x, piste.y, piste.z);
+    const sivu = Math.atan2(pz - camPos.z, px - camPos.x);
+    const kalteva = (py - camPos.y) / Math.max(0.1, Math.hypot(px - camPos.x, pz - camPos.z));
+    const ulos = areenanMatkat(camPos, sivu)[1];
+    const maahan = kalteva < 0 ? camPos.y / -kalteva : Infinity;
+    const matka = Math.min(ulos, maahan);
+    return { x: camPos.x + Math.cos(sivu) * matka - 0.5, y: camPos.z + Math.sin(sivu) * matka - 0.5, z: maahan <= ulos ? 0 : camPos.y + kalteva * matka };
+  };
   const panoroiFokus = (fokus, dxPx, dyPx, camPos, m, vw, vh, sade) => {
     const f = fokus || { x: 20, y: 30 };
     const dx = Number(dxPx) || 0;
@@ -1543,7 +1553,7 @@
         viimVh = vh;
         viimSade = sade;
         viimCamPos = laskeKameranPaikka(opt.omaLoc);
-        viimFokus = rajaaFokus(opt.fokus ? opt.fokus.x : 20, opt.fokus ? opt.fokus.y : 30);
+        viimFokus = opt.fokus && opt.fokus.tarkka ? fokusPisteenLapi(opt.fokus, viimCamPos) : rajaaFokus(opt.fokus ? opt.fokus.x : 20, opt.fokus ? opt.fokus.y : 30);
         viimAika = typeof performance !== 'undefined' ? performance.now() : Date.now();
         auki = true;
         return true;
@@ -2040,6 +2050,8 @@
     projisoiPiste,
     kaanteisprojisoiMaahan,
     panoroiFokus,
+    fokusPisteenLapi,
+    katseenKohde,
     laskeHahmoLaatikko,
     haeOsumaLaatikosta,
     ilmansuunta,

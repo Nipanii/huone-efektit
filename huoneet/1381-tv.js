@@ -4310,6 +4310,11 @@ return (function (root) {
   // ---- Eliminointitaulu (huoneet/1381-eliminointi.js): näytetään uusintojen jälkeen, katkeaa uuden kierroksen alkuun ----
   const tauluPelaajat = new Map(); // id -> { id, numero, elossa, naama }
   const tauluEliminoidut = new Set(); // idt, jotka putosivat tällä kierroksella
+  // Kesken pelin taulu näkyy aina ammunnan jälkeen, kun joku putosi: siinä harmaantuvat vain sen vuoron pudonneet
+  // (omistaja 1.1.2027 08:07: "väläyttää tv:ssä kun on eliminointeja"). Tauolla näkyvät koko pelin pudonneet.
+  const vuoronPudonneet = new Set();
+  const vuoroNaytetyt = new Set();
+  let vuoroTaulu = null; // { alku, idt }
   let tauluAlku = 0;
   let tauluValmis = false;
   let tauluViimMs = 0;
@@ -4372,12 +4377,30 @@ return (function (root) {
   const piirraEliminointiTaulu = (nyt) => {
     const el = window.squidEliminointi;
     if (!el || !tauluEliminoidut.size || !tauluPelaajat.size) return false;
-    const lista = [...tauluPelaajat.values()];
-    const eliminoidut = [...tauluEliminoidut];
-    const kesto = el.laskeKesto(lista, eliminoidut);
     if (!tauluAlku) tauluAlku = nyt;
-    const ms = nyt - tauluAlku;
-    if (ms >= kesto) { tauluValmis = true; return false; }
+    if (piirraTaulu([...tauluEliminoidut], nyt - tauluAlku)) return true;
+    tauluValmis = true;
+    return false;
+  };
+  const nollaaVuoroTaulu = () => { vuoronPudonneet.clear(); vuoroTaulu = null; };
+  // Alkaa vihreällä, kun uusinnat ovat ohi, ja näkyy loppuun, vaikka nukke ehtisi kääntyä.
+  const piirraVuoroTaulu = (nyt, vaihe) => {
+    if (!vuoroTaulu && vaihe === 2) {
+      const idt = [...vuoronPudonneet].filter((id) => tauluPelaajat.has(id));
+      vuoronPudonneet.clear();
+      if (!idt.length || !window.squidEliminointi) return false;
+      for (const id of idt) vuoroNaytetyt.add(id);
+      vuoroTaulu = { alku: nyt, idt };
+    }
+    if (!vuoroTaulu) return false;
+    if (piirraTaulu(vuoroTaulu.idt, nyt - vuoroTaulu.alku)) return true;
+    vuoroTaulu = null;
+    return false;
+  };
+  const piirraTaulu = (eliminoidut, ms) => {
+    const el = window.squidEliminointi;
+    const lista = [...tauluPelaajat.values()];
+    if (ms >= el.laskeKesto(lista, eliminoidut)) return false;
     tila.vaihe = 'eliminointi';
     tila.kamera = 'eliminointi';
     const t0 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
@@ -4457,6 +4480,8 @@ return (function (root) {
         tauluValmis = false;
         tauluEliminoidut.clear();
         tauluPelaajat.clear();
+        nollaaVuoroTaulu();
+        vuoroNaytetyt.clear();
         if (window.squidNumerot && typeof window.squidNumerot.tyhjenna === 'function') window.squidNumerot.tyhjenna();
       }
       if (vaiheNyt === 2 && viimePeliVaihe === 0) jono.tyhjenna();
@@ -4468,14 +4493,17 @@ return (function (root) {
         const peli = window.squid1369Peli;
         uusinta3dValmis = Boolean(peli && typeof peli.uusinta3dValmiiksi === 'function' && peli.uusinta3dValmiiksi({ leveys: W, korkeus: H, sade: KIIKARI_SADE }));
       }
+      if (vaiheNyt === 0) nollaaVuoroTaulu();
       if (vaiheNyt === 0 && tauluKiireinen()) jono.tyhjenna();
       const kc = jono.hae(nyt);
       tila.jonossa = jono.koko();
-      if (kc) liikeToisto.keskeyta();
+      if (kc) { liikeToisto.keskeyta(); vuoroTaulu = null; }
       let piirretty = false;
       if (kc) {
         piirretty = piirraKillCam(kc, nyt - kc.alku, hahmot, jono.haeAjat(), jono.ketju());
       } else if (vaiheNyt === 0 && !tauluValmis && tauluEliminoidut.size > 0 && piirraEliminointiTaulu(nyt)) {
+        piirretty = true;
+      } else if (vaiheNyt && piirraVuoroTaulu(nyt, vaiheNyt)) {
         piirretty = true;
       } else {
         piirretty = piirraLive(hahmot, nyt, nukkeKatsoo, silmaTila);
@@ -4499,7 +4527,10 @@ return (function (root) {
 
   const naytaLaukaus = (m) => {
     if (!paalla) return false;
-    if (m && !m.ohi && Number.isInteger(m.kohdePalvId)) tauluEliminoidut.add(m.kohdePalvId);
+    if (m && !m.ohi && Number.isInteger(m.kohdePalvId)) {
+      tauluEliminoidut.add(m.kohdePalvId);
+      if (!vuoroNaytetyt.has(m.kohdePalvId)) vuoronPudonneet.add(m.kohdePalvId);
+    }
     if (!haePieniTvObjekti() && !haeIsoTvObjekti()) return false;
     const ok = jono.lisaa(m, Date.now());
     if (ok) {
