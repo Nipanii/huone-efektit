@@ -2531,3 +2531,27 @@ test('oikea nappi kallon tai hahmon päällä avaa kiikarin häneen, tyhjässä 
   assert.strictEqual(f(300, 110), 'kentta', 'kallon korkeudella ilman merkkiä');
   assert.strictEqual(f(200, 150), 'kentta');
 });
+
+test('Tab avaa ja sulkee kiikarin muurilla, muualla se jää selaimelle', () => {
+  const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+  g._nimi = 'Vartija';
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+  Object.assign(ymp.engine.getRoomInstanceRenderingCanvas(), { scale: 1, _scale: 1 });
+  const putki = () => ymp.body.children.some((el) => el.getAttribute('data-squid1369') === 'kaukoputki');
+  let estetty = 0;
+  const tab = (lisa = {}) => ymp.win.lahetaWinTapahtuma('keydown', { type: 'keydown', key: 'Tab', preventDefault() { estetty++; }, ...lisa });
+  const tila = (vartija) => ymp.ws.viesti({ t: 'tila', vaihe: 2, nukke: 0, sniperIkkuna: false, ikkunaMs: 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija, alue: 'parveke' }] });
+  ymp.ws.viesti({ t: 'sinut', id: 1 });
+  tila(false);
+  tab();
+  assert.ok(!putki() && estetty === 0, 'ei vartija: Tab toimii normaalisti');
+  tila(true);
+  tab();
+  assert.ok(putki());
+  tab({ repeat: true });
+  assert.ok(putki(), 'pohjassa pidetty ei vilkuta');
+  tab();
+  assert.ok(!putki());
+  assert.strictEqual(estetty, 3);
+  ymp.pois();
+});

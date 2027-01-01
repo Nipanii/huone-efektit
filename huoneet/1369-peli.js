@@ -4539,6 +4539,18 @@ const kasitteleOikeaNappi = (ev) => {
   avaaPutkiKasin(klikatunKohta(Number(ev.clientX), Number(ev.clientY)));
 };
 
+// Pikanäppäin Tab avaa kiikarin oletuskohtaan ja sulkee sen (omistaja 1.1.2027 05:14). Tab ei kirjoita chattiin mitään.
+const kasitteleScopeNappain = (ev) => {
+  if (!ev || ev.key !== 'Tab' || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
+  if (ev.isTrusted === false && ev._s1369Test !== true) return;
+  if (!putkiCanvas && !putkiSallittu()) return;
+  if (typeof ev.preventDefault === 'function') ev.preventDefault();
+  if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+  if (ev.repeat) return;
+  if (putkiCanvas) suljePutkiItse();
+  else avaaPutkiKasin();
+};
+
 // Kosketusnäytöllä ei ole oikeaa nappia: kiikari avataan ja suljetaan napista. Hiirellä napit näkyvät muurilla,
 // kun kiikari on kiinni (auki ollessa osoitin on lukittu).
 let kiikariNapit = null;
@@ -4583,7 +4595,7 @@ const paivitaKiikariNapit = () => {
   Object.assign(kiikariNapit.laatikko.style, ylos
     ? { left: '50%', right: 'auto', top: `${Math.max(8, Math.round(window.innerHeight / 2 - laskeKaukoputkiSade(window.innerWidth, window.innerHeight) - 62))}px`, transform: 'translateX(-50%)', flexDirection: 'row' }
     : { left: 'auto', right: '12px', top: '50%', transform: 'none', flexDirection: 'column' });
-  kiikariNapit.avaa.textContent = putkiCanvas ? 'Close' : 'Scope';
+  kiikariNapit.avaa.textContent = putkiCanvas ? 'Close' : kosketus ? 'Scope' : 'Scope (Tab)';
   kiikariNapit.auto.textContent = `Auto zoom: ${autoZoomPaalla() ? 'on' : 'off'}`;
   kiikariNapit.scope.textContent = `Auto-scope: ${autoScopePaalla() ? 'on' : 'off'}`;
   kiikariNapit.scope.style.display = kosketus && putkiCanvas ? 'none' : '';
@@ -4941,6 +4953,7 @@ const asennaEfektiKuuntelijat = () => {
   window.addEventListener('mousemove', kasitteleHiiriLiike, true);
   window.addEventListener('mousedown', kasitteleOikeaNappi, true);
   window.addEventListener('contextmenu', kasitteleOikeaNappi, true);
+  window.addEventListener('keydown', kasitteleScopeNappain, true);
   window.addEventListener('mousedown', kasitteleKuplaKlikki, true);
   window.addEventListener('click', kasitteleKuplaKlikki, true);
   window.addEventListener('mousedown', kasitteleOsoitinAlas, true);
@@ -4956,6 +4969,7 @@ const poistaEfektiKuuntelijat = () => {
   window.removeEventListener('mousemove', kasitteleHiiriLiike, true);
   window.removeEventListener('mousedown', kasitteleOikeaNappi, true);
   window.removeEventListener('contextmenu', kasitteleOikeaNappi, true);
+  window.removeEventListener('keydown', kasitteleScopeNappain, true);
   window.removeEventListener('mousedown', kasitteleKuplaKlikki, true);
   window.removeEventListener('click', kasitteleKuplaKlikki, true);
   window.removeEventListener('mousedown', kasitteleOsoitinAlas, true);
