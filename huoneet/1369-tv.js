@@ -25,7 +25,7 @@ return (function (root) {
   const KC_AMPUJA_MS = 700;
   const KC_AMPUJA_REKYYLI_MS = 350;
   const KC_UUSINTA_MAX_MS = 2000;
-  const KC_UUSINTA_OSUMA_MS = 550; // the hit stays in the scope picture this long after the shot: blood splash
+  const KC_UUSINTA_OSUMA_MS = 700; // the hit stays in the scope picture this long after the shot: blood splash
   const AMPUJAN_SILMA_Z = 10; // muurin kävelytaso 8,5 + silmät 1,5, sama kuin 1369-putki3d.js
   const KC_MAALI_MS = 550;
   const KC_UHRI_MS = 900;
@@ -2798,6 +2798,12 @@ return (function (root) {
   };
   const piirraVeriRoiske = (px, py, koko, ikaJalkeenMs) => {
     const sk = Math.max(0.5, koko);
+    // Sama hiukkasroiske kuin kiikarissa (omistaja 1.1.2027 02:18). Kuva on varalla, jos pelin skripti puuttuu.
+    const peli = typeof window !== 'undefined' ? window.squid1369Peli : null;
+    if (peli && typeof peli.piirraIskuEfekti === 'function') {
+      peli.piirraIskuEfekti(cx, { x1: px - 1, y1: py + 2, x2: px, y2: py, sk }, ikaJalkeenMs);
+      return;
+    }
     if (veriRoiske && veriRoiske.naturalWidth && ikaJalkeenMs < 550) {
       const rw = 54 * sk * (0.6 + 0.5 * (ikaJalkeenMs / 550));
       const rh = 42 * sk * (0.6 + 0.5 * (ikaJalkeenMs / 550));
@@ -3807,7 +3813,7 @@ return (function (root) {
 
     if (info.osunut) {
       const osuma = loppuKuvassa && loppuKuvassa.w > 0 ? loppuKuvassa : kohdeKuvassa;
-      piirraVeriRoiske((osuma.x - vasen) * s, (osuma.y - yla) * s, Math.max(2, kohdeKuvassa.koko * s * 1.7), info.ikaJalkeenMs);
+      piirraVeriRoiske((osuma.x - vasen) * s, (osuma.y - yla) * s, Math.max(1.5, kohdeKuvassa.koko * s), info.ikaJalkeenMs);
     }
 
     // Kuvan reunalla rajaus ei pääse tähtäimen kohdalle, silloin ristikko siirtyy.

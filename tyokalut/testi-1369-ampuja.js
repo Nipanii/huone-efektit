@@ -170,6 +170,7 @@ function luoSelainYmp({
   hahmot = [],
   omaIdx = 1,
   kosketus = false,
+  ilmanKiikaria = kosketus, // vanha tapa (AMMU_ILMAN_KIIKARIA) on pois pelistä, mutta koodi säilyy ja testataan
   soundManager = null,
   audioTapahtumat = null,
 } = {}) {
@@ -416,7 +417,7 @@ function luoSelainYmp({
     Float32Array,
   });
 
-  const pois = vm.runInContext(`(function(){${KOODI}})()`, ctx);
+  const pois = vm.runInContext(`(function(){${(ilmanKiikaria ? KOODI.replace('const AMMU_ILMAN_KIIKARIA = false;', 'const AMMU_ILMAN_KIIKARIA = true;') : KOODI)}})()`, ctx);
   viimeWs.avaa();
   viimeWs.viesti({ t: 'sinut', id: 1, nimi: (userMap.get(omaIdx) || {}).name || '', uudelleen: false });
 
@@ -752,6 +753,35 @@ test('5. anteeksiantava klikkaus osuu kohdemerkkiin ja klikkaus lattiaan ei käv
   assert.strictEqual(ammuViestit.length, 2);
   assert.strictEqual(ammuViestit[1].kohde, 'S');
   ymp.pois();
+});
+
+test('5b. ilman kiikaria ei ammuta: klikkaus avaa kiikarin, kosketusnäytölläkin se aukeaa itse', () => {
+  for (const kosketus of [false, true]) {
+    const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+    g._nimi = 'Vartija';
+    const r = luoHahmo(2, 'R', 15, 25, 0);
+    r._nimi = 'R';
+    const ymp = luoSelainYmp({ hahmot: [g, r], omaIdx: 1, kosketus, ilmanKiikaria: false });
+    const kiikari = () => ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kaukoputki');
+    const ammuttu = () => ymp.lahetetytWs.filter((m) => m.t === 'ammu' || m.t === 'ohilaukaus').length;
+    ymp.ws.viesti({
+      t: 'tila', vaihe: 1, nukke: 1, sniperIkkuna: true, ikkunaMs: 4000, sniperit: [],
+      pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }, { id: 2, nimi: 'R', alue: 'kentta' }],
+    });
+    ymp.ws.viesti({ t: 'kohteet', idt: [2] });
+    assert.ok(kiikari(), 'kiikari ei auennut itse');
+    ymp.document.dispatchEvent('keydown', { key: 'Escape', preventDefault: () => {} });
+    assert.strictEqual(kiikari(), undefined);
+    let stop = 0;
+    ymp.events.dispatchEvent({ type: 'ROE_MOUSE_CLICK', category: 100, objectId: 2, eventId: 1, stopPropagation: () => { stop++; } });
+    assert.strictEqual(stop, 1, 'kävely muurilta pysäytetään yhä');
+    const p = ymp.ruutuKohta(r.getLocation());
+    ymp.win.lahetaWinTapahtuma('mousedown', { clientX: p.x, clientY: p.y - 20 });
+    ymp.events.dispatchEvent({ type: 'ROE_MOUSE_CLICK', category: 100, objectId: 2, eventId: 2, stopPropagation: () => {} });
+    assert.strictEqual(ammuttu(), 0, 'ammuttiin ilman kiikaria');
+    assert.ok(kiikari(), 'klikkaus ei avannut kiikaria');
+    ymp.pois();
+  }
 });
 
 test('6. äänten voimakkuus noudattaa hotellin efektiääniasetusta ja oma mykistys toimii lisäksi', () => {

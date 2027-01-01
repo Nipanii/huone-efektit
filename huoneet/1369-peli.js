@@ -107,6 +107,8 @@ const PIIPPU_NOJA_PX = 18;          // EHDOTUS (30.12.2026): aseen piipun siirty
 const SUULIEKKI_SADE_PX = 11;       // EHDOTUS (30.12.2026): suuliekin säde px (skaalalla 1)
 const TAHTAIN_SADE_PX = 120;        // EHDOTUS (30.12.2026): tähtäimen kirkkaan pyöreän alueen säde px
 const TAHTAIN_TUMMENNUS = 0.58;     // EHDOTUS (30.12.2026): tähtäimen ulkopuolisen ruudun tummennus
+// Omistaja 1.1.2027 02:17: ampuminen ilman kiikaria pois pelistä, koodi säilytetään. true = vanha tapa takaisin.
+const AMMU_ILMAN_KIIKARIA = false;
 const KAUKOPUTKI_ZOOM = 2;          // EHDOTUS (31.12.2026): kaukoputken suurennos (sama oletus kuin huoneet/kaukoputki-kierto.js:22)
 const KAUKOPUTKI_MIN_SADE = 90;     // EHDOTUS (31.12.2026): sama kuin huoneet/kaukoputki-kierto.js:173
 const KAUKOPUTKI_MAX_SADE = 520;    // EHDOTUS (31.12.2026): sama kuin huoneet/kaukoputki-kierto.js:173
@@ -4102,7 +4104,7 @@ const synkronoiKaukoputkiTila = () => {
   if (putkiVapaaOdottaa && putkiSallittu() && avaaPutkiKasin()) putkiVapaaOdottaa = false;
   if (putkiKasin && !sniperIkkunaAukiOma() && putkiSallittu()) {
     pyydaPutkiPiirto();
-  } else if (sniperIkkunaAukiOma() && (putkiCanvas || !onKosketusnaytto())) {
+  } else if (sniperIkkunaAukiOma() && (putkiCanvas || !AMMU_ILMAN_KIIKARIA || !onKosketusnaytto())) {
     if (!putkiCanvas && !putkiEscSuljettu) {
       avaaKaukoputki();
     } else if (putkiCanvas) {
@@ -4379,6 +4381,11 @@ const kasitteleOsoitinAlas = (ev) => {
   painallusAuki = true;
   painallusLaji = ev.type;
   painallusKasitelty = true;
+  if (!AMMU_ILMAN_KIIKARIA) {
+    painallusTulos = 'lataa'; // sama klikkaus avaa vain kiikarin, se ei ammu
+    avaaPutkiKasin();
+    return;
+  }
   const tulos = ammuPisteesta(ev.clientX, ev.clientY, { kaukoputki: false });
   painallusTulos = tulos;
   sniperPainallusOsui = tulos === 'osuma';
@@ -4474,6 +4481,7 @@ const kasitteleSniperKlikkaus = (ev) => {
   painallusKasitelty = false;
   sniperPainallusOsui = false;
   if (oliDown && (osuiDown || painallusTulos === 'lataa')) return;
+  if (!AMMU_ILMAN_KIIKARIA && !putkiCanvas) return;
 
   if (!oliDown && !putkiCanvas) {
     const px = Number.isFinite(ev.clientX) ? ev.clientX : Number.isFinite(ev.x) ? ev.x : (klikkausX != null ? klikkausX : (hiiriAlustettu ? hiiriX : null));
@@ -5928,6 +5936,7 @@ const tila = window.squid1369Peli = {
     try { return kokoaKalusteKuva(e.getRoomObject(huone, id, KAT_LATTIA)); } catch (err) { return null; }
   },
   putki3dOhjain: () => haePutki3dOhjain(),
+  piirraIskuEfekti,
   taustaKuvat: (tuore = false) => {
     if (tuore && !putki3dAuki) vapautaPutki3dVarasto();
     return luePutki3dKuvat();
