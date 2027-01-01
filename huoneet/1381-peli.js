@@ -6199,15 +6199,18 @@ const ruudunKorkeus = (x, y) => {
   const z = kartta && typeof kartta.getTileHeight === 'function' ? Number(kartta.getTileHeight(x, y)) : NaN;
   return Number.isFinite(z) && z >= 0 ? z : 0;
 };
-// Lattian suuntainen nuolenkärki ruudussa i kohti seuraavaa ruutua.
+// Porras nielee syvemmän kuvan: nuoli on juuri portaan edessä (0) ja hahmon takana (-0,01).
+const NUOLI_SYVYYS = -0.005;
+// Lattian suuntainen nuolenkärki ruudussa i kohti seuraavaa ruutua, portaassa nousun suuntainen.
 const nuoliPisteet = (i) => {
   const [x, y] = NUOLI_REITTI[i];
   const [ax, ay] = NUOLI_REITTI[Math.max(0, i - 1)];
   const [bx, by] = NUOLI_REITTI[Math.min(NUOLI_REITTI.length - 1, i + 1)];
   const p = Math.hypot(bx - ax, by - ay) || 1;
   const sx = (bx - ax) / p, sy = (by - ay) / p;
+  const h = ruudunKorkeus(x, y), nousu = Math.max(0, ruudunKorkeus(bx, by) - h, h - ruudunKorkeus(ax, ay));
   return [[0.38, 0], [0, 0.36], [-0.22, 0.36], [0.14, 0], [-0.22, -0.36], [0, -0.36]]
-    .map(([e1, s1]) => [sx * e1 - sy * s1, sy * e1 + sx * s1]);
+    .map(([e1, s1]) => [sx * e1 - sy * s1, sy * e1 + sx * s1, nousu * e1]);
 };
 // Hohdot ja nuolet ovat huoneen omia kuvia (1381-lattia.js): hahmot ja kalusteet jäävät niiden päälle.
 const lattia = () => (typeof window !== 'undefined' && window.squidLattia) || null;
@@ -6238,7 +6241,7 @@ const paivitaNuolet = () => {
   const nyt = Date.now();
   const q = lattia();
   if (q) {
-    q.aseta('nuolet', 'reitti', () => NUOLI_REITTI.map(([x, y], i) => ({ x, y, z: ruudunKorkeus(x, y) + 0.05, syvyys: 0.4, ...q.monikulmio({
+    q.aseta('nuolet', 'reitti', () => NUOLI_REITTI.map(([x, y], i) => ({ x, y, z: ruudunKorkeus(x, y) + 0.05, syvyys: NUOLI_SYVYYS, ...q.monikulmio({
       kulmat: nuoliPisteet(i), taytto: '#ffe27a', viiva: '#5a3a00', paksuus: 1, hehku: '#ffb000', hehkunKoko: 4,
     }) })));
     q.kirkkaus('nuolet', (i) => {
