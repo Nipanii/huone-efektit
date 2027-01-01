@@ -37,6 +37,8 @@
   const PUU_OY_SUHDE = 438 / 460;      // juuren pystysijainti kuvassa yläreunasta
   const PUU_KUVA_POLKU = 'kuvat/1369/puu.png';
   const PUU_OLETUS_PX = 460;
+  const PUU_EDESSA = 6;                // takamuurilla näin monen ruudun päässä sivulla puu on kentän edessä
+  const PUU_KUULTAA = 0.35;
   const KELLO_ID = 1031920;
   const KELLO_TYYPPI = 'bb_counter';
   const KELLO_TAUSTA_TYYPPI = 'habbox_store_linette';
@@ -1565,8 +1567,9 @@
           }
         }
         puuMesh.lookAt(viimCamPos.x, puuMesh.position.y, viimCamPos.z);
-        // Takaseinältä ammuttaessa puu on aivan edessä ja peittäisi kentän: piiloon.
-        puuMesh.visible = Boolean(puuKuva.tex) && viimCamPos.z >= puuMesh.position.z;
+        // Puu näkyy aina (omistaja 1.1.2027 05:17). Aivan sen takana muurilla se olisi kentän edessä: siellä läpikuultavana.
+        puuMesh.visible = Boolean(puuKuva.tex);
+        puuMesh.material.opacity = viimCamPos.z < puuMesh.position.z && Math.abs(viimCamPos.x - puuMesh.position.x) < PUU_EDESSA ? PUU_KUULTAA : 1;
       }
 
       if (kelloMesh) {

@@ -693,7 +693,9 @@ test('scope doll uses fallback when images fail and disposes all preloaded textu
     assert.equal(puu && puu.visible, true, 'tree is shown from the field side');
     ohjOk.paivita({ omaLoc: { x: 19, y: 0, z: 8.5 }, nukkeKatsoo: false, kelloAika: 41 });
     assert.equal(kelloMesh.visible, false);
-    assert.equal(puu.visible, false, 'tree is hidden from the back wall');
+    assert.equal(puu.visible && puu.material.opacity < 0.5, true, 'tree is see-through right behind it on the back wall');
+    ohjOk.paivita({ omaLoc: { x: 29, y: 0, z: 8.5 }, nukkeKatsoo: false, kelloAika: 41 });
+    assert.equal(puu.visible && puu.material.opacity, 1, 'tree is solid from further along the wall');
 
     ohjOk.sulje();
     assert.equal(luodutTekstuurit.every((t) => t.disposed), true, 'every preloaded texture must be disposed on sulje()');
