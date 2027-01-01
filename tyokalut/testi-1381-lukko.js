@@ -48,3 +48,16 @@ test('siirrot pakettina: lahto, paluu ja pudotus samaan laatikkoon, lounge omaan
   assert.deepStrictEqual(aja({ lahto: 1, lounge: 2 }), [1, 2, 1, 1]);
   assert.deepStrictEqual(aja(null), ['squid-43', 'squid-lounge', 'squid-paluu', 'squid-43']);
 });
+
+test('porttikäsky pakettina, chat varareittinä', () => {
+  const i = lahde.indexOf("if (m.t === 'portti_komento') {"), j = lahde.indexOf("if (m.t === 'etulahto') {");
+  assert.ok(i > 0 && j > i);
+  const aja = (onnistuu) => {
+    const ulos = [];
+    const f = new Function('m', 'lahetaKlikki', 'lahetaPiiloKomento', 'loki', "const PIILO_PORTTI_AUKI='squid-auki',PIILO_PORTTI_KIINNI='squid-kiinni';" + lahde.slice(i, j));
+    for (const tila of [1, 0]) f({ t: 'portti_komento', tila }, (n) => { if (onnistuu) ulos.push(n); return onnistuu; }, (x) => ulos.push(x), []);
+    return ulos;
+  };
+  assert.deepStrictEqual(aja(true), ['porttiAuki', 'porttiKiinni']);
+  assert.deepStrictEqual(aja(false), ['squid-auki', 'squid-kiinni']);
+});

@@ -2876,7 +2876,7 @@ const lahetaPiiloKomento = (komento) => {
   return true;
 };
 
-// Kävelylukko ja siirrot klikkauspakettina (443) piilotettuun esineeseen, ei chattina: hotelli mykistää oikeudettoman pelaajan, joka
+// Kävelylukko, siirrot ja portti klikkauspakettina (443) piilotettuun esineeseen, ei chattina: hotelli mykistää oikeudettoman pelaajan, joka
 // lähettää 6-9 viestiä muutamassa sekunnissa. Silloin squid-kaadu katosi ja kuollut käveli vapaasti, ja squid-43 katosi ja herännyt jäi
 // kentälle kierroksen ulkopuolelle (mitattu 2.1.2027).
 const haeYhteys = () => {
@@ -5905,7 +5905,7 @@ const kasittelePalvelinViesti = (m) => {
   if (m.t === 'portti_komento') {
     const komento = m.tila === 1 ? PIILO_PORTTI_AUKI : m.tila === 0 ? PIILO_PORTTI_KIINNI : (typeof m.komento === 'string' ? m.komento : '');
     if (komento === PIILO_PORTTI_AUKI || komento === PIILO_PORTTI_KIINNI) {
-      lahetaPiiloKomento(komento);
+      if (!lahetaKlikki(komento === PIILO_PORTTI_AUKI ? 'porttiAuki' : 'porttiKiinni')) lahetaPiiloKomento(komento);
       loki.push({ porttiKomento: komento, tila: m.tila });
     }
     return;

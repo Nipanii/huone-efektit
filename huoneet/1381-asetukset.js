@@ -23,7 +23,7 @@ window.squidAsetukset = Object.assign(window.squidAsetukset || {}, {
     paluu: { xMin: 46, xMax: 48, yMin: 43, yMax: 44 },
     salasanaTarkiste: 3191759616,              // loungen salasanan tarkiste, sana on palvelimen asetuksissa
     nukkeId: 1035642,
-    klikit: { kiinni: 928258, auki: 629662, lahto: 629663, lounge: 629846 },  // huoneskriptin klikkaussäännöt: kuolleen kävelylukko ja siirrot ilman chattia
+    klikit: { kiinni: 928258, auki: 629662, lahto: 629663, lounge: 629846, porttiAuki: 1040977, porttiKiinni: 1040978 },  // huoneskriptin klikkaussäännöt ilman chattia: kävelylukko, siirrot, portti
     kelloId: 1035641,
     sniperit: [1035629, 1035630, 1035631, 1035632, 1035633, 1035634, 1035635, 1035636, 1035637, 1035638],
     tvId: 1035640,
