@@ -320,6 +320,8 @@ const PORRAS_VIHJE = 'Mene hohtavasta oviaukosta portaat ylös muurille. Sieltä
 const LAHTO_VIESTI = 'Pääse maaliin ennen kuin aika loppuu. Älä liiku, kun nukke katsoo.';
 const ETULAHTO_VIESTI = 'Olit kentän puolella, sinut siirrettiin lähtöön.';
 
+const VIHJE_MS = 10000; // loungen vihje ja hohto häviävät itsestään (omistaja 1.1.2027 06:38)
+
 const luoViestiTila = () => ({
   seis: true,
   kello: null,
@@ -330,6 +332,7 @@ const luoViestiTila = () => ({
   maaliVihje: false,
   loungeVihje: false,
   porrasVihje: false,
+  vihjeAsti: 0,
   edVartija: false,
 });
 
@@ -372,12 +375,16 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
   if (alue === 'lounge' && edAlue !== 'lounge' && edAlue !== 'parveke' && voittaja) {
     t.loungeVihje = true;
     t.porrasVihje = vartija;
+    t.vihjeAsti = Math.max(nyt, t.viestiAsti) + VIHJE_MS;
   }
   // Asun saanut ohjataan portaisiin (omistaja 1.1.2027 06:26). Muurilta alas tullutta ei ohjata takaisin.
-  if (vartija && !t.edVartija) t.porrasVihje = true;
+  if (vartija && !t.edVartija) {
+    t.porrasVihje = true;
+    t.vihjeAsti = Math.max(nyt, t.viestiAsti) + VIHJE_MS;
+  }
   t.edVartija = vartija;
-  if (alue !== 'lounge' || !vartija) t.porrasVihje = false;
-  if (alue !== 'lounge' || kopissa || !voittaja || vartija) {
+  if (alue !== 'lounge' || !vartija || nyt >= t.vihjeAsti) t.porrasVihje = false;
+  if (alue !== 'lounge' || kopissa || !voittaja || vartija || nyt >= t.vihjeAsti) {
     t.loungeVihje = false;
   }
 

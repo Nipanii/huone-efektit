@@ -588,9 +588,12 @@ test('asun löytäminen loungessa: näkyy voittajalle kunnes menee koppiin tai l
   assert.match(v, /ampuja/i);
   assert.equal(/[-–—]/.test(v), false, 'ei ajatusviivoja tekstissä: ' + v);
 
-  kello.advance(15000);
+  kello.advance(4000);
   c1.ajaIntervalit();
-  assert.equal(c1.haeViestirivi().textContent, v, 'pysyy näkyvissä loungessa');
+  assert.equal(c1.haeViestirivi().textContent, v, 'näkyy 10 s');
+  kello.advance(12000);
+  c1.ajaIntervalit();
+  assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false, 'häviää itsestään');
 
   // Ei-voittaja ei näe vihjettä
   c2.omaHahmo.move(46, 7); c2.ajaIntervalit();
