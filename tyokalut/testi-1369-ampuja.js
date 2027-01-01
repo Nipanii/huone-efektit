@@ -2528,6 +2528,24 @@ test('uusinta toistaa oikean kulun: mutka, käännös, tanssi, istuminen, makuul
     } finally { Date.now = nyt; ymp.pois(); }
   }
 });
+test('kuolleen klikkaukset niellään vain omassa huoneessa ja vain käytössä olevasta kopiosta', () => {
+  const g = luoHahmo(1, 'P', 15, 30, 0); g._nimi = 'P';
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+  let nielty = 0;
+  const klik = (category) => { nielty = 0; ymp.events.dispatchEvent({ type: 'ROE_MOUSE_CLICK', category, objectId: 99, eventId: 1, stopPropagation: () => { nielty++; } }); return nielty; };
+  try {
+    ymp.ws.viesti({ t: 'sinut', id: 1 });
+    ymp.ws.viesti({ t: 'kaadu' });
+    assert.ok(klik(0) && klik(10), 'kuolleena lattia ja tavara eivät toimi');
+    const oikea = ymp.engine.activeRoomId;
+    ymp.engine.activeRoomId = 295;
+    assert.strictEqual(klik(0) + klik(10), 0, 'toisessa huoneessa klikkaukset toimivat');
+    ymp.engine.activeRoomId = oikea;
+    assert.ok(klik(0));
+    delete ymp.win.squid1369Peli; // ajoon jäänyt vanha kopio, jota uusi ei enää löydä
+    assert.strictEqual(klik(0) + klik(10), 0, 'vanha kopio ei niele klikkauksia');
+  } finally { ymp.pois(); }
+});
 test('ampuja näkee kiinni jääneen livenä ja uusinnassa uudestaan alusta', async () => {
   const g = luoHahmo(1, 'Vartija', 14, 0, 0), p = luoHahmo(2, 'P', 15, 30, 0);
   g._nimi = 'Vartija'; p._nimi = 'P';

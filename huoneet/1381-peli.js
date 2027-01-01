@@ -5427,8 +5427,13 @@ const klikkauksenKategoria = (ev) => {
   return typeof e.getRoomObjectCategoryForType === 'function' ? e.getRoomObjectCategoryForType(ev.objectType) : null;
 };
 
+// Klikkaus niellään vain omassa huoneessa ja vain käytössä olevasta kopiosta: ajoon jäänyt vanha kopio tilassa "kuollut"
+// söisi muuten lattian ja tavaroiden klikkaukset joka huoneessa sivun lataukseen asti (kp:n jumi 1.1.2027 18:59).
+const onVanhaKopio = () => window.squid1369Peli !== tila;
 const kasitteleSniperKlikkaus = (ev) => {
   if (!paalla || !ev) return;
+  if (onVanhaKopio()) { pois(); return; }
+  if (Number(e.activeRoomId) !== huone) return;
   if (omaMakaa) {
     if (!estetaankoKuolleenKlikkaus(klikkauksenKategoria(ev), omaMakaa)) return;
     pysaytaKlikkaus(ev);
@@ -7312,6 +7317,7 @@ luoOhjeUi();
 // Muurin kävelytason palikoiden piilotus ja reunaviipaleet ovat tiedostossa huoneet/1369-muuri.js.
 const uiAjastin = setInterval(() => {
   if (!paalla) return;
+  if (onVanhaKopio()) { pois(); return; }
   if (!tarkistaHuone()) return;
   asennaKoukku();
   asennaSniperKuuntelija();
