@@ -4339,6 +4339,7 @@ return (function (root) {
         ent.numero = p.numero;
         ent.elossa = !p.makaa;
       }
+      if (!tauolla && p.makaa) tauluEliminoidut.add(p.id); // kesken pelin tullut ei nähnyt aiempia laukauksia
       if (tehty || ent.naama || !Array.isArray(hahmot)) continue;
       const h = hahmot.find((q) => q && q.vis && q.m && q.m.numero === p.numero);
       if (!h) continue;
@@ -4359,6 +4360,14 @@ return (function (root) {
         if (av.dispose) av.dispose();
       } catch (err) {}
     }
+  };
+  // Tauko on 10-20 s ja uusinnat voivat viedä sen kokonaan: taulu alkaa viimeistään niin, että se ehtii loppuun ennen uutta peliä.
+  const TAULU_VARA_MS = 600;
+  const tauluKiireinen = () => {
+    const el = window.squidEliminointi, peli = window.squid1369Peli;
+    const srv = peli && typeof peli.tila === 'function' ? peli.tila() : null;
+    if (!el || !srv || !srv.laskentaKaynnissa || tauluValmis || tauluAlku || !tauluEliminoidut.size || !tauluPelaajat.size) return false;
+    return Number(srv.jaljellaMs) <= el.laskeKesto([...tauluPelaajat.values()], [...tauluEliminoidut]) + TAULU_VARA_MS;
   };
   const piirraEliminointiTaulu = (nyt) => {
     const el = window.squidEliminointi;
@@ -4459,6 +4468,7 @@ return (function (root) {
         const peli = window.squid1369Peli;
         uusinta3dValmis = Boolean(peli && typeof peli.uusinta3dValmiiksi === 'function' && peli.uusinta3dValmiiksi({ leveys: W, korkeus: H, sade: KIIKARI_SADE }));
       }
+      if (vaiheNyt === 0 && tauluKiireinen()) jono.tyhjenna();
       const kc = jono.hae(nyt);
       tila.jonossa = jono.koko();
       if (kc) liikeToisto.keskeyta();

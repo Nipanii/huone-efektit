@@ -17,6 +17,11 @@ const VERSIO = '1369-testi-3';
 const ID_ALKU = -13690001; // Oma alue: erillään oikeista (>= 0), 1369-veri.js (-960001) ja 1161-naytos.js (-19161161)
 const OLETUS_FIGURE = 'hr-115-42.hd-180-1.ch-255-1208.lg-275-1208.sh-290-62';
 const KAVELY_PITO_MS = 200; // tilaviestejä tulee noin 100 ms välein, välillä myöhässä
+// Viestit tulevat epätasaisin välein. Siksi reitti kuljetaan omaa tahtia, yksi ruutu askeleen ajassa kuten palvelimella,
+// ja vähän jäljessä, ettei myöhästynyt viesti pysäytä kävelyä (omistaja 1.1.2027 19:19: "liike vähän nykii kun botit kulkee").
+const ASKEL_MS = 500;
+const PUSKURI_MS = 200;
+const JONO_MAX_MS = 1500; // tätä enemmän jäljessä (välilehti oli piilossa): suoraan perille
 const HYPPY_RAJA = 5; // Jos etäisyys uuteen paikkaan ylittää tämän (esim. palautus lähtöön), siirrytään suoraan
 // Elekoodit samat kuin huoneet/1369-peli.js (ELE_NIMET / EXPRESSION_MAP) ja AvatarAction.ts.
 const ELE_KOODIT = {
@@ -129,6 +134,34 @@ const piirraBotti = (b, x, y, asento, suunta, eleNimi = '') => {
   b.d = ((Number(suunta) || 0) % 8 + 8) % 8;
 };
 
+const jaljella = (b) => b.jono.reduce((s, q) => s + q.ms, 0) - b.kuljettu;
+const kuljeta = (b, nyt) => {
+  let dt = nyt - b.edMs;
+  b.edMs = nyt;
+  if (!b.jono.length || nyt < b.lahtoMs) return;
+  const jaa = jaljella(b);
+  if (jaa > JONO_MAX_MS) dt = jaa;
+  else if (jaa > 2 * PUSKURI_MS) dt *= Math.min(2, 1 + (jaa - 2 * PUSKURI_MS) / 1000); // jäljessä: kiritään huomaamatta
+  else if (jaa < PUSKURI_MS / 2) dt *= 0.9; // puskuri loppumassa: hidastetaan huomaamatta, ettei kävely seisahdu
+  b.kuljettu += dt;
+  while (b.jono.length && b.kuljettu >= b.jono[0].ms) {
+    const q = b.jono.shift();
+    b.kuljettu -= q.ms;
+    b.x = q.tx;
+    b.y = q.ty;
+    b.tavoiteD = q.d;
+  }
+  const q = b.jono[0];
+  if (!q) {
+    b.kuljettu = 0;
+    b.perillaMs = nyt;
+    return;
+  }
+  b.x = q.px + (q.tx - q.px) * b.kuljettu / q.ms;
+  b.y = q.py + (q.ty - q.py) * b.kuljettu / q.ms;
+  b.tavoiteD = q.d;
+};
+
 const askel = () => {
   rafId = 0;
   ajastinId = 0;
@@ -136,15 +169,14 @@ const askel = () => {
   const nyt = Date.now();
   let liikkuvia = false;
   for (const b of botit.values()) {
-    const kesto = Math.max(1, b.askelMs || 100);
-    const p = b.liikkuu ? Math.max(0, Math.min(1, (nyt - b.alkuMs) / kesto)) : 1;
-    const x = b.px + (b.tx - b.px) * p;
-    const y = b.py + (b.ty - b.py) * p;
+    if (!b.liikkuu) continue;
+    kuljeta(b, nyt);
     // Kävelyasento pysyy tilaviestien välin yli: jokainen vaihto std <-> mv nollaisi askelkuvan ja hahmo liukuisi.
-    const kavelee = b.liikkuu && !b.makaa && nyt - b.alkuMs < kesto + KAVELY_PITO_MS;
-    piirraBotti(b, x, y, b.makaa ? 'lay' : kavelee ? 'mv' : 'std', b.tavoiteD, b.ele);
+    const kavelee = (b.jono.length > 0 && nyt >= b.lahtoMs) || nyt - b.perillaMs < KAVELY_PITO_MS;
+    piirraBotti(b, b.x, b.y, kavelee ? 'mv' : 'std', b.tavoiteD, b.ele);
     if (kavelee) liikkuvia = true;
-    else b.liikkuu = false;
+    else if (!b.jono.length) b.liikkuu = false;
+    else liikkuvia = true; // lähtö odottaa puskuria
   }
   if (liikkuvia && !suljettu) kaynnistaSilmukka();
 };
@@ -192,27 +224,25 @@ const paivita = (tila) => {
         ele,
         x: tx,
         y: ty,
-        px: tx,
-        py: ty,
         tx,
         ty,
+        jono: [], // kuljettavat pätkät: { px, py, tx, ty, d, ms }
+        kuljettu: 0,
+        lahtoMs: 0,
+        edMs: nyt,
+        perillaMs: 0,
         d: td,
         tavoiteD: td,
         makaa,
         asento: makaa ? 'lay' : 'std',
         liikkuu: false,
-        alkuMs: nyt,
-        askelMs: 100,
-        viimeTilaMs: nyt,
         piirretty: null,
       };
       botit.set(id, b);
       objectIdKartta.set(objectId, b);
       piirraBotti(b, tx, ty, b.asento, td, ele);
     } else {
-      const matka = Math.hypot(tx - b.x, ty - b.y);
-      const vali = Math.max(50, Math.min(250, nyt - (b.viimeTilaMs || nyt)));
-      b.viimeTilaMs = nyt;
+      const matka = Math.hypot(tx - b.tx, ty - b.ty);
       b.nimi = nimi;
       b.figure = figure;
       b.sex = sex;
@@ -222,24 +252,27 @@ const paivita = (tila) => {
       if (matka < 1e-3 && b.liikkuu && !makaa) {
         // Sama paikka uudelleen kesken kävelyn: silmukka lopettaa kävelyn itse.
       } else if (matka > HYPPY_RAJA || makaa || matka < 1e-3) {
-        b.px = tx;
-        b.py = ty;
+        b.jono.length = 0;
+        b.kuljettu = 0;
         b.tx = tx;
         b.ty = ty;
         b.tavoiteD = td;
         b.liikkuu = false;
         piirraBotti(b, tx, ty, makaa ? 'lay' : 'std', td, ele);
       } else {
-        b.px = b.x;
-        b.py = b.y;
+        if (!b.jono.length) {
+          b.lahtoMs = nyt - b.perillaMs < KAVELY_PITO_MS ? nyt : nyt + PUSKURI_MS; // kesken kävelyn jatketaan heti
+          b.edMs = nyt;
+        }
+        b.jono.push({
+          px: b.tx, py: b.ty, tx, ty,
+          d: suuntaKulkusuunnasta(tx - b.tx, ty - b.ty, td),
+          ms: Math.max(Math.abs(tx - b.tx), Math.abs(ty - b.ty)) * ASKEL_MS,
+        });
         b.tx = tx;
         b.ty = ty;
-        b.tavoiteD = suuntaKulkusuunnasta(tx - b.x, ty - b.y, td);
-        b.alkuMs = nyt;
-        b.askelMs = vali;
         b.liikkuu = true;
         liikkuvia = true;
-        piirraBotti(b, b.x, b.y, 'mv', b.tavoiteD, ele);
       }
     }
   }

@@ -33,7 +33,7 @@ function luoYmp({ huone = 1369 } = {}) {
       const o = {
         id,
         type: 'user',
-        loc: { x: loc.x, y: loc.y, z: loc.z },
+        loc: new Vec3(loc.x, loc.y, loc.z),
         dir: { x: dir.x, y: dir.y, z: dir.z },
         figure,
         sex: 'M',
@@ -53,7 +53,7 @@ function luoYmp({ huone = 1369 } = {}) {
     updateRoomObjectUserLocation: (r, id, loc, _a, _b, _c, dir) => {
       const o = oliot.get(id);
       if (o) {
-        o.loc = { x: loc.x, y: loc.y, z: loc.z };
+        o.loc = new Vec3(loc.x, loc.y, loc.z);
         if (dir) o.dir = { x: dir.x, y: dir.y, z: dir.z };
       }
       loki.push({ t: 'loc', id, x: loc.x, y: loc.y, dir: dir ? dir.x : null });
@@ -167,6 +167,7 @@ testi('liike asettaa kävelyanimaation (mv) ja kulkusuunnan, kaatuminen asettaa 
       { id: 2, nimi: 'Testi-1', botti: true, x: 10, y: 52.5, d: 0, figure: 'hr-115-42', sex: 'M', makaa: false },
     ],
   });
+  ymp.eteneAika(230); // 1381 lähtee pienen puskurin jälkeen
   assert.strictEqual(ymp.oliot.get(id).posture, 'mv', 'liikkuva botti käyttää mv-asentoa');
   assert.strictEqual(ymp.oliot.get(id).dir.x, 0, 'pohjoiseen (y pienenee) suunta on 0');
   assert.ok(ymp.ajastimet.size > 0, 'animaatiosilmukka käynnissä liikkeen aikana');
@@ -267,5 +268,27 @@ testi('kävelyasento ei katkea, kun tilaviesti myöhästyy tai toistaa saman pai
   ymp.eteneAika(600);
   assert.deepStrictEqual(vaihdot(), ['mv', 'std'], 'pysähtyy');
 });
+
+// Vain 1381: 1369-testi.js venyttää askeleen viestivälin mittaiseksi.
+if (KOODI.includes('PUSKURI_MS')) {
+  testi('kävelyn nopeus on tasainen, vaikka tilaviestit tulevat epätasaisesti (omistaja 1.1.2027 19:19)', () => {
+    const ymp = luoYmp();
+    const tila = (y) => ({ pelaajat: [{ id: 2, nimi: 'Pelaaja 067', botti: true, x: 10, y, d: 0, figure: 'hr-115-42', sex: 'M', makaa: false }] });
+    ymp.api.paivita(tila(50));
+    const id = ymp.api.idt()[0];
+    let y = 50;
+    for (const vali of [100, 60, 190, 50, 100, 220, 40, 90, 130, 30, 170, 100]) {
+      y -= 0.2;
+      ymp.api.paivita(tila(y));
+      ymp.eteneAika(vali);
+    }
+    ymp.eteneAika(800);
+    const ys = ymp.loki.filter((l) => l.t === 'loc' && l.id === id).map((l) => l.y);
+    const askeleet = ys.slice(1).map((v, i) => ys[i] - v).slice(1, -1);
+    assert.ok(Math.max(...askeleet) < 0.042 && Math.min(...askeleet) > 0.01, `${Math.min(...askeleet)}-${Math.max(...askeleet)} ruutua / 16 ms`);
+    assert.ok(Math.abs(ys[ys.length - 1] - y) < 1e-6, 'perille asti');
+    ymp.pois();
+  });
+}
 
 console.log(`\nKAIKKI ${lapaisseet} TESTIÄ LÄPI`);
