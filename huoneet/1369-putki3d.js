@@ -1090,11 +1090,15 @@
     const KAVELYKUVIA = 4;
     const KAVELYKUVA_MS = 90;
     const hahmoAvain = (figure, sex, asento, suunta, vaihe) => [figure, sex || 'M', asento, suunta].join('|') + (vaihe ? '|' + vaihe : '');
+    // Yhden kuvan teko vie useita millisekunteja: kun kaikki lähtevät yhtä aikaa liikkeelle, ne jaetaan eri ruuduille.
+    let kuviaJaljella = Infinity;
     const pyydaHahmoKuva = (e, huone, figure, sex, asento, suunta, vaihe = 0) => {
       if (!figure) return null;
       const avain = hahmoAvain(figure, sex, asento, suunta, vaihe);
       let q = hahmoKuvat.get(avain);
       if (q && (q.valmis || q.url || Date.now() < q.uusiAt)) return q;
+      if (kuviaJaljella <= 0) return q || null;
+      kuviaJaljella--;
       q = { uusiAt: Date.now() + 700, avain, url: '', kanvas: null, w: 0, h: 0, valmis: false, odottaa: true };
       hahmoKuvat.set(avain, q);
       const rm = haePiirtaja(e, huone);
@@ -1224,7 +1228,7 @@
           geom.setAttribute('position', new T.Float32BufferAttribute(veriNurkat(t).flat(), 3));
           geom.setAttribute('uv', new T.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2));
           geom.setIndex([0, 2, 1, 0, 3, 2]);
-          const mat = new T.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.1, depthWrite: false, side: T.DoubleSide });
+          const mat = new T.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.1, depthWrite: false, side: T.DoubleSide, forceSinglePass: true });
           const mesh = new T.Mesh(geom, mat);
           const [mx, my, mz] = maailmaan(t.x, t.y, t.z);
           mesh.position.set(mx, my + 0.035, mz);
@@ -1248,6 +1252,7 @@
 
     const vapautaKaikkiObjektit = () => {
       for (const key of [...hahmoMeshit.keys()]) poistaHahmoMesh(key);
+      for (const q of hahmoKuvat.values()) { if (q.tex) { q.tex.dispose(); q.tex = null; } }
       vapautaVeret();
       vapautaNukkeJaPuuTekstuurit();
       vapautaKohde({
@@ -1626,6 +1631,7 @@
       const nahty = new Set();
       const laatikot = [];
       const lerpK = Math.min(1, dt * 14 || 1);
+      kuviaJaljella = 1;
 
       for (const h of hahmot) {
         if (!h || h.objectId == null) continue;
@@ -1635,7 +1641,8 @@
         let entry = hahmoMeshit.get(key);
         if (!entry) {
           const geom = new THREE_MOD.PlaneGeometry(1, 1);
-          const mat = new THREE_MOD.MeshBasicMaterial({ transparent: true, alphaTest: 0.08, side: THREE_MOD.DoubleSide });
+          // Ilman forceSinglePassia three.js piirtää kahdesti ja laskee varjostimen asetukset uudelleen joka ruudulla.
+          const mat = new THREE_MOD.MeshBasicMaterial({ transparent: true, alphaTest: 0.08, side: THREE_MOD.DoubleSide, forceSinglePass: true });
           const mesh = new THREE_MOD.Mesh(geom, mat);
           scene.add(mesh);
           entry = {
@@ -1668,6 +1675,9 @@
           const seisova = pyydaHahmoKuva(e, huone, h.figure, h.sex, 'std', dir);
           if (seisova && seisova.valmis) imgQ = seisova;
         }
+        // Uusi suunta vielä latautumassa: edellinen kuva jää näkyviin, ettei hahmo vaihdu hetkeksi varakuvaan.
+        if (!(imgQ && imgQ.valmis) && entry.kuvaQ && entry.kuvaQ.valmis && entry.kuvaQ.kanvas && entry.kuvaMakaa === makaako && entry.kuvaAsu === h.figure) imgQ = entry.kuvaQ;
+        if (imgQ && imgQ.valmis) { entry.kuvaQ = imgQ; entry.kuvaMakaa = makaako; entry.kuvaAsu = h.figure; }
 
         let bw = makaako ? MAKAA_LEVEYS_OLETUS : HAHMO_LEVEYS_OLETUS;
         let bh = makaako ? MAKAA_KORKEUS_OLETUS : HAHMO_KORKEUS_OLETUS;
@@ -1686,13 +1696,17 @@
         }
 
         if (entry.texKey !== texKey) {
-          if (entry.tex) { entry.tex.dispose(); entry.tex = null; }
-          const srcC = kanvas || teePlaceholderKanvas(makaako);
-          if (srcC) {
-            const nt = teeTekstuuri(THREE_MOD, srcC);
-            entry.tex = nt;
+          if (entry.tex) { entry.tex.dispose(); entry.tex = null; } // vain varakuvan oma tekstuuri
+          let nt = null;
+          if (kanvas) {
+            nt = imgQ.tex || (imgQ.tex = teeTekstuuri(THREE_MOD, kanvas));
+          } else {
+            const srcC = teePlaceholderKanvas(makaako);
+            if (srcC) nt = entry.tex = teeTekstuuri(THREE_MOD, srcC);
+          }
+          if (nt) {
+            if (!entry.mat.map) entry.mat.needsUpdate = true;
             entry.mat.map = nt;
-            entry.mat.needsUpdate = true;
           }
           entry.texKey = texKey;
         }
@@ -1757,6 +1771,7 @@
       if (suljettu || auki || nyt < lammitysAt) return;
       lammitysAt = nyt + 150;
       const cam = laskeKameranPaikka(omaLoc);
+      kuviaJaljella = 1;
       for (const h of haeHahmot() || []) {
         if (!h || !h.figure) continue;
         const asento = h.makaako ? 'lay' : h.istuu ? 'sit' : 'std';

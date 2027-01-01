@@ -4219,9 +4219,12 @@ return (function (root) {
     if (window.tv1369 === api) delete window.tv1369;
   };
 
+  let viimePaivitys = 0;
   const silmukka = () => {
     if (!paalla) return;
-    paivita();
+    // Kiikari peittää koko ruudun: TV päivittyy sen alla vain sen verran, että jono ja liikkeiden tallennus pysyvät ajan tasalla.
+    const nyt = Date.now();
+    if (window.hahmoPiilossa !== 'kiikari' || nyt - viimePaivitys >= 100) { viimePaivitys = nyt; paivita(); }
     raf = requestAnimationFrame(silmukka);
   };
 

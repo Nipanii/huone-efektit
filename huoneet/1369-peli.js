@@ -3568,7 +3568,7 @@ const putkiPanoroi = () => {
     // Siirtymä on käytetty: laskuri takaisin keskelle, ettei sen raja pysäytä kääntöä.
     putkiHiiri = { x: Math.max(1, Number(window.innerWidth) || 800) / 2, y: Math.max(1, Number(window.innerHeight) || 600) / 2 };
     putki3dEdHiiri = { x: putkiHiiri.x, y: putkiHiiri.y };
-    paivitaPutki3d();
+    pyydaPutkiPiirto(); // kuva piirtyy kerran ruudussa, ei joka hiiren liikkeestä
     return;
   }
   if (!putkiPanAlku) return;
@@ -3609,9 +3609,18 @@ const piirraPutkiNyt = () => {
   if (putki3dAuki && putki3dOhjain) {
     paivitaPutki3d();
   }
-  piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, putki3dAuki ? (onKosketusnaytto() ? 'Drag to aim · tap to shoot · pinch to zoom' : `Click to shoot · scroll to zoom · auto zoom ${autoZoomPaalla() ? 'on' : 'off'} · right-click to toggle`) : undefined, Boolean(vaaraKohdeKohdassa(w / 2, h / 2)));
+  const vihje = putki3dAuki ? (onKosketusnaytto() ? 'Drag to aim · tap to shoot · pinch to zoom' : `Click to shoot · scroll to zoom · auto zoom ${autoZoomPaalla() ? 'on' : 'off'} · right-click to toggle`) : undefined;
+  const esto = Boolean(vaaraKohdeKohdassa(w / 2, h / 2));
+  // Kehys on koko ruudun kokoinen: se piirretään uudelleen vain, kun jokin siinä muuttuu.
+  const kehys = [w, h, Math.ceil(jaljellaMs / 1000), vihje, esto].join('|');
+  if (putkiCanvas._kehys !== kehys) {
+    putkiCanvas._kehys = kehys;
+    piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, vihje, esto);
+  }
   // Joka ruudulla: 200 ms:n tahdissa juokseva kohde oli kuvassa ja osumatarkistuksessa myöhässä.
   if (putki3dAuki) pyydaPutkiPiirto();
+  // Kohdemerkit samasta kuvasta kuin hahmot: omassa silmukassaan ne jäivät käännöksessä ruudun jälkeen.
+  if (putki3dAuki && efektiCanvas) piirraEfektitNyt(nyt);
 };
 const pyydaPutkiPiirto = () => {
   if (!putkiPiirtoRaf && putkiCanvas && typeof requestAnimationFrame === 'function') {
@@ -3672,6 +3681,18 @@ const kosketusYlos = (ev) => {
   napautus = null;
   if (ev.type === 'pointerup' && n && n.id === ev.pointerId && Date.now() - n.alku <= NAPAUTUS_MS) ammuPutkesta();
 };
+// Lukittu hiiri antaa Chromessa joskus yhden valtavan liikkeen: se ei ole kättä, joten näkymä ei saa hypätä.
+// Nopea käden liike kasvaa vaiheittain, joten edellinen liike on silloin jo iso.
+const HYPPY_PX = 250;
+let putkiEdLiike = { d: 0, x: 0, y: 0, hyppy: false };
+const onkoHiirenHyppy = (dx, dy) => {
+  const d = Math.hypot(dx, dy);
+  const ed = putkiEdLiike;
+  // Hypyn jälkeen sama suunta = oikea nopea liike, vastakkainen = hypyn paluu.
+  const hyppy = d > HYPPY_PX && (ed.hyppy ? dx * ed.x + dy * ed.y < 0 : d > ed.d * 8);
+  putkiEdLiike = { d, x: dx, y: dy, hyppy };
+  return hyppy;
+};
 const kasittelePutkiLiike = (ev) => {
   if (!putkiCanvas || !ev) return;
   if (onKosketus(ev)) { kosketusLiike(ev); return; }
@@ -3682,6 +3703,10 @@ const kasittelePutkiLiike = (ev) => {
   const w = Math.max(1, Number(window.innerWidth) || 800);
   const h = Math.max(1, Number(window.innerHeight) || 600);
   if (putkiLukittu()) {
+    if (onkoHiirenHyppy(Number(ev.movementX) || 0, Number(ev.movementY) || 0)) {
+      loki.push({ kiikariHyppy: [ev.movementX, ev.movementY], at: Date.now() });
+      return;
+    }
     putkiHiiri = {
       x: Math.max(-w, Math.min(2 * w, putkiHiiri.x + (Number(ev.movementX) || 0))),
       y: Math.max(-h, Math.min(2 * h, putkiHiiri.y + (Number(ev.movementY) || 0))),
@@ -3696,10 +3721,11 @@ const kasittelePutkiLiike = (ev) => {
     }
     putkiEdellinen = { x: ev.clientX, y: ev.clientY };
   }
+  putkiKeskelleAlustettu = true; // pelaaja tähtää jo itse: kohteen merkintä ei enää siirrä näkymää
   putkiPanoroi();
   tallennaTahtaysNayte(Date.now());
   pyydaPutkiPiirto();
-  if (efektiCanvas) piirraEfektitNyt(Date.now());
+  if (efektiCanvas && !putki3dAuki) piirraEfektitNyt(Date.now());
 };
 const kasittelePutkiLukko = () => {
   if (putkiLukittu()) {
@@ -4598,7 +4624,8 @@ const piirraEfektitNyt = (nyt = Date.now()) => {
 const efektiSilmukka = () => {
   efektiRaf = 0;
   if (!paalla) return;
-  const jatka = piirraEfektitNyt(Date.now());
+  // Kiikarin auki ollessa piirraPutkiNyt piirtää merkit oman kuvansa perään.
+  const jatka = putki3dAuki && putkiPiirtoRaf && efektiCanvas ? true : piirraEfektitNyt(Date.now());
   if (jatka && paalla && typeof requestAnimationFrame === 'function') {
     efektiRaf = requestAnimationFrame(efektiSilmukka);
   }
@@ -4617,7 +4644,7 @@ const kasitteleHiiriLiike = (ev) => {
   hiiriX = ev.clientX;
   hiiriY = ev.clientY;
   hiiriAlustettu = true;
-  if (sniperIkkunaAukiOma() && !onKosketusnaytto()) piirraEfektitNyt(Date.now());
+  if (sniperIkkunaAukiOma() && !onKosketusnaytto() && !(putki3dAuki && efektiCanvas)) piirraEfektitNyt(Date.now());
 };
 
 const kasitteleOsoitinYlos = (ev) => {
