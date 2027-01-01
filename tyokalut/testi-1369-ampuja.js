@@ -2491,3 +2491,29 @@ test('Esc sulkee kiikarin eikä se aukea itsestään seuraavallakaan vuorolla; A
   assert.ok(putki());
   ymp.pois();
 });
+
+test('kiinni jääneet näkevät toisensa livenä, seuraavalla kierroksella viive palaa', () => ajaViivekoe('Katsoja', (ymp) => {
+  const nahty = [];
+  const tila = (ikkuna, vaihe = 3) => ymp.ws.viesti({ t: 'tila', vaihe, nukke: 1, jaljellaMs: 9000, sniperIkkuna: ikkuna, ikkunaMs: ikkuna ? 6000 : 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Katsoja', alue: 'kentta' }, { id: 2, nimi: 'P', alue: 'kentta' }] });
+  ymp.ws.viesti({ t: 'sinut', id: 1 });
+  tila(true);
+  const api = ymp.win.squid1369Peli._viive, nyt = Date.now;
+  let t = nyt();
+  Date.now = () => t;
+  try {
+    ymp.ws.viesti({ t: 'merkitty', nimi: 'P' });
+    t += 700;
+    assert.strictEqual(api.viivasta(2, () => nahty.push('a')), true);
+    ymp.ws.viesti({ t: 'merkitty', nimi: 'Katsoja' });
+    assert.deepStrictEqual(nahty, ['a'], 'oma kiinni jääminen purkaa odottavat');
+    ymp.ws.viesti({ t: 'merkitty', nimi: 'P' });
+    t += 700;
+    assert.strictEqual(api.viivasta(2, () => {}), false, 'toinen kiinni jäänyt näkyy livenä');
+    tila(false, 1);
+    tila(false, 2);
+    tila(true);
+    ymp.ws.viesti({ t: 'merkitty', nimi: 'P' });
+    t += 700;
+    assert.strictEqual(api.viivasta(2, () => {}), true, 'uudella vuorolla viive toimii taas');
+  } finally { Date.now = nyt; ymp.pois(); }
+}));

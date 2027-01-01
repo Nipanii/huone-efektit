@@ -2470,7 +2470,14 @@ const vapautaViive = (roomIndex) => {
 const vapautaViiveet = (vainOdottavat = false) => {
   for (const [id, v] of [...viivastetyt]) if (!vainOdottavat || v.viive === null) vapautaViive(id);
 };
+// Kiinni jääneet näkevät toisensa livenä (omistaja 1.1.2027 05:09): oma kiinni jääminen purkaa viiveet omasta näkymästä.
+let omaKiinni = false;
 const aloitaViive = (roomIndex, nimi) => {
+  if (nimi === omaNimi()) {
+    omaKiinni = true;
+    vapautaViiveet();
+  }
+  if (omaKiinni) return;
   if (!roomIndex || viivastetyt.has(roomIndex) || !palvelinTila || !palvelinTila.sniperIkkuna) return;
   if (nimi === omaNimi() || vartijanaParvekkeella()) return;
   const p = (palvelinTila.pelaajat || []).find((q) => q && q.nimi === nimi);
@@ -5191,6 +5198,7 @@ const kasittelePalvelinViesti = (m) => {
     asetaSniperit([...aktiivisetSniperit], sniperKohde, sniperKohteet);
     if (!m.sniperIkkuna) {
       toistaOdottavat();
+      if (m.vaihe !== 1) omaKiinni = false;
       vapautaViiveet(m.vaihe === 1); // uusinnassa näkyvät jatkavat viiveellä kaatumiseensa asti
     }
     if (m.vaihe === 2) merkitytHahmot.clear();

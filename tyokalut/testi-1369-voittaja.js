@@ -9,6 +9,7 @@ const vm = require('node:vm');
 const peli = require('../huoneet/1369-peli.js');
 if (!process.env.SQUID_YDIN) throw new Error('Aseta SQUID_YDIN = pelipalvelimen kupla-squid.js:n polku');
 const palvelin = require(process.env.SQUID_YDIN);
+palvelin.VAKIOT.LIIKE_MIN_MS = 0; // testien hahmot seisovat: nukke ei jää odottamaan liikettä
 const { luoYdin, paikanAlue, VAKIOT } = palvelin;
 
 const PELI_KOODI = fs.readFileSync(path.join(__dirname, '..', 'huoneet', '1369-peli.js'), 'utf8')
