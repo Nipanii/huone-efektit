@@ -12,6 +12,7 @@ return (function (root) {
   const HUONE = 1369;
   const W = 480;
   const H = 345; // 2.5x big screen (192x138), matches huoneet/1161-tv.js aspect ratio
+  const OSUMA_KOHTA = { paa: [0, 16], vartalo: [0, 48], kasi: [12, 50], jalka: [0, 80] }; // veri lähikuvassa: px hahmon keskeltä ja päälaesta
   const VANA_SK = 2.4; // luodin vanan paksuus uusinnassa: telkkarin ruutu on pieni, ohut viiva ei näkynyt (omistaja 1.1.2027 04:38)
   const VANA_HIDASTUS = 0.5; // ja se näkyy kaksi kertaa niin kauan kuin kiikarissa
   const KIIKARI_SADE = 150; // kiikarin linssin säde TV-kuvassa (px)
@@ -526,11 +527,13 @@ return (function (root) {
       }
     }
 
-    const finishMs = (!ruuhka && !eiKohdetta && onkoMaalinLahella(laukaus && laukaus.ky) && maaliKameranKuvassa({ x: laukaus.kx, y: laukaus.ky })) ? KC_MAALI_MS : 0;
+    // Kiikarikuva näytti osuman jo: lähikuva samasta osumasta näytti toiselta laukaukselta (omistaja 1.1.2027 05:45).
+    const osumaNahty = ampujaTyyppi === 'replay';
+    const finishMs = (!ruuhka && !eiKohdetta && !osumaNahty && onkoMaalinLahella(laukaus && laukaus.ky) && maaliKameranKuvassa({ x: laukaus.kx, y: laukaus.ky })) ? KC_MAALI_MS : 0;
 
     let victimMs = 0;
     let osumaMs = 0;
-    if (!eiKohdetta) {
+    if (!eiKohdetta && !osumaNahty) {
       if (ruuhka) {
         victimMs = KC_RUUHKA_UHRI_MS;
         osumaMs = KC_RUUHKA_OSUMA_MS;
@@ -3852,7 +3855,7 @@ return (function (root) {
       const ika = otosT - h.t;
       if (ika < 0 || ika >= KC_UUSINTA_OSUMA_MS) continue;
       const nauha = [...osumat.map((o) => o.laukaus), laukaus].map((l) => l.uusinta && l.uusinta.tahtays).find((q) => q && h.t <= q[q.length - 1].t) || tahtays;
-      const k = kuva3d.kohta(tahdatty(nauha, h.t));
+      const k = kuva3d.kohta(tahdatty(nauha, h.t, h.osuma && Number.isFinite(h.x) ? h : null));
       if (!k) continue;
       juova(k.x, k.y, k.sk, ika);
       if (h.osuma) piirraVeriRoiske(k.x, k.y, Math.max(1.5, k.sk), ika);
@@ -3969,7 +3972,8 @@ return (function (root) {
           cx.imageSmoothingEnabled = true;
         }
         if (info.osunut) {
-          piirraVeriRoiske(W / 2, sr.paaYla + Math.min(ur.yla, 48) * sr.zoom + rekY, Math.max(2, sr.zoom * 1.1), info.ikaJalkeenMs);
+          const [dx, dy] = OSUMA_KOHTA[laukaus.kohta] || OSUMA_KOHTA.vartalo;
+          piirraVeriRoiske(W / 2 + dx * sr.zoom, sr.paaYla + Math.min(ur.yla, dy) * sr.zoom + rekY, Math.max(2, sr.zoom * 1.1), info.ikaJalkeenMs);
         }
       } else {
         piirraIsoTausta(viimPos.x, viimPos.y, 3);
