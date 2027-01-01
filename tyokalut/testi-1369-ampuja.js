@@ -2408,6 +2408,38 @@ const ajaViivekoe = (omaNimi, fn) => {
   const ymp = luoSelainYmp({ hahmot: [g, p], omaIdx: 1 });
   return fn(ymp);
 };
+test('ampuja näkee kiinni jääneen livenä ja uusinnassa uudestaan alusta', async () => {
+  const g = luoHahmo(1, 'Vartija', 14, 0, 0), p = luoHahmo(2, 'P', 15, 30, 0);
+  g._nimi = 'Vartija'; p._nimi = 'P';
+  const ymp = luoSelainYmp({ hahmot: [g, p], omaIdx: 1 });
+  const nahty = [], siirrot = [];
+  const nyt = Date.now;
+  let t = nyt();
+  Date.now = () => t;
+  try {
+    const tila = (ikkuna, vaihe, makaa) => ymp.ws.viesti({ t: 'tila', vaihe, nukke: 1, jaljellaMs: 9000, sniperIkkuna: ikkuna, ikkunaMs: ikkuna ? 6000 : 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }, { id: 2, nimi: 'P', alue: 'kentta', makaa }] });
+    ymp.ws.viesti({ t: 'sinut', id: 1 });
+    tila(true, 3, false);
+    const api = ymp.win.squid1369Peli._viive;
+    ymp.ws.viesti({ t: 'merkitty', nimi: 'P' });
+    t += 700;
+    assert.strictEqual(api.viivasta(2, () => nahty.push('a')), false, 'liike näkyy heti');
+    const kuolemat = () => ymp.win.squid1369Peli.loki.filter((q) => q.laukaus === 2).length;
+    const l = { t: 'laukaus', kohdeId: 2, kohdeNimi: 'P', ampuja: 'pelaaja', ampujaId: 1, ampujaNimi: 'Vartija', sniperit: [], x: 15, y: 30, d: 0 };
+    ymp.ws.viesti({ ...l, heti: true });
+    tila(true, 3, true);
+    const alku = ymp.engine.updateRoomObjectUserLocation;
+    ymp.engine.updateRoomObjectUserLocation = function (...a) { siirrot.push(a); return alku && alku.apply(this, a); };
+    ymp.ws.viesti({ t: 'uusinnat', laukaukset: [], viiveet: { P: 5000 } });
+    tila(false, 1, false);
+    assert.strictEqual(siirrot.length, 1, 'palaa uusinnan alkupaikkaan');
+    assert.strictEqual(siirrot[0][2].y, 30);
+    assert.deepStrictEqual(nahty, []);
+    ymp.ws.viesti({ ...l, uusinnassa: true });
+    assert.deepStrictEqual(nahty, ['a'], 'liike toistui ennen kaatumista');
+    assert.strictEqual(kuolemat(), 2);
+  } finally { Date.now = nyt; ymp.pois(); }
+});
 test('kiinni jääneen pelaajan liike ja puhe tulevat muille uusinnan viiveellä, oikeassa järjestyksessä', async () => {
   await ajaViivekoe('Katsoja', async (ymp) => {
     const nahty = [];

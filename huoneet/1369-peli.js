@@ -694,8 +694,9 @@ const kallonPikseli = (m) => Math.max(m.huone ? 2 : 1, Math.round(2 * (Number(m.
 const piirraKohdeMerkki = (ctx, m) => {
   if (!ctx || !m) return;
   const p = kallonPikseli(m);
-  const x0 = Math.round(m.x + m.w * (m.makaako ? MAKAAVAN_PAA / 2 : 0.5) - (KALLO[0].length * p) / 2);
-  const y0 = Math.round(m.y - (KALLO.length + 3) * p);
+  piirraKallo(ctx, Math.round(m.x + m.w * (m.makaako ? MAKAAVAN_PAA / 2 : 0.5) - (KALLO[0].length * p) / 2), Math.round(m.y - (KALLO.length + 3) * p), p);
+};
+const piirraKallo = (ctx, x0, y0, p) => {
   ctx.save();
   KALLO.forEach((rivi, j) => {
     for (let i = 0; i < rivi.length; i++) {
@@ -2456,10 +2457,16 @@ const viiveKoukut = [];
 const viivasta = (roomIndex, aja) => {
   const v = viivastetyt.get(roomIndex);
   if (!v || Date.now() < v.alkaa) return false;
+  // Ampuja näkee liikkeen livenä ja uusinnassa uudestaan tästä paikasta alkaen (omistaja 1.1.2027 05:57).
+  if (v.elava && v.viive === null && !v.alku) v.alku = hahmonPaikka(roomIndex);
   const q = { at: Date.now(), aja, ajastin: 0 };
   v.jono.push(q);
   if (v.viive !== null) ajoitaViive(v, q);
-  return true;
+  return !(v.elava && v.viive === null);
+};
+const nakeeLivena = (roomIndex) => {
+  const v = viivastetyt.get(roomIndex);
+  return Boolean(v && v.elava && v.viive === null);
 };
 const ajaViive = (v, q) => {
   const i = v.jono.indexOf(q);
@@ -2475,6 +2482,7 @@ const vapautaViive = (roomIndex) => {
   const v = viivastetyt.get(roomIndex);
   if (!v) return;
   viivastetyt.delete(roomIndex);
+  if (v.elava && v.viive === null) return; // kaikki näkyi jo livenä
   if (v.jono.length) ajaViive(v, v.jono[v.jono.length - 1]);
 };
 const vapautaViiveet = (vainOdottavat = false) => {
@@ -2482,6 +2490,18 @@ const vapautaViiveet = (vainOdottavat = false) => {
 };
 // Kiinni jääneet näkevät toisensa livenä (omistaja 1.1.2027 05:09): oma kiinni jääminen purkaa viiveet omasta näkymästä.
 let omaKiinni = false;
+const hahmonPaikka = (roomIndex) => {
+  const o = e.getRoomObject(huone, roomIndex, KAT_HAHMOT);
+  const l = o && typeof o.getLocation === 'function' ? o.getLocation() : null;
+  const d = o && typeof o.getDirection === 'function' ? o.getDirection() : null;
+  if (!l || !d) return null;
+  return { l: new l.constructor(l.x, l.y, l.z), d: new d.constructor(d.x, d.y, d.z) };
+};
+let viiveOhi = false;
+const ohiViiveen = (aja) => {
+  viiveOhi = true;
+  try { return aja(); } finally { viiveOhi = false; }
+};
 const aloitaViive = (roomIndex, nimi) => {
   if (nimi === omaNimi()) {
     omaKiinni = true;
@@ -2489,16 +2509,17 @@ const aloitaViive = (roomIndex, nimi) => {
   }
   if (omaKiinni) return;
   if (!roomIndex || viivastetyt.has(roomIndex) || !palvelinTila || !palvelinTila.sniperIkkuna) return;
-  if (nimi === omaNimi() || vartijanaParvekkeella()) return;
+  if (nimi === omaNimi()) return;
   const p = (palvelinTila.pelaajat || []).find((q) => q && q.nimi === nimi);
   if (!p || p.botti) return;
-  viivastetyt.set(roomIndex, { alkaa: Date.now() + VIIVE_ALKAA_MS, viive: null, jono: [] });
+  viivastetyt.set(roomIndex, { alkaa: Date.now() + VIIVE_ALKAA_MS, viive: null, jono: [], elava: vartijanaParvekkeella(), alku: null });
 };
 const kaynnistaViiveet = (viiveet) => {
   for (const [nimi, ms] of Object.entries(viiveet || {})) {
     const v = viivastetyt.get(haeHahmonObjektiId(nimi));
     if (!v || !Number.isFinite(Number(ms))) continue;
     v.viive = Math.max(0, Number(ms));
+    if (v.elava && v.alku && v.jono.length) ohiViiveen(() => e.updateRoomObjectUserLocation(huone, haeHahmonObjektiId(nimi), v.alku.l, v.alku.l, false, 0, v.alku.d, v.alku.d.x));
     for (const q of [...v.jono]) ajoitaViive(v, q);
   }
 };
@@ -2517,7 +2538,7 @@ const asennaViiveKoukut = () => {
   for (const nimi of VIIVE_METODIT) {
     koukku(e, nimi, (alku) => function viiveKoukku(rid, roomIndex, arvo) {
       // Kaatuneen asento tulee pelistä, ei hotellista: se näytetään heti.
-      if (viivastetyt.size && rid === huone && !(nimi === 'updateRoomObjectUserPosture' && arvo === 'lay')) {
+      if (viivastetyt.size && !viiveOhi && rid === huone && !(nimi === 'updateRoomObjectUserPosture' && arvo === 'lay')) {
         const a = [...arguments];
         if (viivasta(roomIndex, () => alku.apply(this, a))) return true;
       }
@@ -2525,7 +2546,7 @@ const asennaViiveKoukut = () => {
     });
   }
   koukku(e.events, 'dispatchEvent', (alku) => function viivePuhe(ev) {
-    if (viivastetyt.size && ev && ev.type === 'RSCE_CHAT_EVENT' && viivasta(ev.objectId, () => alku.call(this, ev))) return true;
+    if (viivastetyt.size && ev && ev.type === 'RSCE_CHAT_EVENT' && !nakeeLivena(ev.objectId) && viivasta(ev.objectId, () => alku.call(this, ev))) return true;
     return alku.apply(this, arguments);
   });
 };
@@ -2569,7 +2590,7 @@ const asetaHahmoAsento = (roomIndex, asento) => {
   const aseta = asentoAlku || e.updateRoomObjectUserPosture;
   if (typeof aseta !== 'function') return false;
   try {
-    aseta.call(e, huone, roomIndex, asento, '');
+    ohiViiveen(() => aseta.call(e, huone, roomIndex, asento, ''));
     return true;
   } catch (err) {
     return false;
@@ -3817,10 +3838,12 @@ const piirraPutkiNyt = () => {
   const esto = Boolean(vaaraKohdeKohdassa(w / 2, h / 2));
   // Kehys on koko ruudun kokoinen: se piirretään uudelleen vain, kun jokin siinä muuttuu.
   while (lisaajat.length && nyt - lisaajat[0] >= LISAAIKA_NAKYY_MS) lisaajat.shift();
-  const kehys = [w, h, Math.ceil(jaljellaMs / 1000), vihje, esto, nyt < vuoroValmisAsti, lisaajat.length ? nyt : 0, skannaa].join('|');
+  const kiinniLuku = sniperIkkunaAukiOma() ? kohdeIdt.size : -1;
+  const kehys = [w, h, kiinniLuku, Math.ceil(jaljellaMs / 1000), vihje, esto, nyt < vuoroValmisAsti, lisaajat.length ? nyt : 0, skannaa].join('|');
   if (putkiCanvas._kehys !== kehys) {
     putkiCanvas._kehys = kehys;
     piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, vihje, esto);
+    if (kiinniLuku >= 0) piirraKiinniLuku(ctx, w, h, kiinniLuku);
     if (lisaajat.length || nyt < vuoroValmisAsti || skannaa) piirraVuoronTekstit(ctx, w, h, nyt, skannaa);
   }
   piirraNukkeRuutu(w, h);
@@ -4653,7 +4676,25 @@ const lisaajat = []; // tappojen hetket
 const VUORO_VALMIS_MS = 1500;
 let vuoroValmisAsti = 0;
 let viimTappoAt = 0;
+const livenaNahdyt = new Set();
 let vuoroAlkoiAt = 0;
+// Kiinni jääneet, joita ei ole vielä ammuttu: kallo ja luku linssin yläosassa, vain ampujalle (omistaja 1.1.2027 05:55).
+const piirraKiinniLuku = (ctx, w, h, maara) => {
+  const p = 3, lev = KALLO[0].length * p, teksti = String(maara);
+  ctx.save();
+  ctx.font = '800 30px sans-serif';
+  ctx.textAlign = 'left';
+  const koko = lev + 8 + (typeof ctx.measureText === 'function' ? ctx.measureText(teksti).width : 17);
+  const x0 = Math.round(w / 2 - koko / 2);
+  const y0 = Math.round(h / 2 - laskeKaukoputkiSade(w, h) * 0.86);
+  piirraKallo(ctx, x0, y0, p);
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+  if (typeof ctx.strokeText === 'function') ctx.strokeText(teksti, x0 + lev + 8, y0 + 26);
+  ctx.fillStyle = '#ff3b46';
+  ctx.fillText(teksti, x0 + lev + 8, y0 + 26);
+  ctx.restore();
+};
 const piirraVuoronTekstit = (ctx, w, h, nyt, skannaa = false) => {
   const y = h / 2 + laskeKaukoputkiSade(w, h) + 28;
   ctx.save();
@@ -5366,7 +5407,7 @@ const kasittelePalvelinViesti = (m) => {
 
   if (m.t === 'laukaus') {
     const oliOma = kulutaOmaLaukaus(m);
-    if (m.ampuja === 'pelaaja' && onOmaLaukaus(m)) lyhennaTahtaysTallenne(m.kohdeNimi);
+    if (m.ampuja === 'pelaaja' && !m.uusinnassa && onOmaLaukaus(m)) lyhennaTahtaysTallenne(m.kohdeNimi);
     if (m.ampuja === 'pelaaja' && !m.uusinnassa) {
       viimTappoAt = nyt;
       if (putkiCanvas) lisaajat.push(nyt);
@@ -5386,7 +5427,9 @@ const kasittelePalvelinViesti = (m) => {
       lisaaLaukausEfekti(m);
       soitaLaukaus();
     }
-    lisaaKuolemaIlmoitus(m, nyt);
+    // Ampuja näki ilmoituksen jo osumasta: uusinta ei lisää sitä toista kertaa.
+    if (m.heti) livenaNahdyt.add(m.kohdeId);
+    if (!(m.uusinnassa && livenaNahdyt.delete(m.kohdeId))) lisaaKuolemaIlmoitus(m, nyt);
     naytaKillCamLaukaus(m);
     if (m.kohdeId === omaPalvelinId) {
       suljeKaukoputki();

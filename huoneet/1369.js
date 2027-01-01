@@ -191,6 +191,7 @@ const kasitteleLaukaus = (viesti) => {
     loki.push({ laukaus: 'alueen ulkopuolella', x, y });
     return false;
   }
+  if (viesti.uusinnassa && piirretyt.has(viesti.veriId)) return true; // ampuja näki saman osuman jo livenä
   if (viesti.veriId) piirretyt.add(viesti.veriId);
   const z = Number.isFinite(viesti.z) ? viesti.z : haeHahmonZ(viesti.kohdeNimi);
   const suunta = ampumasuunta(viesti, x, y);
