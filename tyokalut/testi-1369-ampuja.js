@@ -2647,5 +2647,23 @@ test('Tab pohjassa näyttää rundin taulun, irti piilottaa', () => {
   assert.match(teksti(taulu()), /Tapot.*3.*2.*1.*4.*50 %/s);
   nappi('keyup');
   assert.ok(!taulu());
+  // Sama taulu napista; kiikarinapit vain vartijan asussa.
+  const hae = (nimi) => ymp.body.children.find((el) => el.getAttribute('data-squid1369') === nimi);
+  const tila = (vartija) => {
+    ymp.ws.viesti({ t: 'tila', vaihe: 2, nukke: 0, jaljellaMs: 9000, sniperit: [], pelaajat: [{ id: 1, nimi: 'G', vartija, alue: 'parveke' }] });
+    [...ymp.intervals.values()].forEach((f) => f());
+  };
+  ymp.ws.viesti({ t: 'sinut', id: 1 });
+  g.move ? g.move(20, 0) : Object.assign(g.getLocation(), { x: 20, y: 0 });
+  tila(false);
+  assert.ok(hae('tulosnappi') && !hae('kiikarinapit'), 'ilman asua vain tulosnappi');
+  const paina = () => { for (const fn of hae('tulosnappi')._listeners.get('click')) fn({ stopPropagation() {} }); };
+  paina();
+  assert.ok(taulu(), 'nappi avaa');
+  paina();
+  assert.ok(!taulu(), 'nappi sulkee');
+  tila(true);
+  assert.ok(hae('kiikarinapit'), 'asu päällä: kiikarinapit näkyvät');
   ymp.pois();
+  assert.ok(!hae('tulosnappi') && !hae('kiikarinapit'), 'pois() siivoaa napit');
 });

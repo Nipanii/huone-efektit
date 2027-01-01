@@ -4108,7 +4108,7 @@ const onOmaUiKohde = (target) => {
   if (tagi && tagi !== 'CANVAS') return true;
   let el = target;
   while (el) {
-    if (el === aaniNappi || el === tauluNappi || el === tauluPaneeli || el === ohjeNappi || el === ohjePaneeli) return true;
+    if (el === aaniNappi || el === tauluNappi || el === tauluPaneeli || el === ohjeNappi || el === ohjePaneeli || el === tulosNappi) return true;
     el = el.parentNode || null;
   }
   return false;
@@ -4667,10 +4667,19 @@ const kasitteleScopeNappain = (ev) => {
 // Kosketusnäytöllä ei ole oikeaa nappia: kiikari avataan ja suljetaan napista. Hiirellä napit näkyvät muurilla,
 // kun kiikari on kiinni (auki ollessa osoitin on lukittu).
 let kiikariNapit = null;
+// Ennen 1.1.2027 06:45 versiot jättivät napit ruudulle päivittyessään: ne poistetaan käynnistyksessä ja pois()-kutsussa.
+const poistaKiikariNapit = () => {
+  kiikariNapit = null;
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+  for (const el of document.querySelectorAll('[data-squid1369="kiikarinapit"]')) el.remove();
+};
+poistaKiikariNapit();
 const paivitaKiikariNapit = () => {
   if (typeof document === 'undefined' || !document.body) return;
   const kosketus = onKosketusnaytto();
-  if (!putkiSallittu() || (!kosketus && putkiCanvas)) {
+  // Vain vartijan asussa (omistaja 1.1.2027 06:43). Kosketuksella auki olevan kiikarin saa silti aina kiinni.
+  const omaT = omaPalvelinTila();
+  if (!putkiSallittu() || (!kosketus && putkiCanvas) || (!(omaT && omaT.vartija) && !putkiCanvas)) {
     if (kiikariNapit) { kiikariNapit.laatikko.remove(); kiikariNapit = null; }
     return;
   }
@@ -5893,6 +5902,7 @@ const paivitaUi = (nyt = Date.now()) => {
   });
   paivitaAanet();
   paivitaPossu();
+  paivitaTulosNappi();
   asetaNaytettyViesti(teksti);
 };
 
@@ -6250,6 +6260,29 @@ const naytaRundi = () => {
   }
   document.body.appendChild(t);
   rundiTaulu = t;
+};
+// Sama taulu napista oikeassa reunassa, kaikille (omistaja 1.1.2027 06:43). Kiikarin ollessa auki nappi on piilossa.
+let tulosNappi = null;
+const paivitaTulosNappi = () => {
+  if (!tulosNappi && paalla && typeof document !== 'undefined' && document.body) {
+    const n = document.createElement('button');
+    n.type = 'button';
+    n.setAttribute('data-squid1369', 'tulosnappi');
+    n.textContent = onKosketusnaytto() ? 'Scores' : 'Scores (Tab)';
+    n.style.cssText = 'position:fixed;right:12px;top:calc(50% - 58px);z-index:99997;min-width:' + (onKosketusnaytto() ? 76 : 131) + 'px;height:48px;padding:0 12px;border:2px solid #9aa4b2;border-radius:10px;background:rgba(16,18,24,.96);color:#fff;font:700 14px sans-serif;touch-action:manipulation;';
+    for (const t of ['pointerdown', 'mousedown', 'mouseup']) n.addEventListener(t, estaaAaniKohdistus);
+    n.addEventListener('click', (ev) => {
+      if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+      if (rundiTaulu) piilotaRundi(); else naytaRundi();
+    });
+    document.body.appendChild(n);
+    tulosNappi = n;
+  }
+  if (tulosNappi) tulosNappi.style.display = putkiCanvas ? 'none' : '';
+};
+const poistaTulosNappi = () => {
+  if (tulosNappi) tulosNappi.remove();
+  tulosNappi = null;
 };
 const asetaRundi = (rivit) => {
   const luku = (v) => Math.max(0, Math.round(Number(v) || 0));
@@ -6867,6 +6900,9 @@ const pois = () => {
   paivitaPossu(0);
   poistaKoroste();
   poistaNuolet();
+  if (kiikariNapit) kiikariNapit.laatikko.remove();
+  poistaKiikariNapit();
+  poistaTulosNappi();
   poistaOhjeUi();
   poistaTauluUi();
   suljeKaukoputki();
