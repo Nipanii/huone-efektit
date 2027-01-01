@@ -721,7 +721,7 @@ return (function (root) {
     const ex = este.x - NUKKE_SILMA.x, ey = este.y - NUKKE_SILMA.y;
     const pitkin = (ex * dx + ey * dy) / matka;
     if (pitkin <= 0 || pitkin > matka - 0.5) return false;
-    return Math.abs(ex * dy - ey * dx) / matka <= 0.5;
+    return Math.abs(ex * dy - ey * dx) / matka <= 0.8; // three tiles straight behind someone counts as hidden (owner 1.1.2027 02:59)
   };
   const onNukeltaSuojassa = (p, kohta, kentalla) => {
     const x = Math.round(kohta.x), y = Math.round(kohta.y);
