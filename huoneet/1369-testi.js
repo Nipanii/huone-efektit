@@ -110,6 +110,10 @@ const piirraBotti = (b, x, y, asento, suunta, eleNimi = '') => {
     const tanssiArvo = (asento !== 'lay' && eleNimi === 'tanssi') ? (b.tanssi || 1) : 0; // palvelin arpoo maalissa juhlivalle tanssin 1-4
     const eleArvo = (asento !== 'lay' && Object.prototype.hasOwnProperty.call(ELE_KOODIT, eleNimi)) ? ELE_KOODIT[eleNimi] : 0;
     if (vanha.tanssi !== tanssiArvo) {
+      // Yhtä aikaa luotujen hahmojen kuvalaskurit käyvät samassa tahdissa: sama tanssi näytti peilikuvalta (omistaja 1.1.2027 06:48).
+      const hahmonObj = tanssiArvo && e.getRoomObject(HUONE, b.objectId, 100);
+      const kuva = hahmonObj && hahmonObj.visualization && hahmonObj.visualization._avatarImage;
+      if (kuva && typeof kuva.updateAnimationByFrames === 'function') kuva.updateAnimationByFrames(1 + Math.floor(Math.random() * 40));
       e.updateRoomObjectUserAction(HUONE, b.objectId, 'figure_dance', tanssiArvo);
       vanha.tanssi = tanssiArvo;
     }
