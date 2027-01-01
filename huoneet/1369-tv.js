@@ -2092,6 +2092,12 @@ return (function (root) {
       return aktiivinen;
     };
 
+    // Nukke kääntyi vihreälle: muiden pelaajien vielä alkamattomat otokset jäävät pois.
+    const pudotaMuut = () => {
+      const pida = new Set(ketju());
+      for (let i = jono.length - 1; i >= 0; i--) if (onTahtaysUusinta(jono[i]) && !pida.has(jono[i])) jono.splice(i, 1);
+    };
+
     const tyhjenna = () => {
       aktiivinen = null;
       edellinen = null;
@@ -2104,6 +2110,7 @@ return (function (root) {
       hae,
       haeAjat,
       ketju,
+      pudotaMuut,
       tyhjenna,
       onAktiivinen,
       koko: () => (aktiivinen ? 1 : 0) + jono.length,
@@ -4167,6 +4174,7 @@ return (function (root) {
       // A new round starts live: kill cams left over from the previous round are dropped.
       const vaiheNyt = luePeliVaihe();
       if (vaiheNyt === 2 && viimePeliVaihe === 0) jono.tyhjenna();
+      if (vaiheNyt === 2 && viimePeliVaihe === 1) jono.pudotaMuut();
       if (vaiheNyt !== null) viimePeliVaihe = vaiheNyt;
       const kc = jono.hae(nyt);
       tila.jonossa = jono.koko();

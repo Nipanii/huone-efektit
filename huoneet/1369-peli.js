@@ -1235,6 +1235,13 @@ const valitseAvauskohta = (hahmot, omaLoc) => {
   return { x: omaLoc.x + ux * KAUKOPUTKI_AVAUS_MIN, y: omaLoc.y + uy * KAUKOPUTKI_AVAUS_MIN, z: paras.z };
 };
 
+// Eniten tappaneen otos ensin: nukke odottaa vain sen, muut näkyvät jos aikaa jää (omistaja 1.1.2027 03:59).
+const jarjestaUusinnat = (lista) => {
+  const tapot = new Map();
+  for (const q of lista) tapot.set(q.ampujaId, (tapot.get(q.ampujaId) || 0) + 1);
+  return lista.slice().sort((a, b) => tapot.get(b.ampujaId) - tapot.get(a.ampujaId));
+};
+
 // Node-testien vienti (selaimessa module ei ole määritelty)
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
@@ -1334,6 +1341,7 @@ if (typeof module !== 'undefined' && module.exports) {
     piirraLataus,
     LAUKAUS_VALI_MS,
     piirraKaukoputki,
+    jarjestaUusinnat,
     piirraKillCamKuva,
     piirraTahtain,
     interpoloiPolku,
@@ -4267,7 +4275,7 @@ const naytaKillCamLaukaus = (m) => {
 };
 const odottavatUusinnat = [];
 const toistaOdottavat = () => {
-  for (const laukaus of odottavatUusinnat.splice(0)) toistaLaukaus(laukaus);
+  for (const laukaus of jarjestaUusinnat(odottavatUusinnat.splice(0))) toistaLaukaus(laukaus);
 };
 const toistaLaukaus = (laukaus) => {
   const tvApi = typeof window !== 'undefined' ? window.tv1369 : null;

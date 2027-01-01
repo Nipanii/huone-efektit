@@ -1790,6 +1790,16 @@ test('33k. pitkäkin siirtymä seuraavaan kohteeseen näkyy leikkaamatta', () =>
   assert.strictEqual(tv.uusinnanHetki(u, 9000, 1000), 9000);
 });
 
+test('33l. vihreällä muiden ampujien alkamattomat otokset putoavat, oma ketju jatkuu', () => {
+  const o = (ampujaId, id) => ({ ampuja: 'pelaaja', ampujaId, ampujaNimi: 'P' + ampujaId, kohdeId: id, kohdeNimi: 'K' + id, kx: 19, ky: 30, uusinta: { tahtays: [{ t: 0, x: 1, y: 1 }, { t: id * 1000, x: 2, y: 2 }] } });
+  const j = tv.luoKillCamJono();
+  j.lisaa(o(7, 1), 0); j.lisaa(o(7, 2), 0); j.lisaa(o(8, 3), 0);
+  j.hae(0);
+  j.pudotaMuut();
+  assert.strictEqual(j.koko(), 2);
+  assert.deepStrictEqual(j.ketju().map((m) => m.kohdeNimi), ['K2']);
+});
+
 test('33f. maalikuvan nukke katsoo samaan suuntaan kuin huoneessa', () => {
   const k = tv.haeKamera('maali_sivu');
   assert.deepStrictEqual(tv.nukkeKuvaKamerasta(k.pos, true), { nimi: 's-080-suora', peilaus: false });
