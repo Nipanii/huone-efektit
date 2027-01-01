@@ -2387,6 +2387,20 @@ return (function (root) {
   kerros.setAttribute('data-squid1369', 'killcam');
   kerros.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none;z-index:2;display:none';
 
+  // The same picture once more above the speech bubbles (z 20), half transparent: a bubble on the screen no longer hides
+  // the game (owner 1.1.2027 02:46). On the bare screen the two identical pictures look like one.
+  const KUPLA_PEITTO = 0.5;
+  const kuplaKerros = document.createElement('div');
+  kuplaKerros.id = 'tv1369-kuplat';
+  kuplaKerros.style.cssText = `position:fixed;left:0;top:0;width:0;height:0;overflow:hidden;pointer-events:none;z-index:21;opacity:${KUPLA_PEITTO};display:none`;
+  const paivitaKuplaKuva = (slot) => {
+    const { c, c2 } = slot;
+    if (c2.style.cssText !== c.style.cssText) c2.style.cssText = c.style.cssText;
+    if (!slot.nakyy) return;
+    if (c2.width !== c.width || c2.height !== c.height) { c2.width = c.width; c2.height = c.height; }
+    slot.ctx2.drawImage(c, 0, 0);
+  };
+
   const teeRuutuSlot = (nimi) => {
     const c = document.createElement('canvas');
     c.width = W;
@@ -2394,7 +2408,11 @@ return (function (root) {
     c.setAttribute('data-ruutu', nimi);
     c.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;transform-origin:0 0;display:none;pointer-events:none`;
     kerros.appendChild(c);
-    return { nimi, c, ctx: c.getContext('2d', { alpha: false }), nakyy: false, muunnos: '', synced: false };
+    const c2 = document.createElement('canvas');
+    c2.width = W;
+    c2.height = H;
+    kuplaKerros.appendChild(c2);
+    return { nimi, c, c2, ctx2: c2.getContext('2d', { alpha: false }), ctx: c.getContext('2d', { alpha: false }), nakyy: false, muunnos: '', synced: false };
   };
   // Doll picture-in-picture, composited onto both screens
   const nukkeKangas = document.createElement('canvas');
@@ -2405,6 +2423,7 @@ return (function (root) {
   const pieniSlot = teeRuutuSlot('pieni');
   const isoSlot = teeRuutuSlot('iso');
   document.body.appendChild(kerros);
+  document.body.appendChild(kuplaKerros);
 
   // Doll sprite cache for small TV
   let nukkeAvain = '';
@@ -3929,6 +3948,7 @@ return (function (root) {
     if (v !== nakyy) {
       nakyy = v;
       kerros.style.display = v ? '' : 'none';
+      kuplaKerros.style.display = kerros.style.display;
     }
   };
 
@@ -4064,7 +4084,7 @@ return (function (root) {
       const a = r.left + ',' + r.top + ',' + r.width + ',' + r.height;
       if (a !== ala) {
         ala = a;
-        Object.assign(kerros.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
+        for (const k of [kerros, kuplaKerros]) Object.assign(k.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' });
       }
 
       // Both screens show the same picture: master canvas + doll in the corner.
@@ -4088,7 +4108,11 @@ return (function (root) {
       const piirretty = kc
         ? piirraKillCam(kc, nyt - kc.alku, hahmot, jono.haeAjat(), jono.ketju())
         : piirraLive(hahmot, nyt, nukkeKatsoo, silmaTila);
-      for (const slot of slotit) if (piirretty || nukkeMuuttui || !slot.synced) kopioiRuutuun(slot);
+      for (const slot of slotit) if (piirretty || nukkeMuuttui || !slot.synced) { kopioiRuutuun(slot); slot.kuplaVanha = true; }
+      for (const slot of [pieniSlot, isoSlot]) {
+        if (slot.kuplaVanha || slot.c2.style.cssText !== slot.c.style.cssText) paivitaKuplaKuva(slot);
+        slot.kuplaVanha = false;
+      }
       naytaKerros(true);
     } catch (err) {
       naytaKerros(false);
@@ -4164,6 +4188,7 @@ return (function (root) {
     nukkeKangas.width = 0;
     nukkeKangas.height = 0;
     kerros.remove();
+    kuplaKerros.remove();
     if (window.tv1369 === api) delete window.tv1369;
   };
 

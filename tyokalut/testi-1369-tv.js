@@ -416,7 +416,11 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   assert.strictEqual(bigOnlyEnv.win.tv1369.tila.ruudut.iso, true);
   assert.strictEqual(bigOnlyEnv.bodyChildren[0].children[0].drawCalls.length, 0);
   assert.strictEqual(bigOnlyEnv.bodyChildren[0].children[1].drawCalls.length, 1);
-  assert.strictEqual(bigOnlyEnv.drawCalls.length, 2, 'halved via intermediate canvas when >2x downscale');
+  assert.strictEqual(bigOnlyEnv.drawCalls.length, 3, 'halved via intermediate canvas when >2x downscale, plus the copy above the speech bubbles');
+  const kupla = bigOnlyEnv.bodyChildren[1];
+  assert.match(kupla.style.cssText, /z-index:21;opacity:0\.5/);
+  assert.strictEqual(kupla.children[1].drawCalls.length, 1);
+  assert.strictEqual(kupla.children[1].drawCalls[0][0], bigOnlyEnv.bodyChildren[0].children[1]);
   bigOnlyEnv.stop();
 
   // 8c2. Left wall (direction 90): visible, edge rises to the right; other directions stay off
