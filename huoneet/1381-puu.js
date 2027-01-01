@@ -6,6 +6,9 @@ const HUONE = AS.huone || 1369, PUU = 'BW_PlatanoPicchiatore';
 const KUVA = 'https://nipanii.github.io/huone-efektit/kuvat/1369/puu.png?v=1';
 const KOKO = 0.8; // latva jää kellotaulun taakse, kuten mallissa
 const OX = -230 * KOKO, OY = -438 * KOKO; // kuvan vasen yläkulma puun juuresta, 64-skaalan pikseleinä
+// Puu on kalusteena ruudussa 22,7 korkeudella 3 mutta näkyy ruudussa 19,4. Ilman tätä se piirtyisi nuken ja edessä seisovien pelaajien päälle.
+const PUU_TAAKSE = 3.48; // syvyys 26,09: muuripalan (26,17) edessä, nuken (24,76) ja pelaajien takana
+const OKSA_X = 400; // tästä oikealle (kuvan pikseleinä) oksankärjet ulottuvat seuraavan muuripalan eteen: ne jäävät kalusteen omaan syvyyteen
 const NUKKE = 'SG_Hohenheim_123SoleilPoupee', NUKKE_SIIRTO = 0; // nuken kuvan hienosäätö (kaluste liikkuu vain 32 px askelin)
 const e = w.NitroDevTools && w.NitroDevTools.roomEngine;
 const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && kupla.roomId()) || (e && e.activeRoomId) || 0);
@@ -16,13 +19,19 @@ let suljettu = false, kangas = null, ajastin = 0;
 const koukut = new Map();      // visualisointi -> { alku, oma, ennen }
 const tekstuurit = new Map();  // skaala -> tekstuuri
 
+// Kaksi samankokoista kuvaa: runko (taaempana) ja oikean reunan oksankärjet.
 const tekstuuri = (T, scale) => {
   if (tekstuurit.has(scale)) return tekstuurit.get(scale);
-  const k = document.createElement('canvas');
-  k.width = Math.max(1, Math.round(kangas.width * KOKO * scale / 64));
-  k.height = Math.max(1, Math.round(kangas.height * KOKO * scale / 64));
-  k.getContext('2d').drawImage(kangas, 0, 0, k.width, k.height);
-  const t = T.from(k);
+  const lev = Math.max(1, Math.round(kangas.width * KOKO * scale / 64)), kork = Math.max(1, Math.round(kangas.height * KOKO * scale / 64));
+  const raja = Math.round(OKSA_X * KOKO * scale / 64);
+  const t = [[raja, lev - raja], [0, raja]].map(([x, l]) => {
+    const k = document.createElement('canvas');
+    k.width = lev; k.height = kork;
+    const g = k.getContext('2d');
+    g.drawImage(kangas, 0, 0, lev, kork);
+    g.clearRect(x, 0, l, kork);
+    return T.from(k);
+  });
   tekstuurit.set(scale, t);
   return t;
 };
@@ -33,7 +42,14 @@ const kasvata = (vis, s) => {
 const vaihda = (vis, scale, k) => {
   const s = vis.sprites && vis.sprites[0], T = s && s.texture && s.texture.constructor;
   if (!T || typeof T.from !== 'function' || s.texture.width <= 1) return;
-  const t = tekstuuri(T, scale), x = Math.round(OX * scale / 64), y = Math.round(OY * scale / 64);
+  if (s.relativeDepth !== k.syvyys) { s.relativeDepth += PUU_TAAKSE; k.syvyys = s.relativeDepth; kasvata(vis, s); }
+  const [t, oksat] = tekstuuri(T, scale), x = Math.round(OX * scale / 64), y = Math.round(OY * scale / 64);
+  const o = vis.sprites[1];
+  if (o && (o.texture !== oksat || o.offsetX !== x || o.offsetY !== y || !o.visible || o.alpha !== 255)) {
+    if (!k.oksa) k.oksa = { texture: o.texture, offsetX: o.offsetX, offsetY: o.offsetY, visible: o.visible, alpha: o.alpha, flipH: o.flipH, relativeDepth: o.relativeDepth };
+    Object.assign(o, { texture: oksat, offsetX: x, offsetY: y, visible: true, alpha: 255, flipH: false, relativeDepth: 0 });
+    kasvata(vis, o);
+  }
   if (s.texture === t && s.offsetX === x && s.offsetY === y && !s.flipH) return;
   if (s.texture !== t) k.ennen = { texture: s.texture, offsetX: s.offsetX, offsetY: s.offsetY, flipH: s.flipH };
   s.texture = t; s.flipH = false; s.offsetX = x; s.offsetY = y;
@@ -41,7 +57,7 @@ const vaihda = (vis, scale, k) => {
 };
 const koukuta = (vis) => {
   if (koukut.has(vis) || typeof vis.update !== 'function') return;
-  const k = { alku: vis.update, ennen: null };
+  const k = { alku: vis.update, ennen: null, syvyys: null, oksa: null };
   k.oma = function (geometry, ...muut) {
     const tulos = k.alku.call(this, geometry, ...muut);
     if (!suljettu) vaihda(this, (geometry && geometry.scale) || 64, k);
@@ -104,6 +120,8 @@ const pois = () => {
   for (const [vis, k] of koukut) {
     if (vis.update === k.oma) vis.update = k.alku;
     const s = vis.sprites && vis.sprites[0];
+    if (s && k.syvyys !== null && s.relativeDepth === k.syvyys) { s.relativeDepth -= PUU_TAAKSE; kasvata(vis, s); }
+    if (k.oksa && vis.sprites[1]) { Object.assign(vis.sprites[1], k.oksa); kasvata(vis, vis.sprites[1]); }
     if (s && k.ennen) { Object.assign(s, k.ennen); kasvata(vis, s); }
   }
   koukut.clear();
