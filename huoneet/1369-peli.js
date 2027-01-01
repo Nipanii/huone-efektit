@@ -3750,7 +3750,7 @@ const piirraNukkeRuutu = (w, h) => {
     document.body.appendChild(nukkeRuutu);
   }
   const lev = Math.round(Math.max(120, Math.min(360, h > w ? w * 0.4 : (w / 2 - laskeKaukoputkiSade(w, h)) - 40)));
-  const tyyli = `position:fixed;right:16px;top:16px;width:${lev}px;z-index:99997;pointer-events:none;border:3px solid #e8303c;border-radius:6px;box-sizing:border-box;`;
+  const tyyli = `position:fixed;right:16px;top:16px;width:${lev}px;z-index:99997;pointer-events:none;border:3px solid ${typeof tv.nukkeKatsoo === 'function' && !tv.nukkeKatsoo() ? '#3ad17a' : '#e8303c'};border-radius:6px;box-sizing:border-box;`;
   if (nukkeRuutu._tyyli !== tyyli) { nukkeRuutu._tyyli = tyyli; nukkeRuutu.style.cssText = tyyli; }
   // Kopio vain, kun telkkari on piirtänyt uuden kuvan.
   const nro = tv.tila ? tv.tila.piirrot : -1;

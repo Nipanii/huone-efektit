@@ -4303,8 +4303,8 @@ return (function (root) {
     if (!paalla) return;
     // Kiikari peittää koko ruudun: TV päivittyy sen alla vain sen verran, että jono ja liikkeiden tallennus pysyvät ajan tasalla.
     const nyt = Date.now();
-    // Nuken silmien kuva näkyy kiikarin kulmassa: 10 kuvaa sekunnissa nyki (omistaja 1.1.2027 05:00).
-    const vali = tila.kamera === 'nukke_taka' || lueNukkeKatsoo() ? 30 : 100;
+    // Telkkarin kuva näkyy kiikarin kulmassa: 10 kuvaa sekunnissa nyki (omistaja 1.1.2027 05:00).
+    const vali = 30;
     if (window.hahmoPiilossa !== 'kiikari' || nyt - viimePaivitys >= vali) { viimePaivitys = nyt; paivita(); }
     raf = requestAnimationFrame(silmukka);
   };
@@ -4318,7 +4318,8 @@ return (function (root) {
     naytaLaukaus,
     merkitse: (id) => nukkeSilmat.merkitse(id),
     asetaTv,
-    nukenKuva: () => (tila.tila === 'live' && tila.kamera === 'nukke_taka' ? kuva : null),
+    nukenKuva: () => (tila.piirrot > 0 ? kuva : null), // koko telkkarin kuva kiikarin kulmaan (omistaja 1.1.2027 05:22)
+    nukkeKatsoo: () => Boolean(lueNukkeKatsoo()),
     paivita,
   }, exportsObj);
 
