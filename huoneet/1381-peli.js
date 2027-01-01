@@ -1573,9 +1573,19 @@ const dv = (o, k) => {
   const d = o && Object.getOwnPropertyDescriptor(o, k);
   return d && !d.get ? d.value : undefined;
 };
+// Pelin getSession palauttaa NYKYISEN istunnon huoneen numerosta riippumatta: muualla komento sanottaisiin ääneen sinne.
 const istunto = () => {
+  if (Number(e.activeRoomId) !== huone) return null;
   const sm = dv(e, '_roomSessionManager');
-  return sm && sm.getSession && sm.getSession(huone);
+  const s = sm && sm.getSession && sm.getSession(huone);
+  if (!s || (s.roomId !== undefined && Number(s.roomId) !== huone)) return null;
+  return s;
+};
+const ollaanHuoneessa = () => Boolean(istunto());
+// Hotellinäkymä (-1) ja esikatselun huoneet eivät ole oikeita huoneita.
+const ollaanMuualla = () => {
+  const r = Number(e.activeRoomId);
+  return r > 0 && r < 0x7FFF0000 && r !== huone;
 };
 const omaId = () => Number((dv(e, '_sessionDataManager') || {})._userId || 0);
 const omaIndeksi = () => {
@@ -5871,10 +5881,40 @@ const yhteysKatkesi = () => {
   loki.push({ yhteys: 'katkesi' });
 };
 
+// Poissa huoneesta: yhteys kiinni, jotta palvelin ei anna ohjausta poissa olevalle. Paluu avaa sen uudestaan.
+let poissaHuoneesta = false;
+const tarkistaHuone = () => {
+  if (ollaanHuoneessa()) {
+    if (poissaHuoneesta) {
+      poissaHuoneesta = false;
+      yhdista(0);
+    }
+    return true;
+  }
+  if (ollaanMuualla()) {
+    pois();
+    return false;
+  }
+  if (!poissaHuoneesta) {
+    poissaHuoneesta = true;
+    clearTimeout(uusinta);
+    uusinta = 0;
+    const vanha = ws;
+    ws = null;
+    if (vanha) {
+      vanha.onclose = null;
+      try { vanha.close(); } catch (err) {}
+    }
+    yhteysKatkesi();
+  }
+  return false;
+};
+
 const yhdista = (i) => {
   clearTimeout(uusinta);
   uusinta = 0;
   if (!paalla || !PALVELIMET.length || typeof WebSocket !== 'function') return;
+  if (!ollaanHuoneessa()) { poissaHuoneesta = true; return; }
   let s;
   try { s = new WebSocket(PALVELIMET[i]); } catch (err) { s = null; }
   let oliAuki = false;
@@ -7214,6 +7254,7 @@ luoOhjeUi();
 // Muurin kävelytason palikoiden piilotus ja reunaviipaleet ovat tiedostossa huoneet/1369-muuri.js.
 const uiAjastin = setInterval(() => {
   if (!paalla) return;
+  if (!tarkistaHuone()) return;
   asennaKoukku();
   asennaSniperKuuntelija();
   asennaEfektiKuuntelijat();
