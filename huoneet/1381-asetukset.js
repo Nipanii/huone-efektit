@@ -20,7 +20,7 @@ window.squidAsetukset = Object.assign(window.squidAsetukset || {}, {
       { x: 47, y: 0 },                         // vartijan asu ja sniperin paikka
       { x: 50, y: 25, verkkarit: true },       // omat vaatteet <-> verkkarit
     ],
-    paluu: { xMin: 58, xMax: 59, yMin: 42, yMax: 43 },
+    paluu: { xMin: 46, xMax: 48, yMin: 43, yMax: 44 },
     nukkeId: 1035642,
     kelloId: 1035641,
     sniperit: [1035629, 1035630, 1035631, 1035632, 1035633, 1035634, 1035635, 1035636, 1035637, 1035638],

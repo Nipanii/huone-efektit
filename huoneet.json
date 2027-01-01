@@ -201,7 +201,7 @@
       ]
     },
     "1381": {
-      "nimi": "Pysähdyspeli testi 2",
+      "nimi": "Punainen valo, vihreä valo",
       "skriptit": [
         "huoneet/1381-asetukset.js",
         "huoneet/1381-veri.js",
@@ -285,10 +285,10 @@
     "huoneet/1369-tv.js": "2fe34f9fd4c5ffe42132198ae5daf19be0d1f3a90d02d5f3b6bfc92a220be247",
     "huoneet/1369-veri.js": "01784e53598550150cb2a0cd2de902ba7ae0d8bdbcf973246e3bbdfb27694350",
     "huoneet/1369.js": "d1997496e1d4b4759114115e017867fe4c7fb89a2e31247a76c6ecc276e120ee",
-    "huoneet/1381-asetukset.js": "726afda0370ffc6dcc4b587e0f8488a9bbc6be9537689c6237dccf6379d88f8d",
+    "huoneet/1381-asetukset.js": "48de9d42c7de629becd6db1bf5b56f97bd9dcc5e6f9a03bef8c42089508fa13f",
     "huoneet/1381-mallit3d.js": "b9a91e77082782b82a6a2758a3ad303a7f9c829679cfe555b278e537d4a967eb",
     "huoneet/1381-muuri.js": "e5fd687a664d66cab802be8de9ad73a42b448717d69e58032910c00db1071004",
-    "huoneet/1381-peli.js": "0325c061c58826200e90beac73748a2c6e65001d57aaed4f620875563f884f68",
+    "huoneet/1381-peli.js": "55438421b5a0da3b8ed805e208063a98f02f43e3ca2b711973011ef81c03b7ef",
     "huoneet/1381-putki3d.js": "bcd76ee92a98aa7bcd82afb445a827498673ed26805f30b53e174596c8dde0c4",
     "huoneet/1381-puu.js": "7ede4e528ef1b0f838ee644f9a4c875a44472c5a69d60cfa811d24f931d39a0a",
     "huoneet/1381-testi.js": "13be99e0ab169e85463a9a337f12e0dd0b27b53c62ea4a65c49743528295befb",

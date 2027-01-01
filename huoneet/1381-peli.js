@@ -2474,7 +2474,8 @@ const tarkistaVoittajaRuudut = (s) => {
   const omaT = omaPalvelinTila();
   // Kopit ovat vierekkäin: suora siirtyminen toiseen koppiin on uusi käynti, mutta kopin läpi kävely ei vaihda mitään.
   const kopissa = onkoPukukoppi(s.x, s.y) && Math.round(s.x) + ',' + Math.round(s.y);
-  const hahmo = kopissa ? omaHahmo() : null;
+  const paluulla = onkoPaluu(s.x, s.y);
+  const hahmo = kopissa || paluulla ? omaHahmo() : null;
   const kavelee = Boolean(hahmo && hahmo.model && typeof hahmo.model.getValue === 'function' && hahmo.model.getValue('figure_posture') === 'mv');
   const nyt = Date.now();
   if (kopissa && !kavelee && kopissa !== viimKopissa) {
@@ -2506,14 +2507,14 @@ const tarkistaVoittajaRuudut = (s) => {
   }
   if (!kavelee) viimKopissa = kopissa;
 
-  const paluulla = onkoPaluu(s.x, s.y);
-  if (paluulla) {
+  // Laatan yli saa kävellä: siirto vasta, kun hahmo pysähtyy laatalle (omistaja 1.1.2027 09:48).
+  if (paluulla && !kavelee) {
     if (!viimPaluu && omaT && omaT.vartija) {
       lahetaPalvelimelle({ t: 'vartija', paalla: false });
     }
     suoritaSiirry('paluu');
   }
-  viimPaluu = paluulla;
+  viimPaluu = paluulla && !kavelee;
 };
 
 // ---- Kiinni jääneen pelaajan viive (omistaja 1.1.2027 04:55): muut näkevät hänen liikkeensä, eleensä ja puheensa vasta
