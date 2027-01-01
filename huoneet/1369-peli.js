@@ -63,8 +63,8 @@ const LOUNGE_ALUEET = [
   [37, 4, 14, 10],
 ];
 const PUKUKOPIT = [
-  { x: 48, y: 4, verkkarit: true },
-  { x: 49, y: 4 },
+  { x: 49, y: 4, verkkarit: true },
+  { x: 48, y: 4 },
 ];
 const PALUU = { xMin: 49, xMax: 50, yMin: 11, yMax: 12 };
 
@@ -237,7 +237,7 @@ const laskeSuunta8 = (ax, ay, bx, by) => {
 
 const MAALI_VIESTI = 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.';
 const PALUU_RADALLE_VIESTI = 'Palasit radalle. Olet taas pelissä ja sinuun voidaan osua.';
-const LOUNGE_VIHJE = 'Vasen pukukoppi: pelaajan verkkarit. Oikea: vartijan asu ja sniperin paikka.';
+const LOUNGE_VIHJE = 'Vasen pukukoppi, portaiden vieressä: vartijan asu ja sniperin paikka. Oikea: pelaajan verkkarit.';
 const LAHTO_VIESTI = 'Pääse maaliin ennen kuin aika loppuu. Älä liiku, kun nukke katsoo.';
 const ETULAHTO_VIESTI = 'Olit kentän puolella, sinut siirrettiin lähtöön.';
 

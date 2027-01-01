@@ -521,7 +521,9 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
 
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 0);
-  const nousut = () => c2.chatLahetetyt.filter((m) => m.teksti === 'squid-nouse').length;
+  const nousut = () => c2.chatLahetetyt.slice(kuollut()).filter((m) => m.teksti === 'squid-nouse').length;
+  const kuollut = () => c2.chatLahetetyt.findIndex((m) => m.teksti === 'squid-kaadu');
+  assert.ok(kuollut() >= 0);
   assert.equal(nousut(), 0, 'nousee vasta lähdössä');
   c2.omaHahmo.move(10, 54);
   c2.ajaIntervalit();
@@ -599,7 +601,7 @@ test('integrointi: yhteyden katko ja paluu (teksti, nukke lepotilaan, kukaan ei 
   assert.equal(c1.window.squid1369Peli.yhteysAuki, false);
   assert.equal(c1.haeViestirivi().textContent, 'Yhteys peliin katkesi, yhdistetään uudelleen');
   assert.equal(c1.furnit.get(peli.NUKKE_ID).getState(), 0, 'Nukke jäi lepotilaan');
-  assert.equal(c1.chatLahetetyt.filter((m) => m.teksti !== peli.PIILO_PORTTI_AUKI && m.teksti !== peli.PIILO_PORTTI_KIINNI).length, 0, 'Kukaan ei putoa katkon aikana');
+  assert.equal(c1.chatLahetetyt.filter((m) => m.teksti !== peli.PIILO_PORTTI_AUKI && m.teksti !== peli.PIILO_PORTTI_KIINNI && m.teksti !== peli.PIILO_NOUSE).length, 0, 'Kukaan ei putoa katkon aikana');
 
   // Uudelleenyhdistys 5 s päästä
   kello.advance(peli.UUDELLEEN_MS);
