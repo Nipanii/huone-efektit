@@ -2876,13 +2876,45 @@ const lahetaPiiloKomento = (komento) => {
   return true;
 };
 
+// Kävelylukko klikkauspakettina (443) piilotettuun esineeseen, ei chattina: hotelli mykistää oikeudettoman pelaajan, joka lähettää
+// 6-9 viestiä muutamassa sekunnissa, ja silloin squid-kaadu katosi ja kuollut käveli vapaasti (mitattu 2.1.2027).
+const haeYhteys = () => {
+  const nahty = new Set();
+  let loyty = null;
+  const etsi = (o, syvyys) => {
+    if (!o || loyty || syvyys > 4 || typeof o !== 'object' || nahty.has(o)) return;
+    nahty.add(o);
+    if (Object.getOwnPropertyDescriptor(o, '_cryptoState')) { loyty = o; return; }
+    for (const n of Object.getOwnPropertyNames(o)) {
+      const d = Object.getOwnPropertyDescriptor(o, n);
+      if (d && !d.get && d.value && typeof d.value === 'object') etsi(d.value, syvyys + 1);
+    }
+  };
+  const d = Object.getOwnPropertyDescriptor(e, '_roomSessionManager');
+  etsi(d && d.value, 0);
+  return loyty;
+};
+const lahetaLukko = (kiinni) => {
+  if (AS.lukko) {
+    try {
+      const c = haeYhteys();
+      if (c && typeof c.sendRawPacket === 'function' && Number(e.activeRoomId) === huone) {
+        c.sendRawPacket(443, [kiinni ? AS.lukko.kiinni : AS.lukko.auki, 0], 'squid-lukko');
+        loki.push({ lukko: kiinni ? 'kiinni' : 'auki' });
+        return true;
+      }
+    } catch (err) { loki.push({ lukkoVirhe: String(err) }); }
+  }
+  return lahetaPiiloKomento(kiinni ? PIILO_KAADU : PIILO_NOUSE);
+};
+
 const asetaOmaJaa = (lukittu, pakota = false) => {
   const arvo = Boolean(lukittu);
   if (!pakota && arvo === omaJaa) return;
   if (arvo) {
-    if (lahetaPiiloKomento(PIILO_KAADU)) omaJaa = true;
+    if (lahetaLukko(true)) omaJaa = true;
   } else {
-    lahetaPiiloKomento(PIILO_NOUSE);
+    lahetaLukko(false);
     omaJaa = false;
   }
 };
@@ -5523,7 +5555,7 @@ const kasitteleOmaSijainti = (s) => {
     lahetaPalvelimelle(viesti);
     if (paikkaVaihtui && vapautaPerilla) {
       vapautaPerilla = false;
-      if (!omaMakaa) lahetaPiiloKomento(PIILO_NOUSE);
+      if (!omaMakaa) lahetaLukko(false);
     }
   }
   viimSuuntaPunaisella = punainenNyt;
