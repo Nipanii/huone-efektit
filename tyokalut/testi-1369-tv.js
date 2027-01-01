@@ -1710,6 +1710,26 @@ test('33i. ennen armoajan loppua vaihdetun ruudun liu\'un häntä ei ole liike, 
   assert.strictEqual(aja(900, 1), 1);
 });
 
+test('33j. palvelimen merkitsemä näkyy punaisena, vaikka askel näytti täällä ehtivän armoaikaan', () => {
+  const vis = { _figure: 'hr-100', _gender: 'M', _data: null, _posture: 'std', _postureOffset: 0, _expression: 0, _dance: 0, _sign: null,
+    _avatarImage: { _actions: [], _mainDirection: 0, _headDirection: 0, _frameCounter: 0, isPlaceholder: () => false } };
+  const aja = (merkki) => {
+    const s = tv.luoNukkeSilmat(), toisto = tv.luoLiikeToisto();
+    let punaisia = 0;
+    for (let t = 0; t <= 4000; t += 20) {
+      const h = [{ id: 1, x: 19, y: 30 - Math.max(0, Math.min(1, (t - 200) / 500)), z: 0, vis }];
+      if (t === merkki) { assert.strictEqual(s.merkitse(1), true); assert.strictEqual(s.merkitse(1), false); }
+      toisto.syota(h, t, true, s.paivita(h, t, true).liikkujat);
+      if (toisto.paivitaToisto(h, t, true).punaiset.includes(1)) punaisia++;
+    }
+    return punaisia;
+  };
+  assert.strictEqual(aja(null), 0);
+  assert.ok(aja(560) > 10, 'viesti heti armoajan jälkeen');
+  assert.ok(aja(480) > 10, 'viesti ennen oman armoajan loppua');
+  assert.strictEqual(tv.luoNukkeSilmat().merkitse(1), false, 'nukke ei katso');
+});
+
 test('36. maalikamera tarkentaa maalin lähellä oleviin, kaukana kentällä oleva ei vaikuta', () => {
   const k = tv.haeKamera ? tv.haeKamera('maali_sivu') : tv.KAMERAT.find((c) => c.nimi === 'maali_sivu');
   const kaukana = { id: 1, x: 30, y: 10, z: 0 }, kentalla = { id: 2, x: 12, y: 40, z: 0 };

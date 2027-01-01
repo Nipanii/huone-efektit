@@ -4813,6 +4813,13 @@ const kasittelePalvelinViesti = (m) => {
     return;
   }
 
+  if (m.t === 'merkitty') {
+    const tvApi = typeof window !== 'undefined' ? window.tv1369 : null;
+    const id = haeHahmonObjektiId(m.nimi);
+    if (id && tvApi && typeof tvApi.merkitse === 'function') tvApi.merkitse(id);
+    return;
+  }
+
   if (m.t === 'maali') {
     if (m.id === omaPalvelinId) {
       viestiTila.viesti = '';

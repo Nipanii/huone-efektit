@@ -1409,8 +1409,17 @@ return (function (root) {
       };
     };
 
+    // The server's verdict: near the end of the grace period its clock and this browser's differ by the network delay.
+    const merkitse = (id) => {
+      if (!katsoo || id == null || liikkujatSet.has(id)) return false;
+      liikkujat.push(id);
+      liikkujatSet.add(id);
+      return true;
+    };
+
     return {
       paivita,
+      merkitse,
       nollaa,
       onLiikkuja: (id) => liikkujatSet.has(id),
       haeTila: () => ({ aktiivinen: katsoo, armo: katsoo && !armoValmis, lukittuId, liikkujat: liikkujat.slice() }),
@@ -4205,6 +4214,7 @@ return (function (root) {
     pois: () => {},
     tila,
     naytaLaukaus,
+    merkitse: (id) => nukkeSilmat.merkitse(id),
     asetaTv,
     paivita,
   }, exportsObj);
