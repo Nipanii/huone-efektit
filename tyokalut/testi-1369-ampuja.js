@@ -2544,9 +2544,13 @@ test('ennen paljastumista kävelemään lähtenyt botti kävelee uusinnassakin, 
     E.updateRoomObjectUserLocation(1369, id, v(15, 30), v(15, 29), false, 0, v(0, 0), 0); t += 100;
     ymp.ws.viesti({ t: 'merkitty', nimi: 'B' });
     naytetty.length = 0;
+    const ennen = new Set(ymp.timeouts.keys());
     ymp.ws.viesti({ t: 'uusinnat', laukaukset: [], viiveet: { B: 5000 } });
+    t += 5000;
+    for (const [id2, q] of [...ymp.timeouts]) if (!ennen.has(id2)) { ymp.timeouts.delete(id2); (q.fn || q)(); }
+    assert.strictEqual(naytetty.slice(-2).join(' '), 'mv 15,29', 'kävely näkyy uusinnan aikana: ' + naytetty.join(' '));
     ymp.ws.viesti({ t: 'laukaus', kohdeId: 7, kohdeNimi: 'B', ampuja: 'pelaaja', ampujaId: 9, ampujaNimi: 'V', sniperit: [], x: 15, y: 29, d: 0, uusinnassa: true });
-    assert.strictEqual(naytetty.slice(-2).join(' '), 'mv 15,29', naytetty.join(' '));
+    assert.strictEqual(naytetty.filter((q) => q === 'mv').length, 1, 'kävelyasento kerran: ' + naytetty.join(' '));
   } finally { Date.now = nyt; ymp.pois(); }
 });
 test('kun oma pelaaja puuttuu palvelimen tilasta, klikkaukset, lukitus ja asento vapautuvat yhdessä', () => {

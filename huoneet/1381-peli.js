@@ -2754,7 +2754,7 @@ const aloitaViive = (roomIndex, nimi) => {
   const v = viivastetyt.get(roomIndex);
   // Botin kävelyasento tulee vain kävelyn alussa. Jos se oli ennen paljastumista, uusinnassa botti liukuisi seisten.
   if (!asento && hahmonArvo(roomIndex, 'figure_posture') === 'mv') {
-    v.jono.unshift({ at: tuoreet.length ? tuoreet[0].at : nyt, aja: () => e.updateRoomObjectUserPosture(huone, roomIndex, 'mv', ''), ajastin: 0, nahty: true });
+    v.jono.unshift({ at: tuoreet.length ? tuoreet[0].at : nyt, aja: () => ohiViiveen(() => e.updateRoomObjectUserPosture(huone, roomIndex, 'mv', '')), ajastin: 0, nahty: true });
   }
   if (!v.elava) v.ajastin = setTimeout(() => { if (viivastetyt.get(roomIndex) === v) palautaAlkuun(roomIndex); }, VIIVE_ALKAA_MS);
 };
