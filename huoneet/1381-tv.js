@@ -1700,10 +1700,10 @@ return (function (root) {
   const naytaPelaajaTeksti = (laukaus, onAmpuja = false) => {
     if (!laukaus) return onAmpuja ? 'Guard' : 'Player';
     if (onAmpuja) {
-      if (laukaus.ampuja === 'pelaaja' && Number.isInteger(laukaus.ampujaNumero)) return 'Player ' + laukaus.ampujaNumero;
+      if (laukaus.ampuja === 'pelaaja' && Number.isInteger(laukaus.ampujaNumero)) return 'Player ' + String(laukaus.ampujaNumero).padStart(3, '0');
       return 'Guard';
     }
-    return Number.isInteger(laukaus.kohdeNumero) ? 'Player ' + laukaus.kohdeNumero : 'Player';
+    return Number.isInteger(laukaus.kohdeNumero) ? 'Player ' + String(laukaus.kohdeNumero).padStart(3, '0') : 'Player';
   };
 
   // Straight-on shot right after the doll turned: null = not now, otherwise whether the face is already visible.
@@ -2781,7 +2781,7 @@ return (function (root) {
     const vaihe = pakkoAsento
       ? (pakkoAsento === 'mv' ? (askel !== null ? askel : Math.floor(Date.now() / ASKEL_KUVA_MS) % KAVELY) : 0)
       : (askel !== null ? askel : 0);
-    const avain = runko + '|' + paa + '|' + vaihe + '|' + (pakkoAsento ? '!' + pakkoAsento : vis._posture);
+    const avain = m.numero + '|' + runko + '|' + paa + '|' + vaihe + '|' + (pakkoAsento ? '!' + pakkoAsento : vis._posture);
     if ((pakkoAsento || m.toiminnot === a._actions) && m.avain === avain && m.kuva) return m.kuva;
 
     if (pakkoAsento) {
@@ -2822,23 +2822,18 @@ return (function (root) {
     let drawScale = 1;
     const numApi = typeof window !== 'undefined' && window.squidNumerot;
     if (numApi && typeof numApi.kuva === 'function') {
-      const peli = window.squid1369Peli;
-      const srv = peli && typeof peli.tila === 'function' ? peli.tila() : null;
-      const pInfo = srv && Array.isArray(srv.pelaajat) && m.nimi
-        ? srv.pelaajat.find((p) => p && p.nimi === m.nimi)
-        : null;
-      if (pInfo && !pInfo.vartija && Number.isInteger(pInfo.numero)) {
+      if (Number.isInteger(m.numero)) {
         try {
           const nk = numApi.kuva(
-            { figure: vis._figure, sex: vis._gender, numero: pInfo.numero, vartija: false },
+            { figure: vis._figure, sex: vis._gender, numero: m.numero, vartija: false },
             c,
             {
-              numero: pInfo.numero,
+              numero: m.numero,
               suunta: runko,
               asento: pakkoAsento || vis._posture || 'std',
               vaihe,
               sukupuoli: vis._gender || 'M',
-              kuvaAvain: (kAvain || '') + '|n' + pInfo.numero,
+              kuvaAvain: (kAvain || '') + '|n' + m.numero,
             },
           );
           if (nk) {
@@ -3277,13 +3272,9 @@ return (function (root) {
       // Miinus-id on 1369-veri.js:n apuhahmo, ellei se ole testipelaaja.
       if (o.id < 0 && !(window.squid1369Testi && window.squid1369Testi.onBotti && window.squid1369Testi.onBotti(o.id))) continue;
       let m = mallit.get(o.id);
-      if (!m) mallit.set(o.id, (m = { avatar: null, asu: '', toiminnot: null, avain: '', kuvat: new Map(), aariviivat: new Map(), kuva: null, peite: null, omaKangas: null, nimi: '' }));
-      try {
-        const rs = e.getRoomSessionManager ? e.getRoomSessionManager() : null;
-        const ses = rs && rs.getSession ? rs.getSession(HUONE) : null;
-        const ud = ses && ses.userDataManager && ses.userDataManager.getUserDataByIndex ? ses.userDataManager.getUserDataByIndex(o.id) : null;
-        if (ud && ud.name) m.nimi = String(ud.name);
-      } catch (err) {}
+      if (!m) mallit.set(o.id, (m = { avatar: null, asu: '', toiminnot: null, avain: '', kuvat: new Map(), aariviivat: new Map(), kuva: null, peite: null, omaKangas: null, numero: null }));
+      const numeroHahmot = window.squidNumeroHahmot;
+      m.numero = numeroHahmot && typeof numeroHahmot.numero === 'function' ? numeroHahmot.numero(o.id) : null;
       askelVaiheet.set(vis, askelKello.paivita({ id: o.id, x: L.x, y: L.y, vis }, nytMs));
       lista.push({ id: o.id, o, x: L.x, y: L.y, z: L.z, L, vis, m, peitossa: onPeitossa(L, maavartijat) });
     }

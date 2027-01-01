@@ -9,13 +9,15 @@ if (!e || huone !== 1381) return () => {};
 if (w.squidNumeroHahmot && typeof w.squidNumeroHahmot.pois === 'function') w.squidNumeroHahmot.pois();
 
 const KAT_HAHMOT = 100;
+const TYO_MS = 6; // uusien kuvien teko yhdessä ruudussa: kierroksen alussa kaikki lähtevät yhtä aikaa
 const TARKISTUS_MS = 250; // numero tai asu vaihtui, tai hahmo tuli huoneeseen
 const koukut = new Map();   // visualization -> koukku
 let lahteet = new WeakMap(); // pelin kehyskuva -> { id, c }
 let valmiit = new Map();    // kehys|numero|suunta|asento -> tekstuuri
 let omat = new WeakSet();
 let seuraavaKehys = 1;
-const mittari = { luettu: 0, luettuMs: 0, tehty: 0, tehtyMs: 0, maxMs: 0, virheet: 0, ohitettu: 0 };
+let ruutu = null, tyoMs = 0; // nykyinen ruutu (pelin aika) ja siinä jo käytetty työaika
+const mittari = { luettu: 0, luettuMs: 0, tehty: 0, tehtyMs: 0, maxMs: 0, virheet: 0, ohitettu: 0, siirretty: 0 };
 
 let piirtaja = null; // sama haku kuin 1381-tv.js: lattian kuvan kuuntelijalta
 const renderoija = () => {
@@ -37,14 +39,21 @@ const numeroi = (k, kehys) => {
   const v = k.vis, a = v._avatarImage, api = w.squidNumerot, r = renderoija();
   if (!a || !api || !r || (a.isPlaceholder && a.isPlaceholder()) || !a._activeTextureCached || a._activeTexture !== kehys) { mittari.ohitettu++; return null; }
   let l = lahteet.get(kehys);
+  if (tyoMs >= TYO_MS && !(l && valmiit.has([l.id, k.tila.numero, l.suunta, l.asento].join('|')))) {
+    // Tämän ruudun työaika on käytetty: näytetään edellinen kuva, ja uusi tehdään seuraavissa ruuduissa
+    mittari.siirretty++;
+    return k.viime && k.viime.width === kehys.width && k.viime.height === kehys.height && !k.viime.destroyed ? k.viime : null;
+  }
+  const alku = performance.now();
   if (!l) {
+    if (a._changes) { mittari.ohitettu++; return null; } // hahmo on jo kääntynyt, mutta kuva on vielä edellisestä suunnasta
     const t0 = performance.now();
-    l = { id: seuraavaKehys++, c: r.texture.generateCanvas(kehys) };
+    l = { id: seuraavaKehys++, c: r.texture.generateCanvas(kehys), suunta: ((Number(a._mainDirection) || 0) % 8 + 8) % 8, asento: v._posture || 'std' };
     lahteet.set(kehys, l);
     mittari.luettu++;
     mittari.luettuMs += performance.now() - t0;
   }
-  const suunta = ((Number(a._mainDirection) || 0) % 8 + 8) % 8, asento = v._posture || 'std';
+  const { suunta, asento } = l;
   const avain = [l.id, k.tila.numero, suunta, asento].join('|');
   let t = valmiit.get(avain);
   if (!t) {
@@ -59,7 +68,9 @@ const numeroi = (k, kehys) => {
     mittari.tehty++;
     mittari.tehtyMs += ms;
     mittari.maxMs = Math.max(mittari.maxMs, ms);
+    tyoMs += performance.now() - alku;
   }
+  k.viime = t;
   return t;
 };
 const pue = (k) => {
@@ -76,6 +87,7 @@ const koukuta = (o) => {
   const vis = o.visualization;
   const k = { vis, alku: vis.update, tila: null, kehys: null, pois: false };
   k.oma = function (...muut) {
+    if (muut[1] !== ruutu) { ruutu = muut[1]; tyoMs = 0; }
     const tulos = k.alku.apply(this, muut);
     if (!k.pois && (k.tila || k.kehys)) pue(k);
     return tulos;
@@ -86,6 +98,7 @@ const koukuta = (o) => {
 };
 const irrota = (k) => {
   k.tila = null;
+  k.viime = null;
   pue(k);
   k.pois = true;
   if (k.vis.update === k.oma) k.vis.update = k.alku;
@@ -101,15 +114,19 @@ const nimiOliolle = (id) => {
     return u && u.name;
   } catch (err) { return null; }
 };
+const numerot = new Map(); // objectId -> pelaajan numero; telkkari kysyy tästä
 const tarkista = () => {
+  tyoMs = 0;
   const peli = w.squid1369Peli, q = peli && typeof peli.tila === 'function' ? peli.tila() : null, api = w.squidNumerot;
   const pelaajat = new Map((q && q.pelaajat || []).map((p) => [String(p.nimi), p]));
   const elossa = new Set();
+  numerot.clear();
   for (const o of e.getRoomObjects(huone, KAT_HAHMOT) || []) {
     const vis = o && o.visualization;
     if (!vis || typeof vis.update !== 'function' || !vis._figure) continue;
     const p = pelaajat.get(String(nimiOliolle(o.id)));
     const on = api && p && !p.vartija && Number.isInteger(p.numero) && api.onkoVerkkari({ figure: vis._figure, sex: vis._gender });
+    if (on) numerot.set(o.id, p.numero);
     let k = koukut.get(vis);
     if (!k && !on) continue;
     elossa.add(vis);
@@ -125,6 +142,7 @@ const siivoa = () => {
   const kaytossa = new Set([...koukut.values()].filter((k) => k.tila).map((k) => String(k.tila.numero)));
   for (const [avain, t] of valmiit) {
     if (kaytossa.has(avain.split('|')[1])) continue;
+    if ([...koukut.values()].some((k) => k.viime === t)) continue;
     valmiit.delete(avain);
     t.destroy(true);
   }
@@ -139,5 +157,5 @@ const pois = () => {
   valmiit.clear();
   if (w.squidNumeroHahmot === rajapinta) delete w.squidNumeroHahmot;
 };
-const rajapinta = w.squidNumeroHahmot = { pois, tarkista, tilastot: () => ({ ...mittari, hahmoja: koukut.size, kuvia: valmiit.size }) };
+const rajapinta = w.squidNumeroHahmot = { pois, tarkista, numero: (id) => (numerot.has(id) ? numerot.get(id) : null), kuvat: () => [...valmiit].map(([avain, t]) => ({ avain, c: t.source.resource })), tilastot: () => ({ ...mittari, hahmoja: koukut.size, kuvia: valmiit.size }) };
 return pois;

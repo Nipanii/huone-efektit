@@ -1167,10 +1167,16 @@
                 try {
                   const numKangas = numApi.kuva(
                     { figure, sex: sex || 'M', numero: num, vartija },
-                    crop,
+                    c,
                     { numero: num, suunta, asento, vaihe, sukupuoli: sex || 'M', kuvaAvain: avain },
                   );
-                  if (numKangas) finalCanvas = numKangas;
+                  if (numKangas) {
+                    const m = numKangas.width / c.width;
+                    finalCanvas = document.createElement('canvas');
+                    finalCanvas.width = cw * m;
+                    finalCanvas.height = ch * m;
+                    finalCanvas.getContext('2d').drawImage(numKangas, minX * m, minY * m, cw * m, ch * m, 0, 0, cw * m, ch * m);
+                  }
                 } catch (err) {}
               }
               q.kanvas = finalCanvas;
@@ -1727,6 +1733,8 @@
           const seisova = pyydaHahmoKuva(e, huone, h.figure, h.sex, 'std', dir, 0, h.numero, h.vartija);
           if (seisova && seisova.valmis) imgQ = seisova;
         }
+        // Makuukuva valmiiksi jo ennen osumaa, ettei pudonnut näy hetken varakuvana
+        if (!makaako && imgQ && imgQ.valmis) pyydaHahmoKuva(e, huone, h.figure, h.sex, 'lay', 2, 0, h.numero, h.vartija);
         // Uusi suunta vielä latautumassa: edellinen kuva jää näkyviin, ettei hahmo vaihdu hetkeksi varakuvaan.
         if (!(imgQ && imgQ.valmis) && entry.kuvaQ && entry.kuvaQ.valmis && entry.kuvaQ.kanvas && entry.kuvaMakaa === makaako && entry.kuvaAsu === h.figure) imgQ = entry.kuvaQ;
         if (imgQ && imgQ.valmis) { entry.kuvaQ = imgQ; entry.kuvaMakaa = makaako; entry.kuvaAsu = h.figure; }

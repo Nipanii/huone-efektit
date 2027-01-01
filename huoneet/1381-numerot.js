@@ -1,4 +1,4 @@
-(() => {
+return (() => {
   'use strict';
 
   // Pelaajanumerot verkkarissa — tyyli C (numero14.py / numero-luonnos14-C.png, kp 1.1.2027 08:46).
@@ -12,17 +12,27 @@
   const FONT = 'bold 400px Arial, "Liberation Sans", sans-serif';
   const KYNNYS = 115;
 
-  // Mitatut parametrit numero13.py:stä (pohjakuvan leveys 97 px, keskipiste suhteessa vartaloon)
-  // suunta: { cx, cy, lk, k, puoli }
-  // 0 on peilikuva suunnasta 6, 4 on peilikuva suunnasta 2 (numero14.py / numero12.py)
+  // Hahmokuvat ovat aina samankokoisia, ja vartalo on niissä joka suunnassa samassa kohdassa: myös kävellessä, istuessa
+  // ja vilkuttaessa (mitattu pelin omasta piirrosta 1.1.2027). Siksi paikat ovat vakioita eivätkä riipu siitä,
+  // mitä hahmon edessä on.
+  const PYSTY = { w: 90, h: 130 };
+  const MAKUU = { w: 128, h: 80 };
+  // Hyväksytyt numeropaikat (numero13.py P) pelin kuvan pikseleinä: keskikohta cx, cy, leveyskerroin lk, kallistus k.
   const SUUNTA_PARAMS = {
-    3: { lk: 0.84, k: 0.0, puoli: 'etu', dx: 5.0, dy: 13.5 },
-    2: { lk: 0.84, k: -0.5, puoli: 'etu', dx: 2.0, dy: 13.5 },
-    4: { lk: 0.84, k: 0.5, puoli: 'etu', dx: -1.5, dy: 13.5 },
-    6: { lk: 0.88, k: -0.5, puoli: 'taka', dx: 2.0, dy: 8.8 },
-    7: { lk: 1.0, k: 0.0, puoli: 'taka', dx: 0.0, dy: 9.0 },
-    0: { lk: 0.88, k: 0.5, puoli: 'taka', dx: -2.0, dy: 8.8 },
+    3: { cx: 50.6, cy: 82.6, lk: 0.84, k: 0.0, puoli: 'etu' },
+    2: { cx: 51.3, cy: 82.6, lk: 0.84, k: -0.5, puoli: 'etu' },
+    4: { cx: 45.6, cy: 84.0, lk: 0.84, k: 0.5, puoli: 'etu' },
+    6: { cx: 52.0, cy: 80.2, lk: 0.88, k: -0.5, puoli: 'taka' },
+    7: { cx: 46.5, cy: 80.4, lk: 1.0, k: 0.0, puoli: 'taka' },
+    0: { cx: 41.0, cy: 80.2, lk: 0.88, k: 0.5, puoli: 'taka' }, // peilikuva suunnasta 6
   };
+  // Vartalon keskilinja ja hartioiden ylin rivi suunnittain
+  const VARTALO = {
+    0: { cx: 44.8, yla: 69 }, 1: { cx: 44.0, yla: 70 }, 2: { cx: 44.6, yla: 69 }, 3: { cx: 46.0, yla: 67 },
+    4: { cx: 47.4, yla: 69 }, 5: { cx: 48.0, yla: 70 }, 6: { cx: 47.2, yla: 69 }, 7: { cx: 46.0, yla: 70 },
+  };
+  const VIHR = [10, 95, 52];
+  const KUVIA_ENINTAAN = 250;
 
   // Pelin verkkariasujen tunnistus (kupla-squid.js BOTTI_ULKONAOOT + verkkarit-lippu)
   const VERKKARI_OSAT = /cc-351[23]-1430-1408/;
@@ -37,12 +47,13 @@
     return VERKKARI_OSAT.test(fig) && VERKKARI_HOUSUT.test(fig);
   };
 
-  const onkoVihrea = (r, g, b, a) => a > 180 && g > r + 20 && g > b + 6;
+  // Takin väri on aina sama sävy eri kirkkauksilla: muut vihreät (hiukset, esineet) eivät kelpaa
+  const onkoVihrea = (r, g, b, a) => a > 180 && g > 30 && g <= 102 && Math.abs(r - g * 0.101) < 1.6 && Math.abs(b - g * 0.549) < 1.6;
   const onkoHarmaa = (r, g, b, a) => {
     if (a <= 180) return false;
     const mn = Math.min(r, g, b);
     const mx = Math.max(r, g, b);
-    return (mx - mn) < 28 && mn > 110;
+    return (mx - mn) <= 1 && mn > 110; // takin raidat ovat täysin harmaita, harmaat hiukset eivät
   };
   const onkoTumma = (r, g, b, a) => a > 180 && (r + g + b) < 110;
   const onkoIhoTaiKasivarsi = (r, g, b, a) => {
@@ -62,7 +73,7 @@
   // 2. Vaakasuora valkoinen rinta-/selkäraita korvataan vihreällä.
   // 3. Valkoinen raita hihaa pitkin olalta ranteeseen ja housujen sivussa.
   // Kaikki koordinaatit lasketaan suhteessa vartalon rajaan (vartalo.cx, vartalo.yla).
-  const muunnaPuku = (srcData, w, h, suunta, vartalo) => {
+  const muunnaPuku = (srcData, w, h, suunta, vartalo, asento) => {
     const out = new Uint8ClampedArray(srcData);
     const vihr = vartalo.vihr;
     const yla = vartalo.yla;
@@ -88,6 +99,21 @@
       return onkoHarmaa(srcData[i], srcData[i + 1], srcData[i + 2], srcData[i + 3]);
     };
 
+    // Hartioiden yläpuolelta alkava harmaa alue on hiuksia tai hattu, ei raitaa
+    const hiukset = new Uint8Array(w * h);
+    {
+      const jono = [];
+      for (let y = 0; y < Math.max(0, yla - 8); y++) for (let x = 0; x < w; x++) if (isOrigGrey(x, y)) { hiukset[y * w + x] = 1; jono.push(x, y); }
+      while (jono.length) {
+        const py = jono.pop(), px = jono.pop();
+        for (const [nx, ny] of [[px + 1, py], [px - 1, py], [px, py + 1], [px, py - 1]]) {
+          if (ny > yla + 25 || !isOrigGrey(nx, ny) || hiukset[ny * w + nx]) continue;
+          hiukset[ny * w + nx] = 1;
+          jono.push(nx, ny);
+        }
+      }
+    }
+
     // 1. Kaulus & t-paita (connected components alueessa yla-6 .. yla+10)
     const cY0 = Math.max(0, yla - 6);
     const cY1 = Math.min(h - 1, yla + 10);
@@ -98,7 +124,7 @@
     for (let y = cY0; y <= cY1; y++) {
       for (let x = cX0; x <= cX1; x++) {
         const idx = y * w + x;
-        if (nahty[idx] || !isOrigGrey(x, y)) continue;
+        if (nahty[idx] || hiukset[idx] || !isOrigGrey(x, y)) continue;
         const jono = [x, y];
         nahty[idx] = 1;
         const osa = [];
@@ -163,12 +189,13 @@
     const sX1 = Math.min(w - 1, Math.ceil(cx + 22));
     for (let y = sY0; y <= sY1; y++) {
       for (let x = sX0; x <= sX1; x++) {
-        if (paitaSet.has(y * w + x)) continue;
+        if (paitaSet.has(y * w + x) || hiukset[y * w + x]) continue;
         if (isOrigGrey(x, y)) setPx(x, y, vihr);
       }
     }
 
-    // 3. Valkoiset raidat hihoihin ja housujen sivuille
+    // 3. Valkoiset raidat hihoihin ja housujen sivuille. Vinottain istuvan jalat ovat koukussa: niissä on pelin oma raita.
+    const housutLoppu = asento === 'sit' && d % 2 === 0 ? 0 : 50;
     const rowGreens = (y) => {
       const xs = [];
       for (let x = 0; x < w; x++) if (isGreen(x, y)) xs.push(x);
@@ -187,7 +214,7 @@
           if (isGreen(r - 2, y)) setPx(r - 2, y, RAITA_VARI);
         }
       }
-      for (let dy = 28; dy <= 50; dy++) {
+      for (let dy = 28; dy <= housutLoppu; dy++) {
         const y = yla + dy;
         if (y >= h) break;
         const vih = rowGreens(y);
@@ -208,7 +235,7 @@
           if (isGreen(l + off + 1, y)) setPx(l + off + 1, y, RAITA_VARI);
         }
       }
-      for (let dy = 28; dy <= 50; dy++) {
+      for (let dy = 28; dy <= housutLoppu; dy++) {
         const y = yla + dy;
         if (y >= h) break;
         const vih = rowGreens(y);
@@ -225,7 +252,7 @@
           if (isGreen(r - off - 1, y)) setPx(r - off - 1, y, RAITA_VARI);
         }
       }
-      for (let dy = 28; dy <= 50; dy++) {
+      for (let dy = 28; dy <= housutLoppu; dy++) {
         const y = yla + dy;
         if (y >= h) break;
         const vih = rowGreens(y);
@@ -239,7 +266,7 @@
         if (isGreen(hihaX + 1, y)) setPx(hihaX + 1, y, RAITA_VARI);
       }
       const housuX = d === 1 ? Math.round(cx + 1) : Math.round(cx - 1);
-      for (let dy = 28; dy <= 50; dy++) {
+      for (let dy = 28; dy <= housutLoppu; dy++) {
         const y = yla + dy;
         if (y >= h) break;
         if (isGreen(housuX, y)) setPx(housuX, y, RAITA_VARI);
@@ -262,46 +289,46 @@
       const c = document.createElement('canvas');
       c.width = w;
       c.height = h;
+      c.getContext('2d', { willReadFrequently: true }); // kuvia luetaan jatkuvasti: ilman tätä jokainen luku odottaa näytönohjainta
       return c;
     }
     return null;
   };
 
-  // Piirtää numeron tiukasti rajattuun alfa-lappuun (numero13.py lappu())
-  const teeLappu = (teksti, teeKangas) => {
+  // Yksi merkki tiukasti rajattuna. Iso kangas luetaan vain kerran per merkki.
+  const merkit = new Map();
+  const teeMerkki = (ch, teeKangas) => {
+    if (merkit.has(ch)) return merkit.get(ch);
     const tmp = teeKangas(600, 600);
-    if (!tmp) return null;
-    const tctx = tmp.getContext('2d');
+    const tctx = tmp && tmp.getContext('2d', { willReadFrequently: true });
     if (!tctx) return null;
     tctx.font = FONT;
     tctx.textBaseline = 'alphabetic';
     tctx.fillStyle = '#ffffff';
+    tctx.fillText(ch, 50, 480);
+    const W = tmp.width, H = tmp.height, d = tctx.getImageData(0, 0, W, H).data;
+    let minX = W, minY = H, maxX = -1, maxY = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (d[(y * W + x) * 4 + 3] <= 10) continue;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    if (maxX < minX) return null;
+    const gw = maxX - minX + 1, gh = maxY - minY + 1, g = teeKangas(gw, gh);
+    g.getContext('2d').drawImage(tmp, minX, minY, gw, gh, 0, 0, gw, gh);
+    const m = { c: g, w: gw, h: gh };
+    merkit.set(ch, m);
+    return m;
+  };
 
+  // Piirtää numeron tiukasti rajattuun alfa-lappuun (numero13.py lappu())
+  const teeLappu = (teksti, teeKangas) => {
     const osat = [];
-    for (let i = 0; i < teksti.length; i++) {
-      const ch = teksti[i];
-      tctx.clearRect(0, 0, tmp.width, tmp.height);
-      tctx.fillText(ch, 50, 480);
-      const id = tctx.getImageData(0, 0, tmp.width, tmp.height);
-      const d = id.data;
-      let minX = tmp.width, minY = tmp.height, maxX = -1, maxY = -1;
-      for (let y = 0; y < tmp.height; y++) {
-        for (let x = 0; x < tmp.width; x++) {
-          if (d[(y * tmp.width + x) * 4 + 3] > 10) {
-            if (x < minX) minX = x;
-            if (x > maxX) maxX = x;
-            if (y < minY) minY = y;
-            if (y > maxY) maxY = y;
-          }
-        }
-      }
-      if (maxX < minX) continue;
-      const gw = maxX - minX + 1;
-      const gh = maxY - minY + 1;
-      const g = teeKangas(gw, gh);
-      const gctx = g.getContext('2d');
-      gctx.drawImage(tmp, minX, minY, gw, gh, 0, 0, gw, gh);
-      osat.push({ c: g, w: gw, h: gh });
+    for (const ch of teksti) {
+      const m = teeMerkki(ch, teeKangas);
+      if (m) osat.push(m);
     }
     if (!osat.length) return null;
     const maxW = Math.max(...osat.map((o) => o.w));
@@ -317,70 +344,115 @@
     return L;
   };
 
-  // Etsii takin vihreän vartaloalueen (seuraa kävelyn pomppua, istumista ja sukupuolta)
-  const etsiVartalo = (srcData, w, h) => {
-    const yMin = Math.floor(h * 0.42);
-    const yMax = Math.floor(h * 0.78);
-    let sumX = 0, count = 0;
-    let minY = h, maxY = -1;
-    let greenSumR = 0, greenSumG = 0, greenSumB = 0;
-    const riviLkm = new Int32Array(h);
-
-    for (let y = yMin; y < yMax; y++) {
-      for (let x = 0; x < w; x++) {
-        const i = (y * w + x) * 4;
-        if (onkoVihrea(srcData[i], srcData[i + 1], srcData[i + 2], srcData[i + 3])) {
-          riviLkm[y]++;
-          sumX += x;
-          count++;
-          greenSumR += srcData[i];
-          greenSumG += srcData[i + 1];
-          greenSumB += srcData[i + 2];
-          if (y < minY) minY = y;
-          if (y > maxY) maxY = y;
-        }
+  // Makaava hahmo: rinnan vaakaraita ja vyötärön harmaa pois, raita lähempään hihaan. Suunta 0 on peilikuva muista.
+  const muunnaMakuu = (srcData, w, h, peili) => {
+    const out = new Uint8ClampedArray(srcData);
+    const kohta = (x, y) => (y * w + (peili ? w - 1 - x : x)) * 4;
+    const maalaa = (i, rgb) => { out[i] = rgb[0]; out[i + 1] = rgb[1]; out[i + 2] = rgb[2]; out[i + 3] = 255; };
+    for (let y = 42; y <= 60; y++) {
+      for (let x = 70; x <= 98; x++) {
+        if (y <= 45 && x <= 77) continue; // t-paita kauluksessa
+        const i = kohta(x, y), v = srcData[i];
+        if (srcData[i + 3] < 180 || v < 55 || Math.max(v, srcData[i + 1], srcData[i + 2]) - Math.min(v, srcData[i + 1], srcData[i + 2]) > 1) continue;
+        maalaa(i, v > 110 ? VIHR : [7, 71, 39]);
       }
     }
-    if (count < 25) return null;
-    // Takin hartiaraja: ensimmäinen rivi jossa vähintään 6 vihreää pikseliä
-    let yla = minY;
-    for (let y = yMin; y < yMax; y++) {
-      if (riviLkm[y] >= 6) { yla = y; break; }
+    for (let x = 61; x <= 75; x++) {
+      const y = Math.round(50 + (x - 61) * 0.55);
+      for (const yy of [y, y + 1]) {
+        const i = kohta(x, yy);
+        if (onkoVihrea(out[i], out[i + 1], out[i + 2], out[i + 3])) maalaa(i, RAITA_VARI);
+      }
     }
-    const cx = sumX / count;
-    const vihr = [
-      Math.round(greenSumR / count),
-      Math.round(greenSumG / count),
-      Math.round(greenSumB / count),
-    ];
-    return { cx, yla, ala: maxY, korkeus: maxY - yla + 1, vihr };
+    return out;
+  };
+
+  // Makaavan rinnassa numero kulkee vartalon poikki ja sen yläreuna on päätä kohti. a, b = lukusuunta; c, d = alaspäin.
+  const MAKUU_PARAMS = {
+    makuu: { cx: 84.0, cy: 48.6, oikea: [10, -5], alas: [5.4, 2.7], puoli: 'etu' },
+    makuuPeili: { cx: 44.0, cy: 48.6, oikea: [10, 5], alas: [-5.4, 2.7], puoli: 'etu' },
+  };
+  const maskit = new Map(); // numero|suunta -> valmis maski
+  const haeMaski = (teksti, d, teeKangas) => {
+    const avain = teksti + '|' + d;
+    if (maskit.has(avain)) return maskit.get(avain);
+    const p = MAKUU_PARAMS[d] || SUUNTA_PARAMS[d];
+    const lappu = teeLappu(teksti, teeKangas);
+    if (!lappu) return null;
+    // Numero piirretään ensin tarkasti (T kertaa), kallistetaan ja vasta sitten muutetaan pikseleiksi (numero14.py).
+    const T = 8;
+    const ux = p.oikea ? p.oikea[0] : LEV * p.lk, uy = p.oikea ? p.oikea[1] : LEV * p.lk * p.k;
+    const vx = p.alas ? p.alas[0] : 0, vy = p.alas ? p.alas[1] : KORK;
+    const maskW = 2 * Math.ceil((Math.abs(ux) + Math.abs(vx)) * S / 2 + 2);
+    const maskH = 2 * Math.ceil((Math.abs(uy) + Math.abs(vy)) * S / 2 + 2);
+    const kx = p.cx * S, ky = p.cy * S; // numeron keskikohta valmiissa kuvassa
+    const x0 = Math.floor(kx) - maskW / 2, y0 = Math.floor(ky) - maskH / 2;
+    const testKangas = teeKangas(maskW * T, maskH * T);
+    const tctx = testKangas.getContext('2d', { willReadFrequently: true });
+    const m = S * T;
+    tctx.setTransform(ux * m / lappu.width, uy * m / lappu.width, vx * m / lappu.height, vy * m / lappu.height,
+      (kx - x0) * T - (ux + vx) * m / 2, (ky - y0) * T - (uy + vy) * m / 2);
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = 'high';
+    tctx.drawImage(lappu, 0, 0);
+    const tarkka = tctx.getImageData(0, 0, maskW * T, maskH * T).data;
+    // Enintään puolen pisteen siirto niin, että reunat osuvat pikselirajoihin
+    let parasVirhe = Infinity, parasImg = null;
+    for (let ox = -4; ox < 4; ox += 2) {
+      for (let oy = -4; oy < 4; oy += 2) {
+        const img = new Uint8Array(maskW * maskH);
+        let virhe = 0;
+        for (let y = 0; y < maskH; y++) for (let x = 0; x < maskW; x++) {
+          let summa = 0;
+          for (let b = 0; b < T; b++) {
+            const ty = y * T + b - oy;
+            if (ty < 0 || ty >= maskH * T) continue;
+            for (let a = 0; a < T; a++) {
+              const tx = x * T + a - ox;
+              if (tx >= 0 && tx < maskW * T) summa += tarkka[(ty * maskW * T + tx) * 4 + 3];
+            }
+          }
+          const q = summa / (T * T);
+          img[y * maskW + x] = q;
+          if (q > 8) virhe += Math.min(q, 255 - q);
+        }
+        if (virhe < parasVirhe) { parasVirhe = virhe; parasImg = img; }
+      }
+    }
+    const maski = { maskW, maskH, parasImg, x0, y0 };
+    maskit.set(avain, maski);
+    return maski;
   };
 
   // Piirtää tyylin C puvun + numeron annettuun hahmokuvaan (palauttaa uuden 2x-kankaan)
   const piirraKuvaTyyliC = (srcCanvas, numero, suunta, opts = {}) => {
     const teeKangas = opts.teeKangas || oletusTeeKangas;
     const d = ((Number(suunta) || 0) % 8 + 8) % 8;
-    const p = SUUNTA_PARAMS[d];
+    const makaa = opts.asento === 'lay';
     const teksti = muotoileNumero(numero);
     if (!srcCanvas) return null;
 
     const w = srcCanvas.width;
     const h = srcCanvas.height;
-    if (w < 16 || h < 16) return null;
+    const koko = makaa ? MAKUU : PYSTY;
+    if (w !== koko.w || h !== koko.h) return null; // muun kokoisessa kuvassa vartalo olisi eri kohdassa
 
     const sctx = srcCanvas.getContext('2d');
     if (!sctx) return null;
     const srcImg = sctx.getImageData(0, 0, w, h);
     const srcData = srcImg.data;
+    // Makaavan jalat ovat kuvassa oikealla, peilikuvassa vasemmalla
+    const peili = makaa && srcData[(62 * w + 17) * 4 + 3] > srcData[(62 * w + 110) * 4 + 3];
+    const paikka = makaa ? (peili ? 'makuuPeili' : 'makuu') : d;
+    const p = MAKUU_PARAMS[paikka] || SUUNTA_PARAMS[paikka];
 
-    const vartalo = etsiVartalo(srcData, w, h);
-    if (!vartalo) return null;
+    const vartalo = { ...VARTALO[d], vihr: VIHR };
 
     // Muunna takki hyväksytyn tyylin C mukaiseksi ennen skaalausta ja numeron piirtoa
-    const workData = opts.muunnaPuku === false ? srcData : muunnaPuku(srcData, w, h, d, vartalo);
+    const workData = opts.muunnaPuku === false ? srcData : makaa ? muunnaMakuu(srcData, w, h, peili) : muunnaPuku(srcData, w, h, d, vartalo, opts.asento);
     const pukuKangas = teeKangas(w, h);
     if (!pukuKangas) return null;
-    const pctx = pukuKangas.getContext('2d');
+    const pctx = pukuKangas.getContext('2d', { willReadFrequently: true });
     const pukuImg = pctx.createImageData(w, h);
     pukuImg.data.set(workData);
     pctx.putImageData(pukuImg, 0, 0);
@@ -390,57 +462,16 @@
     const oh = h * S;
     const out = teeKangas(ow, oh);
     if (!out) return null;
-    const octx = out.getContext('2d');
+    const octx = out.getContext('2d', { willReadFrequently: true });
     octx.imageSmoothingEnabled = false;
     octx.drawImage(pukuKangas, 0, 0, w, h, 0, 0, ow, oh);
 
-    // Sivusuunnat (1, 5) ja makuu: vain puvun muunnos, ei numeroa
-    if (!p || !teksti || opts.asento === 'lay') return out;
+    // Sivusuunnat (1, 5): vain puvun muunnos, ei numeroa
+    if (!p || !teksti) return out;
 
-    // Luo tiukasti rajattu numero-lappu ja skaalaa + kallista 2x-tarkkuuteen
-    const lappu = teeLappu(teksti, teeKangas);
-    if (!lappu) return out;
-
-    const targetW = LEV * p.lk * S;
-    const targetH = KORK * S;
-    const lis = Math.abs(p.k) * targetW;
-    const maskW = Math.ceil(targetW) + 4;
-    const maskH = Math.ceil(targetH + lis) + 4;
-
-    // Alipikselikohdistus: etsitään paras (ox, oy) 0..0.75 px välein teräville reunoille
-    const testKangas = teeKangas(maskW, maskH);
-    const tctx = testKangas.getContext('2d');
-    let parasVirhe = Infinity;
-    let parasImg = null;
-    let parasOx = 0, parasOy = 0;
-
-    for (let ox = 0; ox < 1; ox += 0.25) {
-      for (let oy = 0; oy < 1; oy += 0.25) {
-        tctx.setTransform(1, 0, 0, 1, 0, 0);
-        tctx.clearRect(0, 0, maskW, maskH);
-        const yOff = p.k < 0 ? Math.abs(p.k) * targetW : 0;
-        tctx.setTransform(1, p.k, 0, 1, 2 + ox, 2 + oy + yOff);
-        tctx.imageSmoothingEnabled = true;
-        tctx.drawImage(lappu, 0, 0, lappu.width, lappu.height, 0, 0, targetW, targetH);
-        const md = tctx.getImageData(0, 0, maskW, maskH).data;
-        let virhe = 0;
-        for (let i = 3; i < md.length; i += 4) {
-          const q = md[i];
-          if (q > 8) virhe += Math.min(q, 255 - q);
-        }
-        if (virhe < parasVirhe) {
-          parasVirhe = virhe;
-          parasImg = md;
-          parasOx = ox;
-          parasOy = oy;
-        }
-      }
-    }
-
-    const cx = (vartalo.cx + p.dx) * S;
-    const cy = (vartalo.yla + p.dy) * S;
-    const x0 = Math.round(cx - maskW / 2 + parasOx);
-    const y0 = Math.round(cy - maskH / 2 + parasOy);
+    const maski = haeMaski(teksti, paikka, teeKangas);
+    if (!maski) return out;
+    const { maskW, maskH, parasImg, x0, y0 } = maski;
 
     const outImg = octx.getImageData(0, 0, ow, oh);
     const op = outImg.data;
@@ -453,7 +484,7 @@
       for (let mx = 0; mx < maskW; mx++) {
         const ox = x0 + mx;
         if (ox < 0 || ox >= ow) continue;
-        if (parasImg[(my * maskW + mx) * 4 + 3] > 110) {
+        if (parasImg[my * maskW + mx] > 110) {
           if (ox < bbMinX) bbMinX = ox;
           if (ox > bbMaxX) bbMaxX = ox;
           if (oy < bbMinY) bbMinY = oy;
@@ -475,7 +506,7 @@
           if (onkoIhoTaiKasivarsi(sr, sg, sb, sa)) continue;
 
           const oi = (oy * ow + ox) * 4;
-          const onVetoketjuAlue = (d === 2 && ox >= midX - 2) || (d === 4 && ox <= midX + 2) || (d === 3 && ox < midX + 2);
+          const onVetoketjuAlue = makaa || (d === 2 && ox >= midX - 2) || (d === 4 && ox <= midX + 2) || (d === 3 && ox < midX + 2);
           // Rintapuolella vetoketjun tummat pikselit numeron alta korvataan verkkarin vihreällä
           if (p.puoli === 'etu' && onVetoketjuAlue && onkoTumma(op[oi], op[oi + 1], op[oi + 2], op[oi + 3])) {
             op[oi] = vartalo.vihr[0];
@@ -487,7 +518,7 @@
           const mx = ox - x0;
           const my = oy - y0;
           if (mx >= 0 && mx < maskW && my >= 0 && my < maskH) {
-            const q = parasImg[(my * maskW + mx) * 4 + 3];
+            const q = parasImg[my * maskW + mx];
             if (q > KYNNYS) {
               // Maalaa numero vain verkkarin päälle (ei taustan/hiusten/reunan yli)
               if (onkoVihrea(sr, sg, sb, sa) || (p.puoli === 'etu' && onVetoketjuAlue && onkoTumma(sr, sg, sb, sa))) {
@@ -544,12 +575,15 @@
       const vaihe = Number(meta.vaihe || 0) || 0;
       const sukupuoli = String(meta.sukupuoli || pelaaja.sex || (pelaaja.vis && pelaaja.vis._gender) || 'M');
       const kuvaAvain = String(meta.kuvaAvain || vaihe);
-      const naytaNum = SUUNTA_PARAMS[suunta] && asento !== 'lay' ? num : 'puku';
+      const naytaNum = SUUNTA_PARAMS[suunta] || asento === 'lay' ? num : 'puku';
       const avain = [naytaNum, suunta, asento, kuvaAvain, sukupuoli].join('|');
 
       if (valimuisti.has(avain)) {
         osumat++;
-        return valimuisti.get(avain);
+        const c = valimuisti.get(avain);
+        valimuisti.delete(avain);
+        valimuisti.set(avain, c);
+        return c;
       }
 
       if (!srcCanvas) return null;
@@ -562,6 +596,11 @@
       if (tulos) {
         valimuisti.set(avain, tulos);
         muistiTavua += tulos.width * tulos.height * 4;
+        if (valimuisti.size > KUVIA_ENINTAAN) { // jokainen peli tuo uudet numerot: vanhimmat kuvat pois
+          const [vanhin, c] = valimuisti.entries().next().value;
+          valimuisti.delete(vanhin);
+          muistiTavua -= c.width * c.height * 4;
+        }
       }
       return tulos;
     };

@@ -1206,8 +1206,8 @@ const piirraKillCamKuva = (ctx, leveys, korkeus, laukaus, ikaMs) => {
   ctx.textAlign = 'right';
   ctx.fillText(uusinta ? 'AMPUJAN SILMIN' : 'UUSINTA', leveys - 10, 18);
 
-  const ampuja = (laukaus.ampuja === 'pelaaja' && Number.isInteger(laukaus.ampujaNumero)) ? `Pelaaja ${laukaus.ampujaNumero}` : 'Vartija';
-  const kohde = Number.isInteger(laukaus.kohdeNumero) ? `Pelaaja ${laukaus.kohdeNumero}` : 'Pelaaja';
+  const ampuja = (laukaus.ampuja === 'pelaaja' && Number.isInteger(laukaus.ampujaNumero)) ? `Pelaaja ${String(laukaus.ampujaNumero).padStart(3, '0')}` : 'Vartija';
+  const kohde = Number.isInteger(laukaus.kohdeNumero) ? `Pelaaja ${String(laukaus.kohdeNumero).padStart(3, '0')}` : 'Pelaaja';
   ctx.fillStyle = '#fff';
   ctx.font = '600 12px sans-serif';
   ctx.textAlign = 'center';
@@ -1341,9 +1341,9 @@ const laskeOsumakohta = (m) => {
   return sivu > 0.32 ? 'käteen' : z >= 0.9 ? 'rintaan' : 'vatsaan';
 };
 const muotoileKuolemaTeksti = (m, omaPalvId = 0) => {
-  const kohdeNimi = (m && Number.isInteger(m.kohdeNumero)) ? `Pelaaja ${m.kohdeNumero}` : 'Pelaaja';
+  const kohdeNimi = (m && Number.isInteger(m.kohdeNumero)) ? `Pelaaja ${String(m.kohdeNumero).padStart(3, '0')}` : 'Pelaaja';
   const onOma = Boolean(omaPalvId && m && Number(m.kohdeId) === Number(omaPalvId));
-  const ampujaNimi = (m && m.ampuja === 'pelaaja' && Number.isInteger(m.ampujaNumero)) ? `Pelaaja ${m.ampujaNumero}` : '';
+  const ampujaNimi = (m && m.ampuja === 'pelaaja' && Number.isInteger(m.ampujaNumero)) ? `Pelaaja ${String(m.ampujaNumero).padStart(3, '0')}` : '';
   const kohta = laskeOsumakohta(m);
   const teksti = `${ampujaNimi || 'Vartija'} ampui pelaajan ${kohdeNimi}${kohta ? ' ' + kohta : ''}`;
   return { teksti, onOma, ampuja: ampujaNimi || 'Vartija', kohde: kohdeNimi, kohta };
@@ -6597,7 +6597,7 @@ const naytaRundi = () => {
       const vari = r.nimi === omaNimi() ? 'color:#ff8fc4;font-weight:700;' : '';
       // Vain numero tulostauluun: ei nimiä pelin ilmoituksissa (kp 1.1.2027 09:19).
       const n = solu('', `overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${vari}`);
-      n.textContent = Number.isInteger(r.numero) ? `Pelaaja ${r.numero}` : 'Pelaaja';
+      n.textContent = Number.isInteger(r.numero) ? `Pelaaja ${String(r.numero).padStart(3, '0')}` : 'Pelaaja';
       for (const arvo of [r.tapot, r.paa, r.osumat, r.hudit, `${kaikki ? Math.round(100 * osui / kaikki) : 0} %`]) solu(String(arvo), `text-align:right;font-variant-numeric:tabular-nums;${vari}`);
     }
     t.appendChild(ruudukko);
