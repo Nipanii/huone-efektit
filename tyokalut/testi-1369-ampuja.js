@@ -174,6 +174,7 @@ function luoSelainYmp({
   soundManager = null,
   audioTapahtumat = null,
   siirto = null,
+  moottori = {},
 } = {}) {
   const kalusteet = new Map();
   kalusteet.set(1031889, luoKaluste(1031889, 19, 5, 180, 0));
@@ -226,6 +227,7 @@ function luoSelainYmp({
     activeRoomId: 1369,
     moveBlocked: false,
     ...(siirto ? { updateRoomObjectUserLocation: siirto } : {}),
+    ...moottori,
     events,
     _roomSessionManager: { getSession: (id) => (id === 1369 ? session : null) },
     _sessionDataManager: { _userId: omaIdx * 10, _name: (userMap.get(omaIdx) || {}).name || '' },
@@ -2482,6 +2484,47 @@ if (ALUSTA_ASTI) test('uusinta toistaa myös paljastaneen askeleen ja alkaa sen 
       assert.deepStrictEqual(siirrot, [[30, 30], [30, 29], [29, 28], [28, 27], [27, 26]], `${omaNimi}: paluu alkuun ja jokainen askel`);
       tila(false, 2);
       assert.strictEqual(api.jono(2), null, 'ampumatta jäänyt: viive päättyy');
+    } finally { Date.now = nyt; ymp.pois(); }
+  }
+});
+test('uusinta toistaa oikean kulun: mutka, käännös, tanssi, istuminen, makuulle meno ja samat välit, myös botille', () => {
+  for (const id of [2, -13690001]) {
+    const g = luoHahmo(1, 'Katsoja', 14, 0, 0), p = luoHahmo(id, 'P', 15, 30, 0);
+    g._nimi = 'Katsoja'; p._nimi = 'P';
+    p.model.setValue('figure_posture', 'sit'); p.model.setValue('figure_posture_parameter', '0.5');
+    const naytetty = [];
+    const ymp = luoSelainYmp({ hahmot: [g, p], omaIdx: 1, moottori: {
+      updateRoomObjectUserLocation: (rid, i, l, q) => { if (i === id) naytetty.push(l.x + ',' + l.y + '>' + q.x + ',' + q.y); return true; },
+      updateRoomObjectUserPosture: (rid, i, asento) => { if (i === id) naytetty.push(asento); return true; },
+      updateRoomObjectUserAction: (rid, i, nimi, arvo) => { if (i === id) naytetty.push(nimi + arvo); return true; },
+    } });
+    if (id < 0) ymp.win.squid1369Testi = { tiedot: (q) => (q === id ? { name: 'P' } : null), tyhjenna() {} };
+    const nyt = Date.now;
+    let t = nyt();
+    Date.now = () => t;
+    try {
+      const E = ymp.engine, V = p.getLocation().constructor, v = (x, y) => new V(x, y, 0);
+      const api = ymp.win.squid1369Peli._viive;
+      const tila = (ikkuna, vaihe) => ymp.ws.viesti({ t: 'tila', vaihe, nukke: 1, jaljellaMs: 9000, sniperIkkuna: ikkuna, ikkunaMs: ikkuna ? 6000 : 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Katsoja' }, { id: 7, nimi: 'P', botti: id < 0, x: 15, y: 30 }] });
+      ymp.ws.viesti({ t: 'sinut', id: 1 });
+      tila(true, 3);
+      ymp.ws.viesti({ t: 'merkitty', nimi: 'P' });
+      assert.ok(api.jono(id), `${id}: viive alkaa`);
+      assert.strictEqual(JSON.stringify(api.jono(id).asento), '{"nimi":"sit","arvo":"0.5"}', `${id}: istuva palaa istumaan`);
+      t += 700;
+      const a0 = api.jono(id).maara;
+      E.updateRoomObjectUserLocation(1369, id, v(15, 30), v(16, 30), false, 0, v(90, 0), 90); t += 500;
+      E.updateRoomObjectUserLocation(1369, id, v(16, 30), v(15, 30), false, 0, v(270, 0), 270); t += 1300;
+      E.updateRoomObjectUserAction(1369, id, 'figure_dance', 2); t += 400;
+      if (id > 0) { E.updateRoomObjectUserPosture(1369, id, 'lay', ''); t += 300; }
+      E.updateRoomObjectUserLocation(1369, id, v(15, 30), v(15, 29), false, 0, v(0, 0), 0);
+      assert.strictEqual(api.jono(id).maara - a0, id > 0 ? 5 : 4, `${id}: jokainen siirto, tanssi ja makuulle meno odottaa uusintaa`);
+      assert.strictEqual(api.jono(id).valit.slice(a0).join(), id > 0 ? '500,1300,400,300' : '500,1300,400', `${id}: samat välit kuin oikeasti`);
+      assert.ok(!naytetty.includes('figure_dance2'), `${id}: muut eivät näe ennen uusintaa`);
+      naytetty.length = 0;
+      ymp.ws.viesti({ t: 'uusinnat', laukaukset: [], viiveet: { P: 5000 } });
+      ymp.ws.viesti({ t: 'laukaus', kohdeId: 7, kohdeNimi: 'P', ampuja: 'pelaaja', ampujaId: 9, ampujaNimi: 'V', sniperit: [], x: 15, y: 29, d: 0, uusinnassa: true });
+      assert.strictEqual(naytetty.join(' '), '15,30>15,30 sit 15,30>16,30 16,30>15,30 figure_dance2 ' + (id > 0 ? 'lay ' : '') + '15,30>15,29', `${id}: sama kulku samassa järjestyksessä`);
     } finally { Date.now = nyt; ymp.pois(); }
   }
 });
