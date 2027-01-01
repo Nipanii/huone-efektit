@@ -4549,6 +4549,8 @@ return (function (root) {
       const nyt = Date.now();
       tarkistaTaustat(nyt);
       const nukkeKatsoo = lueNukkeKatsoo();
+      // Myös taulun ja uusinnan aikana: muuten nuken seuraava kääntyminen jää näyttämättä (omistaja 1.1.2027 23:41: "it must always show it happen").
+      if (!nukkeKatsoo) kohtiKatsoi = false;
       const silmaTila = nukkeSilmat.paivita(hahmot, nyt, nukkeKatsoo);
       liikeToisto.syota(hahmot, nyt, nukkeKatsoo, silmaTila.liikkujat);
       // A new round starts live: kill cams and elimination board left over from the previous round are dropped.
