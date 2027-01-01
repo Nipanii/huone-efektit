@@ -363,7 +363,7 @@ function luoSelainYmp({
   const win = {
     NitroDevTools: soundManager ? { roomEngine: engine, soundManager } : { roomEngine: engine },
     S1369_PALVELIMET: ['ws://testi'],
-    localStorage: { getItem: () => null, setItem: () => {} },
+    localStorage: { getItem: (k) => (k === 'squid1369AutoScope' ? '1' : null), setItem: () => {} }, // pelissä oletus on pois
     innerWidth: 800,
     innerHeight: 600,
     Audio: FakeAudio,
@@ -2448,7 +2448,7 @@ test('Auto-scope: päällä aukeaa ja sulkeutuu itse, pois päältä pysyy niin 
   g._nimi = 'Vartija';
   const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
   Object.assign(ymp.engine.getRoomInstanceRenderingCanvas(), { scale: 1, _scale: 1 });
-  let arvo = null;
+  let arvo = '1';
   ymp.win.localStorage = { getItem: (k) => (k === 'squid1369AutoScope' ? arvo : null), setItem: () => {} };
   const putki = () => ymp.body.children.some((el) => el.getAttribute('data-squid1369') === 'kaukoputki');
   const tila = (ikkuna, vaihe) => {
@@ -2458,13 +2458,13 @@ test('Auto-scope: päällä aukeaa ja sulkeutuu itse, pois päältä pysyy niin 
   ymp.ws.viesti({ t: 'sinut', id: 1 });
   tila(true, 3);
   assert.ok(putki(), 'aukeaa nuken kääntyessä');
-  arvo = '0';
-  tila(false, 2);
-  assert.ok(putki(), 'pois päältä: jää auki vihreälle');
   arvo = null;
   tila(false, 2);
+  assert.ok(putki(), 'pois päältä: jää auki vihreälle');
+  arvo = '1';
+  tila(false, 2);
   assert.ok(!putki(), 'päällä: sulkeutuu');
-  arvo = '0';
+  arvo = null;
   tila(true, 3);
   assert.ok(!putki(), 'pois päältä: ei aukea itse');
   ymp.pois();

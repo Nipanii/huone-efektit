@@ -3796,10 +3796,10 @@ let putkiOsoitinLiikkui = false;
 // Zoom on käsin; etäisyyden mukaan säätyvä automaatti on valinta ja muistetaan selaimessa.
 const AUTOZOOM_AVAIN = 'squid1369AutoZoom';
 // Auto-scope (omistaja 1.1.2027 05:02): päällä kiikari aukeaa nuken kääntyessä ja sulkeutuu vuoron lopussa,
-// pois päältä se on auki tai kiinni niin kuin ampuja sen jättää.
+// pois päältä (oletus, omistaja 05:14) se on auki tai kiinni niin kuin ampuja sen jättää.
 const AUTOSCOPE_AVAIN = 'squid1369AutoScope';
 const autoScopePaalla = () => {
-  try { return window.localStorage.getItem(AUTOSCOPE_AVAIN) !== '0'; } catch (err) { return true; }
+  try { return window.localStorage.getItem(AUTOSCOPE_AVAIN) === '1'; } catch (err) { return false; }
 };
 const vaihdaAutoScope = () => {
   try { window.localStorage.setItem(AUTOSCOPE_AVAIN, autoScopePaalla() ? '0' : '1'); } catch (err) {}
