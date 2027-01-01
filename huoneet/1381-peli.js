@@ -6343,21 +6343,24 @@ const paivitaPaluuMerkki = () => {
     el.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:1;overflow:visible;';
     const t = document.createElementNS(NS, 'text');
     t.textContent = onSuomi ? 'TAKAISIN PELIIN' : 'BACK TO THE GAME';
-    t.setAttribute('text-anchor', 'middle');
+    t.setAttribute('text-anchor', 'end');
     t.setAttribute('dominant-baseline', 'central');
-    t.style.cssText = 'font-family:sans-serif;font-weight:800;fill:#fff;stroke:#1a0616;paint-order:stroke;stroke-linejoin:round;';
+    t.style.cssText = 'font-family:Verdana,Geneva,sans-serif;font-weight:700;fill:rgb(255,215,245);stroke:rgb(20,5,20);paint-order:stroke;stroke-linejoin:round;';
     el.appendChild(t);
     document.body.appendChild(el);
     paluuMerkki = { el, t };
   }
   const sk = kulmat[0].sk;
-  const koko = Math.max(11, 15 * sk);
+  const koko = Math.max(8, 11 * sk); // neonkyltti omistajan hyväksymästä luonnoksesta (1.1.2027 10:44)
   const q = lattia();
   if (q) q.aseta('paluu', 'laatta', () => q.laatta({ ...PALUU, z: 0.03, syvyys: 1.4, taytto: 'rgba(255,79,216,0.16)', viiva: '#ff9dea', paksuus: 2, hehku: '#ff4fd8', hehkunKoko: 6 }));
-  paluuMerkki.t.setAttribute('x', ((kulmat[0].x + kulmat[2].x) / 2).toFixed(1));
-  paluuMerkki.t.setAttribute('y', ((kulmat[0].y + kulmat[2].y) / 2).toFixed(1));
+  // Teksti huoneen reunan alla mustalla, loppu laatan alakulman kohdalla: ei peitä vartijoita eikä pelaajia.
+  paluuMerkki.t.setAttribute('x', (kulmat[2].x - 4 * sk).toFixed(1));
+  paluuMerkki.t.setAttribute('y', (kulmat[2].y + 14 * sk + koko / 2).toFixed(1));
   paluuMerkki.t.setAttribute('font-size', koko.toFixed(1));
-  paluuMerkki.t.setAttribute('stroke-width', (koko / 4).toFixed(1));
+  paluuMerkki.t.setAttribute('stroke-width', (koko * 2 / 11).toFixed(2));
+  const hehku = `drop-shadow(0 0 ${(koko * 1.5 / 11).toFixed(1)}px rgb(255,40,190)) drop-shadow(0 0 ${(koko * 3 / 11).toFixed(1)}px rgb(255,40,190))`;
+  if (paluuMerkki.hehku !== hehku) paluuMerkki.el.style.filter = paluuMerkki.hehku = hehku;
 };
 
 let viimKameraSijainti = null;
