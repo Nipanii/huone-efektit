@@ -2304,19 +2304,29 @@ let viimKopissa = false;
 let viimPaluu = false;
 
 // Puhekuplat osuvat ruudulla juuri muurin päälle ja söivät kävelyklikkaukset (omistaja 31.12.2026 05:33):
-// muurilla seisovalle klikkaus menee kuplan läpi.
-const KUPLA_TYYLI_ID = 'squid1369-kuplat';
-const asetaKuplatLapi = (lapi) => {
-  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
-  const vanha = document.getElementById(KUPLA_TYYLI_ID);
-  if (!lapi) { if (vanha) vanha.remove(); return; }
-  if (vanha || !document.head) return;
-  const tyyli = document.createElement('style');
-  tyyli.id = KUPLA_TYYLI_ID;
-  tyyli.textContent = '.nitro-chat-widget .bubble-container,.nitro-chat-widget .bubble-container *{pointer-events:none!important}'
-    // linkit, kuvat ja napit jäävät klikattaviksi (omistaja 31.12.2026 06:34)
-    + '.nitro-chat-widget .bubble-container a,.nitro-chat-widget .bubble-container a *,.nitro-chat-widget .bubble-container button,.nitro-chat-widget .kuplafix-chat-image-preview img{pointer-events:auto!important}';
-  document.head.appendChild(tyyli);
+// muurilla seisovalle pelkkä klikkaus menee kuplan läpi. Vastausnappi, raahaus ja linkit toimivat kuplassa (omistaja 1.1.2027 03:18).
+let kuplatLapi = false;
+let kuplaPainallus = null;
+const KUPLA_LIIKE_PX = 5;
+const asetaKuplatLapi = (lapi) => { kuplatLapi = Boolean(lapi); };
+const onKuplaPohja = (el) => Boolean(el && typeof el.closest === 'function' && el.closest('.nitro-chat-widget .bubble-container')
+  && !el.closest('a,button,input,img,video,audio,[role="button"],.chat-rx-strip'));
+const kasitteleKuplaKlikki = (ev) => {
+  if (!ev || ev.isTrusted === false || putkiCanvas) return;
+  if (ev.type === 'mousedown') {
+    kuplaPainallus = kuplatLapi && Number(ev.button) === 0 && onKuplaPohja(ev.target) ? { x: ev.clientX, y: ev.clientY } : null;
+    return;
+  }
+  const p = kuplaPainallus;
+  kuplaPainallus = null;
+  if (!p || !kuplatLapi || Math.hypot(ev.clientX - p.x, ev.clientY - p.y) > KUPLA_LIIKE_PX || !onKuplaPohja(ev.target)) return;
+  const kangas = document.elementsFromPoint(ev.clientX, ev.clientY).find((el) => el.tagName === 'CANVAS' && getComputedStyle(el).pointerEvents !== 'none');
+  if (!kangas) return;
+  ev.preventDefault();
+  ev.stopImmediatePropagation();
+  for (const type of ['mousemove', 'mousedown', 'mouseup', 'click']) {
+    kangas.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: ev.clientX, clientY: ev.clientY, button: 0, buttons: type === 'mousedown' ? 1 : 0, detail: 1 }));
+  }
 };
 
 const tarkistaVoittajaRuudut = (s) => {
@@ -2510,6 +2520,8 @@ let putkiOliLukittu = false;
 let putkiHiiri = { x: 0, y: 0 };
 let putkiOmaPiilo = null;
 let putkiEscSuljettu = false;
+// Itse suljettu kiikari ei aukea ammuntavuoron alkaessa (omistaja 1.1.2027 03:15). Nollautuu, kun sen avaa itse, kierros vaihtuu tai parveke jää.
+let putkiSuljettuKasin = false;
 let putkiKeskelleAlustettu = false;
 let putkiSeina = null;
 let putkiKuuntelijatAsennettu = false;
@@ -4176,6 +4188,7 @@ let putkiVapaa = false;
 let putkiVapaaOdottaa = false; // 3D-näkymä latautuu: aukeaa heti kun se on valmis
 const putkiSallittu = () => vartijanaParvekkeella() || Boolean(putkiVapaa && paalla && !omaMakaa && lueSijainti());
 const avaaPutkiKasin = () => {
+  putkiSuljettuKasin = false;
   putkiEscSuljettu = false;
   const auki = Boolean(avaaKaukoputki());
   // Ammuntavuoron aikana uudelleen avattu kiikari sulkeutuu vuoron lopussa niin kuin itsestään avautunut.
@@ -4206,6 +4219,7 @@ const kasitteleOikeaNappi = (ev) => {
   if (putkiCanvas) {
     putkiKasin = false;
     putkiEscSuljettu = true;
+    putkiSuljettuKasin = true;
     suljeKaukoputki();
     return;
   }
@@ -4237,6 +4251,7 @@ const paivitaKiikariNapit = () => {
         putkiKasin = false;
         putkiVapaa = false;
         putkiEscSuljettu = true;
+        putkiSuljettuKasin = true;
         suljeKaukoputki();
       } else {
         avaaPutkiKasin();
@@ -4296,7 +4311,8 @@ const synkronoiKaukoputkiTila = () => {
       pyydaPutkiPiirto();
     }
   } else {
-    putkiEscSuljettu = false;
+    if (!putkiSallittu()) putkiSuljettuKasin = false;
+    putkiEscSuljettu = putkiSuljettuKasin;
     if (putkiCanvas) suljeKaukoputki();
   }
 };
@@ -4566,6 +4582,8 @@ const asennaEfektiKuuntelijat = () => {
   window.addEventListener('mousemove', kasitteleHiiriLiike, true);
   window.addEventListener('mousedown', kasitteleOikeaNappi, true);
   window.addEventListener('contextmenu', kasitteleOikeaNappi, true);
+  window.addEventListener('mousedown', kasitteleKuplaKlikki, true);
+  window.addEventListener('click', kasitteleKuplaKlikki, true);
   window.addEventListener('mousedown', kasitteleOsoitinAlas, true);
   window.addEventListener('pointerdown', kasitteleOsoitinAlas, true);
   window.addEventListener('mouseup', kasitteleOsoitinYlos, true);
@@ -4579,6 +4597,8 @@ const poistaEfektiKuuntelijat = () => {
   window.removeEventListener('mousemove', kasitteleHiiriLiike, true);
   window.removeEventListener('mousedown', kasitteleOikeaNappi, true);
   window.removeEventListener('contextmenu', kasitteleOikeaNappi, true);
+  window.removeEventListener('mousedown', kasitteleKuplaKlikki, true);
+  window.removeEventListener('click', kasitteleKuplaKlikki, true);
   window.removeEventListener('mousedown', kasitteleOsoitinAlas, true);
   window.removeEventListener('pointerdown', kasitteleOsoitinAlas, true);
   window.removeEventListener('mouseup', kasitteleOsoitinYlos, true);
@@ -4789,6 +4809,7 @@ const kasittelePalvelinViesti = (m) => {
       nollaaOmatLaukausTilat();
     }
     if (edVaihe === 0 && m.vaihe === 2) {
+      putkiSuljettuKasin = false;
       poistaZoomVinkki();
       nollaaKuolemaIlmoitukset();
       // Verimoduuli siivoaa omat verensä 15 min iässä; vain varalätäköt pyyhitään kierroksen alussa.

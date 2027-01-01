@@ -1951,6 +1951,12 @@ return (function (root) {
     return { s, vasen, yla, vw, vh };
   };
 
+  // Kiikarin uusinta: tähtäin on aina täsmälleen kuvan keskellä (omistaja 1.1.2027 03:14), reunan yli jäävä osa peilataan taustasta.
+  const laskeKiikariRajaus = (fx, fy, zoom) => {
+    const s = Math.max(0.5, Number(zoom) || 1);
+    return { s, vasen: fx - W / (2 * s), yla: fy - H / (2 * s), vw: W / s, vh: H / s };
+  };
+
   // Pure: which doll picture a camera sees. Angle between the doll's front (+y, the field) and the camera; the head
   // faces the field only while the doll watches. Pictures 045-135 look right, seen from the other side they are mirrored.
   const nukkeKuvaKamerasta = (pos, katsoo) => {
@@ -2266,6 +2272,7 @@ return (function (root) {
     NUKKE_YLA_PX,
     nukkeKuvaKamerasta,
     uusinnanKulma,
+    laskeKiikariRajaus,
     kiikarinZoom,
     VARTIJA_YLA_PX,
     tappokuvanZoom,
@@ -3421,11 +3428,11 @@ return (function (root) {
       cx.drawImage(k.taustaValmis, vasen, yla, vw, vh, 0, 0, W, H);
       return;
     }
-    for (let j = 0; j <= (yla + vh > k.h ? 1 : 0); j++) {
+    for (let j = Math.floor(yla / k.h); j * k.h < yla + vh; j++) {
       for (let i = Math.floor(vasen / k.w); i * k.w < vasen + vw; i++) {
         cx.save();
-        cx.translate((i * k.w + (i % 2 ? k.w : 0) - vasen) * s, (j * k.h + (j ? k.h : 0) - yla) * s);
-        cx.scale(i % 2 ? -s : s, j ? -s : s);
+        cx.translate((i * k.w + (i % 2 ? k.w : 0) - vasen) * s, (j * k.h + (j % 2 ? k.h : 0) - yla) * s);
+        cx.scale(i % 2 ? -s : s, j % 2 ? -s : s);
         cx.drawImage(k.taustaValmis, 0, 0, k.w, k.h);
         cx.restore();
       }
@@ -3902,9 +3909,10 @@ return (function (root) {
     const matka = Math.hypot(kohdePos.x - silma.x, kohdePos.y - silma.y, silma.z - 1.2);
     const zoom = kulma > 0 ? kiikarinZoom(kohdeKuvassa.koko, kulma, matka, linssi ? 2 * KIIKARI_SADE : H) : Math.min(tappokuvanZoom(focus.koko, laukaus.ketjussa ? 1 : info.osuus), (H / 2 - paaVara) / Math.max(1, paanYla));
 
-    const { s, vasen, yla, vw, vh } = laskeRajaus(k, focus.x, focus.y, zoom);
+    const rajaus = laskeKiikariRajaus(focus.x, focus.y, zoom);
+    const { s, vasen, yla } = rajaus;
     cx.imageSmoothingEnabled = true;
-    cx.drawImage(k.taustaValmis, vasen, yla, vw, vh, 0, 0, W, H);
+    piirraTaustaPeilaten(k, rajaus);
     piirraTahratMaahan(k, vasen, yla, s, kohdePos);
 
     const ennen = interpoloiPolku(polku, toistoT - 150);
@@ -3929,13 +3937,10 @@ return (function (root) {
     for (const p of piirrettavat) cx.drawImage(p.pala.c, p.pala.ax, p.pala.ay, p.pala.aw, p.pala.ah);
     cx.imageSmoothingEnabled = true;
 
-    const ristiX = Math.max(0, Math.min(W, (focus.x - vasen) * s));
-    const ristiY = Math.max(0, Math.min(H, (focus.y - yla) * s));
+    const ristiX = W / 2;
+    const ristiY = H / 2;
     if (linssi) {
-      // Sama linssi ja rekyyli kuin ampujalla.
-      const r = info.osunut ? info.ikaJalkeenMs / 220 : 1;
-      const nyk = r < 1 ? 7 * (1 - r) * Math.cos(r * 5) : 0;
-      cx.drawImage(linssi, ristiX - W, ristiY - H + nyk);
+      cx.drawImage(linssi, ristiX - W, ristiY - H);
     } else {
       piirraTahtainRistikko(ristiX, ristiY, 54, false);
     }

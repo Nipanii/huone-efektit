@@ -1752,6 +1752,13 @@ test('33h. uusinnan zoom tulee ampujan kiikarista', () => {
   assert.ok(Math.abs(z * 0.5 * 32 - 300 / 20) < 1e-9, String(z));
 });
 
+test('33i. kiikarin uusinnassa tähtäin on aina kuvan keskellä, myös taustan reunalla', () => {
+  for (const [fx, fy, z] of [[400, 290, 3], [5, 3, 2], [-40, 600, 1], [799, 0, 0.7]]) {
+    const r = tv.laskeKiikariRajaus(fx, fy, z);
+    assert.ok(Math.abs((fx - r.vasen) * r.s - r.vw * r.s / 2) < 1e-9 && Math.abs((fy - r.yla) * r.s - r.vh * r.s / 2) < 1e-9);
+  }
+});
+
 test('33g. saman pelaajan peräkkäiset tapot näkyvät samasta kiikarista, uhrikuva vasta viimeisestä', () => {
   const o = (id, a, b, ampuja = 'pelaaja') => ({ ampuja, ampujaId: 7, ampujaNimi: 'P', kohdeId: id, kohdeNimi: 'K' + id, kx: 19, ky: 30,
     uusinta: ampuja === 'pelaaja' ? { tahtays: [{ t: a, x: 1, y: 1 }, { t: b, x: 2, y: 2 }], kohdePolku: [{ t: a, x: 19, y: 30 }] } : null });

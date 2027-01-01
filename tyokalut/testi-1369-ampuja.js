@@ -2258,9 +2258,11 @@ test('25. oikea nappi avaa ja sulkee kaukoputken myös ammunnan ulkopuolella, ei
   assert.strictEqual(ymp.lahetetytWs.filter((m) => m.t === 'ammu' || m.t === 'ohilaukaus').length, 0, 'vihreällä ei ammuta');
   nappi(2);
   assert.strictEqual(putki(), false, 'oikea nappi sulkee');
-  tila(true, false); // ammunnan ulkopuolella sulkeminen unohtuu
+  tila(true, false);
   tila(true, true);
-  assert.strictEqual(putki(), true, 'ammunnan alussa aukeaa itse');
+  assert.strictEqual(putki(), false, 'itse suljettu ei aukea ammunnan alussa (omistaja 1.1.2027 03:15)');
+  nappi(2);
+  assert.strictEqual(putki(), true, 'oikea nappi avaa sen');
   nappi(2);
   tila(true, true);
   assert.strictEqual(putki(), false, 'suljettu pysyy kiinni ammunnan aikana');
@@ -2317,5 +2319,11 @@ test('ammuntavuoron aikana uudelleen avattu kiikari sulkeutuu vuoron lopussa, mu
   oikea();
   tila(false);
   assert.ok(putki(), 'vuoron ulkopuolella avattu jää auki');
+  oikea();
+  tila(false);
+  tila(true);
+  assert.ok(!putki(), 'itse suljettu ei aukea vuoron alkaessa');
+  oikea();
+  assert.ok(putki(), 'oikea nappi avaa sen taas');
   ymp.pois();
 });
