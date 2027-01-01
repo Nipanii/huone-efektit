@@ -2433,6 +2433,23 @@ const ajaViivekoe = (omaNimi, fn) => {
 };
 // 1381: uusinta alkaa askeleesta, josta liike huomattiin (omistaja 1.1.2027 19:35). 1369 alkaa 0,6 s myöhemmin.
 const ALUSTA_ASTI = require('fs').readFileSync(require('path').join(__dirname, '../huoneet/1369-peli.js'), 'utf8').includes('const viimeLiike = ');
+if (ALUSTA_ASTI) test('ammuttu kaatuu omalla ruudullaan heti, ampujan huonekuvassa vasta uusinnassa', () => {
+  for (const [omaNimi, asento] of [['P', 'lay'], ['Vartija', 'std']]) {
+    const g = luoHahmo(1, 'Vartija', 14, 0, 0), p = luoHahmo(2, 'P', 15, 28, 0);
+    g._nimi = 'Vartija'; p._nimi = 'P';
+    const ymp = luoSelainYmp({ hahmot: [g, p], omaIdx: omaNimi === 'P' ? 2 : 1, ennen: null });
+    try {
+      const tila = (makaa) => ymp.ws.viesti({ t: 'tila', vaihe: 3, nukke: 1, jaljellaMs: 9000, sniperIkkuna: true, ikkunaMs: 6000, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }, { id: 2, nimi: 'P', alue: 'kentta', makaa }] });
+      ymp.ws.viesti({ t: 'sinut', id: omaNimi === 'P' ? 2 : 1 });
+      tila(false);
+      ymp.ws.viesti({ t: 'merkitty', nimi: 'P' });
+      ymp.ws.viesti({ t: 'laukaus', heti: true, kohdeId: 2, kohdeNimi: 'P', ampuja: 'pelaaja', ampujaId: 1, ampujaNimi: 'Vartija', sniperit: [], x: 15, y: 28, d: 0 });
+      tila(true);
+      const maassa = ymp.win.squid1369Peli._kiikarissaMaassa.has(2);
+      assert.strictEqual(maassa, omaNimi !== 'P', omaNimi + ': ' + asento);
+    } finally { ymp.pois(); }
+  }
+});
 if (ALUSTA_ASTI) test('uusinta toistaa myös paljastaneen askeleen ja alkaa sen lähtöruudusta', async () => {
   for (const omaNimi of ['Vartija', 'Katsoja']) {
     const g = luoHahmo(1, omaNimi, 14, 0, 0), p = luoHahmo(2, 'P', 15, 28, 0);

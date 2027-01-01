@@ -3286,7 +3286,8 @@ const kirjaaKiikariosuma = (m) => {
   const id = haeHahmonObjektiId(m.kohdeNimi);
   if (!id) return;
   if (m.uusinnassa) { kiikarissaMaassa.delete(id); return; }
-  if (!m.heti || !Number.isFinite(Number(m.x)) || !Number.isFinite(Number(m.y))) return;
+  // Uhri itse ja muut kiinni jääneet elävät livenä: heillä kaatunut jää heti maahan eikä odota uusintaa.
+  if (!m.heti || omaKiinni || !Number.isFinite(Number(m.x)) || !Number.isFinite(Number(m.y))) return;
   const o = e.getRoomObject(huone, id, KAT_HAHMOT);
   const l = o && typeof o.getLocation === 'function' ? o.getLocation() : null;
   kiikarissaMaassa.set(id, { x: Number(m.x), y: Number(m.y), z: l && Number.isFinite(l.z) ? l.z : 0 });
