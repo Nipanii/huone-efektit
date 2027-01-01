@@ -102,7 +102,7 @@ return (function (root) {
   const ISO_RUUTU_W = 32;
   const ISO_RUUTU_H = 16;
   const VERI_KUVAPOLKU_OLETUS = 'https://nipanii.github.io/huone-efektit/kuvat/1369/';
-  const TAUSTA_VERSIO = 3; // bump when the background images are rendered again, browsers cache them
+  const TAUSTA_VERSIO = 4; // bump when the background images are rendered again, browsers cache them
   const KUVAT_OLETUS = 'https://nipanii.github.io/huone-efektit/kuvat/1381-tv-';
   const TAUSTA_TARKISTUS_MS = 5000;
   const TAUSTA_VIIVE_MS = 8000;

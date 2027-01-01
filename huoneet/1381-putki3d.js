@@ -955,6 +955,7 @@
         const tyyppiStr = String(q.tyyppi || '');
         const oikaistu = oikaiseEsineSijainti(q) || { x: q.x, y: q.y, z: q.z };
         if (tyyppiStr === KELLO_TAUSTA_TYYPPI && Number(q.y) === KELLO_TAUSTA_Y) continue; // ajastimen taululla on oma tausta; nämä peittivät numeroita
+        if (/^room_invisible_block/.test(tyyppiStr)) continue; // puun alla oleva kävelyeste: huoneessa näkymätön
         if (tyyppiStr === PUU_TYYPPI) continue; // puu piirretään omasta kuvastaan koossa PUU_KOKO
         if (Number(q.id) === KELLO_ID || tyyppiStr === KELLO_TYYPPI) {
           kelloSijainti = oikaistu;
