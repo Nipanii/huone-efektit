@@ -540,9 +540,11 @@ test('11. ISO_KAMERA: ortoprojektio vastaa pelin isometristä asteikkoa ja kuva 
 });
 
 test('12. maaliviivan sivukamera: live-käyttö maalin lähellä ja tappokuvassa ennen uhrin lähikuvaa', () => {
-  assert.strictEqual(tv.onkoMaalinLahella(8), true);
+  assert.strictEqual(tv.onkoMaalinLahella(8), false, 'viivan jo ylittänyt ei laukaise maalikameraa');
   assert.strictEqual(tv.onkoMaalinLahella(13.5), true);
-  assert.strictEqual(tv.onkoMaalinLahella(6), true);
+  assert.strictEqual(tv.onkoMaalinLahella(6), false);
+  const yli = tv.valitseLiveKameraVaihe({ vaihe: 2, nukkeKatsoo: false, hahmot: [{ id: 1, x: 18, y: 8 }, { id: 2, x: 20, y: 40 }], edellinen: 'nukke_etu', edellinenKoko: 'wide', kierrosIdx: 1 });
+  assert.notStrictEqual(yli.kamera, 'maali_sivu');
   assert.strictEqual(tv.onkoMaalinLahella(20), false);
 
   const lahella = [{ id: 1, x: 18, y: 12 }];

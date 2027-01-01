@@ -79,7 +79,7 @@ return (function (root) {
   const NUKKE_SILMAT_ZOOM = 1; // sweep zoom: readable + multiple players
   const NUKKE_SILMAT_LUKKO_PX = 235; // target standing height on canvas when locked (the TV is only ~160 px wide on a small screen)
   const NUKKE_SILMAT_PALKKI = 58; // full-width MOTION DETECTED bar at the bottom
-  const MAALI_Y_MIN = 5;
+  const MAALI_Y_MIN = 9.5; // viivan jo ylittäneet (y 8-9) eivät laukaise maalikameraa (omistaja 1.1.2027 04:35)
   const MAALI_Y_MAX = 14; // finish line y 8-9 + 5 tiles ahead
   const LIVE_SEURANTA_ZOOM = 3; // full body close-up while moving
   const KAATUNUT_ISO_ZOOM = 4.2; // fallen close-up max zoom

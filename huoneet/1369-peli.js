@@ -3633,10 +3633,12 @@ const piirraPutkiNyt = () => {
   const vihje = putki3dAuki ? (onKosketusnaytto() ? 'Drag to aim · tap to shoot · pinch to zoom' : `Click to shoot · scroll to zoom · auto zoom ${autoZoomPaalla() ? 'on' : 'off'} · right-click to toggle`) : undefined;
   const esto = Boolean(vaaraKohdeKohdassa(w / 2, h / 2));
   // Kehys on koko ruudun kokoinen: se piirretään uudelleen vain, kun jokin siinä muuttuu.
-  const kehys = [w, h, Math.ceil(jaljellaMs / 1000), vihje, esto].join('|');
+  while (lisaajat.length && nyt - lisaajat[0] >= LISAAIKA_NAKYY_MS) lisaajat.shift();
+  const kehys = [w, h, Math.ceil(jaljellaMs / 1000), vihje, esto, nyt < vuoroValmisAsti, lisaajat.length ? nyt : 0].join('|');
   if (putkiCanvas._kehys !== kehys) {
     putkiCanvas._kehys = kehys;
     piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, vihje, esto);
+    if (lisaajat.length || nyt < vuoroValmisAsti) piirraVuoronTekstit(ctx, w, h, nyt);
   }
   // Joka ruudulla: 200 ms:n tahdissa juokseva kohde oli kuvassa ja osumatarkistuksessa myöhässä.
   if (putki3dAuki) pyydaPutkiPiirto();
@@ -4406,6 +4408,37 @@ const paivitaKiikariNapit = () => {
   kiikariNapit.auto.style.display = !kosketus || (putkiCanvas && putki3dAuki) ? '' : 'none';
 };
 
+// Jokaisesta taposta näkyy vihreä +1 s kellon vieressä (omistaja 1.1.2027 04:33).
+const LISAAIKA_NAKYY_MS = 1100;
+const lisaajat = []; // tappojen hetket
+// Kun viimeinen kohde kaatuu, vuoro päättyy heti: kiikari jää hetkeksi auki ja kertoo miksi, ettei aika näytä loppuneen kesken.
+const VUORO_VALMIS_MS = 1500;
+let vuoroValmisAsti = 0;
+let viimTappoAt = 0;
+const piirraVuoronTekstit = (ctx, w, h, nyt) => {
+  const y = h / 2 + laskeKaukoputkiSade(w, h) + 28;
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.font = '800 22px sans-serif';
+  for (const alku of lisaajat) {
+    const u = (nyt - alku) / LISAAIKA_NAKYY_MS;
+    ctx.globalAlpha = Math.max(0, Math.min(1, 2 - 2 * u));
+    ctx.fillStyle = '#5dff8f';
+    ctx.fillText('+1 s', w / 2 + 26, y + 2 - 22 * u);
+  }
+  if (nyt < vuoroValmisAsti) {
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'center';
+    ctx.font = '800 24px sans-serif';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    const ty = h / 2 - laskeKaukoputkiSade(w, h) * 0.45;
+    if (typeof ctx.strokeText === 'function') ctx.strokeText('All targets down', w / 2, ty);
+    ctx.fillStyle = '#5dff8f';
+    ctx.fillText('All targets down', w / 2, ty);
+  }
+  ctx.restore();
+};
 const synkronoiKaukoputki = () => {
   synkronoiKaukoputkiTila();
   paivitaKiikariNapit();
@@ -4447,7 +4480,8 @@ const synkronoiKaukoputkiTila = () => {
   } else {
     if (!putkiSallittu()) putkiSuljettuKasin = false;
     putkiEscSuljettu = putkiSuljettuKasin;
-    if (putkiCanvas) suljeKaukoputki();
+    if (putkiCanvas && putkiSallittu() && Date.now() < vuoroValmisAsti) pyydaPutkiPiirto();
+    else if (putkiCanvas) suljeKaukoputki();
   }
 };
 
@@ -4935,6 +4969,11 @@ const kasittelePalvelinViesti = (m) => {
       sniperIkkunaLoppuuAt = uusiLoppu;
       if (uusiIkkuna) aloitaTahtaysTallenne();
     } else {
+      // Aikaa jäljellä ja juuri tapahtunut pelaajan tappo: kaikki kohteet kaatuivat.
+      if (putkiCanvas && sniperIkkunaLoppuuAt - nyt > 300 && nyt - viimTappoAt < 600) {
+        vuoroValmisAsti = nyt + VUORO_VALMIS_MS;
+        setTimeout(synkronoiKaukoputki, VUORO_VALMIS_MS + 20);
+      }
       sniperIkkunaLoppuuAt = 0;
       kohdeIdt.clear();
       nollaaOmatLaukausTilat();
@@ -5037,6 +5076,10 @@ const kasittelePalvelinViesti = (m) => {
   if (m.t === 'laukaus') {
     const oliOma = kulutaOmaLaukaus(m);
     if (m.ampuja === 'pelaaja' && onOmaLaukaus(m)) lyhennaTahtaysTallenne(m.kohdeNimi);
+    if (m.ampuja === 'pelaaja') {
+      viimTappoAt = nyt;
+      if (putkiCanvas) lisaajat.push(nyt);
+    }
     kohdeIdt.delete(Number(m.kohdeId));
     if (m.ampuja === 'pelaaja') {
       kaannaVartija(m);

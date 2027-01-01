@@ -1169,7 +1169,7 @@ test('uusinta: palvelin siirtää tähtäyksen kohteen kelloon, ja kohde seisoo 
   kello.etene(1000, ydin);
   k.laheta({ t: 'sijainti', x: 10, y: 29, d: 0 });
   while (ydin.tila().vaihe === 3) kello.etene(100, ydin);
-  const jo = 8000 - ydin.tila().ikkunaMs;
+  const jo = 6000 - ydin.tila().ikkunaMs;
   kello.etene(4000, ydin);
   k.laheta({ t: 'sijainti', x: 11, y: 29, d: 0 });
   kello.etene(1000, ydin);
@@ -1198,12 +1198,12 @@ test('uusinta: nukke tuijottaa, kunnes koko kiikariotos on näytetty', () => {
   const ammu = (kohde) => v.laheta({ t: 'ammu', kohde, tahtays: [{ t: 0, x: 10, y: 29 }, { t: 700, x: 11, y: 29 }] });
   kello.etene(3000, ydin);
   ammu('K');
-  kello.etene(4000, ydin);
+  kello.etene(3000, ydin);
   ammu('L');
   let ms = 0;
   while (ydin.tila().vaihe === 1 && ms < 20000) { kello.etene(100, ydin); ms += 100; }
-  // 2 s ennen ensimmäistä tappoa + 4 s tappojen väli + 1,5 s viimeinen osuma
-  assert.ok(ms >= 7500 && ms <= 7700, 'nukke kääntyi ' + ms + ' ms kohdalla');
+  // 2 s ennen ensimmäistä tappoa + 3 s tappojen väli + 1,5 s viimeinen osuma
+  assert.ok(ms >= 6500 && ms <= 6700, 'nukke kääntyi ' + ms + ' ms kohdalla');
 });
 
 test('11b. virheellinen tähtäysnauhoite hylätään, mutta laukaus menee silti perille', () => {
