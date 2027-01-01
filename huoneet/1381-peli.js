@@ -1187,8 +1187,8 @@ const piirraKillCamKuva = (ctx, leveys, korkeus, laukaus, ikaMs) => {
   ctx.textAlign = 'right';
   ctx.fillText(uusinta ? 'AMPUJAN SILMIN' : 'UUSINTA', leveys - 10, 18);
 
-  const ampuja = String(laukaus.ampujaNimi || 'Vartija');
-  const kohde = String(laukaus.kohdeNimi || 'Pelaaja');
+  const ampuja = (laukaus.ampuja === 'pelaaja' && Number.isInteger(laukaus.ampujaNumero)) ? `Pelaaja ${laukaus.ampujaNumero}` : 'Vartija';
+  const kohde = Number.isInteger(laukaus.kohdeNumero) ? `Pelaaja ${laukaus.kohdeNumero}` : 'Pelaaja';
   ctx.fillStyle = '#fff';
   ctx.font = '600 12px sans-serif';
   ctx.textAlign = 'center';
@@ -1322,9 +1322,9 @@ const laskeOsumakohta = (m) => {
   return sivu > 0.32 ? 'käteen' : z >= 0.9 ? 'rintaan' : 'vatsaan';
 };
 const muotoileKuolemaTeksti = (m, omaPalvId = 0) => {
-  const kohdeNimi = (m && m.kohdeNimi) ? String(m.kohdeNimi).trim() : 'Tuntematon';
+  const kohdeNimi = (m && Number.isInteger(m.kohdeNumero)) ? `Pelaaja ${m.kohdeNumero}` : 'Pelaaja';
   const onOma = Boolean(omaPalvId && m && Number(m.kohdeId) === Number(omaPalvId));
-  const ampujaNimi = (m && m.ampuja === 'pelaaja' && m.ampujaNimi) ? String(m.ampujaNimi).trim() : '';
+  const ampujaNimi = (m && m.ampuja === 'pelaaja' && Number.isInteger(m.ampujaNumero)) ? `Pelaaja ${m.ampujaNumero}` : '';
   const kohta = laskeOsumakohta(m);
   const teksti = `${ampujaNimi || 'Vartija'} ampui pelaajan ${kohdeNimi}${kohta ? ' ' + kohta : ''}`;
   return { teksti, onOma, ampuja: ampujaNimi || 'Vartija', kohde: kohdeNimi, kohta };
@@ -4663,9 +4663,12 @@ const naytaKillCamLaukaus = (m, keraa = null) => {
     ampujaId: m.ampujaId,
     ampujaObjId: m.ampuja === 'pelaaja' ? haeHahmonObjektiId(m.ampujaNimi) : null,
     ampujaNimi: m.ampujaNimi || 'Guard',
+    ampujaNumero: Number.isInteger(m.ampujaNumero) ? m.ampujaNumero : null,
     sniperit,
     kohdeId: haeHahmonObjektiId(m.kohdeNimi), // televisio etsii hahmon huoneesta, palvelimen numero on eri
+    kohdePalvId: Number.isInteger(m.kohdeId) ? m.kohdeId : null,
     kohdeNimi: m.kohdeNimi || 'Player',
+    kohdeNumero: Number.isInteger(m.kohdeNumero) ? m.kohdeNumero : null,
     ax,
     ay,
     kx: Number(m.x) || 0,
@@ -6528,9 +6531,9 @@ const naytaRundi = () => {
     for (const r of rundiRivit) {
       const osui = r.tapot + r.osumat, kaikki = osui + r.hudit;
       const vari = r.nimi === omaNimi() ? 'color:#ff8fc4;font-weight:700;' : '';
-      // Nimi suoraan tekstinä: käännös ei saa osua pelaajan nimeen.
+      // Vain numero tulostauluun: ei nimiä pelin ilmoituksissa (kp 1.1.2027 09:19).
       const n = solu('', `overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${vari}`);
-      n.textContent = r.nimi;
+      n.textContent = Number.isInteger(r.numero) ? `Pelaaja ${r.numero}` : 'Pelaaja';
       for (const arvo of [r.tapot, r.paa, r.osumat, r.hudit, `${kaikki ? Math.round(100 * osui / kaikki) : 0} %`]) solu(String(arvo), `text-align:right;font-variant-numeric:tabular-nums;${vari}`);
     }
     t.appendChild(ruudukko);
@@ -6563,8 +6566,8 @@ const poistaTulosNappi = () => {
 };
 const asetaRundi = (rivit) => {
   const luku = (v) => Math.max(0, Math.round(Number(v) || 0));
-  rundiRivit = (Array.isArray(rivit) ? rivit : []).filter((r) => r && r.nimi)
-    .map((r) => ({ nimi: String(r.nimi), tapot: luku(r.tapot), paa: luku(r.paa), osumat: luku(r.osumat), hudit: luku(r.hudit) }));
+  rundiRivit = (Array.isArray(rivit) ? rivit : []).filter((r) => r && (r.nimi || Number.isInteger(r.numero)))
+    .map((r) => ({ nimi: String(r.nimi || ''), numero: Number.isInteger(r.numero) ? r.numero : null, tapot: luku(r.tapot), paa: luku(r.paa), osumat: luku(r.osumat), hudit: luku(r.hudit) }));
   if (rundiTaulu) naytaRundi();
 };
 const kasitteleRundiNappain = (ev) => {
