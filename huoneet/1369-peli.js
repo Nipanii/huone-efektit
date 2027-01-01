@@ -413,7 +413,7 @@ const onkoLopetaKomento = (viesti, puhujaId, vaihe) => {
 
 const SNIPER_SALLITUT = new Set([555]);         // userId:t, joille vain !sniper
 // Testikomennot (samat sallitut kuin !lopeta): toimivat myös tauolla.
-const TESTIKOMENNOT = { '!restart': 'restart', '!lounge': 'lounge', '!sniper': 'sniper', '!scope': 'scope', '!bots': 'bots' };
+const TESTIKOMENNOT = { '!restart': 'restart', '!lounge': 'lounge', '!winners-lobby': 'lounge', '!sniper': 'sniper', '!scope': 'scope', '!bots': 'bots' };
 const tulkkaaTestikomento = (viesti, puhujaId) => {
   if (typeof viesti !== 'string') return null;
   const avain = viesti.trim().toLowerCase();
