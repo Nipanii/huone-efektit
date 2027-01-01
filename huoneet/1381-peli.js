@@ -5697,6 +5697,11 @@ const kasittelePalvelinViesti = (m) => {
 
   // Pelaajien laukaukset vuoron lopussa: huone näkee kaatumiset samassa tahdissa kuin uusinta (omistaja 1.1.2027 04:36).
   // Konevartija ampuu loput: heidän liikkeensä näkyy alusta kaatumispaikkaan (omistaja 1.1.2027 19:35 ja 19:41).
+  if (m.t === 'liikkeet' || m.t === 'uusinnat') {
+    const tvApi = window.tv1369;
+    if (tvApi && typeof tvApi.naytaKiinnijaaneet === 'function') tvApi.naytaKiinnijaaneet(Object.keys(m.viiveet || {}).map(haeHahmonObjektiId).filter((id) => id !== null));
+  }
+
   if (m.t === 'liikkeet') {
     for (const nimi of Object.keys(m.viiveet || {})) {
       const id = haeHahmonObjektiId(nimi), v = viivastetyt.get(id);

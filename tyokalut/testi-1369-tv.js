@@ -90,7 +90,7 @@ function luoSelainMock(opts = {}) {
 }
 
 test('1. projektio: tunnettu huonepiste osuu kuvan sisään kaikilla kameroilla', () => {
-  assert.strictEqual(tv.KAMERAT.length, 10);
+  assert.strictEqual(tv.KAMERAT.length, tv.KAMERAT.some((k) => k.nimi === 'lahto_etu') ? 11 : 10);
   for (const k of tv.KAMERAT) {
     const [lx, ly, lz] = k.look;
     const p = tv.kuvaan(k, lx, ly, lz);
@@ -613,6 +613,15 @@ test('14. vaihe-pohjainen live-ohjaus: nuken esineen tila, vuorottelu ja kuvakoo
   const tauko = tv.valitseLiveKameraVaihe({ vaihe: 0, nukkeKatsoo: false, hahmot: pelaajat, edellinen: null, edellinenKoko: null, kierrosIdx: 0 });
   assert.strictEqual(tauko.kamera, 'nukke_kohti');
   assert.strictEqual(tv.valitseLiveKameraVaihe({ vaihe: 0, hahmot: [] }).kamera, 'nukke_kohti');
+  if (tv.KAYTETYT_KAMERAT.includes('lahto_etu')) {
+    // 1381: odottavat pelaajat edestä, vain kun lähdössä on joku
+    const odottavat = [{ id: 1, x: 12, y: 53, z: 0 }, { id: 2, x: 20, y: 54, z: 0 }];
+    const valinta = (hahmot, edellinen = null) => tv.valitseLiveKameraVaihe({ vaihe: 0, hahmot, edellinen, kierrosIdx: 0 }).kamera;
+    assert.strictEqual(valinta(odottavat), 'lahto_etu');
+    assert.notStrictEqual(valinta(odottavat, 'lahto_etu'), 'lahto_etu');
+    assert.strictEqual(valinta([{ id: 1, x: 12, y: 30, z: 0 }]), 'nukke_kohti');
+    assert.notStrictEqual(tv.valitseLiveKameraVaihe({ vaihe: 2, hahmot: odottavat }).kamera, 'lahto_etu');
+  }
   assert.strictEqual(tv.valitseLiveKameraVaihe({ vaihe: 0, hahmot: pelaajat, edellinen: 'nukke_kohti', edellinenKoko: 'wide', kierrosIdx: 1 }).kamera, 'iso-follow');
   assert.deepStrictEqual(tv.kohtiKaannos(0), { kasvot: false });
   assert.deepStrictEqual(tv.kohtiKaannos(tv.KOHTI_SELKA_MS), { kasvot: true });
@@ -1211,6 +1220,21 @@ test('23. liikkeentoisto: yksi askel toistetaan lähtöruudun, välipaikan ja ko
   assert.ok(nahtyY.some((y) => y > 29.85), 'lähtöruudun lähellä pitää näkyä: ' + nahtyY.join(','));
   assert.ok(nahtyY.some((y) => y > 29.2 && y < 29.8), 'välipaikka pitää näkyä: ' + nahtyY.join(','));
   assert.ok(nahtyY.some((y) => y < 29.15), 'kohderuudun lähellä pitää näkyä: ' + nahtyY.join(','));
+});
+
+test('liikkeentoisto: uusinnan lähestyessä kamera palaa suoraan kiinni jääneisiin', () => {
+  const t = tv.luoLiikeToisto(), silmat = tv.luoNukkeSilmat();
+  if (typeof t.uudestaan !== 'function') return; // 1369:n TV
+  const vis = { _figure: 'hr-100', _gender: 'M', _posture: 'std', _dance: 0, _expression: 0, _sign: null, _avatarImage: { _actions: [], _mainDirection: 0, _headDirection: 0, _frameCounter: 0, isPlaceholder: () => false } };
+  const hahmot = (ms) => [1, 2, 3].map((id) => ({ id, x: 10 + id * 4, y: id < 3 && ms > 600 ? 29 : 30, z: 0, vis }));
+  let viim = null, nyt = 0;
+  for (; nyt <= 9000; nyt += 50) { const h = hahmot(nyt); t.syota(h, nyt, true, silmat.paivita(h, nyt, true).liikkujat); viim = t.paivitaToisto(h, nyt, true); }
+  assert.strictEqual(viim.aktiivinenId, null, 'liikkeet on jo näytetty kerran');
+  assert.strictEqual(t.uudestaan([3]), false, 'paikallaan pysynyttä ei ole näytettävänä');
+  assert.strictEqual(t.uudestaan([2, 1]), true);
+  const nahdyt = [];
+  for (const loppu = nyt + 9000; nyt < loppu; nyt += 50) { const id = t.paivitaToisto(hahmot(nyt), nyt, true).aktiivinenId; if (id !== null && nahdyt.at(-1) !== id) nahdyt.push(id); }
+  assert.deepStrictEqual(nahdyt, [2, 1]);
 });
 
 test('24. liikkeentoisto: kääntyminen paikallaan ja ele tallennetaan ja toistetaan', () => {

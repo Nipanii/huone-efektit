@@ -54,6 +54,7 @@ return (function (root) {
   const LIVE_LAAJA_KESTO_MS = 5500;
   const LIVE_SEURANTA_KESTO_MS = 6500;
   // Straight-on doll shot (composed picture, no 3D camera): pause, and the moment the doll turns.
+  const LAHTO_Y = 52; // odottavat ovat riveillä 53-54
   const KOHTI_KAMERA = 'nukke_kohti';
   const KOHTI_KAANTO_MS = 1300; // shown this long after the doll turned, then the doll's own view takes over
   const KOHTI_SELKA_MS = 300; // the back of the head is seen first, so the turn itself is visible
@@ -111,7 +112,7 @@ return (function (root) {
   const KUVAT_OLETUS = 'https://nipanii.github.io/huone-efektit/kuvat/1381-tv-';
   const TAUSTA_TARKISTUS_MS = 5000;
   const TAUSTA_VIIVE_MS = 8000;
-  const KAYTETYT_KAMERAT = ['a1', 'a2', 'a3', 'a4', 'a5', 'maali_sivu', 'nukke_etu', 'nukke_taka', 'iso'];
+  const KAYTETYT_KAMERAT = ['a1', 'a2', 'a3', 'a4', 'a5', 'maali_sivu', 'nukke_etu', 'lahto_etu', 'nukke_taka', 'iso'];
 
   const ISO_TYYPPI = 'cine_screen';
   const ISO_RUUTU = { x: -32, y: -170, w: 192, h: 138, kalle: 0.5 };
@@ -216,6 +217,19 @@ return (function (root) {
       look: [20, 32, 0.5],
       syvyys: [4.5, 56.5],
       pv: [-1.6318861, 0, 0, 0, 0, 1.6031007, -0.3968431, -0.3965258, 0, 1.0907719, 0.8748569, 0.8741573, 33.4536649, -30.8473066, 0.9391958, 1.3382848],
+    },
+    {
+      nimi: 'lahto_etu',
+      rooli: 'start_front',
+      w: 1280,
+      h: 930,
+      dw: 640,
+      dh: 465,
+      fov: 46,
+      pos: [20, 37, 4.5],
+      look: [20, 53.5, 1.1],
+      syvyys: [4.5, 26.5],
+      pv: [-1.711674, 0, 0, 0, 0, 1.8839638, -0.1649176, -0.1647857, 0, 0.4754591, 0.9802064, 0.9794225, 35.0893167, -26.3075523, -36.415771, -35.98681],
     },
     {
       nimi: 'nukke_taka',
@@ -1339,6 +1353,22 @@ return (function (root) {
       };
     };
 
+    // Ammunta on ohi ja tappojen uusinta tulossa: kamera käy suoraan kiinni jääneiden liikkeissä, ei satunnaisissa pelaajissa
+    // (omistaja 1.1.2027 23:30: "doll goes directly to caught players").
+    const uudestaan = (ids) => {
+      const lista = (Array.isArray(ids) ? ids : []).filter((id) => patkat.has(id));
+      if (!lista.length) return false;
+      jono.length = 0;
+      jono.push(...lista);
+      if (aktiivinenId !== null && !lista.includes(aktiivinenId)) {
+        aktiivinenId = null;
+        toistoMs = null;
+        perilla = false;
+        pitoAlkuMs = null;
+      } else if (aktiivinenId !== null) jono.splice(jono.indexOf(aktiivinenId), 1);
+      return true;
+    };
+
     const haeTila = () => ({
       katsoo,
       aktiivinenId,
@@ -1349,7 +1379,7 @@ return (function (root) {
       historiaKoko: historia.koko(),
     });
 
-    return { syota, paivitaToisto, rakennaHahmot, haeKohde, keskeyta, nollaa, haeTila, haeHistoria: () => historia, haePatka: (id) => patkat.get(id) || null };
+    return { syota, paivitaToisto, rakennaHahmot, haeKohde, keskeyta, nollaa, uudestaan, haeTila, haeHistoria: () => historia, haePatka: (id) => patkat.get(id) || null };
   };
 
   // The server judges a player by the tile, so the tail of a step that changed tile during the grace period is not
@@ -1712,6 +1742,7 @@ return (function (root) {
     { kamera: 'iso-follow', koko: 'close', kestoMs: LIVE_SEURANTA_KESTO_MS },
   ];
   const TAUKO_VUOROT = [
+    { kamera: 'lahto_etu', koko: 'medium', kestoMs: LIVE_LAAJA_KESTO_MS }, // odottavat pelaajat edestä (omistaja 1.1.2027 23:27)
     { kamera: KOHTI_KAMERA, koko: 'wide', kestoMs: LIVE_LAAJA_KESTO_MS },
     { kamera: 'iso-follow', koko: 'close', kestoMs: LIVE_SEURANTA_KESTO_MS },
   ];
@@ -1799,7 +1830,7 @@ return (function (root) {
     // 5. Pause / lobby (vaihe === 0) or unknown
     if (vaihe === 0) {
       if (!kentalla.length) return { tila: KOHTI_KAMERA, kamera: KOHTI_KAMERA, koko: 'wide', kestoMs: LIVE_LAAJA_KESTO_MS };
-      const val = vaihto(TAUKO_VUOROT, idx);
+      const val = vaihto(kentalla.some((p) => p.y >= LAHTO_Y) ? TAUKO_VUOROT : TAUKO_VUOROT.slice(1), idx);
       return { tila: val.kamera === 'iso-follow' ? 'follow' : val.kamera, kamera: val.kamera, koko: val.koko, kestoMs: val.kestoMs };
     }
 
@@ -3851,10 +3882,10 @@ return (function (root) {
     lataaKamera(k);
     tila.kamera = k.nimi;
     let rajaus = null;
-    if (k.nimi === 'nukke_etu' || k.nimi === 'nukke_taka' || k.nimi === 'maali_sivu') {
+    if (k.nimi === 'nukke_etu' || k.nimi === 'nukke_taka' || k.nimi === 'maali_sivu' || k.nimi === 'lahto_etu') {
       if (nukkeRajausKamera !== k.nimi) nukkeRajaus = null;
       nukkeRajausKamera = k.nimi;
-      nukkeRajaus = (k.nimi === 'maali_sivu' ? laskeMaaliRajaus : laskeNukkeRajaus)(k, hahmot, nukkeRajaus);
+      nukkeRajaus = (k.nimi === 'maali_sivu' ? laskeMaaliRajaus : laskeNukkeRajaus)(k, k.nimi === 'lahto_etu' ? hahmot.filter((p) => p.y >= LAHTO_Y) : hahmot, nukkeRajaus);
       rajaus = laskeRajaus(k, nukkeRajaus.fx, nukkeRajaus.fy, nukkeRajaus.zoom);
     }
     const avain = [
@@ -4412,7 +4443,9 @@ return (function (root) {
     const el = window.squidEliminointi;
     if (!el || !tauluEliminoidut.size || !tauluPelaajat.size) return false;
     if (!tauluAlku) tauluAlku = nyt;
-    if (piirraTaulu([...tauluEliminoidut], nyt - tauluAlku)) return true;
+    const peli = window.squid1369Peli, srv = peli && typeof peli.tila === 'function' ? peli.tila() : null;
+    const pida = Boolean(srv && srv.laskentaKaynnissa && Number(srv.jaljellaMs) < LIVE_LAAJA_KESTO_MS);
+    if (piirraTaulu([...tauluEliminoidut], nyt - tauluAlku, pida)) return true;
     tauluValmis = true;
     return false;
   };
@@ -4428,14 +4461,17 @@ return (function (root) {
     }
     if (vuoroTaulu && vaihe !== 2) vuoroTaulu = null;
     if (!vuoroTaulu) return false;
-    if (piirraTaulu(vuoroTaulu.idt, nyt - vuoroTaulu.alku)) return true;
+    if (piirraTaulu(vuoroTaulu.idt, nyt - vuoroTaulu.alku, true)) return true;
     vuoroTaulu = null;
     return false;
   };
-  const piirraTaulu = (eliminoidut, ms) => {
+  // pida: loppukuva jää näkyviin, kun sen jälkeen ei mahtuisi kokonaista otosta (omistaja 1.1.2027 23:32: "cut so short").
+  const piirraTaulu = (eliminoidut, alkanutMs, pida = false) => {
     const el = window.squidEliminointi;
     const lista = [...tauluPelaajat.values()];
-    if (ms >= el.laskeKesto(lista, eliminoidut)) return false;
+    const kesto = el.laskeKesto(lista, eliminoidut);
+    if (alkanutMs >= kesto && !pida) return false;
+    const ms = Math.min(alkanutMs, kesto - 1);
     tila.vaihe = 'eliminointi';
     tila.kamera = 'eliminointi';
     const t0 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
@@ -4670,6 +4706,7 @@ return (function (root) {
     pois: () => {},
     tila,
     naytaLaukaus,
+    naytaKiinnijaaneet: (ids) => paalla && liikeToisto.uudestaan(ids),
     merkitse: (id) => nukkeSilmat.merkitse(id),
     asetaTv,
     nukenKuva: () => (tila.piirrot > 0 ? kuva : null), // koko telkkarin kuva kiikarin kulmaan (omistaja 1.1.2027 05:22)
