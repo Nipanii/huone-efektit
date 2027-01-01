@@ -594,6 +594,7 @@ function koukutaHahmot() {
   for (const vis of [...hahmoKoukut.keys()]) if (!elossa.has(vis)) irrotaHahmo(vis);
 }
 
+const VASEN_PAA_Y = 51; // viimeinen ruutu, jolla vasemmalla muurilla voi seistä: seinän kuva päättyy sen reunaan
 function laskePalikanTila(tieto) {
   if (tieto.luokka === 'kulma') return { avain: 'viipale', reika: false, maski: 0, ase: false };
   const av = tieto.rx + ',' + tieto.ry;
@@ -602,7 +603,7 @@ function laskePalikanTila(tieto) {
   const seur = tieto.luokka !== 'vasen' ? (tieto.rx + 1) + ',' + tieto.ry : tieto.rx + ',' + (tieto.ry + 1);
   const n = tieto.luokka !== 'vasen' ? tieto.rx : tieto.ry;
   const maski = (seisovat.has(edel) ? 1 : 0) | (seisovat.has(seur) ? 2 : 0)
-    | (n <= 1 ? 4 : 0) | (tieto.luokka === 'vasen' && n >= 54 ? 8 : 0) | (tieto.luokka === 'paa' ? 16 : tieto.luokka === 'oikea' && n === 30 ? 8 : 0);
+    | (n <= 1 ? 4 : 0) | (tieto.luokka === 'vasen' && n >= VASEN_PAA_Y ? 8 : 0) | (tieto.luokka === 'paa' ? 16 : tieto.luokka === 'oikea' && n === 30 ? 8 : 0);
   const ase = !!((ammunta || kiikarit.has(av)) && aseData);
   return { avain: `reika:${maski}:${ase ? 1 : 0}`, reika: true, maski, ase };
 }

@@ -6274,8 +6274,8 @@ const paivitaNuolet = () => {
 
 // ---- Oma paikka muurilla: seinä peittää ampujan, joten hänen päällään on merkki ja nuolet paikan vaihtoon.
 // Myös näppäimet vasen ja oikea kävelevät muuria pitkin, kun viestikenttä on tyhjä (omistaja 1.1.2027 07:06).
-// Muuri yhtenä janana ruudulla vasemmalta oikealle: vasen seinä (0, 54)..(0, 0), sitten takaseinä (0, 0)..(31, 0).
-const MUURI_ALKU = -54;
+// Muuri yhtenä janana ruudulla vasemmalta oikealle: vasen seinä (0, 51)..(0, 0), sitten takaseinä (0, 0)..(31, 0).
+const MUURI_ALKU = -51; // (0, 51) on viimeinen käveltävä ruutu
 const MUURI_ASKEL = 2;
 const MUURI_TOISTO_MS = 300;
 const muuriKohta = (x, y) => (Math.round(x) <= 1 && Math.round(y) > 1 ? -Math.round(y) : Math.round(x));
