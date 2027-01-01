@@ -3608,7 +3608,7 @@ const piirraPutkiNyt = () => {
   if (putki3dAuki && putki3dOhjain) {
     paivitaPutki3d();
   }
-  piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, putki3dAuki ? (onKosketusnaytto() ? 'Drag to aim · tap to shoot · pinch to zoom' : `Click to shoot · scroll to zoom · middle-click: auto zoom ${autoZoomPaalla() ? 'off' : 'on'} · right-click to toggle`) : undefined, Boolean(vaaraKohdeKohdassa(w / 2, h / 2)));
+  piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, putki3dAuki ? (onKosketusnaytto() ? 'Drag to aim · tap to shoot · pinch to zoom' : `Click to shoot · scroll to zoom · auto zoom ${autoZoomPaalla() ? 'on' : 'off'} · right-click to toggle`) : undefined, Boolean(vaaraKohdeKohdassa(w / 2, h / 2)));
   // Joka ruudulla: 200 ms:n tahdissa juokseva kohde oli kuvassa ja osumatarkistuksessa myöhässä.
   if (putki3dAuki) pyydaPutkiPiirto();
 };
@@ -3902,7 +3902,7 @@ const kasittelePutkiKlikki = (ev) => {
   }
   if (ev.type !== 'pointerdown' && ev.type !== 'mousedown') return;
   if (onKosketus(ev)) { if (ev.type === 'pointerdown') kosketusAlas(ev); return; }
-  if (Number(ev.button) === 1) { if (ev.type === 'pointerdown') vaihdaAutoZoom(); return; }
+  // Rullan painallus ei vaihda automaattizoomia: se tapahtui vahingossa rullatessa (omistaja 1.1.2027 03:43). Vaihto on napissa.
   if (!onEnsisijainenPainallus(ev)) return;
   lukitsePutkiHiiri();
   if (ev.type === 'mousedown' && painallusAuki && painallusLaji === 'pointerdown') return;
@@ -4307,11 +4307,13 @@ const kasitteleOikeaNappi = (ev) => {
   avaaPutkiKasin();
 };
 
-// Kosketusnäytöllä ei ole oikeaa nappia: kiikari avataan ja suljetaan napista.
+// Kosketusnäytöllä ei ole oikeaa nappia: kiikari avataan ja suljetaan napista. Hiirellä näkyy vain automaattizoomin nappi muurilla,
+// kun kiikari on kiinni (auki ollessa osoitin on lukittu).
 let kiikariNapit = null;
 const paivitaKiikariNapit = () => {
   if (typeof document === 'undefined' || !document.body) return;
-  if (!onKosketusnaytto() || !putkiSallittu()) {
+  const kosketus = onKosketusnaytto();
+  if (!putkiSallittu() || (!kosketus && putkiCanvas)) {
     if (kiikariNapit) { kiikariNapit.laatikko.remove(); kiikariNapit = null; }
     return;
   }
@@ -4350,7 +4352,8 @@ const paivitaKiikariNapit = () => {
     : { left: 'auto', right: '12px', top: '50%', transform: 'none', flexDirection: 'column' });
   kiikariNapit.avaa.textContent = putkiCanvas ? 'Close' : 'Scope';
   kiikariNapit.auto.textContent = `Auto zoom: ${autoZoomPaalla() ? 'on' : 'off'}`;
-  kiikariNapit.auto.style.display = putkiCanvas && putki3dAuki ? '' : 'none';
+  kiikariNapit.avaa.style.display = kosketus ? '' : 'none';
+  kiikariNapit.auto.style.display = !kosketus || (putkiCanvas && putki3dAuki) ? '' : 'none';
 };
 
 const synkronoiKaukoputki = () => {
