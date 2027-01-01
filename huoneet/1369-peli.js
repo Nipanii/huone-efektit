@@ -279,6 +279,7 @@ const ENGLANNIKSI = {
 };
 const ENGLANTI_KAAVAT = [
   [/^Klikkaa hävinnyttä \((\d+) s\)$/, 'Click a loser ($1 s)'],
+  [/^Klikkaa hävinnyttä$/, 'Click a loser'],
   [/^Peli alkaa (\d+) s$/, 'Game starts in $1 s'],
   [/^Olet mukana\. Peli alkaa (\d+) s$/, 'You are in. Game starts in $1 s'],
   [/^Oma aika: ei vielä$/, 'Your time: not yet'],
@@ -363,7 +364,7 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
 
   if (sniperIkkuna && vartija && alue === 'parveke') {
     const s = Math.max(0, Math.ceil((Number(ikkunaMs) || 0) / 1000));
-    return `Klikkaa hävinnyttä (${s} s)`;
+    return s ? `Klikkaa hävinnyttä (${s} s)` : 'Klikkaa hävinnyttä';
   }
   if (t.viesti && nyt < t.viestiAsti) return t.viesti;
   if (t.loungeVihje && alue === 'lounge' && voittaja) return LOUNGE_VIHJE;
@@ -3614,6 +3615,39 @@ const putkiPanoroi = () => {
   } catch (err) {}
 };
 const putkiLukittu = () => Boolean(putkiCanvas && typeof document !== 'undefined' && document.pointerLockElement === putkiCanvas);
+// Nuken silmien kuva telkkarista kiikarin kulmaan: ampuja näkee, kuka jäi kiinni (omistaja 1.1.2027 04:39).
+const NUKKERUUTU_VALI_MS = 100; // telkkari piirtää kiikarin aikana samaan tahtiin
+let nukkeRuutu = null;
+let nukkeRuutuAt = 0;
+const poistaNukkeRuutu = () => {
+  if (!nukkeRuutu) return;
+  nukkeRuutu.remove();
+  nukkeRuutu = null;
+};
+const piirraNukkeRuutu = (w, h, nyt) => {
+  if (nyt - nukkeRuutuAt < NUKKERUUTU_VALI_MS && nyt >= nukkeRuutuAt) return;
+  nukkeRuutuAt = nyt;
+  const tv = window.tv1369;
+  const kuva = tv && typeof tv.nukenKuva === 'function' ? tv.nukenKuva() : null;
+  if (!kuva) { poistaNukkeRuutu(); return; }
+  if (!nukkeRuutu) {
+    nukkeRuutu = document.createElement('canvas');
+    nukkeRuutu.width = kuva.width;
+    nukkeRuutu.height = kuva.height;
+    nukkeRuutu.setAttribute('data-squid1369', 'nukkeruutu');
+    document.body.appendChild(nukkeRuutu);
+  }
+  const lev = Math.round(Math.max(120, Math.min(360, h > w ? w * 0.4 : (w / 2 - laskeKaukoputkiSade(w, h)) - 40)));
+  const tyyli = `position:fixed;right:16px;top:16px;width:${lev}px;z-index:99997;pointer-events:none;border:3px solid #e8303c;border-radius:6px;box-sizing:border-box;`;
+  if (nukkeRuutu._tyyli !== tyyli) { nukkeRuutu._tyyli = tyyli; nukkeRuutu.style.cssText = tyyli; }
+  nukkeRuutu.getContext('2d').drawImage(kuva, 0, 0);
+};
+// Palvelimen tila tulee ammunnassa vain tapahtumista: sekunnit lasketaan itse, muuten ne seisoivat laukaukseen asti (omistaja 1.1.2027 04:44).
+// Nuken skannatessa aika ei kulu: 0 = ei sekunteja näkyviin.
+const ampumaAikaMs = (nyt) => {
+  if (!palvelinTila || palvelinTila.vaihe === 3) return 0;
+  return sniperIkkunaLoppuuAt > 0 ? Math.max(0, sniperIkkunaLoppuuAt - nyt) : Number(palvelinTila.ikkunaMs) || 0;
+};
 const piirraPutkiNyt = () => {
   putkiPiirtoRaf = 0;
   if (!putkiCanvas) return;
@@ -3624,9 +3658,8 @@ const piirraPutkiNyt = () => {
   const ctx = typeof putkiCanvas.getContext === 'function' ? putkiCanvas.getContext('2d') : null;
   if (!ctx) return;
   const nyt = Date.now();
-  const jaljellaMs = sniperIkkunaLoppuuAt > 0
-    ? Math.max(0, sniperIkkunaLoppuuAt - nyt)
-    : (palvelinTila ? Number(palvelinTila.ikkunaMs) || 0 : 0);
+  const jaljellaMs = ampumaAikaMs(nyt);
+  const skannaa = sniperIkkunaLoppuuAt > 0 && Boolean(palvelinTila) && palvelinTila.vaihe === 3;
   if (putki3dAuki && putki3dOhjain) {
     paivitaPutki3d();
   }
@@ -3634,12 +3667,13 @@ const piirraPutkiNyt = () => {
   const esto = Boolean(vaaraKohdeKohdassa(w / 2, h / 2));
   // Kehys on koko ruudun kokoinen: se piirretään uudelleen vain, kun jokin siinä muuttuu.
   while (lisaajat.length && nyt - lisaajat[0] >= LISAAIKA_NAKYY_MS) lisaajat.shift();
-  const kehys = [w, h, Math.ceil(jaljellaMs / 1000), vihje, esto, nyt < vuoroValmisAsti, lisaajat.length ? nyt : 0].join('|');
+  const kehys = [w, h, Math.ceil(jaljellaMs / 1000), vihje, esto, nyt < vuoroValmisAsti, lisaajat.length ? nyt : 0, skannaa].join('|');
   if (putkiCanvas._kehys !== kehys) {
     putkiCanvas._kehys = kehys;
     piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, vihje, esto);
-    if (lisaajat.length || nyt < vuoroValmisAsti) piirraVuoronTekstit(ctx, w, h, nyt);
+    if (lisaajat.length || nyt < vuoroValmisAsti || skannaa) piirraVuoronTekstit(ctx, w, h, nyt, skannaa);
   }
+  piirraNukkeRuutu(w, h, nyt);
   // Joka ruudulla: 200 ms:n tahdissa juokseva kohde oli kuvassa ja osumatarkistuksessa myöhässä.
   if (putki3dAuki) pyydaPutkiPiirto();
   // Kohdemerkit samasta kuvasta kuin hahmot: omassa silmukassaan ne jäivät käännöksessä ruudun jälkeen.
@@ -4157,6 +4191,7 @@ const pysaytaKavely = () => {
 };
 const poistaPiiloLippu = () => { if (window.hahmoPiilossa === 'kiikari') delete window.hahmoPiilossa; };
 const suljeKaukoputki = () => {
+  poistaNukkeRuutu();
   if (putkiLukkoAjastin) { clearTimeout(putkiLukkoAjastin); putkiLukkoAjastin = 0; }
   poistaPiiloLippu();
   if (putkiPiirtoRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(putkiPiirtoRaf);
@@ -4227,8 +4262,8 @@ const haeHahmonObjektiId = (nimi) => {
   }
   return null;
 };
-const naytaKillCamLaukaus = (m) => {
-  if (!paalla || !m || m.ohi) return;
+const naytaKillCamLaukaus = (m, keraa = null) => {
+  if (!paalla || !m || m.ohi || m.heti || m.uusinnassa) return; // salatun laukauksen uusinta tulee 'uusinnat'-viestissä
   const onPieniTv = Boolean(haeKillCamTvObjekti());
   let onIsoTv = false;
   if (!onPieniTv && e && typeof e.getRoomObjects === 'function') {
@@ -4270,6 +4305,10 @@ const naytaKillCamLaukaus = (m) => {
   };
   merkitytHahmot.delete(laukaus.kohdeId);
   laukaus.merkityt = [...merkitytHahmot]; // TV näyttää samat merkit kuin ampujan kiikari
+  if (keraa) {
+    keraa.push(laukaus);
+    return;
+  }
   // Ampuja on kiikarissa vuoronsa ajan eikä näe telkkaria: uusinnat alkavat vasta vuoron loputtua (omistaja 1.1.2027 03:24).
   if (m.ampuja === 'pelaaja' && palvelinTila && palvelinTila.sniperIkkuna) {
     odottavatUusinnat.push(laukaus);
@@ -4323,9 +4362,10 @@ const putkiSallittu = () => vartijanaParvekkeella() || Boolean(putkiVapaa && paa
 const avaaPutkiKasin = () => {
   putkiSuljettuKasin = false;
   putkiEscSuljettu = false;
+  // Ennen avausta: ensimmäinen piirto tarkistaa tämän ja sulki ammunnan jälkeen avatun kiikarin samalla hetkellä (1.1.2027).
+  putkiKasin = true;
   const auki = Boolean(avaaKaukoputki());
-  // Ammuntavuoron aikana uudelleen avattu kiikari sulkeutuu vuoron lopussa niin kuin itsestään avautunut.
-  putkiKasin = auki && !sniperIkkunaAukiOma();
+  putkiKasin = auki; // itse avattu pysyy auki, kunnes sen itse sulkee (omistaja 1.1.2027 04:39)
   if (auki) putkiKeskelleAlustettu = true;
   return auki;
 };
@@ -4415,7 +4455,8 @@ const lisaajat = []; // tappojen hetket
 const VUORO_VALMIS_MS = 1500;
 let vuoroValmisAsti = 0;
 let viimTappoAt = 0;
-const piirraVuoronTekstit = (ctx, w, h, nyt) => {
+let vuoroAlkoiAt = 0;
+const piirraVuoronTekstit = (ctx, w, h, nyt, skannaa = false) => {
   const y = h / 2 + laskeKaukoputkiSade(w, h) + 28;
   ctx.save();
   ctx.textAlign = 'left';
@@ -4425,6 +4466,13 @@ const piirraVuoronTekstit = (ctx, w, h, nyt) => {
     ctx.globalAlpha = Math.max(0, Math.min(1, 2 - 2 * u));
     ctx.fillStyle = '#5dff8f';
     ctx.fillText('+1 s', w / 2 + 26, y + 2 - 22 * u);
+  }
+  if (skannaa) {
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'center';
+    ctx.font = '700 16px sans-serif';
+    ctx.fillStyle = '#ffb3b8';
+    ctx.fillText('Doll is watching', w / 2, y);
   }
   if (nyt < vuoroValmisAsti) {
     ctx.globalAlpha = 1;
@@ -4962,15 +5010,19 @@ const kasittelePalvelinViesti = (m) => {
       window.squid1369Testi.paivita(m);
     }
     if (m.vaihe !== 3) viimSuuntaPunaisella = false;
-    if (m.sniperIkkuna && m.vaihe === 1) {
+    if (m.sniperIkkuna) {
       const uusiLoppu = nyt + (Number(m.ikkunaMs) || 0);
       // Saman ikkunan loppuhetki heittää verkon viiveen verran ja siirtyy sekunnin jokaisesta taposta.
-      const uusiIkkuna = !sniperIkkunaLoppuuAt || uusiLoppu - sniperIkkunaLoppuuAt > 3500;
+      // Nuken skannatessa aika ei kulu, joten loppuhetki siirtyy ilman että ikkuna vaihtuu.
+      const uusiIkkuna = !sniperIkkunaLoppuuAt || (edVaihe !== 3 && uusiLoppu - sniperIkkunaLoppuuAt > 3500);
       sniperIkkunaLoppuuAt = uusiLoppu;
-      if (uusiIkkuna) aloitaTahtaysTallenne();
+      if (uusiIkkuna) {
+        aloitaTahtaysTallenne();
+        vuoroAlkoiAt = nyt;
+      }
     } else {
-      // Aikaa jäljellä ja juuri tapahtunut pelaajan tappo: kaikki kohteet kaatuivat.
-      if (putkiCanvas && sniperIkkunaLoppuuAt - nyt > 300 && nyt - viimTappoAt < 600) {
+      // Aikaa jäljellä ja vuorolla tapettu: kaikki kohteet kaatuivat.
+      if (putkiCanvas && sniperIkkunaLoppuuAt - nyt > 300 && viimTappoAt >= vuoroAlkoiAt) {
         vuoroValmisAsti = nyt + VUORO_VALMIS_MS;
         setTimeout(synkronoiKaukoputki, VUORO_VALMIS_MS + 20);
       }
@@ -5073,10 +5125,18 @@ const kasittelePalvelinViesti = (m) => {
     return;
   }
 
+  // Pelaajien laukaukset vuoron lopussa: huone näkee kaatumiset samassa tahdissa kuin uusinta (omistaja 1.1.2027 04:36).
+  if (m.t === 'uusinnat') {
+    const otokset = [];
+    for (const l of Array.isArray(m.laukaukset) ? m.laukaukset : []) naytaKillCamLaukaus(l, otokset);
+    for (const l of jarjestaUusinnat(otokset)) toistaLaukaus(l);
+    return;
+  }
+
   if (m.t === 'laukaus') {
     const oliOma = kulutaOmaLaukaus(m);
     if (m.ampuja === 'pelaaja' && onOmaLaukaus(m)) lyhennaTahtaysTallenne(m.kohdeNimi);
-    if (m.ampuja === 'pelaaja') {
+    if (m.ampuja === 'pelaaja' && !m.uusinnassa) {
       viimTappoAt = nyt;
       if (putkiCanvas) lisaajat.push(nyt);
     }
@@ -5489,7 +5549,7 @@ const paivitaUi = (nyt = Date.now()) => {
     nyt,
     yhteysAuki,
     sniperIkkuna: palvelinTila ? Boolean(palvelinTila.sniperIkkuna) : false,
-    ikkunaMs: palvelinTila ? (Number(palvelinTila.ikkunaMs) || 0) : 0,
+    ikkunaMs: ampumaAikaMs(nyt),
     vartija: Boolean(omaT && omaT.vartija),
     voittaja: Boolean(omaT && omaT.voittaja),
     kopissa: Boolean(l && onkoPukukoppi(l.x, l.y)),

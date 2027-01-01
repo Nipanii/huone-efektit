@@ -1043,8 +1043,7 @@ test('11. kill cam -uusinta: tähtäys huonekoordinaatteina, validointi, kohdePo
   v.tyhjenna();
   k.tyhjenna();
   v.laheta({ t: 'ammu', kohde: 'K', tahtays: nauhoite });
-  const laukaus = k.viim('laukaus');
-  assert.ok(laukaus, 'laukaus puuttuu');
+  const laukaus = k.viim('uusinnat').laukaukset[0]; // muut saavat laukauksen vasta vuoron lopussa
   assert.ok(laukaus.uusinta, 'uusinta puuttuu');
   assert.deepStrictEqual(laukaus.uusinta.tahtays.map(({ x, y }) => ({ x, y })), nauhoite.map(({ x, y }) => ({ x, y })));
   assert.ok(Array.isArray(laukaus.uusinta.kohdePolku) && laukaus.uusinta.kohdePolku.length >= 2, 'kohdePolku puuttuu');
@@ -1169,15 +1168,16 @@ test('uusinta: palvelin siirtää tähtäyksen kohteen kelloon, ja kohde seisoo 
   kello.etene(1000, ydin);
   k.laheta({ t: 'sijainti', x: 10, y: 29, d: 0 });
   while (ydin.tila().vaihe === 3) kello.etene(100, ydin);
-  const jo = 6000 - ydin.tila().ikkunaMs;
   kello.etene(4000, ydin);
   k.laheta({ t: 'sijainti', x: 11, y: 29, d: 0 });
   kello.etene(1000, ydin);
   v.laheta({ t: 'ammu', kohde: 'K', tahtays: [{ t: 0, x: 10, y: 29 }, { t: 700, x: 11, y: 29 }] });
-  const u = k.viim('laukaus').uusinta;
-  assert.deepStrictEqual(u.tahtays.map((n) => n.t), [jo + 4300, jo + 5000]);
-  assert.strictEqual(puhdas.interpoloiPolku(u.kohdePolku, jo + 3000).x, 10, 'kohde liukuu ennen askelta');
-  assert.strictEqual(puhdas.interpoloiPolku(u.kohdePolku, jo + 4000).x, 11);
+  const u = v.viim('laukaus').uusinta;
+  const osui = u.tahtays[1].t; // kello alkaa nuken kääntymisestä
+  assert.ok(osui > 5000);
+  assert.strictEqual(u.tahtays[0].t, osui - 700);
+  assert.strictEqual(puhdas.interpoloiPolku(u.kohdePolku, osui - 2000).x, 10, 'kohde liukuu ennen askelta');
+  assert.strictEqual(puhdas.interpoloiPolku(u.kohdePolku, osui - 1000).x, 11);
 });
 
 test('uusinta: nukke tuijottaa, kunnes koko kiikariotos on näytetty', () => {
@@ -1226,7 +1226,7 @@ test('11b. virheellinen tähtäysnauhoite hylätään, mutta laukaus menee silti
   assert.strictEqual(ydin.tila().vaihe, 1);
 
   v.laheta({ t: 'ammu', kohde: 'K', tahtays: 'rikki' });
-  const laukaus = k.viim('laukaus');
+  const laukaus = v.viim('laukaus');
   assert.ok(laukaus, 'laukaus ei mennyt perille virheellisellä tallenteella');
   assert.strictEqual(laukaus.uusinta, undefined, 'virheellinen tallenne olisi pitänyt hylätä');
   assert.strictEqual(ydin.kuolemat.get('K'), 1);
@@ -2324,7 +2324,7 @@ test('ilman kiikaria osumajalki tulee klikattuun kohtaan kaikilla zoomeilla', ()
   assert.equal(puhdas.klikkausHahmossa(1, 1, null), null);
 });
 
-test('ammuntavuoron aikana uudelleen avattu kiikari sulkeutuu vuoron lopussa, muulloin avattu jää auki', () => {
+test('itsestään auennut kiikari sulkeutuu vuoron lopussa, itse avattu jää auki', () => {
   const g = luoHahmo(1, 'Vartija', 0, 20, 0);
   g._nimi = 'Vartija';
   const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
@@ -2338,15 +2338,15 @@ test('ammuntavuoron aikana uudelleen avattu kiikari sulkeutuu vuoron lopussa, mu
   ymp.ws.viesti({ t: 'sinut', id: 1 });
   tila(true);
   assert.ok(putki(), 'aukeaa itsestään');
+  tila(false);
+  assert.ok(!putki(), 'sulkeutuu vuoron lopussa');
+  tila(true);
   oikea();
   assert.ok(!putki());
   oikea();
   assert.ok(putki(), 'aukeaa uudelleen');
   tila(false);
-  assert.ok(!putki(), 'sulkeutuu vuoron lopussa');
-  oikea();
-  tila(false);
-  assert.ok(putki(), 'vuoron ulkopuolella avattu jää auki');
+  assert.ok(putki(), 'itse avattu jää auki vuoron yli');
   oikea();
   tila(false);
   tila(true);
@@ -2376,4 +2376,28 @@ test('pelaajan tappo uusitaan telkkarissa vasta ampumavuoron loputtua', () => {
   tila(false);
   assert.strictEqual(kutsut.length, 2, 'vain kerran');
   ymp.pois();
+});
+
+test('uusinnat-viesti: salattu laukaus toistuu telkkarissa kerran, vaikka huoneen kaatuminen tulee erikseen', () => {
+  const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+  g._nimi = 'Vartija';
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+  const kutsut = [];
+  ymp.win.tv1369 = { naytaLaukaus: (m) => kutsut.push(m.kohdeNimi), asetaTv: () => {}, pois: () => {} };
+  ymp.win.S1369_KILL_CAM_TV_ID = 777;
+  ymp.engine.getRoomObject = ((alku) => (h, id, kat) => (id === 777 ? { id: 777 } : alku.call(ymp.engine, h, id, kat)))(ymp.engine.getRoomObject);
+  const l = (n) => ({ t: 'laukaus', kohdeId: n, kohdeNimi: 'K' + n, ampuja: 'pelaaja', ampujaId: 9, ampujaNimi: 'Vartija', sniperit: [], x: 10, y: 20, d: 0 });
+  ymp.ws.viesti({ ...l(2), heti: true });
+  assert.deepStrictEqual(kutsut, []);
+  ymp.ws.viesti({ t: 'uusinnat', laukaukset: [l(2), l(3)] });
+  assert.deepStrictEqual(kutsut, ['K2', 'K3']);
+  ymp.ws.viesti({ ...l(3), uusinnassa: true });
+  assert.strictEqual(kutsut.length, 2);
+  ymp.pois();
+});
+
+test('kiikari aukeaa oikealla napilla myös ensimmäisen laukauksen jälkeen', () => {
+  const lahde = require('fs').readFileSync(require('path').join(__dirname, '..', 'huoneet', '1369-peli.js'), 'utf8');
+  const avaus = lahde.slice(lahde.indexOf('const avaaPutkiKasin = '), lahde.indexOf('const vaihdaVapaaPutki = '));
+  assert.ok(avaus.indexOf('putkiKasin = true;') > 0 && avaus.indexOf('putkiKasin = true;') < avaus.indexOf('avaaKaukoputki()'), 'lippu ennen avausta: ensimmäinen piirto sulkee muuten kiikarin');
 });

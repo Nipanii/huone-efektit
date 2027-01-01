@@ -12,6 +12,8 @@ return (function (root) {
   const HUONE = 1369;
   const W = 480;
   const H = 345; // 2.5x big screen (192x138), matches huoneet/1161-tv.js aspect ratio
+  const VANA_SK = 2.4; // luodin vanan paksuus uusinnassa: telkkarin ruutu on pieni, ohut viiva ei näkynyt (omistaja 1.1.2027 04:38)
+  const VANA_HIDASTUS = 0.5; // ja se näkyy kaksi kertaa niin kauan kuin kiikarissa
   const KIIKARI_SADE = 150; // kiikarin linssin säde TV-kuvassa (px)
   const KIIKARI_PIKSELI = 1 / 32; // hahmon pikseli ruutuina kiikarissa (1369-putki3d.js SPRITE_SCALE)
   const KORKEUS = 110; // standing avatar height in pixels
@@ -4020,7 +4022,7 @@ return (function (root) {
     }
     const peliApi = window.squid1369Peli;
     if (linssi && info.osunut && peliApi && typeof peliApi.piirraLaukausEfekti === 'function') {
-      peliApi.piirraLaukausEfekti(cx, { x1: ristiX + KIIKARI_SADE * 0.3, y1: ristiY + KIIKARI_SADE * 1.15, x2: ristiX, y2: ristiY, sk: Math.max(0.6, kohdeKuvassa.koko * s) }, info.ikaJalkeenMs);
+      peliApi.piirraLaukausEfekti(cx, { x1: ristiX + KIIKARI_SADE * 0.3, y1: ristiY + KIIKARI_SADE * 1.15, x2: ristiX, y2: ristiY, sk: Math.max(VANA_SK, kohdeKuvassa.koko * s) }, info.ikaJalkeenMs * VANA_HIDASTUS);
     }
     // Otoksen edellinen osuma: laukaus ja veri näkyvät loppuun, vaikka tähtäin jatkaa jo seuraavaan.
     for (const o of osumat) {
@@ -4030,7 +4032,7 @@ return (function (root) {
       if (!(q.w > 0)) continue;
       const qx = (q.x - vasen) * s, qy = (q.y - yla) * s;
       if (linssi && peliApi && typeof peliApi.piirraLaukausEfekti === 'function') {
-        peliApi.piirraLaukausEfekti(cx, { x1: ristiX + KIIKARI_SADE * 0.3, y1: ristiY + KIIKARI_SADE * 1.15, x2: qx, y2: qy, sk: Math.max(0.6, q.koko * s) }, ika);
+        peliApi.piirraLaukausEfekti(cx, { x1: ristiX + KIIKARI_SADE * 0.3, y1: ristiY + KIIKARI_SADE * 1.15, x2: qx, y2: qy, sk: Math.max(VANA_SK, q.koko * s) }, ika * VANA_HIDASTUS);
       }
       if (Math.hypot(qx - ristiX, qy - ristiY) < KIIKARI_SADE) piirraVeriRoiske(qx, qy, Math.max(1.5, q.koko * s), ika);
     }
@@ -4176,7 +4178,8 @@ return (function (root) {
       tila.ruudut.iso = Boolean(isoRes.nakyy);
 
       // Neither screen visible -> do NOT draw or load anything
-      if (!pieniRes.nakyy && !isoRes.nakyy) {
+      // (paitsi kiikarissa: ampuja näkee nuken silmien kuvan kulmassa)
+      if (!pieniRes.nakyy && !isoRes.nakyy && window.hahmoPiilossa !== 'kiikari') {
         tila.ohitettuPiilo++;
         return naytaKerros(false);
       }
@@ -4311,6 +4314,7 @@ return (function (root) {
     naytaLaukaus,
     merkitse: (id) => nukkeSilmat.merkitse(id),
     asetaTv,
+    nukenKuva: () => (tila.tila === 'live' && tila.kamera === 'nukke_taka' ? kuva : null),
     paivita,
   }, exportsObj);
 

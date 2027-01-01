@@ -575,6 +575,8 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   c1.klikkaaHahmoa(2, 202);
   assert.ok(ymp.mouseEventsBlocked.length > blockEnnen, 'kävely klikkauksesta estettiin');
   assert.ok(ymp.dispatchedEvents.filter((ev) => ev.type === 'REOE_DESELECTED').length > deselectEnnen, 'infotaulu suljettiin');
+  kello.advance(100); // muut näkevät kaatumisen vasta uusinnan tahdissa
+  ydin.tikki();
   assert.equal(c2.chatLahetetyt.at(-1).teksti, 'squid-kaadu', 'ammuttu jää makaamaan ja lukitaan');
   // Nukke tuijottaa hetken laukauksen jälkeen ennen kuin kääntyy pois.
   kello.advance(2500);
