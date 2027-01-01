@@ -311,6 +311,8 @@ const ENGLANNIKSI = {
   'Ammu klikkaamalla · zoomaa rullalla · autozoom pois · sulje oikealla napilla': 'Click to shoot · scroll to zoom · auto zoom off · right-click to close',
   'Autozoom: päällä': 'Auto zoom: on',
   'Autozoom: pois': 'Auto zoom: off',
+  Tulokset: 'Scores',
+  'Tulokset (Tab)': 'Scores (Tab)',
   'Autokiikari: päällä': 'Auto-scope: on',
   'Autokiikari: pois': 'Auto-scope: off',
   'AMPUJAN SILMIN': "SHOOTER'S VIEW",
@@ -6633,7 +6635,7 @@ const paivitaTulosNappi = () => {
     const n = document.createElement('button');
     n.type = 'button';
     n.setAttribute('data-squid1369', 'tulosnappi');
-    n.textContent = onKosketusnaytto() ? 'Scores' : 'Scores (Tab)';
+    n.textContent = kaanna(onKosketusnaytto() ? 'Tulokset' : 'Tulokset (Tab)');
     n.style.cssText = 'position:fixed;right:12px;top:calc(50% - 58px);z-index:99997;min-width:' + (onKosketusnaytto() ? 76 : 131) + 'px;height:48px;padding:0 12px;border:2px solid #9aa4b2;border-radius:10px;background:rgba(16,18,24,.96);color:#fff;font:700 14px sans-serif;touch-action:manipulation;';
     for (const t of ['pointerdown', 'mousedown', 'mouseup']) n.addEventListener(t, estaaAaniKohdistus);
     n.addEventListener('click', (ev) => {
