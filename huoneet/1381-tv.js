@@ -14,6 +14,12 @@ return (function (root) {
   const W = 480;
   const H = 345; // 2.5x big screen (192x138), matches huoneet/1161-tv.js aspect ratio
   const OSUMA_KOHTA = { paa: [0, 16], vartalo: [0, 48], kasi: [12, 50], jalka: [0, 80] }; // veri lähikuvassa: px hahmon keskeltä ja päälaesta
+  // Konevartijan osuma ei ole aina samassa pisteessä: veren numero antaa saman siirtymän kaikille katsojille.
+  const osumanHaja = (l) => {
+    if (l.ampuja !== 'npc' || !Number.isInteger(l.veriId)) return [0, 0];
+    const r = l.kohta === 'paa' ? 3 : 8;
+    return [(l.veriId * 7) % (2 * r + 1) - r, r - (l.veriId * 5) % (2 * r + 1)];
+  };
   const VANA_SK = 2.4; // luodin vanan paksuus uusinnassa: telkkarin ruutu on pieni, ohut viiva ei näkynyt (omistaja 1.1.2027 04:38)
   const VANA_HIDASTUS = 0.5; // ja se näkyy kaksi kertaa niin kauan kuin kiikarissa
   const KIIKARI_SADE = 150; // kiikarin linssin säde TV-kuvassa (px)
@@ -4099,7 +4105,8 @@ return (function (root) {
           cx.imageSmoothingEnabled = true;
         }
         if (info.osunut) {
-          const [dx, dy] = OSUMA_KOHTA[laukaus.kohta] || OSUMA_KOHTA.vartalo;
+          const [kx, ky] = OSUMA_KOHTA[laukaus.kohta] || OSUMA_KOHTA.vartalo, [hx, hy] = osumanHaja(laukaus);
+          const dx = kx + hx, dy = ky + hy;
           piirraVeriRoiske((koko ? sr.jalkaX : W / 2) + dx * sr.zoom, sr.paaYla + Math.min(makaa ? ur.yla * 0.6 : ur.yla, dy) * sr.zoom + rekY, Math.max(2, sr.zoom * 1.1), info.ikaJalkeenMs);
         }
       } else {

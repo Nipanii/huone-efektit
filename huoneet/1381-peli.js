@@ -4787,6 +4787,7 @@ const naytaKillCamLaukaus = (m, keraa = null) => {
     ky: Number(m.y) || 0,
     ohi: Boolean(m.ohi),
     makasi: Boolean(m.makasi),
+    veriId: Number.isInteger(m.veriId) ? m.veriId : null,
     kohta: m.kohta || null, // paa, vartalo, kasi tai jalka
     kd: Number.isFinite(Number(m.d)) ? Number(m.d) : null, // uhrin katse laukauksen hetkellä
     uusinta: m.uusinta && Array.isArray(m.uusinta.tahtays) ? m.uusinta : null,
@@ -5122,6 +5123,12 @@ const haeKohteenSijainti = (m) => {
 };
 
 const OSUMAN_NOSTO_PX = { paa: 60, jalka: 14 }; // muiden laukaukset: veri siihen kohtaan, johon osui
+// Konevartijan osuma ei ole aina samassa pisteessä: veren numero antaa saman siirtymän kaikille katsojille.
+const osumanHaja = (m) => {
+  if (m.ampuja !== 'npc' || !Number.isInteger(m.veriId)) return [0, 0];
+  const r = m.kohta === 'paa' ? 3 : 8;
+  return [(m.veriId * 7) % (2 * r + 1) - r, (m.veriId * 5) % (2 * r + 1) - r];
+};
 const lisaaLaukausEfekti = (m, paikka = null) => {
   if (!paalla || !m) return;
   const kohdePos = paikka || haeKohteenSijainti(m);
@@ -5147,7 +5154,7 @@ const lisaaLaukausEfekti = (m, paikka = null) => {
   // Ilman kiikaria jälki tulee klikattuun kohtaan hahmoa, ei aina keskelle vartaloa.
   const klikki = m.tahtays && !putki3dAuki ? klikkausHahmossa(m.tahtays.x, m.tahtays.y, ruutuKohta(kohdePos)) : null;
   for (const ampujaPos of lahteet) {
-    aktiivisetJuovat.push({ ampujaPos, kohdePos: { ...kohdePos }, tarkka, klikki, nosto: m.makasi ? 10 : OSUMAN_NOSTO_PX[m.kohta], alku: nyt, oma: onOmaLaukaus(m) });
+    aktiivisetJuovat.push({ ampujaPos, kohdePos: { ...kohdePos }, tarkka, klikki, nosto: m.makasi ? 10 : (OSUMAN_NOSTO_PX[m.kohta] || KOHDE_NOSTO_PX) + osumanHaja(m)[1], sivuun: osumanHaja(m)[0], alku: nyt, oma: onOmaLaukaus(m) });
   }
   if (lahteet.length) varmistaEfektiSilmukka();
 };
@@ -5261,7 +5268,7 @@ const piirraEfektitNyt = (nyt = Date.now()) => {
     if (!ampujaPt || !kohdePt) continue;
     const sk = kohdePt.sk;
     const klikki = !in3d && j.klikki;
-    const loppuPt = klikki ? { x: kohdePt.x + klikki.x * sk, y: kohdePt.y } : kohdePt;
+    const loppuPt = klikki ? { x: kohdePt.x + klikki.x * sk, y: kohdePt.y } : j.sivuun ? { x: kohdePt.x + j.sivuun * sk, y: kohdePt.y } : kohdePt;
     const paat = laskeJuovaPaat(ampujaPt, loppuPt, sk, j.ohi || (in3d && j.tarkka) ? 0 : klikki ? klikki.nosto : j.nosto || KOHDE_NOSTO_PX, in3d ? 0 : j.ampujaPos.pelaaja ? PELAAJA_AMPUJA_NOSTO_PX : AMPUJA_NOSTO_PX);
     if (paat) {
       piirraLaukausEfekti(ctx, paat, nyt - j.alku);
