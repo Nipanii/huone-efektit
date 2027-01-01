@@ -92,3 +92,17 @@ test('paluulaatta: piste kallistetun nelikulmion sisällä', () => {
   assert.equal(peli.pisteSisalla({ x: 0, y: 10 }, q), true);
   assert.equal(peli.pisteSisalla({ x: 15, y: 2 }, q), false);
 });
+
+test('superveto pysähtyy, tavallinen veto, työntö ja muu puhe menevät läpi', () => {
+  const { onkoSuperveto, onkoSupervetoMinuun } = peli;
+  for (const t of [':spull Kalle', ' :SuperPull kalle', ':superveda Kalle', ':spull']) for (const o of [1314, 2085]) assert.equal(onkoSuperveto(o, [t, 0]), true, t);
+  assert.equal(onkoSuperveto(1543, ['Kalle :spull Kalle', 0]), true);
+  for (const t of [':pull Kalle', ':push Kalle', ':veda Kalle', 'sano :spull Kalle', ':spullo', 'spull']) assert.equal(onkoSuperveto(1314, [t, 0]), false, t);
+  assert.equal(onkoSuperveto(3320, [':spull x']), false);
+  const veto = '* vetää pelaajan Kalle viereensä *';
+  assert.equal(onkoSupervetoMinuun(veto, 'kalle', { x: 10, y: 10 }, { x: 20, y: 10 }), true);
+  assert.equal(onkoSupervetoMinuun(veto, 'kalle', { x: 10, y: 10 }, { x: 12, y: 12 }), false);
+  assert.equal(onkoSupervetoMinuun(veto, 'kalle', { x: 10, y: 10 }, { x: 13, y: 10 }), false); // askel kesken: ei varma
+  assert.equal(onkoSupervetoMinuun(veto, 'Ville', { x: 10, y: 10 }, { x: 20, y: 10 }), false);
+  assert.equal(onkoSupervetoMinuun('* pulls Kalle towards them *', 'Kalle', { x: 10, y: 10 }, { x: 10, y: 30 }), true);
+});

@@ -288,6 +288,7 @@ const ENGLANNIKSI = {
   'Salasana toimii vasta, kun olet päässyt kerran maaliin.': 'The password works once you have reached the finish.',
   'Pelisi on kesken. Kokeile salasanaa sen jälkeen.': 'Your game is still on. Try the password after it.',
   'Olet jo loungen puolella.': 'You are already in the lounge.',
+  'Supervedot eivät toimi tässä pelissä.': 'Super pull is off in this game.',
   'Salasana ei toimi juuri nyt.': 'The password is not working right now.',
   'Äänet mykistetty, ota ääni käyttöön': 'Muted, click to unmute',
   'Mykistä äänet': 'Mute sounds',
@@ -540,6 +541,7 @@ const SALASANA_TEKSTIT = {
   vaara: 'Salasana ei toimi juuri nyt.',
 };
 let loungeSalasana = '';
+const SUPERVETO_TEKSTI = 'Supervedot eivät toimi tässä pelissä.';
 
 const luoEleMuisti = () => ({
   tanssi: new Map(), // unitId -> danceId
@@ -634,6 +636,23 @@ const onkoTyonnosKaiku = (teksti) => {
   if (/^\*\s*pushes\s+.+\s+away from\s+.+\s*\*$/i.test(t)) return 'tyonto';
   if (/^\*\s*pulls\s+.+\s+towards\s+.+\s*\*$/i.test(t)) return 'veto';
   return null;
+};
+
+// Superveto vetää toisen huoneen päästä (SuperPullCommand.java: ei etäisyysrajaa), joten se on pois tästä pelistä (omistaja 1.1.2027 10:32).
+// Tavallinen työntö ja veto toimivat ja voivat pudottaa toisen. Nimet: finnish-command-aliases-20261228.sql.
+const onkoSuperveto = (otsake, arvot) => {
+  if (otsake !== PUHE_OTSAKE && otsake !== HUUTO_OTSAKE && otsake !== KUISKAUS_OTSAKE) return false;
+  let t = Array.isArray(arvot) && typeof arvot[0] === 'string' ? arvot[0] : '';
+  if (otsake === KUISKAUS_OTSAKE) t = t.slice(t.indexOf(' ') + 1); // "saaja teksti"
+  return /^\s*:(spull|superpull|superveda)(\s|$)/i.test(t);
+};
+// Kaiku on sama kuin tavallisella vedolla. Tavallinen kantaa 2 ruutua (PullCommand.java), ja kesken oleva askel voi näkyä
+// ruudun jäljessä: vasta yli 3 ruudun matka on varmasti superveto.
+const TAVALLINEN_VETO = 2;
+const onkoSupervetoMinuun = (teksti, omaNimi, oma, vetaja) => {
+  const m = typeof teksti === 'string' && (/^\*\s*vetää\s+pelaajan\s+(.+?)\s+viereensä\s*\*$/i.exec(teksti.trim()) || /^\*\s*pulls\s+(.+?)\s+towards\s+.+\*$/i.exec(teksti.trim()));
+  if (!m || !omaNimi || !oma || !vetaja || m[1].toLowerCase() !== String(omaNimi).toLowerCase()) return false;
+  return Math.max(Math.abs(oma.x - vetaja.x), Math.abs(oma.y - vetaja.y)) > TAVALLINEN_VETO + 1;
 };
 
 // Klikkauskohta hahmon jalkapisteestä (skaalalla 1). Rajataan hahmon päälle: kallomerkin klikkaus osuu päähän.
@@ -1457,6 +1476,8 @@ if (typeof module !== 'undefined' && module.exports) {
     onkoPaluu,
     pisteSisalla,
     onkoSalasana,
+    onkoSuperveto,
+    onkoSupervetoMinuun,
     suljeVihje,
     VIHJE_MS,
     PORRAS_VIHJE_MS,
@@ -5943,6 +5964,10 @@ const asennaLahtevaKoukku = (c) => {
       if (!yhteysAuki || !heiLahetetty || !lahetaPalvelimelle({ t: 'salasana', sana: siistiSalasana(p.arguments[0]) })) naytaIlmoitus(SALASANA_TEKSTIT.vaara);
       return { blocked: true };
     }
+    if (onkoSuperveto(p.header, p.arguments)) {
+      naytaIlmoitus(SUPERVETO_TEKSTI);
+      return { blocked: true };
+    }
     const komento = tulkkaaLahtevaKomento(p.header, p.arguments, haeKayttajaId(omaIdx));
     if (!komento) return undefined;
     try { suoritaKomento(komento); } catch (err) { naytaIlmoitus(`!${komento} ei toiminut.`); loki.push({ komento: String(err) }); }
@@ -5959,6 +5984,21 @@ const onkoToistoKomento = (nimi, nyt) => {
   return toisto;
 };
 
+// Joku ohitti eston: vedetty pysähtyy heti nykyiseen ruutuunsa, eikä palvelin laske askelta rikkeeksi.
+const torjuSuperveto = (p) => {
+  const sijainti = (id) => {
+    const o = e.getRoomObject(huone, id, KAT_HAHMOT);
+    return o && typeof o.getLocation === 'function' ? o.getLocation() : null;
+  };
+  const omaIdx = omaIndeksi(), oma = sijainti(omaIdx);
+  const ud = (istunto() || {}).userDataManager;
+  const tieto = ud && haeHahmoTieto(ud, omaIdx);
+  if (!onkoSupervetoMinuun(p.message, tieto && tieto.name, oma, sijainti(p.roomIndex))) return;
+  lahetaPalvelimelle({ t: 'superveto' });
+  const c = yhteys(), Ctor = haeLahettavaLuokka(c, KAVELY_OTSAKE);
+  if (typeof Ctor === 'function') c.send(new Ctor(Math.round(oma.x), Math.round(oma.y)));
+  loki.push({ superveto: 'torjuttu', x: oma.x, y: oma.y });
+};
 const asennaKoukku = () => {
   const c = yhteys();
   if (!c || typeof c.handleMessages !== 'function') return null;
@@ -5984,6 +6024,7 @@ const asennaKoukku = () => {
             lahetaPalvelimelle(viesti);
             loki.push({ ele: tyonnos, unitId: p.roomIndex });
           }
+          if (omaIdx != null && p.roomIndex !== omaIdx) torjuSuperveto(p);
           const vaiheNyt = palvelinTila ? palvelinTila.vaihe : null;
           // Vain puhujan oma selain lähettää: komento koskee puhujaa itseään.
           const testikomento = omaIdx != null && !lahtevaPurku && p.roomIndex === omaIdx ? tulkkaaTestikomento(p.message, haeKayttajaId(p.roomIndex)) : null;
