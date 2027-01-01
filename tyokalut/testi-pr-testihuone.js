@@ -1952,6 +1952,160 @@ const TESTIT = [
             assert.ok(topPx <= 200 - 44 - 4, 'napin pitää pysyä ruudulla käännön jälkeen, top=' + topPx);
             pura();
         }
+    },
+    {
+        nimi: 'V3 vanhentumisen päättely: kaikki 4 syytä, puuttuvat tiedot, useampi syy ja Päivitä ilman suljettuja PR:iä',
+        aja: async (koodi) => {
+            const tilaVastaus = {
+                kone: true,
+                pohja: 'pohja-uusi',
+                haarat: { 'koe-paketti-v5': 'haara-uusi' },
+                avoimet: [
+                    { nro: 101, otsikko: 'PR 101', tekija: 'd', luonnos: false, kommitti: 'c101-sama' },
+                    { nro: 102, otsikko: 'PR 102', tekija: 'd', luonnos: false, kommitti: 'c102-uusi' },
+                ],
+                tyo: null,
+                jonossa: [],
+                huomiot: []
+            };
+            const versiotVastaus = [
+                {
+                    id: 'ajantasainen',
+                    nimi: 'Ajantasainen',
+                    pohja: 'pohja-uusi',
+                    prt: [{ nro: 101, otsikko: 'PR 101', kommitti: 'c101-sama' }]
+                },
+                {
+                    id: 'puuttuva-tieto',
+                    nimi: 'Puuttuva tieto',
+                    prt: [{ nro: 101, otsikko: 'PR 101' }]
+                },
+                {
+                    id: 'moni-syy',
+                    nimi: 'Moni syy',
+                    pohja: 'pohja-vanha',
+                    prt: [
+                        { nro: 102, otsikko: 'PR 102', kommitti: 'c102-vanha' },
+                        { nro: 103, otsikko: 'PR 103', kommitti: 'c103-vanha' }
+                    ]
+                },
+                {
+                    id: 'vain-suljetut',
+                    nimi: 'Vain suljetut',
+                    pohja: 'pohja-uusi',
+                    prt: [{ nro: 104, otsikko: 'PR 104', kommitti: 'c104-vanha' }]
+                },
+                {
+                    id: 'mobiilipaketti',
+                    nimi: 'Mobiilipaketti',
+                    haara: 'koe-paketti-v5',
+                    kommitti: 'haara-vanha'
+                }
+            ];
+            const rakennaKutsut = [];
+            const env = luoYmparisto({
+                userId: 282,
+                floorObjects: [luoAvainKaluste('prtesti:ok-avain')],
+                fetchHandler: async (url, init) => {
+                    if (url.endsWith('/versiot.json')) {
+                        return { ok: true, status: 200, async json() { return versiotVastaus; } };
+                    }
+                    if (url.endsWith('/api/tila')) {
+                        return { ok: true, status: 200, async json() { return tilaVastaus; } };
+                    }
+                    if (url.endsWith('/api/rakenna')) {
+                        rakennaKutsut.push(JSON.parse(init.body));
+                        return { ok: true, status: 200, async json() { return { id: 'tyo-paiv-' + rakennaKutsut.length }; } };
+                    }
+                    return { ok: false, status: 404 };
+                }
+            });
+            const pura = env.aja(koodi);
+            await flush();
+            const host = env.document.getElementById('kupla-pr-testi-root');
+            const kortit = host.shadowRoot.querySelectorAll('.kortti');
+            assert.strictEqual(kortit.length, 5);
+
+            // Ajantasainen: ei Vanhentunut-merkkiä
+            assert.strictEqual(kortit[0].querySelector('.vanhentunut-merkki'), null, 'ajantasainen ei saa olla vanhentunut');
+            assert.strictEqual(kortit[0].querySelector('.kortti-paivita-nappi'), null, 'ajantasaisessa ei saa olla Päivitä-nappia');
+
+            // Puuttuva tieto: ei väitetä vanhentuneeksi
+            assert.strictEqual(kortit[1].querySelector('.vanhentunut-merkki'), null, 'puuttuva kommitti/pohja ei saa olla vanhentunut');
+
+            // Moni syy: kaikki 3 syytä näkyvissä + Päivitä lähettää vain avoimen PR 102
+            assert.ok(kortit[2].querySelector('.vanhentunut-merkki'), 'moni-syy pitää olla vanhentunut');
+            const moniTeksti = keraaTeksti(kortit[2]);
+            assert.ok(moniTeksti.includes('Peliin on tullut uusi versio'), 'pohja-syy puuttuu');
+            assert.ok(moniTeksti.includes('PR 102 on muuttunut'), 'PR muuttunut -syy puuttuu');
+            assert.ok(moniTeksti.includes('PR 103 on suljettu tai jo pelissä'), 'PR suljettu -syy puuttuu');
+            const paivitaNappi = kortit[2].querySelector('.kortti-paivita-nappi');
+            assert.ok(paivitaNappi, 'Päivitä-nappi puuttuu moni-syy kortista');
+            assert.strictEqual(paivitaNappi.textContent, 'Päivitä');
+            paivitaNappi.dispatchEvent({ type: 'click', target: paivitaNappi });
+            await flush();
+            assert.deepStrictEqual(rakennaKutsut[0], { prt: [102] }, 'Päivitä pitää jättää suljetut PR:t pois');
+
+            // Vain suljetut: vanhentunut, mutta EI Päivitä-nappia
+            const kortitLoppu = host.shadowRoot.querySelectorAll('.kortti');
+            assert.ok(kortitLoppu[3].querySelector('.vanhentunut-merkki'), 'vain-suljetut pitää olla vanhentunut');
+            assert.ok(keraaTeksti(kortitLoppu[3]).includes('PR 104 on suljettu tai jo pelissä'));
+            assert.strictEqual(kortitLoppu[3].querySelector('.kortti-paivita-nappi'), null, 'Päivitä-nappia ei saa olla kun 0 avointa PR:ää');
+
+            // Käsin koottu versio (haara): "Paketti on muuttunut" + Päivitä lähettää { versio: 'mobiilipaketti' }
+            assert.ok(kortitLoppu[4].querySelector('.vanhentunut-merkki'), 'mobiilipaketti pitää olla vanhentunut');
+            assert.ok(keraaTeksti(kortitLoppu[4]).includes('Paketti on muuttunut'), 'haaran muutos-syy puuttuu');
+            const haaraPaivita = kortitLoppu[4].querySelector('.kortti-paivita-nappi');
+            assert.ok(haaraPaivita, 'mobiilipaketilla pitää olla Päivitä-nappi');
+            pura();
+        }
+    },
+    {
+        nimi: 'V3 kortin Poista-nappi: kortin sisäinen vahvistus, ei window.confirm, Peruuta ja Poista',
+        aja: async (koodi) => {
+            const poistoKutsut = [];
+            const versiotVastaus = [
+                { id: 'pr-201', nimi: 'PR 201', prt: [{ nro: 201, otsikko: 'A' }] }
+            ];
+            const env = luoYmparisto({
+                userId: 282,
+                floorObjects: [luoAvainKaluste('prtesti:ok-avain')],
+                fetchHandler: async (url, init) => {
+                    if (url.endsWith('/versiot.json')) {
+                        return { ok: true, status: 200, async json() { return versiotVastaus; } };
+                    }
+                    if (url.endsWith('/api/tila')) {
+                        return { ok: true, status: 200, async json() { return { kone: true, avoimet: [], pohja: '', haarat: {}, tyo: null, jonossa: [], huomiot: [] }; } };
+                    }
+                    if (url.endsWith('/api/versio/poista')) {
+                        poistoKutsut.push(JSON.parse(init.body));
+                        return { ok: true, status: 200, async json() { return { ok: true, id: 'pr-201' }; } };
+                    }
+                    return { ok: false, status: 404 };
+                }
+            });
+            env.window.confirm = () => { throw new Error('window.confirm kielletty'); };
+            const pura = env.aja(koodi);
+            await flush();
+            const host = env.document.getElementById('kupla-pr-testi-root');
+            const poistaNappi = host.shadowRoot.querySelector('.kortti-poista-nappi');
+            assert.ok(poistaNappi, 'Poista-nappi puuttuu kortista');
+            poistaNappi.dispatchEvent({ type: 'click', target: poistaNappi });
+            await flush();
+
+            const varmistus = host.shadowRoot.querySelector('.versio-poisto-varmistus');
+            assert.ok(varmistus, 'kortin sisäinen varmistus puuttuu');
+            assert.ok(keraaTeksti(varmistus).includes('Poistetaanko build? Sen voi rakentaa uudelleen.'), 'varmistusteksti puuttuu');
+
+            const vahvista = varmistus.querySelector('.versio-poisto-vahvista');
+            assert.ok(vahvista, 'vahvistusnappi puuttuu');
+            vahvista.dispatchEvent({ type: 'click', target: vahvista });
+            await flush();
+
+            assert.deepStrictEqual(poistoKutsut, [{ id: 'pr-201' }]);
+            assert.strictEqual(host.shadowRoot.querySelectorAll('.kortti').length, 0, 'poistetun kortin pitää kadota listasta');
+            pura();
+        }
     }
 ];
 
@@ -2195,6 +2349,36 @@ const MUTAATIOT = [
         testiIndeksi: 26,
         kuvaus: 'ulkoklikki ei sulje minivalikkoa',
         muuta: (k) => k.replace("kuuntele(document, 'pointerdown', (e) => {", "if (false) kuuntele(document, 'pointerdown', (e) => {")
+    },
+    {
+        testiIndeksi: 27,
+        kuvaus: 'V3 pohja-vanhentumisen ehto poistettu',
+        muuta: (k) => k.replace("syyt.push('Peliin on tullut uusi versio');", "// poistettu")
+    },
+    {
+        testiIndeksi: 27,
+        kuvaus: 'V3 PR muuttunut -ehto poistettu',
+        muuta: (k) => k.replace("syyt.push('PR ' + nro + ' on muuttunut');", "// poistettu")
+    },
+    {
+        testiIndeksi: 27,
+        kuvaus: 'V3 PR suljettu -ehto poistettu',
+        muuta: (k) => k.replace("syyt.push('PR ' + nro + ' on suljettu tai jo pelissä');", "// poistettu")
+    },
+    {
+        testiIndeksi: 27,
+        kuvaus: 'V3 haara muuttunut -ehto poistettu',
+        muuta: (k) => k.replace("syyt.push('Paketti on muuttunut');", "// poistettu")
+    },
+    {
+        testiIndeksi: 27,
+        kuvaus: 'V3 Päivitä-nappi näytetään vaikka 0 avointa PR:ää',
+        muuta: (k) => k.replace("if (avoimetPrt.length > 0) {", "if (true) {")
+    },
+    {
+        testiIndeksi: 28,
+        kuvaus: 'V3 kortin Poista-nappi käyttää window.confirm',
+        muuta: (k) => k.replace("versioPoistoVahvistusId = versioId;", "if (!window.confirm('Poista?')) return; versioPoistoVahvistusId = versioId;")
     }
 ];
 

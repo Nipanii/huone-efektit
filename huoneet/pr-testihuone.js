@@ -358,6 +358,86 @@ const CSS = `
     min-height: 48px;
     margin-top: 6px;
   }
+  .kortti-yla {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .vanhentunut-merkki {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border: 1px solid #d4a020;
+    border-radius: 999px;
+    background: #33270d;
+    color: #ffd56b;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .vanhentunut-laatikko {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 10px 12px;
+    border: 1px solid #8a6914;
+    border-radius: 10px;
+    background: #241d0f;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #f2e4bd;
+  }
+  .vanhentunut-syyt {
+    margin: 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .kortti-toiminnot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 2px;
+  }
+  .kortti-toiminnot .paanappi,
+  .kortti-toiminnot .sivunappi {
+    min-height: 44px;
+    flex: 1 1 120px;
+  }
+  .kortti-poista-nappi {
+    border-color: #6b3333;
+    color: #ffd6d6;
+  }
+  .versio-poisto-varmistus {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid #b54545;
+    border-radius: 10px;
+    background: #2c1616;
+    font-size: 13px;
+    line-height: 1.4;
+    color: #ffd6d6;
+  }
+  .versio-poisto-napit {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .versio-poisto-napit button {
+    min-height: 44px;
+    flex: 1 1 100px;
+  }
+  .versio-poisto-vahvista {
+    border: 1px solid #b54545;
+    background: #5a2222;
+    color: #fff;
+    font-weight: 700;
+  }
   .rakenna-osio {
     margin-top: 6px;
     padding-top: 12px;
@@ -1162,12 +1242,16 @@ let huomioLomakkeet = new Map();
 let poistoVahvistusId = '';
 let poistoVirheMap = new Map();
 let poistoLahetetaanId = '';
+let versioPoistoVahvistusId = '';
+let versioPoistoVirheMap = new Map();
+let versioPoistoLahetetaanId = '';
 let viimeisinTilaAvain = '';
 let viimeisinVersioAvain = '';
 let avattuVersio = null;
 let tietoPaneeliTausta = null;
 let tietoPaneeliSisalto = null;
 let tietoPaneeliHuomiot = [];
+let tietoPaneeliTila = null;
 let tietoPaneeliLadataan = false;
 let tietoPaneeliVirhe = '';
 
@@ -1230,9 +1314,102 @@ const laskeTilaAvain = (data) => {
     }
 };
 
+const tarkistaVanhentuminen = (v, tila) => {
+    const syyt = [];
+    const avoimetPrt = [];
+    if (!v || typeof v !== 'object' || !tila || typeof tila !== 'object') {
+        return { vanhentunut: false, syyt, avoimetPrt, voiPaivittaa: false, paivitysTyyppi: '' };
+    }
+
+    // 1. Pohja (origin/main)
+    if (typeof v.pohja === 'string' && v.pohja && typeof tila.pohja === 'string' && tila.pohja) {
+        if (v.pohja !== tila.pohja) {
+            syyt.push('Peliin on tullut uusi versio');
+        }
+    }
+
+    // 2 & 3. PR:t (jos versiorivillä on prt-taulukko)
+    const prt = Array.isArray(v.prt) ? v.prt.filter((p) => p && Number.isFinite(Number(p.nro))) : [];
+    const avoimetSaatavilla = Array.isArray(tila.avoimet);
+    const avoimetMap = new Map();
+    if (avoimetSaatavilla) {
+        for (const a of tila.avoimet) {
+            if (a && Number.isFinite(Number(a.nro))) {
+                avoimetMap.set(Number(a.nro), a);
+            }
+        }
+    }
+    if (prt.length && avoimetSaatavilla) {
+        for (const pr of prt) {
+            const nro = Number(pr.nro);
+            const avoin = avoimetMap.get(nro);
+            if (!avoin) {
+                syyt.push('PR ' + nro + ' on suljettu tai jo pelissä');
+            } else {
+                avoimetPrt.push(nro);
+                if (typeof pr.kommitti === 'string' && pr.kommitti && typeof avoin.kommitti === 'string' && avoin.kommitti) {
+                    if (pr.kommitti !== avoin.kommitti) {
+                        syyt.push('PR ' + nro + ' on muuttunut');
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Käsin koottu versio (haara)
+    if (typeof v.haara === 'string' && v.haara && typeof v.kommitti === 'string' && v.kommitti) {
+        const haarat = tila.haarat && typeof tila.haarat === 'object' ? tila.haarat : null;
+        const nykyCommit = haarat && typeof haarat[v.haara] === 'string' ? haarat[v.haara] : '';
+        if (nykyCommit && v.kommitti !== nykyCommit) {
+            syyt.push('Paketti on muuttunut');
+        }
+    }
+
+    const vanhentunut = syyt.length > 0;
+    let voiPaivittaa = false;
+    let paivitysTyyppi = '';
+    if (vanhentunut) {
+        if (prt.length > 0) {
+            if (avoimetPrt.length > 0) {
+                voiPaivittaa = true;
+                paivitysTyyppi = 'prt';
+            }
+        } else if (typeof v.haara === 'string' && v.haara) {
+            voiPaivittaa = true;
+            paivitysTyyppi = 'versio';
+        }
+    }
+
+    return { vanhentunut, syyt, avoimetPrt, voiPaivittaa, paivitysTyyppi };
+};
+
+const laskeVersioTilaAvain = (data) => {
+    if (!data || typeof data !== 'object') return '';
+    const avoimet = Array.isArray(data.avoimet)
+        ? data.avoimet.map((a) => (a ? [Number(a.nro), typeof a.kommitti === 'string' ? a.kommitti : ''] : null))
+        : null;
+    try {
+        return JSON.stringify({
+            pohja: typeof data.pohja === 'string' ? data.pohja : '',
+            haarat: data.haarat && typeof data.haarat === 'object' ? data.haarat : {},
+            avoimet,
+            kone: data.kone !== false,
+            kesken: onkoOmaTyoKesken(),
+            lahetetaan: rakennaLahetetaan
+        });
+    } catch {
+        return '';
+    }
+};
+
 const laskeVersioAvain = (lista, huomiot) => {
     try {
-        return JSON.stringify({ lista: Array.isArray(lista) ? lista : [], huomiot: Array.isArray(huomiot) ? huomiot : [], korostettuVersioId });
+        return JSON.stringify({
+            lista: Array.isArray(lista) ? lista : [],
+            huomiot: Array.isArray(huomiot) ? huomiot : [],
+            tilaAvain: laskeVersioTilaAvain(tilaData),
+            korostettuVersioId
+        });
     } catch {
         return String(Date.now());
     }
@@ -1884,10 +2061,139 @@ const piirraPrTiedot = (pr, tiedotAvain, avain, onOverlay) => {
     return laatikko;
 };
 
+const poistaVersio = async (avain, versioId) => {
+    if (!versioId || versioPoistoLahetetaanId === versioId) return;
+    if (!avain) {
+        versioPoistoVirheMap.set(versioId, 'Avainta ei löydy huoneesta. Buildia ei voitu poistaa.');
+        piirraAktiivisetNakyma(false);
+        return;
+    }
+    versioPoistoLahetetaanId = versioId;
+    versioPoistoVirheMap.delete(versioId);
+    piirraAktiivisetNakyma(false);
+
+    let res;
+    try {
+        res = await fetch(apiOsoite(avain, 'versio/poista'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: versioId })
+        });
+    } catch {
+        versioPoistoLahetetaanId = '';
+        versioPoistoVirheMap.set(versioId, 'Buildin poisto epäonnistui. Tarkista yhteys.');
+        piirraAktiivisetNakyma(false);
+        return;
+    }
+
+    let data = null;
+    try { data = await res.json(); } catch {}
+    versioPoistoLahetetaanId = '';
+
+    if (!res.ok) {
+        const msg = (data && typeof data.virhe === 'string' && data.virhe.trim())
+            ? data.virhe.trim()
+            : 'Buildin poisto epäonnistui.';
+        versioPoistoVirheMap.set(versioId, msg);
+        piirraAktiivisetNakyma(false);
+        return;
+    }
+
+    if (Array.isArray(viimeisinVersioLista)) {
+        viimeisinVersioLista = viimeisinVersioLista.filter((x) => !(x && x.id === versioId));
+    }
+    if (tilaData && Array.isArray(tilaData.huomiot)) {
+        tilaData.huomiot = tilaData.huomiot.filter((h) => !(h && h.kohde === versioId && !/^pr-d+$/.test(versioId)));
+        viimeisinTilaAvain = laskeTilaAvain(tilaData);
+    }
+    versioPoistoVahvistusId = '';
+    versioPoistoVirheMap.delete(versioId);
+    piirraAktiivisetNakyma(false);
+};
+
+const paivitaVersio = async (avain, payload) => {
+    if (purettu || avattu || !avain || rakennaLahetetaan) return;
+    if (tilaData && tilaData.kone === false) return;
+    rakennaLahetetaan = true;
+    rakennaVirhe = '';
+    valmisIlmoitus = false;
+    paivitaAvausNappiTeksti();
+    piirraAktiivisetNakyma(false);
+
+    let res;
+    try {
+        res = await fetch(apiOsoite(avain, 'rakenna'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+    } catch {
+        rakennaLahetetaan = false;
+        if (purettu || avattu) return;
+        rakennaVirhe = 'Päivityspyyntö epäonnistui. Tarkista yhteys ja yritä uudelleen.';
+        piirraAktiivisetNakyma(false);
+        return;
+    }
+
+    let data = null;
+    try { data = await res.json(); } catch {}
+    rakennaLahetetaan = false;
+    if (purettu || avattu) return;
+
+    if (!res.ok) {
+        rakennaVirhe = (data && typeof data.virhe === 'string' && data.virhe.trim())
+            ? data.virhe.trim()
+            : 'Päivityspyyntö epäonnistui.';
+        piirraAktiivisetNakyma(false);
+        return;
+    }
+
+    const id = data && typeof data.id === 'string' ? data.id : '';
+    if (!id) {
+        rakennaVirhe = 'Palvelin ei palauttanut rakennustyön tunnistetta.';
+        piirraAktiivisetNakyma(false);
+        return;
+    }
+
+    omaTyoId = id;
+    omaTyoAlkoiMs = Date.now();
+    omaTyo = {
+        id,
+        prt: Array.isArray(payload.prt) ? payload.prt.slice() : [],
+        vaihe: 'jonossa',
+        alkoi: new Date(omaTyoAlkoiMs).toISOString(),
+        viesti: '',
+        ristiriidat: [],
+        versio: typeof payload.versio === 'string' ? payload.versio : ''
+    };
+    rakennaVirhe = '';
+    synkronoiAikaAjastin();
+    kaynnistaTilaKysely(avain);
+    piirraAktiivisetNakyma(false);
+};
+
 const piirraVersioKortti = (v, avain, onOverlay) => {
     const kortti = tee('div', 'kortti');
     const versioId = v && v.id ? String(v.id) : '';
-    kortti.appendChild(tee('span', 'kortti-nimi', (v && v.nimi) || versioId));
+    const tila = onOverlay ? (tietoPaneeliTila || tilaData) : tilaData;
+    const vanhentuma = tarkistaVanhentuminen(v, tila);
+
+    const ylaRivi = tee('div', 'kortti-yla');
+    ylaRivi.appendChild(tee('span', 'kortti-nimi', (v && v.nimi) || versioId));
+    if (vanhentuma.vanhentunut) {
+        ylaRivi.appendChild(tee('span', 'vanhentunut-merkki', 'Vanhentunut'));
+    }
+    kortti.appendChild(ylaRivi);
+
+    if (vanhentuma.vanhentunut) {
+        const laatikko = tee('div', 'vanhentunut-laatikko');
+        const syyLista = tee('ul', 'vanhentunut-syyt');
+        for (const syy of vanhentuma.syyt) {
+            syyLista.appendChild(tee('li', '', syy));
+        }
+        laatikko.appendChild(syyLista);
+        kortti.appendChild(laatikko);
+    }
 
     const rakennettuTeksti = v && v.rakennettu ? muotoileAika(v.rakennettu) : '';
     if (rakennettuTeksti) {
@@ -1996,6 +2302,66 @@ const piirraVersioKortti = (v, avain, onOverlay) => {
             void avaaVersio(avain, v);
         });
         kortti.appendChild(avaaNappi);
+
+        if (versioId) {
+            const toiminnot = tee('div', 'kortti-toiminnot');
+            if (vanhentuma.vanhentunut && vanhentuma.voiPaivittaa) {
+                const konePaalla = !tilaData || tilaData.kone !== false;
+                const paivitaNappi = tee('button', 'sivunappi kortti-paivita-nappi', 'Päivitä');
+                paivitaNappi.type = 'button';
+                paivitaNappi.disabled = !konePaalla || rakennaLahetetaan || onkoOmaTyoKesken();
+                kuuntele(paivitaNappi, 'click', () => {
+                    if (paivitaNappi.disabled) return;
+                    if (vanhentuma.paivitysTyyppi === 'prt') {
+                        void paivitaVersio(avain, { prt: vanhentuma.avoimetPrt });
+                    } else if (vanhentuma.paivitysTyyppi === 'versio') {
+                        void paivitaVersio(avain, { versio: versioId });
+                    }
+                });
+                toiminnot.appendChild(paivitaNappi);
+            }
+            if (versioPoistoVahvistusId !== versioId) {
+                const poistaNappi = tee('button', 'sivunappi kortti-poista-nappi', 'Poista');
+                poistaNappi.type = 'button';
+                kuuntele(poistaNappi, 'click', () => {
+                    versioPoistoVahvistusId = versioId;
+                    versioPoistoVirheMap.delete(versioId);
+                    piirraAktiivisetNakyma(false);
+                });
+                toiminnot.appendChild(poistaNappi);
+            }
+            if (toiminnot.children.length) {
+                kortti.appendChild(toiminnot);
+            }
+
+            if (versioPoistoVahvistusId === versioId) {
+                const varmistus = tee('div', 'versio-poisto-varmistus');
+                varmistus.appendChild(tee('div', '', v && v.haara ? 'Poistetaanko build? Sitä ei voi rakentaa uudelleen valikosta.' : 'Poistetaanko build? Sen voi rakentaa uudelleen.'));
+                const napit = tee('div', 'versio-poisto-napit');
+                const vahvista = tee('button', 'sivunappi versio-poisto-vahvista', versioPoistoLahetetaanId === versioId ? 'Poistetaan...' : 'Poista');
+                vahvista.type = 'button';
+                vahvista.disabled = versioPoistoLahetetaanId === versioId;
+                kuuntele(vahvista, 'click', () => {
+                    void poistaVersio(avain, versioId);
+                });
+                const peruuta = tee('button', 'sivunappi', 'Peruuta');
+                peruuta.type = 'button';
+                peruuta.disabled = versioPoistoLahetetaanId === versioId;
+                kuuntele(peruuta, 'click', () => {
+                    versioPoistoVahvistusId = '';
+                    versioPoistoVirheMap.delete(versioId);
+                    piirraAktiivisetNakyma(false);
+                });
+                napit.appendChild(vahvista);
+                napit.appendChild(peruuta);
+                varmistus.appendChild(napit);
+                kortti.appendChild(varmistus);
+            }
+
+            if (versioPoistoVirheMap.has(versioId)) {
+                kortti.appendChild(tee('div', 'virhe', versioPoistoVirheMap.get(versioId)));
+            }
+        }
     }
 
     return kortti;
@@ -2056,6 +2422,7 @@ const avaaVersioTietoPaneeli = async () => {
     liitaHost();
 
     tietoPaneeliHuomiot = (tilaData && Array.isArray(tilaData.huomiot)) ? tilaData.huomiot.slice() : [];
+    tietoPaneeliTila = tilaData;
     tietoPaneeliVirhe = '';
     if (aktiivinenAvain) {
         tietoPaneeliLadataan = true;
@@ -2064,8 +2431,11 @@ const avaaVersioTietoPaneeli = async () => {
             const res = await fetch(apiOsoite(aktiivinenAvain, 'tila'), { cache: 'no-store' });
             if (res.ok) {
                 const data = await res.json();
-                if (data && Array.isArray(data.huomiot)) {
-                    tietoPaneeliHuomiot = data.huomiot;
+                if (data && typeof data === 'object' && !Array.isArray(data)) {
+                    tietoPaneeliTila = data;
+                    if (Array.isArray(data.huomiot)) {
+                        tietoPaneeliHuomiot = data.huomiot;
+                    }
                 }
             } else {
                 tietoPaneeliVirhe = 'Huomioiden haku epäonnistui.';
@@ -2434,6 +2804,7 @@ const kasitteleTila = (avain, data) => {
     const aiemmatHuomiot = (tilaData && Array.isArray(tilaData.huomiot)) ? JSON.stringify(tilaData.huomiot) : '[]';
     const uudetHuomiot = (data && Array.isArray(data.huomiot)) ? JSON.stringify(data.huomiot) : '[]';
     const huomiotMuuttuivat = aiemmatHuomiot !== uudetHuomiot;
+    const aiempiVersioTila = laskeVersioTilaAvain(tilaData);
 
     tilaData = data;
     tilaHaettu = true;
@@ -2476,7 +2847,8 @@ const kasitteleTila = (avain, data) => {
     }
     if (paneeliTausta && dataMuuttui) {
         const talletettu = talletaVieritysJaKohdistus(aktiivinenSisalto);
-        if (huomiotMuuttuivat && aktiivinenVersioOsa && viimeisinVersioLista !== null) {
+        const uusiVersioTila = laskeVersioTilaAvain(tilaData);
+        if ((huomiotMuuttuivat || uusiVersioTila !== aiempiVersioTila) && aktiivinenVersioOsa && viimeisinVersioLista !== null) {
             naytaVersiolista(aktiivinenVersioOsa, avain, viimeisinVersioLista, true);
         }
         piirraRakennaOsio(true);
