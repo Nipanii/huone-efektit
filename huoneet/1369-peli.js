@@ -1723,7 +1723,7 @@ const sijoitaUi = () => {
   }
   if (kuolemaEl && kuolemaEl.style) {
     const napit = laskeSivuNapitSijainti(vw, vh);
-    const maxH = Math.max(32, napit.pinoYla - 12 - 8);
+    const maxH = Math.max(32, napit.pinoYla - TAPPOLISTA_YLA - 8);
     kuolemaEl.style.maxHeight = `${maxH}px`;
     kuolemaEl.style.maxWidth = `${Math.max(140, Math.min(420, vw - 24))}px`;
   }
@@ -1855,11 +1855,13 @@ const paivitaZoomVinkki = () => {
 // Counter-Striken tapaan: ampuja, ase, (pääosuma), uhri (omistaja 1.1.2027 03:22).
 const TAPPO_KIVAARI = '<svg width="58" height="18" viewBox="0 0 58 18" fill="#fff"><path d="M1 8h9l3-1h13l1-1h10v1h14v2H37v2h-9l-1 1h-4l-1 5h-4l1-5h-4l-4 1-9 4H1z"/><path d="M19 2h14v3H19z"/><path d="M22 5h2v2h-2zM28 5h2v2h-2zM51 6h5v4h-5z"/></svg>';
 const TAPPO_PAA = '<svg width="20" height="18" viewBox="0 0 20 18" style="margin-left:6px"><circle cx="10" cy="9" r="6" fill="none" stroke="#ff4d4d" stroke-width="2"/><path d="M10 0v5M10 13v5M1 9h5M14 9h5" stroke="#ff4d4d" stroke-width="2"/></svg>';
+const TAPPOLISTA_YLA = 30; // hotellin FPS-laskuri on vasemmassa yläkulmassa 4-20 px (omistaja 1.1.2027 06:02)
 const luoKuolemaEl = () => {
   if (kuolemaEl || typeof document === 'undefined' || !document.body) return kuolemaEl;
   const d = document.createElement('div');
   d.setAttribute('data-squid1369', 'kuolemat');
-  d.style.cssText = 'position:fixed;top:12px;left:12px;z-index:99999;pointer-events:none;'
+  d.style.cssText = `position:fixed;top:${TAPPOLISTA_YLA}px;left:12px;z-index:99999;`
+    + 'pointer-events:none;'
     + 'display:none;flex-direction:column;gap:6px;align-items:flex-start;overflow:hidden;'
     + 'max-width:min(420px,calc(100vw - 24px));box-sizing:border-box;';
   document.body.appendChild(d);
@@ -3029,6 +3031,18 @@ const luePutki3dKuvat = () => {
   } catch (err) {}
   return kuvat;
 };
+// Kiikarissa ammuttu pysyy maassa myös uusinnan aikana. Vasta kiikarin sulkenut näkee hänet taas pystyssä ja
+// kaatumassa luotien kanssa (omistaja 1.1.2027 06:04). Huoneen hahmo -> paikka, jossa hän kaatui.
+const kiikarissaMaassa = new Map();
+const kirjaaKiikariosuma = (m) => {
+  const id = haeHahmonObjektiId(m.kohdeNimi);
+  if (!id) return;
+  if (m.uusinnassa) { kiikarissaMaassa.delete(id); return; }
+  if (!m.heti || !Number.isFinite(Number(m.x)) || !Number.isFinite(Number(m.y))) return;
+  const o = e.getRoomObject(huone, id, KAT_HAHMOT);
+  const l = o && typeof o.getLocation === 'function' ? o.getLocation() : null;
+  kiikarissaMaassa.set(id, { x: Number(m.x), y: Number(m.y), z: l && Number.isFinite(l.z) ? l.z : 0 });
+};
 const luePutki3dHahmot = (muuta = null) => {
   const ulos = [];
   const s = istunto();
@@ -3045,7 +3059,8 @@ const luePutki3dHahmot = (muuta = null) => {
     // Miinus-id on 1369-veri.js:n näkymätön apuhahmo: se ei saa piirtyä pelaajan päälle eikä napata osumaa.
     // Testipelaaja (1369-testi.js) päästetään läpi.
     if (!o || o.type !== 'user' || (o.id < 0 && !onTestiBotti(o.id)) || (o.id === omaObjId && !muuta) || typeof o.getLocation !== 'function') continue;
-    const l = (muuta && muuta.get(o.id)) || o.getLocation(); // muuta: uusinnassa hahmo on siinä missä laukauksen aikaan
+    const maassa = muuta ? null : kiikarissaMaassa.get(o.id);
+    const l = (muuta && muuta.get(o.id)) || maassa || o.getLocation(); // muuta: uusinnassa hahmo on siinä missä laukauksen aikaan
     if (!l || !Number.isFinite(l.x) || !Number.isFinite(l.y)) continue;
     if (l.x >= 36) continue; // lounge on putken seinän takana: ei piirretä eikä voi tähdätä
     if (l.x < 4 || l.y < 4) continue; // muurin takana kulkeva vartija näkyi seinän läpi (omistaja 1.1.2027 03:44)
@@ -3064,9 +3079,9 @@ const luePutki3dHahmot = (muuta = null) => {
       suunta,
       figure: u && u.figure ? haePeliAsu(nimi, u.figure, u.sex) : '',
       sex: u && u.sex ? String(u.sex) : 'M',
-      makaako: posture === 'lay' || makaavatIndeksit.has(o.id),
-      kavelee: posture === 'mv',
-      istuu: posture === 'sit',
+      makaako: Boolean(maassa) || posture === 'lay' || makaavatIndeksit.has(o.id),
+      kavelee: !maassa && posture === 'mv',
+      istuu: !maassa && posture === 'sit',
       ...((muuta && muuta.get(o.id) && muuta.get(o.id).tila) || {}),
     });
   }
@@ -4321,7 +4336,7 @@ const avaaKaukoputki = (kohta = null) => {
   if (document.head && typeof document.head.appendChild === 'function') {
     const st = document.createElement('style');
     st.setAttribute('data-squid1369', 'kaukoputki-tyyli');
-    st.textContent = '.bubble-container,.nitro-infostand-container,.nitro-infostand{visibility:hidden!important}canvas{cursor:none!important}'
+    st.textContent = '.kupla-fps-counter{z-index:99999!important}.bubble-container,.nitro-infostand-container,.nitro-infostand{visibility:hidden!important}canvas{cursor:none!important}'
       + '[data-squid1369-chat]{z-index:99995!important;visibility:hidden!important;pointer-events:none!important}'
       + '[data-squid1369-chat] .nitro-chat-input-container,[data-squid1369-chat] .nitro-chat-input-container *{visibility:visible!important;pointer-events:auto!important}';
     document.head.appendChild(st);
@@ -5339,6 +5354,7 @@ const kasittelePalvelinViesti = (m) => {
       vapautaViiveet(m.vaihe === 1); // uusinnassa näkyvät jatkavat viiveellä kaatumiseensa asti
     }
     if (m.vaihe === 2) merkitytHahmot.clear();
+    if (m.vaihe !== 1 && m.vaihe !== 3) { kiikarissaMaassa.clear(); livenaNahdyt.clear(); }
     paivitaPiiput();
     paivitaVartijaAsut();
     paivitaMakaavat();
@@ -5381,10 +5397,11 @@ const kasittelePalvelinViesti = (m) => {
   if (m.t === 'haavoittui') {
     const oliOma = kulutaOmaLaukaus(m);
     kaannaVartija(m);
-    if (!oliOma) {
+    if (!oliOma && !(m.uusinnassa && putkiCanvas)) {
       lisaaLaukausEfekti(m);
       soitaLaukaus();
     }
+    kirjaaKiikariosuma(m);
     if (m.kohdeId === omaPalvelinId) {
       asetaViesti(viestiTila, 'Sinuun osui. Et voi enää jatkaa peliä.', nyt);
       paivitaUi(nyt);
@@ -5423,10 +5440,11 @@ const kasittelePalvelinViesti = (m) => {
       }
       asetaSniperit([...aktiivisetSniperit], sniperKohde, sniperKohteet);
     }
-    if (!oliOma) {
+    if (!oliOma && !(m.uusinnassa && putkiCanvas)) { // kiikarissa uusinta näkyy vain telkkarissa
       lisaaLaukausEfekti(m);
       soitaLaukaus();
     }
+    kirjaaKiikariosuma(m);
     // Ampuja näki ilmoituksen jo osumasta: uusinta ei lisää sitä toista kertaa.
     if (m.heti) livenaNahdyt.add(m.kohdeId);
     if (!(m.uusinnassa && livenaNahdyt.delete(m.kohdeId))) lisaaKuolemaIlmoitus(m, nyt);
@@ -5448,7 +5466,7 @@ const kasittelePalvelinViesti = (m) => {
   if (m.t === 'ohilaukaus') {
     const x = Number(m.x);
     const y = Number(m.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || (m.uusinnassa && putkiCanvas)) return;
     if (kulutaOmaOhilaukaus(m)) {
       loki.push({ ohilaukaus: m.ampujaId, x, y, oma: true });
       return;
@@ -6663,6 +6681,7 @@ const tila = window.squid1369Peli = {
   versio: 'huone-1369-peli',
   get yhteysAuki() { return yhteysAuki; },
   _viive: { viivasta },
+  _kiikarissaMaassa: kiikarissaMaassa,
   get kaukoputki() { return Boolean(putkiKierto || putki3dAuki); },
   vaihe: () => (palvelinTila ? palvelinTila.vaihe : null),
   tila: () => palvelinTila,

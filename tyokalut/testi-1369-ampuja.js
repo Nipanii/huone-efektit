@@ -2430,14 +2430,18 @@ test('ampuja näkee kiinni jääneen livenä ja uusinnassa uudestaan alusta', as
     tila(true, 3, true);
     const alku = ymp.engine.updateRoomObjectUserLocation;
     ymp.engine.updateRoomObjectUserLocation = function (...a) { siirrot.push(a); return alku && alku.apply(this, a); };
+    const maassa = ymp.win.squid1369Peli._kiikarissaMaassa;
+    assert.strictEqual(maassa.get(2).y, 30);
     ymp.ws.viesti({ t: 'uusinnat', laukaukset: [], viiveet: { P: 5000 } });
     tila(false, 1, false);
+    assert.strictEqual(maassa.size, 1, 'kiikarissa uhri pysyy maassa uusinnan ajan');
     assert.strictEqual(siirrot.length, 1, 'palaa uusinnan alkupaikkaan');
     assert.strictEqual(siirrot[0][2].y, 30);
     assert.deepStrictEqual(nahty, []);
     ymp.ws.viesti({ ...l, uusinnassa: true });
     assert.deepStrictEqual(nahty, ['a'], 'liike toistui ennen kaatumista');
     assert.strictEqual(kuolemat(), 2);
+    assert.strictEqual(maassa.size, 0);
   } finally { Date.now = nyt; ymp.pois(); }
 });
 test('kiinni jääneen pelaajan liike ja puhe tulevat muille uusinnan viiveellä, oikeassa järjestyksessä', async () => {

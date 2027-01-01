@@ -4390,10 +4390,27 @@ return (function (root) {
 
   let uusinta3dValmis = false;
   let uusinta3dAt = 0;
+  const HIDAS_RUUTU_MS = 19; // alle n. 53 kuvaa/s
+  let ruutuVali = 16, edRuutuAt = 0, ruutuNro = 0, kiikariAt = 0;
   const silmukka = () => {
     if (!paalla) return;
     // Telkkari näkyy kiikarin kulmassa ja muurilla: sama kuvataajuus kuin huoneessa (omistaja 1.1.2027 05:48).
-    paivita();
+    // Jos kone ei jaksa kiikaria 60 kuvaa sekunnissa, telkkari piirretään joka kolmannella ruudulla, kunnes kiikari
+    // suljetaan: tähtäimen sulavuus menee telkkarin edelle (omistaja 1.1.2027 06:02: "scope might be a little laggy").
+    const t = performance.now();
+    if (window.hahmoPiilossa === 'kiikari') {
+      const vali = t - edRuutuAt;
+      if (!kiikariAt) kiikariAt = t;
+      if (vali < 250 && t - kiikariAt > 1500) ruutuVali += (vali - ruutuVali) * 0.05;
+      if (ruutuVali > HIDAS_RUUTU_MS) tila.saasto = true;
+    } else {
+      ruutuVali = 16;
+      kiikariAt = 0; // avaaminen itsessään nykii: mittaus alkaa 1,5 s päästä
+      tila.saasto = false;
+    }
+    edRuutuAt = t;
+    ruutuNro++;
+    if (!tila.saasto || ruutuNro % 3 === 0) paivita();
     raf = requestAnimationFrame(silmukka);
   };
 
