@@ -273,10 +273,6 @@ const ENGLANNIKSI = {
   'ei vielä': 'not yet',
   Vartija: 'Guard',
   Tuntematon: 'Unknown',
-  'rintaan': 'chest',
-  'vatsaan': 'stomach',
-  'käteen': 'arm',
-  'jalkaan': 'leg',
   Tilastot: 'Stats',
   Sulje: 'Close',
 };
@@ -1877,7 +1873,6 @@ const piirraKuolemaIlmoitukset = (nyt = Date.now()) => {
     osa('', 'flex:none;display:flex;').innerHTML = TAPPO_KIVAARI + (it.kohta === 'päähän' ? TAPPO_PAA : '');
     osa(it.kohde === 'Tuntematon' ? kaanna('Tuntematon') : it.kohde, nimiCss + 'color:#7fe0a4;');
     if (it.kohta === 'päähän') osa('HEADSHOT', 'flex:none;font-size:13px;letter-spacing:.5px;color:#ff4d4d;');
-    else if (it.kohta) osa(kaanna(it.kohta), 'flex:none;font-size:13px;color:#d5d8de;');
     el.appendChild(rivi);
   }
   if (piilossa > 0) {
@@ -4191,6 +4186,18 @@ const naytaKillCamLaukaus = (m) => {
     ohi: Boolean(m.ohi),
     uusinta: m.uusinta && Array.isArray(m.uusinta.tahtays) ? m.uusinta : null,
   };
+  // Ampuja on kiikarissa vuoronsa ajan eikä näe telkkaria: uusinnat alkavat vasta vuoron loputtua (omistaja 1.1.2027 03:24).
+  if (m.ampuja === 'pelaaja' && palvelinTila && palvelinTila.sniperIkkuna) {
+    odottavatUusinnat.push(laukaus);
+    return;
+  }
+  toistaLaukaus(laukaus);
+};
+const odottavatUusinnat = [];
+const toistaOdottavat = () => {
+  for (const laukaus of odottavatUusinnat.splice(0)) toistaLaukaus(laukaus);
+};
+const toistaLaukaus = (laukaus) => {
   const tvApi = typeof window !== 'undefined' ? window.tv1369 : null;
   if (tvApi && typeof tvApi.naytaLaukaus === 'function') {
     if (typeof tvApi.asetaTv === 'function') tvApi.asetaTv({ id: haeKillCamTvId(), ruutu: KILL_CAM_TV_RUUTU });
@@ -4883,6 +4890,7 @@ const kasittelePalvelinViesti = (m) => {
       }
     }
     asetaSniperit([...aktiivisetSniperit], sniperKohde, sniperKohteet);
+    if (!m.sniperIkkuna) toistaOdottavat();
     paivitaVartijaAsut();
     paivitaMakaavat();
     paivitaUi(nyt);

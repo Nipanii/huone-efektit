@@ -2327,3 +2327,25 @@ test('ammuntavuoron aikana uudelleen avattu kiikari sulkeutuu vuoron lopussa, mu
   assert.ok(putki(), 'oikea nappi avaa sen taas');
   ymp.pois();
 });
+
+test('pelaajan tappo uusitaan telkkarissa vasta ampumavuoron loputtua', () => {
+  const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+  g._nimi = 'Vartija';
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+  const kutsut = [];
+  ymp.win.tv1369 = { naytaLaukaus: (m) => kutsut.push(m.kohdeNimi), asetaTv: () => {}, pois: () => {} };
+  ymp.win.S1369_KILL_CAM_TV_ID = 777;
+  const vanha = ymp.engine.getRoomObject.bind(ymp.engine);
+  ymp.engine.getRoomObject = (h, id, kat) => (id === 777 ? { id: 777, type: 'tv' } : vanha(h, id, kat));
+  const tila = (ikkuna) => ymp.ws.viesti({ t: 'tila', vaihe: 1, nukke: 1, sniperIkkuna: ikkuna, ikkunaMs: ikkuna ? 8000 : 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }] });
+  ymp.ws.viesti({ t: 'sinut', id: 1 });
+  tila(true);
+  for (const n of ['A', 'B']) ymp.ws.viesti({ t: 'laukaus', kohdeId: 5, kohdeNimi: n, ampuja: 'pelaaja', ampujaId: 1, ampujaNimi: 'Vartija', x: 10, y: 30 });
+  tila(true);
+  assert.deepStrictEqual(kutsut, [], 'ei kesken vuoron');
+  tila(false);
+  assert.deepStrictEqual(kutsut, ['A', 'B']);
+  tila(false);
+  assert.strictEqual(kutsut.length, 2, 'vain kerran');
+  ymp.pois();
+});

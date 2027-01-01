@@ -774,7 +774,7 @@ test('Kiikari aukeaa keskelle porukkaa eikä muurin juureen', () => {
 });
 
 test('Pelin tekstit kääntyvät englanniksi, suomi pysyy', () => {
-  assert.equal(peli.kaanna('rintaan', false), 'chest');
+  assert.equal(peli.kaanna('Vartija', false), 'Guard');
   assert.equal(peli.kaanna('Klikkaa hävinnyttä (8 s)', false), 'Click a loser (8 s)');
   assert.equal(peli.kaanna('Aika loppui.', false), 'Time ran out.');
   assert.equal(peli.kaanna('Aika loppui.', true), 'Aika loppui.');
