@@ -107,7 +107,7 @@ const piirraBotti = (b, x, y, asento, suunta, eleNimi = '') => {
     vanha.asento = asento;
   }
   if (typeof e.updateRoomObjectUserAction === 'function') {
-    const tanssiArvo = (asento !== 'lay' && eleNimi === 'tanssi') ? 1 : 0;
+    const tanssiArvo = (asento !== 'lay' && eleNimi === 'tanssi') ? (b.tanssi || 1) : 0; // palvelin arpoo maalissa juhlivalle tanssin 1-4
     const eleArvo = (asento !== 'lay' && Object.prototype.hasOwnProperty.call(ELE_KOODIT, eleNimi)) ? ELE_KOODIT[eleNimi] : 0;
     if (vanha.tanssi !== tanssiArvo) {
       e.updateRoomObjectUserAction(HUONE, b.objectId, 'figure_dance', tanssiArvo);
@@ -212,6 +212,7 @@ const paivita = (tila) => {
       b.figure = figure;
       b.sex = sex;
       b.ele = ele;
+      b.tanssi = Number.isInteger(p.tanssi) && p.tanssi >= 1 && p.tanssi <= 4 ? p.tanssi : 1;
       b.makaa = makaa;
       if (matka < 1e-3 && b.liikkuu && !makaa) {
         // Sama paikka uudelleen kesken kävelyn: silmukka lopettaa kävelyn itse.
