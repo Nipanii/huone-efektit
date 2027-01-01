@@ -29,7 +29,7 @@ window.squidAsetukset = Object.assign(window.squidAsetukset || {}, {
     possuId: 1035643,
     koppiKoroste: { x: 47, y: 0, h: 3 },
     asuKoroste: { x: 50, y: 25, h: 3 },
-    vihjeAlue: [[42, 5, 7, 3], [46, 0, 3, 5]], // vartijan kopin ohje alkaa käytävän kulman edestä
+    vihjeAlue: [[36, 5, 13, 3], [46, 0, 3, 5]], // vartijan kopin ohje alkaa heti, kun maalista astuu käytävälle (omistaja 1.1.2027 19:17)
     sali: [[44, 25, 16, 20]],                  // lounge ilman käytävää: täällä näkyy asukopin ohje
     tekstit: {
       maali: 'Pääsit maaliin. Odota kierroksen loppua tai kävele loungeen.',
@@ -47,7 +47,8 @@ window.squidAsetukset = Object.assign(window.squidAsetukset || {}, {
       'Haluatko ampujaksi? Käy kopissa, saat vartijan asun. Portaat vievät ampumapaikalle.': 'Want to be a sniper? Step into the booth for the guard outfit. The stairs lead to the shooting spot.',
       'Omat vaatteet takaisin? Käy kopissa. Uusi käynti vaihtaa verkkarit.': 'Want your own clothes back? Step into the booth. Step in again for the tracksuit.',
     },
-    nuoliReitti: Array.from({ length: 15 }, (_, i) => [45 - i, 0]),
+    // Kopin edestä portaat ylös. Loungesta päin nuolia ei ole: sieltä ei saa ampujan asua (omistaja 1.1.2027 19:17).
+    nuoliReitti: Array.from({ length: 16 }, (_, i) => [46 - i, 0]),
   },
 });
 // Huoneen päälle piirretyt merkit sijoitetaan heti pelin oman piirron jälkeen samassa kuvaruudussa (omistaja 1.1.2027 09:48:

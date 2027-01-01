@@ -1,7 +1,9 @@
 // Huone 1381: pelaajanumero huoneen omiin hahmoihin. 1381-numerot.js piirtää numeron kuvaan; tämä vaihtaa sen hahmon
 // vartalokuvan tilalle heti pelin oman päivityksen jälkeen. Vain oma näkymä, ei paketteja.
 // Peli piirtää hahmon kehykset kahdeksaan kierrätettävään kuvaan: sama kuvaolio näyttää myöhemmin eri askeleen ja suunnan.
-// Siksi kehys tunnetaan pelin omasta avaimesta (_frameTextures), ei kuvaoliosta.
+// Pelin oma kehysavain taas vaihtuu joka kerta, kun peli rakentaa samat osat uudestaan, ja kuvan lukeminen näytönohjaimelta
+// pysäyttää piirron (1.1.2027: kp:n koneella 15 kuvaa/s, 548 luettua kuvaa, joista erilaisia 75). Siksi kehys tunnetaan
+// sisällöstään: mitkä osakuvat, mihin kohtaan ja minkä värisinä.
 'use strict';
 const w = window;
 const e = w.NitroDevTools && w.NitroDevTools.roomEngine;
@@ -13,7 +15,9 @@ const KAT_HAHMOT = 100;
 const TYO_MS = 6; // uusien kuvien teko yhdessä ruudussa: kierroksen alussa kaikki lähtevät yhtä aikaa
 const TARKISTUS_MS = 250; // numero tai asu vaihtui, tai hahmo tuli huoneeseen
 const koukut = new Map();   // visualization -> koukku
-let lahteet = new WeakMap(); // hahmon _avatarImage -> Map(pelin kehysavain -> { id, c, suunta, asento })
+const SISALTOJA_MAX = 800;  // noin 47 kt kuvaa kohti
+let lahteet = new Map();     // kehyksen sisältö -> { id, c }; yhteinen kaikille hahmoille, kestää pelistä toiseen
+let sisallot = new WeakMap(); // hahmon _avatarImage -> Map(pelin kehysavain -> sisältö)
 let valmiit = new Map();    // kehys|numero|suunta|asento -> tekstuuri
 let omat = new WeakSet();
 let seuraavaKehys = 1;
@@ -40,6 +44,31 @@ const kehysavain = (a, kehys) => {
   for (const [avain, t] of a._frameTextures || []) if (t === kehys) return avain;
   return null;
 };
+// Kehyksen sisältö: osakuvien tekstuurit, paikat, peilaus ja värit. Jos osat eivät vastaa kehystä, palautetaan pelin avain.
+const kehyksenSisalto = (a, ka) => {
+  let m = sisallot.get(a);
+  if (!m) sisallot.set(a, m = new Map());
+  let s = m.get(ka);
+  if (s) return s;
+  s = ka;
+  try {
+    const alusta = a._structure.getCanvas(a._scale, a._mainAction.definition.geometryType), osat = a.collectBodyPartImages('full');
+    if (a.getFrameKey(alusta, osat) === ka) {
+      s = alusta.width + 'x' + alusta.height + ',' + alusta.offset.x + ',' + alusta.offset.y + ka.slice(ka.search(/\|[cph]/) >>> 0);
+      for (const q of osat) {
+        if (!q.image) continue;
+        s += '|' + Math.floor(q.regPoint.x) + ',' + Math.floor(q.regPoint.y);
+        for (const c of q.image.children) {
+          if (c.filters && c.filters.length) return ka;
+          s += ';' + [c.texture.uid, c.x, c.y, c.scale.x, c.scale.y, c.tint, c.anchor ? c.anchor.x + ',' + c.anchor.y : '', c.pivot.x, c.pivot.y].join();
+        }
+      }
+    }
+  } catch (err) { s = ka; }
+  if (m.size >= 200) m.clear();
+  m.set(ka, s);
+  return s;
+};
 // Numeroitu kuva pelin kehyksestä tai null, jos kuvaa ei voi lukea (hahmon osat latautuvat vielä).
 const numeroi = (k, kehys) => {
   const v = k.vis, a = v._avatarImage, api = w.squidNumerot, r = renderoija();
@@ -49,11 +78,9 @@ const numeroi = (k, kehys) => {
     mittari.ohitettu++;
     return s0(k, kehys);
   }
-  let omatKehykset = lahteet.get(a);
-  if (!omatKehykset) lahteet.set(a, omatKehykset = new Map());
-  const nytSuunta = ((Number(a._mainDirection) || 0) % 8 + 8) % 8, nytAsento = v._posture || 'std', la = ka + '|' + nytSuunta + '|' + nytAsento;
-  let l = omatKehykset.get(la);
-  if (tyoMs >= TYO_MS && !(l && valmiit.has([l.id, k.tila.numero, l.suunta, l.asento].join('|')))) {
+  const nytSuunta = ((Number(a._mainDirection) || 0) % 8 + 8) % 8, nytAsento = v._posture || 'std', la = kehyksenSisalto(a, ka);
+  let l = lahteet.get(la);
+  if (tyoMs >= TYO_MS && !(l && valmiit.has([l.id, k.tila.numero, nytSuunta, nytAsento].join('|')))) {
     // Tämän ruudun työaika on käytetty: näytetään edellinen kuva, ja uusi tehdään seuraavissa ruuduissa
     mittari.siirretty++;
     if (k.viimeAsento === nytSuunta + '|' + nytAsento) { const ed = s0(k, kehys); if (ed) return ed; } // sama suunta ja asento: vain askel myöhässä
@@ -61,13 +88,13 @@ const numeroi = (k, kehys) => {
   const alku = performance.now();
   if (!l) {
     const t0 = performance.now();
-    l = { id: seuraavaKehys++, c: r.texture.generateCanvas(kehys), suunta: nytSuunta, asento: nytAsento };
-    if (omatKehykset.size >= 160) omatKehykset.clear();
-    omatKehykset.set(la, l);
+    l = { id: seuraavaKehys++, c: r.texture.generateCanvas(kehys) };
+    if (lahteet.size >= SISALTOJA_MAX) lahteet.delete(lahteet.keys().next().value);
+    lahteet.set(la, l);
     mittari.luettu++;
     mittari.luettuMs += performance.now() - t0;
   }
-  const { suunta, asento } = l;
+  const suunta = nytSuunta, asento = nytAsento;
   const avain = [l.id, k.tila.numero, suunta, asento].join('|');
   let t = valmiit.get(avain);
   if (!t) {
@@ -183,5 +210,5 @@ const pois = () => {
   valmiit.clear();
   if (w.squidNumeroHahmot === rajapinta) delete w.squidNumeroHahmot;
 };
-const rajapinta = w.squidNumeroHahmot = { pois, tarkista, numero: (id) => (numerot.has(id) ? numerot.get(id) : null), kuvat: () => [...valmiit].map(([avain, t]) => ({ avain, c: t.source.resource })), tilastot: () => ({ ...mittari, hahmoja: koukut.size, kuvia: valmiit.size }) };
+const rajapinta = w.squidNumeroHahmot = { pois, tarkista, numero: (id) => (numerot.has(id) ? numerot.get(id) : null), kuvat: () => [...valmiit].map(([avain, t]) => ({ avain, c: t.source.resource })), tilastot: () => ({ ...mittari, hahmoja: koukut.size, sisaltoja: lahteet.size, kuvia: valmiit.size }) };
 return pois;

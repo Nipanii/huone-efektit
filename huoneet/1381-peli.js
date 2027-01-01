@@ -403,7 +403,7 @@ const asetaViesti = (t, teksti, nyt) => {
   t.viestiAsti = nyt + VIESTI_MS;
 };
 
-const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true, sniperIkkuna = false, ikkunaMs = 0, vartija = false, voittaja = false, kopissa = false, perilla = false, salissa = false, vihjeAlueella = null, salasana = '', sivussa = false }) => {
+const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true, sniperIkkuna = false, ikkunaMs = 0, vartija = false, voittaja = false, kopissa = false, perilla = false, salissa = false, verkkarit = true, vihjeAlueella = null, salasana = '', sivussa = false }) => {
   if (!yhteysAuki) {
     t.nakyva = '';
     t.seis = true;
@@ -460,7 +460,7 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
   }
 
   // Kopiohuone: loungen ovella vaihtuu vartijan kopin ohjeesta asukopin ohjeeseen.
-  if (ASUKOPPI_VIHJE && salissa && !t.edSali && voittaja) {
+  if (ASUKOPPI_VIHJE && salissa && !t.edSali && voittaja && verkkarit) { // omissa vaatteissa tulevalle ohje olisi väärä (omistaja 1.1.2027 19:02)
     t.loungeVihje = false;
     t.porrasVihje = false;
     t.asuVihje = true;
@@ -6176,6 +6176,7 @@ const paivitaUi = (nyt = Date.now()) => {
     kopissa: Boolean(l && onkoPukukoppi(l.x, l.y)),
     perilla: Boolean(l && ampujaPaikalla(l)),
     vihjeAlueella: AS.vihjeAlue ? Boolean(l && alueissa(Math.round(l.x), Math.round(l.y), AS.vihjeAlue)) : null,
+    verkkarit: Boolean(omaT && omaT.verkkarit),
     salissa: Boolean(l && AS.sali && alueissa(Math.round(l.x), Math.round(l.y), AS.sali)),
     salasana: loungeSalasana,
   });
