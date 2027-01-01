@@ -518,6 +518,18 @@ ok('piippu näkyy punaisella ja ammunnassa', () => {
   p.pura();
 });
 
+ok('kiikari auki: piippu ulkona vihreälläkin, vain omasta luukusta', () => {
+  const h = teeHahmo(11, 0, 8.5, 'std');
+  const p = teeTestiYmp(1, { hahmot: [h], lataaReiat: true, peli: true, vaihe: 2 });
+  const m = p.muuri.pelaajaMitat, palikka = p.palikat[2];
+  const piippu = () => String(luePikseli(palikka.s0.texture.src, m.x0 - 8, 80 + (m.y0 - 36))) === '60,60,60,255';
+  const tila = (x, kiikari) => { p.ikkuna.squid1369Peli.tila = () => ({ pelaajat: [{ x, y: 0, kiikari }] }); p.muuri.paivita(); return piippu(); };
+  assert.strictEqual(tila(11, false), false);
+  assert.strictEqual(tila(11, true), true);
+  assert.strictEqual(tila(20, true), false, 'toisen kiikari');
+  p.pura();
+});
+
 ok('vasen seinä on peilikuva takaseinästä (aukko, tausta ja piippu)', () => {
   const hO = teeHahmo(11, 0, 8.5, 'std');
   const hV = teeHahmo(0, 11, 8.5, 'std');

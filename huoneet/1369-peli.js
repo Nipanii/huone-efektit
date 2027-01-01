@@ -4641,8 +4641,24 @@ const piirraVuoronTekstit = (ctx, w, h, nyt, skannaa = false) => {
   }
   ctx.restore();
 };
+// Muut näkevät piipun muurin luukusta, kun kiikari on auki (omistaja 1.1.2027 05:16).
+let kiikariIlmoitettuAt = 0;
+const ilmoitaKiikari = (nyt = Date.now()) => {
+  const t = omaPalvelinTila();
+  if (!t || !t.vartija || typeof t.kiikari !== 'boolean' || t.kiikari === Boolean(putkiCanvas) || Math.abs(nyt - kiikariIlmoitettuAt) < 400) return;
+  kiikariIlmoitettuAt = nyt;
+  lahetaPalvelimelle({ t: 'kiikari', auki: Boolean(putkiCanvas) });
+};
+let piiputAvain = '';
+const paivitaPiiput = () => {
+  const avain = ((palvelinTila && palvelinTila.pelaajat) || []).filter((p) => p && p.kiikari).map((p) => p.x + ',' + p.y).join(';');
+  if (avain === piiputAvain) return;
+  piiputAvain = avain;
+  if (window.squidMuuri && typeof window.squidMuuri.paivita === 'function') window.squidMuuri.paivita();
+};
 const synkronoiKaukoputki = () => {
   synkronoiKaukoputkiTila();
+  ilmoitaKiikari();
   paivitaKiikariNapit();
 };
 const synkronoiKaukoputkiTila = () => {
@@ -5230,6 +5246,7 @@ const kasittelePalvelinViesti = (m) => {
       vapautaViiveet(m.vaihe === 1); // uusinnassa näkyvät jatkavat viiveellä kaatumiseensa asti
     }
     if (m.vaihe === 2) merkitytHahmot.clear();
+    paivitaPiiput();
     paivitaVartijaAsut();
     paivitaMakaavat();
     paivitaUi(nyt);

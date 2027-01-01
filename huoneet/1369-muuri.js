@@ -515,6 +515,7 @@ const viipalePalikat = new Set();
 const viipaleTiedot = new Map();    // visualization -> { luokka, rx, ry }
 let seisovat = new Set();           // "x,y"
 let ammunta = false;
+let kiikarit = new Set();           // "x,y": pelaajalla kiikari auki, piippu ulkona vaiheesta riippumatta
 
 function paivitaSeisovat() {
   const seuraava = new Set();
@@ -533,6 +534,8 @@ function paivitaSeisovat() {
   }
   seisovat = seuraava;
   const vaihe = w.squid1369Peli && typeof w.squid1369Peli.vaihe === 'function' ? w.squid1369Peli.vaihe() : 0;
+  const tila = w.squid1369Peli && typeof w.squid1369Peli.tila === 'function' ? w.squid1369Peli.tila() : null;
+  kiikarit = new Set(((tila && tila.pelaajat) || []).filter((p) => p && p.kiikari).map((p) => Math.round(p.x) + ',' + Math.round(p.y)));
   ammunta = vaihe === 1 || vaihe === 3; // kuten kalustevartijoilla: ase ylhäällä punaisella ja ammunnassa
 }
 
@@ -599,7 +602,7 @@ function laskePalikanTila(tieto) {
   const n = tieto.luokka !== 'vasen' ? tieto.rx : tieto.ry;
   const maski = (seisovat.has(edel) ? 1 : 0) | (seisovat.has(seur) ? 2 : 0)
     | (n <= 1 ? 4 : 0) | (tieto.luokka === 'vasen' && n >= 54 ? 8 : 0) | (tieto.luokka === 'paa' ? 16 : tieto.luokka === 'oikea' && n === 30 ? 8 : 0);
-  const ase = !!(ammunta && aseData);
+  const ase = !!((ammunta || kiikarit.has(av)) && aseData);
   return { avain: `reika:${maski}:${ase ? 1 : 0}`, reika: true, maski, ase };
 }
 

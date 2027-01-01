@@ -2555,3 +2555,31 @@ test('Tab avaa ja sulkee kiikarin muurilla, muualla se jää selaimelle', () => 
   assert.strictEqual(estetty, 3);
   ymp.pois();
 });
+
+test('kiikarin avaus ja sulkeminen ilmoitetaan palvelimelle kerran', () => {
+  const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+  g._nimi = 'Vartija';
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+  Object.assign(ymp.engine.getRoomInstanceRenderingCanvas(), { scale: 1, _scale: 1 });
+  const nyt = Date.now;
+  let t = nyt();
+  Date.now = () => t;
+  try {
+    const ilmoitukset = () => ymp.lahetetytWs.filter((m) => m.t === 'kiikari').map((m) => m.auki);
+    const tila = (kiikari) => {
+      t += 500;
+      ymp.ws.viesti({ t: 'tila', vaihe: 2, nukke: 0, sniperIkkuna: false, ikkunaMs: 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke', x: 0, y: 20, kiikari }] });
+      [...ymp.intervals.values()].forEach((f) => f());
+    };
+    const oikea = () => ymp.win.lahetaWinTapahtuma('mousedown', { type: 'mousedown', button: 2, clientX: 400, clientY: 300, preventDefault() {} });
+    ymp.ws.viesti({ t: 'sinut', id: 1 });
+    tila(false);
+    assert.deepStrictEqual(ilmoitukset(), []);
+    oikea(); tila(false); tila(true); tila(true);
+    assert.deepStrictEqual(ilmoitukset().slice(0, 1), [true]);
+    assert.ok(ilmoitukset().every(Boolean));
+    const n = ilmoitukset().length;
+    oikea(); tila(true); tila(false); tila(false);
+    assert.deepStrictEqual(ilmoitukset().slice(n), [false]);
+  } finally { Date.now = nyt; ymp.pois(); }
+});
