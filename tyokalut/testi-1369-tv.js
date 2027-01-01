@@ -242,15 +242,15 @@ test('uusinta: viimeiset 2 s oikealla nopeudella, lyhyt lyhyempänä, ja saman a
   assert.strictEqual(tv.uusinnanHetki(pitka.uusinta, 0), 3000);
   assert.strictEqual(tv.uusinnanHetki(pitka.uusinta, 500), 3500);
   assert.strictEqual(tv.uusinnanHetki(pitka.uusinta, 2000), 5000);
-  // Lyhyt tähtäys lyhyempänä.
-  const lyhyt = osuma(2, 5000, 5700);
+  // Aikaisin ammuttu: otos alkaa vuoron alusta, vaikka nauha alkaisi vasta myöhemmin. Palvelin kaataa huoneessa samalla hetkellä.
+  const lyhyt = osuma(2, 100, 700);
   assert.strictEqual(tv.laskeKillCamAjat(lyhyt).shooterMs, 700 + tv.KC_UUSINTA_OSUMA_MS);
-  assert.strictEqual(tv.uusinnanHetki(lyhyt.uusinta, 300), 5300);
+  assert.strictEqual(tv.uusinnanHetki(lyhyt.uusinta, 300), 300);
 
   // Kaksi osumaa nopeasti peräkkäin: molemmat saavat tähtäyskuvan.
   const j = tv.luoKillCamJono();
   j.lisaa(pitka, 1000);
-  j.lisaa(lyhyt, 1700);
+  j.lisaa(osuma(2, 5000, 5700), 1700);
   assert.strictEqual(j.hae(1000).kohdeNimi, 'K1');
   assert.strictEqual(j.haeAjat().ampujaTyyppi, 'replay');
   const t = 1000 + j.haeAjat().kestoMs;

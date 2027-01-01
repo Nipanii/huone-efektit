@@ -483,6 +483,7 @@
     let THREE_MOD = asetukset.THREE || null;
     let latausPromise = null;
     let latausVirhe = null;
+    const piilossa = Boolean(asetukset.piilossa); // telkkarin uusinta: kuva luetaan kankaalta, sitä ei näytetä ruudulla
     let suljettu = false;
     let auki = false;
 
@@ -1226,13 +1227,13 @@
       for (const t of veriTekstuurit.values()) if (t && t.dispose) t.dispose();
       veriTekstuurit.clear();
     };
-    const paivitaVeret = (T) => {
+    const paivitaVeret = (T, ohita = null) => {
       const sv = typeof window !== 'undefined' ? window.squidVeri : null;
       if (!T.BufferGeometry || !sv || typeof sv.tahrat !== 'function') { if (veriMeshit.size) vapautaVeret(); return; }
       const nahty = new Set();
       let jarjestys = 1;
       for (const t of sv.tahrat()) {
-        if (!t.kanvas || !t.kanvas.width) continue;
+        if (!t.kanvas || !t.kanvas.width || (ohita && ohita(t))) continue;
         nahty.add(t.avain);
         let q = veriMeshit.get(t.avain);
         if (q && q.kanvas !== t.kanvas) { poistaVeriMesh(t.avain); q = null; } // lammikko levisi
@@ -1482,9 +1483,9 @@
     const rekyyliVara = (sade) => Math.ceil(16 + sade * 0.07) + 2;
     const sijoitaKanvas = (vw, vh, sade) => {
       if (!canvas || !renderer) return;
-      const dpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2);
+      const dpr = piilossa ? 1 : Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2);
       const nakyma = Math.max(2, Math.round(sade * 2));
-      const vara = camera && typeof camera.setViewOffset === 'function' ? rekyyliVara(sade) : 0;
+      const vara = !piilossa && camera && typeof camera.setViewOffset === 'function' ? rekyyliVara(sade) : 0;
       const koko = nakyma + 2 * vara;
       const left = Math.round(vw / 2 - sade) - vara;
       const top = Math.round(vh / 2 - sade) - vara;
@@ -1514,7 +1515,7 @@
         canvas = renderer.domElement;
         canvas.setAttribute('data-squid1369', 'putki3d');
         canvas.style.cssText = 'position:fixed;z-index:99993;pointer-events:none;border-radius:50%;overflow:hidden;background:#88a8b8;';
-        document.body.appendChild(canvas);
+        if (!piilossa) document.body.appendChild(canvas);
 
         scene = new T.Scene();
         scene.background = new T.Color(0x88a8b8);
@@ -1557,11 +1558,12 @@
       if (opt.omaLoc) viimCamPos = laskeKameranPaikka(opt.omaLoc);
       if (opt.fokus) viimFokus = rajaaFokus(opt.fokus.x, opt.fokus.y, rajatKameralle(viimCamPos));
 
-      const lookAt = katseenKohde(viimFokus);
+      // Uusinnassa katse ja kuvakulma tulevat ampujan nauhalta.
+      const lookAt = opt.katse ? (([x, y, z]) => ({ x, y, z }))(maailmaan(opt.katse.x, opt.katse.y, opt.katse.z || 0)) : katseenKohde(viimFokus);
       camera.position.set(viimCamPos.x, viimCamPos.y, viimCamPos.z);
       camera.lookAt(lookAt.x, lookAt.y, lookAt.z);
       camera.updateMatrixWorld();
-      const fov = laskeFov(viimCamPos, lookAt, viimRajaus, autoZoom);
+      const fov = opt.fov > 0 ? opt.fov : laskeFov(viimCamPos, lookAt, viimRajaus, autoZoom);
       if (camera.fov !== fov) {
         camera.fov = fov;
         camera.updateProjectionMatrix();
@@ -1671,8 +1673,8 @@
       const hahmot = Array.isArray(opt.hahmot) ? opt.hahmot : [];
       const nahty = new Set();
       const laatikot = [];
-      const lerpK = Math.min(1, dt * 14 || 1);
-      kuviaJaljella = 1;
+      const lerpK = piilossa ? 1 : Math.min(1, dt * 14 || 1);
+      kuviaJaljella = piilossa ? 2 : 1;
 
       for (const h of hahmot) {
         if (!h || h.objectId == null) continue;
@@ -1754,6 +1756,7 @@
 
         const [wx, wy, wz] = maailmaan(entry.sx, entry.sy, entry.sz);
         const yBase = makaako ? wy + 0.08 : wy;
+        entry.mesh.visible = !piilossa || Boolean(kanvas); // telkkarissa ei varakuvia
         entry.mesh.position.set(wx, yBase + bh / 2, wz);
         entry.mesh.scale.set(bw, bh, 1);
         entry.mesh.lookAt(viimCamPos.x, yBase + bh / 2, viimCamPos.z);
@@ -1798,7 +1801,7 @@
       laatikot.sort((a, b) => a.syvyys - b.syvyys);
       viimLaatikot = laatikot;
 
-      paivitaVeret(THREE_MOD);
+      paivitaVeret(THREE_MOD, opt.ohitaVeri);
       renderer.render(scene, camera);
       const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
       viimRenderMs = t1 - t0;
@@ -1945,6 +1948,8 @@
     return {
       esikata,
       lataaThree,
+      three: () => THREE_MOD,
+      kanvas: () => canvas,
       kuvaaTaustat,
       onValmis: () => Boolean(THREE_MOD) && !suljettu,
       onAuki: () => auki,
