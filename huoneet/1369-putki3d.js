@@ -1821,7 +1821,8 @@
       auki = false;
       viimMatriisit = null;
       viimLaatikot = [];
-      vapautaKaikkiObjektit();
+      // Virhe vapautuksessa ei saa jättää 3D-kuvaa ruudulle (omistaja 1.1.2027 03:11: kiikari ei sulkeutunut).
+      try { vapautaKaikkiObjektit(); } catch (err) {}
       if (renderer) {
         try { renderer.dispose(); } catch (err) {}
         try { if (typeof renderer.forceContextLoss === 'function') renderer.forceContextLoss(); } catch (err) {}

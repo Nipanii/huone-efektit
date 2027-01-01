@@ -2293,3 +2293,29 @@ test('ilman kiikaria osumajalki tulee klikattuun kohtaan kaikilla zoomeilla', ()
   }
   assert.equal(puhdas.klikkausHahmossa(1, 1, null), null);
 });
+
+test('ammuntavuoron aikana uudelleen avattu kiikari sulkeutuu vuoron lopussa, muulloin avattu jää auki', () => {
+  const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+  g._nimi = 'Vartija';
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+  Object.assign(ymp.engine.getRoomInstanceRenderingCanvas(), { scale: 1, _scale: 1 });
+  const putki = () => ymp.body.children.some((el) => el.getAttribute('data-squid1369') === 'kaukoputki');
+  const oikea = () => { for (const type of ['mouseup', 'mousedown']) ymp.win.lahetaWinTapahtuma(type, { type, button: 2, clientX: 400, clientY: 300, preventDefault() {} }); };
+  const tila = (ikkuna) => {
+    ymp.ws.viesti({ t: 'tila', vaihe: 1, nukke: 1, jaljellaMs: 9000, sniperIkkuna: ikkuna, ikkunaMs: ikkuna ? 8000 : 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }] });
+    [...ymp.intervals.values()].forEach((f) => f());
+  };
+  ymp.ws.viesti({ t: 'sinut', id: 1 });
+  tila(true);
+  assert.ok(putki(), 'aukeaa itsestään');
+  oikea();
+  assert.ok(!putki());
+  oikea();
+  assert.ok(putki(), 'aukeaa uudelleen');
+  tila(false);
+  assert.ok(!putki(), 'sulkeutuu vuoron lopussa');
+  oikea();
+  tila(false);
+  assert.ok(putki(), 'vuoron ulkopuolella avattu jää auki');
+  ymp.pois();
+});

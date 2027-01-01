@@ -757,3 +757,27 @@ test('äänet: mykistysnappi, tallennus, laukaus-viesti, nuken kääntyminen ja 
   assert.equal(tila.closed, true, 'AudioContext suljettu pois():ssa');
   assert.equal(c.haeAaniNappi(), null, 'Mykistysnappi poistettu pois():ssa');
 });
+
+test('Kiikari aukeaa keskelle porukkaa eikä muurin juureen', () => {
+  const oma = { x: 20, y: 0, z: 7 };
+  const h = (x, y, muu = {}) => ({ x, y, z: 0, makaako: false, ...muu });
+  const k = peli.valitseAvauskohta([h(20, 4), h(18, 30), h(20, 32), h(22, 34), h(5, 50, { makaako: true })], oma);
+  assert.deepEqual([k.x, k.y], [18, 30], 'porukan keskeltä, ei lähintä');
+  const lahi = peli.valitseAvauskohta([h(20, 4)], oma);
+  assert.ok(Math.hypot(lahi.x - oma.x, lahi.y - oma.y) >= 13.9, 'yksin lähellä seisova ei käännä katsetta alas');
+  assert.equal(peli.valitseAvauskohta([h(20, 30, { makaako: true })], oma), null);
+  for (let i = 0; i < 50; i++) {
+    const v = peli.kohteenViereen({ x: 20, y: 20, z: 0 }, oma);
+    assert.ok(Math.abs(v.y - 20) < 1e-9, 'siirtymä on sivulle, ei ampujaa kohti');
+    assert.ok(Math.abs(v.x - 20) >= peli.KAUKOPUTKI_OHI_MIN - 1e-9 && Math.abs(v.x - 20) <= peli.KAUKOPUTKI_OHI_MAX + 1e-9);
+  }
+});
+
+test('Pelin tekstit kääntyvät englanniksi, suomi pysyy', () => {
+  assert.equal(peli.kaanna('xbeg ampui: Botti 3 kuoli', false), 'xbeg shot Botti 3');
+  assert.equal(peli.kaanna('Botti 3 kuoli', false), 'Botti 3 died');
+  assert.equal(peli.kaanna('Klikkaa hävinnyttä (8 s)', false), 'Click a loser (8 s)');
+  assert.equal(peli.kaanna('Aika loppui.', false), 'Time ran out.');
+  assert.equal(peli.kaanna('Aika loppui.', true), 'Aika loppui.');
+  assert.equal(peli.kaanna('tuntematon teksti', false), 'tuntematon teksti');
+});
