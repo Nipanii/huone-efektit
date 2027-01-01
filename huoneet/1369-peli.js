@@ -2666,8 +2666,9 @@ const paivitaMakaavat = (synkronoiOma = true) => {
     }
   }
   const omaT = omaPalvelinTila();
-  if (synkronoiOma && omaT) {
-    const makaaNyt = Boolean(omaT.makaa);
+  // Tilasta puuttuva pelaaja on vapaa: muuten klikkaukset ja kävely jäisivät lukkoon, vaikka hahmo nostetaan pystyyn.
+  if (synkronoiOma && (omaT || (palvelinTila && Array.isArray(palvelinTila.pelaajat) && omaNimi()))) {
+    const makaaNyt = Boolean(omaT && omaT.makaa);
     omaMakaa = makaaNyt;
     asetaOmaJaa(makaaNyt);
   }

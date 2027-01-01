@@ -5122,9 +5122,9 @@ const haeKohteenSijainti = (m) => {
 };
 
 const OSUMAN_NOSTO_PX = { paa: 60, jalka: 14 }; // muiden laukaukset: veri siihen kohtaan, johon osui
-const lisaaLaukausEfekti = (m) => {
+const lisaaLaukausEfekti = (m, paikka = null) => {
   if (!paalla || !m) return;
-  const kohdePos = haeKohteenSijainti(m);
+  const kohdePos = paikka || haeKohteenSijainti(m);
   if (!kohdePos) return;
   const nyt = Date.now();
   const lahteet = [];
@@ -5724,6 +5724,7 @@ const kasittelePalvelinViesti = (m) => {
       viimTappoAt = nyt;
       if (putkiCanvas) lisaajat.push(nyt);
     }
+    const osumaPaikka = m.heti ? haeKohteenSijainti(m) : null; // ennen kuin uhri palaa liikkeensä alkuun
     if (m.uusinnassa || m.myohassa) vapautaViive(haeHahmonObjektiId(m.kohdeNimi));
     else if (m.heti) palautaAlkuun(haeHahmonObjektiId(m.kohdeNimi));
     kohdeIdt.delete(Number(m.kohdeId));
@@ -5737,7 +5738,7 @@ const kasittelePalvelinViesti = (m) => {
       asetaSniperit([...aktiivisetSniperit], sniperKohde, sniperKohteet);
     }
     if (!oliOma && !(m.uusinnassa && putkiCanvas)) { // kiikarissa uusinta näkyy vain telkkarissa
-      lisaaLaukausEfekti(m);
+      lisaaLaukausEfekti(m, osumaPaikka);
       soitaLaukaus();
     }
     kirjaaKiikariosuma(m);
@@ -7418,6 +7419,7 @@ const tila = window.squid1369Peli = {
   get yhteysAuki() { return yhteysAuki; },
   _viive: { viivasta, jono: (id) => { const v = viivastetyt.get(id); return v ? { maara: v.jono.length, alku: v.alku && v.alku.l, asento: v.asento, valit: v.jono.slice(1).map((q, i) => q.at - v.jono[i].at) } : null; } },
   _kiikarissaMaassa: kiikarissaMaassa,
+  _juovat: aktiivisetJuovat,
   get kaukoputki() { return Boolean(putkiKierto || putki3dAuki); },
   vaihe: () => (palvelinTila ? palvelinTila.vaihe : null),
   tila: () => palvelinTila,

@@ -2576,6 +2576,24 @@ test('kun oma pelaaja puuttuu palvelimen tilasta, klikkaukset, lukitus ja asento
     assert.strictEqual(klik(0), 0); assert.strictEqual(asennot.at(-1), 'std'); assert.strictEqual(komennot.at(-1), 'squid-nouse');
   } finally { ymp.pois(); }
 });
+test('toisen vartijan laukaus piirtyy kaatumispaikkaan, ei alkuun palautetun uhrin päälle', () => {
+  const g = luoHahmo(1, 'Vartija', 14, 0, 0), h = luoHahmo(3, 'Toinen', 20, 0, 0), p = luoHahmo(2, 'P', 15, 30, 0);
+  g._nimi = 'Vartija'; h._nimi = 'Toinen'; p._nimi = 'P';
+  const V = p.getLocation().constructor; let paikka = new V(15, 30, 0); p.getLocation = () => paikka;
+  const ymp = luoSelainYmp({ hahmot: [g, h, p], omaIdx: 1, moottori: { updateRoomObjectUserLocation: (rid, i, l, kohde) => { if (i === 2) paikka = kohde || l; return true; } } });
+  try {
+    const E = ymp.engine;
+    ymp.ws.viesti({ t: 'sinut', id: 1 });
+    ymp.ws.viesti({ t: 'tila', vaihe: 3, nukke: 1, jaljellaMs: 9000, sniperIkkuna: true, ikkunaMs: 6000, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }, { id: 3, nimi: 'Toinen', vartija: true, alue: 'parveke' }, { id: 2, nimi: 'P', alue: 'kentta', makaa: false }] });
+    E.updateRoomObjectUserLocation(1369, 2, new V(15, 30, 0), new V(15, 28, 0), false, 0, new V(0, 0, 0), 0);
+    ymp.ws.viesti({ t: 'merkitty', nimi: 'P' });
+    ymp.ws.viesti({ t: 'laukaus', heti: true, kohdeId: 2, kohdeNimi: 'P', ampuja: 'pelaaja', ampujaId: 3, ampujaNimi: 'Toinen', sniperit: [], x: 15, y: 28, d: 0 });
+    assert.strictEqual(paikka.y, 30, 'uhri palasi liikkeensä alkuun');
+    const j = ymp.win.squid1369Peli._juovat.at(-1);
+    assert.ok(j, 'laukaus piirtyy');
+    assert.strictEqual(j.kohdePos.y, 28, 'luotiviiva ja roiske kaatumispaikassa');
+  } finally { ymp.pois(); }
+});
 test('ampuja näkee kiinni jääneen livenä ja uusinnassa uudestaan alusta', async () => {
   const g = luoHahmo(1, 'Vartija', 14, 0, 0), p = luoHahmo(2, 'P', 15, 30, 0);
   g._nimi = 'Vartija'; p._nimi = 'P';
