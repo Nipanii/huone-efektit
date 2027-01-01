@@ -2049,7 +2049,7 @@ test('21. välitön laukaus ja ohilaukaus: painalluksesta kerran, ei tuplaäänt
   ymp.pois();
 });
 
-test('21b. laukausväli 0,5 s: 10 klikkausta sekunnissa, ohi ja osuma, kiikarilla ja ilman, ei ääntä eikä jonoa liian aikaisesta', () => {
+test('21b. laukausväli 0,25 s: 10 klikkausta sekunnissa, ohi ja osuma, kiikarilla ja ilman, ei ääntä eikä jonoa liian aikaisesta', () => {
   for (const putki of [false, true]) {
     const g = luoHahmo(1, 'Vartija', 0, 20, 0), r = luoHahmo(2, 'R', 15, 25, 0), s = luoHahmo(3, 'S', 18, 25, 0);
     g._nimi = 'Vartija'; r._nimi = 'R'; s._nimi = 'S';
@@ -2084,8 +2084,8 @@ test('21b. laukausväli 0,5 s: 10 klikkausta sekunnissa, ohi ja osuma, kiikarill
       if (laukaukset() > ennen) ajat.push(Date.now() - alku);
       kellonSiirto += 100;
     }
-    assert.ok(ajat.length >= 5 && ajat.length <= 7, (putki ? 'kiikari' : 'ilman') + ': 3 s aikana ' + ajat.length + ' laukausta');
-    for (let i = 1; i < ajat.length; i++) assert.ok(ajat[i] - ajat[i - 1] >= 500, 'väli ' + (ajat[i] - ajat[i - 1]));
+    assert.ok(ajat.length >= 9 && ajat.length <= 11, (putki ? 'kiikari' : 'ilman') + ': 3 s aikana ' + ajat.length + ' laukausta');
+    for (let i = 1; i < ajat.length; i++) assert.ok(ajat[i] - ajat[i - 1] >= 250, 'väli ' + (ajat[i] - ajat[i - 1]));
     assert.strictEqual(aanet(), ajat.length, 'ääni vain oikeista laukauksista');
     assert.ok(ymp.lahetetytWs.filter((m) => m.t === 'ammu').length <= ajat.length, 'liian aikainen hahmon klikkaus ei ammu');
     kellonSiirto += 600;
