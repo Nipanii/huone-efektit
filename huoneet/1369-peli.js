@@ -3853,12 +3853,12 @@ const piirraPutkiNyt = () => {
   const esto = Boolean(vaaraKohdeKohdassa(w / 2, h / 2));
   // Kehys on koko ruudun kokoinen: se piirretään uudelleen vain, kun jokin siinä muuttuu.
   while (lisaajat.length && nyt - lisaajat[0] >= LISAAIKA_NAKYY_MS) lisaajat.shift();
-  const kiinniLuku = sniperIkkunaAukiOma() ? kohdeIdt.size : -1;
+  const kiinniLuku = sniperIkkunaAukiOma() ? kohdeIdt.size : 0;
   const kehys = [w, h, kiinniLuku, Math.ceil(jaljellaMs / 1000), vihje, esto, nyt < vuoroValmisAsti, lisaajat.length ? nyt : 0, skannaa].join('|');
   if (putkiCanvas._kehys !== kehys) {
     putkiCanvas._kehys = kehys;
     piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, vihje, esto);
-    if (kiinniLuku >= 0) piirraKiinniLuku(ctx, w, h, kiinniLuku);
+    if (kiinniLuku > 0) piirraKiinniLuku(ctx, w, h, kiinniLuku);
     if (lisaajat.length || nyt < vuoroValmisAsti || skannaa) piirraVuoronTekstit(ctx, w, h, nyt, skannaa);
   }
   piirraNukkeRuutu(w, h);
