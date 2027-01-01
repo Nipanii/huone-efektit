@@ -5881,6 +5881,7 @@ const paivitaUi = (nyt = Date.now()) => {
     kopissa: Boolean(l && onkoPukukoppi(l.x, l.y)),
   });
   paivitaAanet();
+  paivitaPossu();
   asetaNaytettyViesti(teksti);
 };
 
@@ -6691,6 +6692,13 @@ const nostaEteen = (o, maara) => {
   etualat.set(vis, k);
   nosta();
 };
+const POSSU_ID = 1033100;
+// Säästöpossun täyttymisen kuvat ovat esineessä valmiina (tilat 0-5). Tila vaihtuu vain omassa näkymässä.
+const paivitaPossu = (tila = palvelinTila && Number(palvelinTila.possu)) => {
+  const o = e.getRoomObject(huone, POSSU_ID, KAT_LATTIA);
+  if (!o || typeof o.setState !== 'function' || !Number.isInteger(tila) || tila < 0 || tila > 5) return;
+  if (o.getState(0) !== tila) o.setState(tila, 0);
+};
 const piilotetutPortit = new Set();
 const paivitaEtualat = () => {
   for (const o of e.getRoomObjects(huone, KAT_LATTIA) || []) {
@@ -6784,6 +6792,7 @@ const pois = () => {
   }
   nukkeAani = null;
   poistaAaniNappi();
+  paivitaPossu(0);
   poistaKoroste();
   poistaOhjeUi();
   poistaTauluUi();
