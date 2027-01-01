@@ -3701,7 +3701,19 @@ const kasittelePutkiLukko = () => {
     }
   }
 };
+// Ilman lukitusta piilossa oleva osoitin pysähtyy ruudun reunaan eikä kiikari enää käänny (omistaja 1.1.2027 03:30).
+// Selain hylkää lukituksen itsestään avautuessa ja heti edellisen jälkeen: yritetään uudelleen ja jokaisella klikkauksella.
+let putkiLukkoAjastin = 0;
+const lukitsePutkiHiiri = () => {
+  if (!putkiCanvas || putkiLukittu() || onKosketusnaytto() || typeof putkiCanvas.requestPointerLock !== 'function') return;
+  try {
+    const p = putkiCanvas.requestPointerLock();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (err) {}
+};
 const kasittelePutkiLukkoVirhe = () => {
+  if (putkiLukkoAjastin) clearTimeout(putkiLukkoAjastin);
+  putkiLukkoAjastin = setTimeout(() => { putkiLukkoAjastin = 0; lukitsePutkiHiiri(); }, 1400);
   // Pointer lock hylättiin (esim. automaattiavaus ilman käyttäjän elettä): pysytään auki hiiriseurannalla.
   putkiOliLukittu = false;
 };
@@ -3882,6 +3894,7 @@ const kasittelePutkiKlikki = (ev) => {
   if (onKosketus(ev)) { if (ev.type === 'pointerdown') kosketusAlas(ev); return; }
   if (Number(ev.button) === 1) { if (ev.type === 'pointerdown') vaihdaAutoZoom(); return; }
   if (!onEnsisijainenPainallus(ev)) return;
+  lukitsePutkiHiiri();
   if (ev.type === 'mousedown' && painallusAuki && painallusLaji === 'pointerdown') return;
   painallusAuki = true;
   painallusLaji = ev.type;
@@ -4038,12 +4051,7 @@ const avaaKaukoputki = () => {
   window.hahmoPiilossa = 'kiikari';
   pysaytaKavely();
   loki.push({ kaukoputki: 'auki', seina: putkiSeina, zoom: KAUKOPUTKI_ZOOM });
-  try {
-    if (typeof c.requestPointerLock === 'function' && !onKosketusnaytto()) {
-      const p = c.requestPointerLock();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
-    }
-  } catch (err) {}
+  lukitsePutkiHiiri();
   return true;
 };
 // Kiikarin avaus pysäyttää kävelyn (omistaja 1.1.2027 02:27): määränpääksi annetaan seuraava ruutu.
@@ -4090,6 +4098,7 @@ const pysaytaKavely = () => {
 };
 const poistaPiiloLippu = () => { if (window.hahmoPiilossa === 'kiikari') delete window.hahmoPiilossa; };
 const suljeKaukoputki = () => {
+  if (putkiLukkoAjastin) { clearTimeout(putkiLukkoAjastin); putkiLukkoAjastin = 0; }
   poistaPiiloLippu();
   if (putkiPiirtoRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(putkiPiirtoRaf);
   putkiPiirtoRaf = 0;
