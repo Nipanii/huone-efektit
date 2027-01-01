@@ -129,7 +129,7 @@ const TAHTAYS_COORD_MAX = 80;
 const TAHTAYS_VALI_MS = 50;         // EHDOTUS (31.12.2026): tähtäyksen tallennusväli ms
 const KOHDE_KEHYS_L = 44;           // EHDOTUS (30.12.2026): kohdemerkin kehyksen leveys px (skaalalla 1)
 const KOHDE_KEHYS_K = 74;           // EHDOTUS (30.12.2026): kohdemerkin kehyksen korkeus px (skaalalla 1)
-const HOTELLI_AANI_TAPAHTUMA = 'NSE_SETTINGS_UPDATED'; // NitroSettingsEvent.SETTINGS_UPDATED
+
 const KOPPI_PUE_VIESTI = 'Sait vartijan asun ja sniperin paikan. Astu koppiin uudelleen riisuaksesi sen.';
 const VERKKARIT_PUE_VIESTI = 'Puit pelaajan verkkarit. Astu koppiin uudelleen saadaksesi omat vaatteesi.';
 const VERKKARIT_RIISU_VIESTI = 'Sait omat vaatteesi takaisin.';
@@ -496,20 +496,6 @@ const osuuKohdeMerkkiin = (px, py, merkit) => {
     }
   }
   return null;
-};
-
-const laskeHotelliAani = (soundManager, asetusFurni = null) => {
-  try {
-    if (soundManager && typeof soundManager.getVolumesSnapshot === 'function') {
-      const snap = soundManager.getVolumesSnapshot();
-      if (snap && Number.isFinite(snap.furni)) return Math.max(0, Math.min(1, snap.furni));
-    }
-    if (soundManager && Number.isFinite(soundManager.furniVolume)) {
-      return Math.max(0, Math.min(1, soundManager.furniVolume));
-    }
-  } catch (err) {}
-  if (Number.isFinite(asetusFurni)) return Math.max(0, Math.min(1, asetusFurni));
-  return 1;
 };
 
 // Isku: osumasta veriroiske luodin suuntaan, ohi menneestä hiekkaa ylös. Hiukkaset lasketaan iästä, joten tilaa ei tarvita.
@@ -1194,7 +1180,6 @@ if (typeof module !== 'undefined' && module.exports) {
     KUOLEMA_MAX_NAKYVAT,
     KOHDE_KEHYS_L,
     KOHDE_KEHYS_K,
-    HOTELLI_AANI_TAPAHTUMA,
     ELE_NIMET,
     luoPelaajanAlue,
     onkoOvi,
@@ -1212,7 +1197,6 @@ if (typeof module !== 'undefined' && module.exports) {
     ISKU_MS,
     laskeKohdeLaatikko,
     osuuKohdeMerkkiin,
-    laskeHotelliAani,
     piirraLaukausEfekti,
     piirraKohdeMerkki,
     piirraLataus,
@@ -5008,10 +4992,6 @@ let koukkuAlkup = null;
 const eleMuisti = luoEleMuisti();
 
 const kasitteleEleet = (parser) => {
-  if (parser && typeof parser.volumeFurni === 'number' && Number.isFinite(parser.volumeFurni)) {
-    hotelliAaniArvo = Math.max(0, Math.min(1, parser.volumeFurni / 100));
-    paivitaSoivienVoimakkuus();
-  }
   const eleet = tulkkaaEle(parser, eleMuisti);
   if (!yhteysAuki || !heiLahetetty) return;
   const oma = omaIndeksi();
@@ -5312,45 +5292,10 @@ let laukausAaniPuuttuu = false;
 const laukausAudiot = new Set();
 let aaniNappi = null;
 let aaniNappiMykka = null;
-let hotelliAaniArvo = null;
-let aaniAsetusKuuntelijaAsennettu = false;
 
-// Hotellin huonekaluäänen liukuria seurataan vasta, kun pelaaja siirtää sitä täällä. Alussa kysytty arvo mykisti nuken
-// laulun, vaikka äänet olivat päällä (omistaja 1.1.2027 02:43). Huoneen oma kaiutinnappi mykistää.
-const haeHotelliAani = () => {
-  const sm = window.NitroDevTools && window.NitroDevTools.soundManager;
-  return laskeHotelliAani(sm, hotelliAaniArvo);
-};
-
-const paivitaSoivienVoimakkuus = () => {
-  const vol = haeHotelliAani();
-  if (nukkeAani) {
-    try { nukkeAani.volume = vol; } catch (err) {}
-  }
-  for (const a of laukausAudiot) {
-    try { a.volume = vol; } catch (err) {}
-  }
-};
-
-const kasitteleAaniAsetus = (ev) => {
-  if (!ev || !Number.isFinite(ev.volumeFurni)) return;
-  hotelliAaniArvo = Math.max(0, Math.min(1, ev.volumeFurni / 100));
-  paivitaSoivienVoimakkuus();
-};
-
-const asennaAaniAsetusKuuntelija = () => {
-  if (aaniAsetusKuuntelijaAsennettu || !e.events || typeof e.events.addEventListener !== 'function') return;
-  e.events.addEventListener(HOTELLI_AANI_TAPAHTUMA, kasitteleAaniAsetus);
-  aaniAsetusKuuntelijaAsennettu = true;
-};
-
-const poistaAaniAsetusKuuntelija = () => {
-  if (!aaniAsetusKuuntelijaAsennettu) return;
-  if (e.events && typeof e.events.removeEventListener === 'function') {
-    e.events.removeEventListener(HOTELLI_AANI_TAPAHTUMA, kasitteleAaniAsetus);
-  }
-  aaniAsetusKuuntelijaAsennettu = false;
-};
+// Omistaja 1.1.2027 02:45 ("se pitäs olla erillään"): hotellin huonekaluäänet ovat useimmilla nollassa, joten niiden liukuri
+// ei vaikuta pelin ääniin. Vain huoneen oma kaiutinnappi mykistää.
+const PELIN_AANI = 1;
 
 const sammutaSolmu = (solmu) => {
   aanet.delete(solmu);
@@ -5659,7 +5604,7 @@ const haeAudioContext = () => {
 };
 
 const soitaLaukausSynteesi = () => {
-  const vol = haeHotelliAani();
+  const vol = PELIN_AANI;
   if (vol <= 0) return;
   const ctx = haeAudioContext();
   if (!ctx) return;
@@ -5715,7 +5660,7 @@ const soitaLaukausSynteesi = () => {
 };
 
 const soitaLaukaus = () => {
-  const vol = haeHotelliAani();
+  const vol = PELIN_AANI;
   if (!paalla || mykka || vol <= 0) return;
   const AudioCtor = window.Audio;
   if (!laukausAaniPuuttuu && LAUKAUS_AANI_URL && typeof AudioCtor === 'function') {
@@ -5755,7 +5700,7 @@ const soitaLaukaus = () => {
 };
 
 const soitaKaannos = () => {
-  const vol = haeHotelliAani();
+  const vol = PELIN_AANI;
   if (vol <= 0) return;
   const ctx = haeAudioContext();
   if (!ctx) return;
@@ -5785,7 +5730,7 @@ const soitaKaannos = () => {
 };
 
 const aloitaNukkeAani = () => {
-  const vol = haeHotelliAani();
+  const vol = PELIN_AANI;
   if (!paalla || mykka || vol <= 0 || nukkeAaniPuuttuu || !NUKKE_AANI_URL) return;
   const AudioCtor = window.Audio;
   if (typeof AudioCtor !== 'function') return;
@@ -5907,7 +5852,6 @@ const palautaEtualat = () => {
 asennaKoukku();
 asennaSniperKuuntelija();
 asennaEfektiKuuntelijat();
-asennaAaniAsetusKuuntelija();
 asennaUiResize();
 luoAaniNappi();
 luoTauluUi();
@@ -5917,7 +5861,6 @@ const uiAjastin = setInterval(() => {
   asennaKoukku();
   asennaSniperKuuntelija();
   asennaEfektiKuuntelijat();
-  asennaAaniAsetusKuuntelija();
   tarkistaOmaSijainti();
   raportoiPorttiJosMuuttui();
   paivitaEtualat();
@@ -5970,7 +5913,6 @@ const pois = () => {
   nukkeAani = null;
   poistaAaniNappi();
   poistaTauluUi();
-  poistaAaniAsetusKuuntelija();
   suljeKaukoputki();
   if (putki3dOhjain) {
     try { putki3dOhjain.pois(); } catch (err) {}

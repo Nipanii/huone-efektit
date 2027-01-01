@@ -816,32 +816,16 @@ test('5c. kiikari ei ammu merkitsemätöntä: ristikko näyttää eston, merkitt
   ymp.pois();
 });
 
-test('6. äänten voimakkuus noudattaa hotellin efektiääniasetusta ja oma mykistys toimii lisäksi', () => {
-  assert.strictEqual(puhdas.laskeHotelliAani({ furniVolume: 0.4 }), 0.4);
-  assert.strictEqual(puhdas.laskeHotelliAani({ getVolumesSnapshot: () => ({ furni: 0.25 }) }), 0.25);
-  assert.strictEqual(puhdas.laskeHotelliAani(null, 0.6), 0.6);
-  assert.strictEqual(puhdas.laskeHotelliAani(null, null), 1);
-
+test('6. pelin äänet eivät riipu hotellin liukurista, huoneen oma mykistys estää ne', () => {
   const g = luoHahmo(1, 'Vartija', 1, 20, 0);
   g._nimi = 'Vartija';
-  const ymp = luoSelainYmp({
-    hahmot: [g],
-    omaIdx: 1,
-    audioTapahtumat: [{ type: puhdas.HOTELLI_AANI_TAPAHTUMA, volumeFurni: 30 }],
-  });
-  ymp.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'R', ampuja: 'npc', sniperit: [1031897], x: 15, y: 25 });
-  assert.strictEqual(ymp.audioLuodut.length, 1);
-  assert.ok(Math.abs(ymp.audioLuodut[0].volume - 0.3) < 0.001, `odotus 0.3, saatu ${ymp.audioLuodut[0].volume}`);
-
-  // Hotellin ääni nollassa -> ei soi
-  ymp.events.dispatchEvent({ type: puhdas.HOTELLI_AANI_TAPAHTUMA, volumeFurni: 0 });
-  ymp.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'R', ampuja: 'npc', sniperit: [1031897], x: 15, y: 25 });
-  assert.strictEqual(ymp.audioLuodut.length, 1, 'ääni soi vaikka hotellin ääniasetus on 0');
-
-  // Hotellin ääni palautetaan, oma mykistys estää
-  ymp.events.dispatchEvent({ type: puhdas.HOTELLI_AANI_TAPAHTUMA, volumeFurni: 80 });
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1, audioTapahtumat: [{ type: 'NSE_SETTINGS_UPDATED', volumeFurni: 0 }] });
+  const laukaus = () => ymp.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'R', ampuja: 'npc', sniperit: [1031897], x: 15, y: 25 });
+  laukaus();
+  assert.strictEqual(ymp.audioLuodut.length, 1, 'ääni kuuluu, vaikka hotellin huonekaluäänet ovat nollassa');
+  assert.strictEqual(ymp.audioLuodut[0].volume, 1);
   ymp.win.squid1369Peli.mykista(true);
-  ymp.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'R', ampuja: 'npc', sniperit: [1031897], x: 15, y: 25 });
+  laukaus();
   assert.strictEqual(ymp.audioLuodut.length, 1, 'ääni soi vaikka oma mykistys on päällä');
   ymp.pois();
 });
