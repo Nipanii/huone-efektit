@@ -1705,15 +1705,15 @@ test('zoomivinkki: tulijalle viestirivin yläpuolelle, pois zoomatessa, kierroks
 test('17. kuolemailmoitukset: pelaaja/NPC/oma, monta yhtä aikaa, HTML-nimi, häviäminen ja siivous', () => {
   assert.deepStrictEqual(
     puhdas.muotoileKuolemaTeksti({ kohdeId: 2, kohdeNimi: 'Matti', ampuja: 'npc' }, 1),
-    { teksti: 'Matti kuoli', onOma: false }
+    { teksti: 'Vartija ampui pelaajan Matti', onOma: false, ampuja: 'Vartija', kohde: 'Matti', kohta: '' }
   );
   assert.deepStrictEqual(
     puhdas.muotoileKuolemaTeksti({ kohdeId: 2, kohdeNimi: 'Matti', ampuja: 'pelaaja', ampujaNimi: 'Vartija1' }, 1),
-    { teksti: 'Vartija1 ampui: Matti kuoli', onOma: false }
+    { teksti: 'Vartija1 ampui pelaajan Matti', onOma: false, ampuja: 'Vartija1', kohde: 'Matti', kohta: '' }
   );
   assert.deepStrictEqual(
     puhdas.muotoileKuolemaTeksti({ kohdeId: 1, kohdeNimi: 'Mina', ampuja: 'npc' }, 1),
-    { teksti: 'Mina kuoli', onOma: true }
+    { teksti: 'Vartija ampui pelaajan Mina', onOma: true, ampuja: 'Vartija', kohde: 'Mina', kohta: '' }
   );
 
   // Katto ja häviäminen
@@ -1723,9 +1723,11 @@ test('17. kuolemailmoitukset: pelaaja/NPC/oma, monta yhtä aikaa, HTML-nimi, hä
     { teksti: 'C kuoli', alku: 1200, seq: 3 },
     { teksti: 'D kuoli', alku: 1300, seq: 4 },
     { teksti: 'E kuoli', alku: 1400, seq: 5 },
+    { teksti: 'F kuoli', alku: 1390, seq: 6 },
+    { teksti: 'G kuoli', alku: 900, seq: 7 },
   ];
   const s1 = puhdas.suodataKuolemaIlmoitukset(lista, 1500);
-  assert.strictEqual(s1.nakyvat.length, 3);
+  assert.strictEqual(s1.nakyvat.length, 5);
   assert.strictEqual(s1.nakyvat[0].teksti, 'E kuoli', 'uusin ylimpänä');
   assert.strictEqual(s1.piilossa, 2, '+ 2 muuta');
   const s2 = puhdas.suodataKuolemaIlmoitukset(lista, 1500 + puhdas.KUOLEMA_ILMOITUS_MS + 10);
@@ -1746,17 +1748,15 @@ test('17. kuolemailmoitukset: pelaaja/NPC/oma, monta yhtä aikaa, HTML-nimi, hä
   assert.ok(kEl, 'kuolemailmoituskontti puuttuu');
   assert.ok(kEl.style.cssText.includes('pointer-events:none'), 'pointer-events:none vaaditaan');
   assert.ok(kEl.style.cssText.includes('z-index:99999'), 'näkyy myös kaukoputken päällä');
-  const tekstit = kEl.children.map((c) => c.textContent);
-  assert.strictEqual(tekstit[0], 'Viides kuoli', 'uusin ylimpänä');
-  assert.strictEqual(tekstit[1], 'Neljas kuoli');
-  assert.strictEqual(tekstit[2], 'Oma kuoli');
-  assert.strictEqual(tekstit[3], '+ 2 muuta');
-  assert.ok(kEl.children[2].style.cssText.includes('#ff4d4d'), 'oma kuolema erottuu värillä');
+  const tekstit = kEl.children.map((c) => c.getAttribute('aria-label'));
+  assert.deepStrictEqual(tekstit.slice(0, 4), ['Viides', 'Neljas', 'Oma'].map((n) => `Vartija ampui pelaajan ${n}`).concat('Vartija1 ampui pelaajan Toka'), 'uusin ylimpänä');
+  assert.ok(kEl.children[2].style.cssText.includes('#e0262f'), 'oma kuolema erottuu värillä');
 
   // Tarkistetaan HTML-nimi erikseen (vain textContent, ei innerHTML)
   ymp.ws.viesti({ t: 'laukaus', kohdeId: 6, kohdeNimi: xssNimi, ampuja: 'npc', sniperit: [1031897], x: 10, y: 30, d: 0 });
-  assert.strictEqual(kEl.children[0].textContent, `${xssNimi} kuoli`);
-  assert.strictEqual(kEl.children[0].children.length, 0, 'HTML-nimi ei luo lapsielementtejä');
+  assert.strictEqual(kEl.children[0].children[2].textContent, xssNimi);
+  assert.strictEqual(kEl.children[0].children[2].children.length, 0, 'HTML-nimi ei luo lapsielementtejä');
+  assert.strictEqual(kEl.children[5].textContent, '+ 1 muuta');
 
   // Yhteyden katkeaminen siivoaa ilmoitukset
   ymp.ws.close();
@@ -2001,7 +2001,7 @@ test('21. välitön laukaus ja ohilaukaus: painalluksesta kerran, ei tuplaäänt
   ymp.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'R', ampuja: 'pelaaja', ampujaId: 1, ampujaNimi: 'Vartija', sniperit: [], x: 15, y: 25 });
   assert.strictEqual(laukausAanet(), aaniEnnenOsumaa + 1, 'oma laukausvahvistus ei saa toistaa ääntä');
   const kuolemat = ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'kuolemat');
-  assert.ok(kuolemat && kuolemat.children.some((c) => c.textContent.includes('R kuoli')), 'kuolemailmoitus tulee palvelimen viestistä');
+  assert.ok(kuolemat && kuolemat.children.some((c) => String(c.getAttribute('aria-label')).includes('pelaajan R')), 'kuolemailmoitus tulee palvelimen viestistä');
 
   // 3) Toisen pelaajan laukaus ja ohilaukaus soivat ja piirtyvät
   const aaniEnnenToista = laukausAanet();

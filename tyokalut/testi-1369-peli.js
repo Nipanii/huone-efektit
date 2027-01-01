@@ -774,10 +774,24 @@ test('Kiikari aukeaa keskelle porukkaa eikä muurin juureen', () => {
 });
 
 test('Pelin tekstit kääntyvät englanniksi, suomi pysyy', () => {
-  assert.equal(peli.kaanna('xbeg ampui: Botti 3 kuoli', false), 'xbeg shot Botti 3');
-  assert.equal(peli.kaanna('Botti 3 kuoli', false), 'Botti 3 died');
+  assert.equal(peli.kaanna('rintaan', false), 'chest');
   assert.equal(peli.kaanna('Klikkaa hävinnyttä (8 s)', false), 'Click a loser (8 s)');
   assert.equal(peli.kaanna('Aika loppui.', false), 'Time ran out.');
   assert.equal(peli.kaanna('Aika loppui.', true), 'Aika loppui.');
   assert.equal(peli.kaanna('tuntematon teksti', false), 'tuntematon teksti');
+});
+
+test('Osumakohta lasketaan tähtäyslinjasta, konevartijalta sitä ei keksitä', () => {
+  const k = { x: 20, y: 30 };
+  const m = (z, sivu = 0) => { // linja muurilta (20, 0, 10) uhrin kohdalle korkeuteen z
+    const s = 10 / (10 - z);
+    return { ampuja: 'pelaaja', ax: 20, ay: 0, kx: 20, ky: 30, uusinta: { tahtays: [{ t: 0, x: 20 + sivu * s, y: 30 * s }], kohdePolku: [{ t: 0, ...k }] } };
+  };
+  assert.equal(peli.laskeOsumakohta(m(1.7)), 'päähän');
+  assert.equal(peli.laskeOsumakohta(m(1.05)), 'rintaan');
+  assert.equal(peli.laskeOsumakohta(m(0.7)), 'vatsaan');
+  assert.equal(peli.laskeOsumakohta(m(0.9, 0.4)), 'käteen');
+  assert.equal(peli.laskeOsumakohta(m(0.3)), 'jalkaan');
+  assert.equal(peli.laskeOsumakohta({ ...m(1.7), ampuja: 'npc' }), '');
+  assert.equal(peli.laskeOsumakohta({ ampuja: 'pelaaja' }), '');
 });

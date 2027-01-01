@@ -147,9 +147,9 @@ const CHAT_VALI_PX = 10;              // EHDOTUS (31.12.2026): rako chattikentä
 const NAPPI_KOKO_PX = 44;             // EHDOTUS (31.12.2026): kosketusnäytölle helppo napin koko
 const NAPPI_VALI_PX = 10;             // EHDOTUS (31.12.2026): väli vasemman reunan nappien välissä
 const NAPPI_VASEN_PX = 12;            // EHDOTUS (31.12.2026): vasemman reunan marginaali
-const KUOLEMA_ILMOITUS_MS = 4500;     // EHDOTUS (31.12.2026): yksittäisen kuolemailmoituksen näyttöaika ms
+const KUOLEMA_ILMOITUS_MS = 7000;     // EHDOTUS (31.12.2026): yksittäisen kuolemailmoituksen näyttöaika ms
 const KUOLEMA_HAIPYMA_MS = 800;       // EHDOTUS (31.12.2026): tasaisen loppuhäivytysvaiheen kesto ms
-const KUOLEMA_MAX_NAKYVAT = 3;        // EHDOTUS (31.12.2026): enintään 3 riviä (+ N muuta), mahtuu matalallekin näytölle nappien yläpuolelle
+const KUOLEMA_MAX_NAKYVAT = 5;        // EHDOTUS (31.12.2026): enintään 5 riviä (+ N muuta), mahtuu matalallekin näytölle nappien yläpuolelle
 
 // Elekoodit: AvatarAction.ts:16,54 (1 wave, 2 blow, 3 laugh, 4 cry, 6 jump, 7 respect, 67 six-seven)
 const ELE_NIMET = {
@@ -271,6 +271,12 @@ const ENGLANNIKSI = {
   'Eniten ampuneet': 'Most hits',
   'Ei vielä osumia.': 'No hits yet.',
   'ei vielä': 'not yet',
+  Vartija: 'Guard',
+  Tuntematon: 'Unknown',
+  'rintaan': 'chest',
+  'vatsaan': 'stomach',
+  'käteen': 'arm',
+  'jalkaan': 'leg',
   Tilastot: 'Stats',
   Sulje: 'Close',
 };
@@ -278,8 +284,6 @@ const ENGLANTI_KAAVAT = [
   [/^Klikkaa hävinnyttä \((\d+) s\)$/, 'Click a loser ($1 s)'],
   [/^Peli alkaa (\d+) s$/, 'Game starts in $1 s'],
   [/^Olet mukana\. Peli alkaa (\d+) s$/, 'You are in. Game starts in $1 s'],
-  [/^(.+) ampui: (.+) kuoli$/, '$1 shot $2'],
-  [/^(.+) kuoli$/, '$1 died'],
   [/^Oma aika: ei vielä$/, 'Your time: not yet'],
   [/^Oma aika: (.+)$/, 'Your time: $1'],
   [/^Omat osumat: (\d+)$/, 'Your hits: $1'],
@@ -1149,12 +1153,33 @@ const laskeTauluSijainti = (leveys = 800, korkeus = 600) => {
   return { left, top, width, maxHeight };
 };
 
+// Mihin laukaus osui: ampujan viimeinen tähtäyslinja uhrin kohdalla. Hahmo on noin 2,1 ruutua korkea, siitä pää 40 %.
+// Konevartijan laukauksessa ei ole tähtäystä: kohtaa ei keksitä.
+const AMPUJAN_SILMA_Z = 10; // muurin kävelytaso 8,5 + silmät 1,5 (sama kuin 1369-tv.js)
+const laskeOsumakohta = (m) => {
+  const u = m && m.ampuja === 'pelaaja' ? m.uusinta : null;
+  const aim = u && Array.isArray(u.tahtays) ? u.tahtays[u.tahtays.length - 1] : null;
+  const polku = u && Array.isArray(u.kohdePolku) ? u.kohdePolku : [];
+  const kohde = polku[polku.length - 1] || { x: Number(m && m.kx), y: Number(m && m.ky) };
+  const ax = Number(m && m.ax), ay = Number(m && m.ay);
+  if (!aim || ![aim.x, aim.y, kohde.x, kohde.y, ax, ay].every(Number.isFinite)) return '';
+  const nx = kohde.x - ax, ny = kohde.y - ay;
+  const dd = nx * nx + ny * ny;
+  const pitkin = (aim.x - ax) * nx + (aim.y - ay) * ny;
+  if (!(dd > 1e-6) || !(pitkin > 1e-6)) return '';
+  const z = AMPUJAN_SILMA_Z * (1 - Math.min(1, dd / pitkin));
+  const sivu = Math.abs((aim.x - ax) * ny - (aim.y - ay) * nx) / Math.sqrt(dd) * Math.min(1, dd / pitkin);
+  if (z >= 1.27) return 'päähän';
+  if (z < 0.55) return 'jalkaan';
+  return sivu > 0.32 ? 'käteen' : z >= 0.9 ? 'rintaan' : 'vatsaan';
+};
 const muotoileKuolemaTeksti = (m, omaPalvId = 0) => {
   const kohdeNimi = (m && m.kohdeNimi) ? String(m.kohdeNimi).trim() : 'Tuntematon';
   const onOma = Boolean(omaPalvId && m && Number(m.kohdeId) === Number(omaPalvId));
   const ampujaNimi = (m && m.ampuja === 'pelaaja' && m.ampujaNimi) ? String(m.ampujaNimi).trim() : '';
-  const teksti = ampujaNimi ? `${ampujaNimi} ampui: ${kohdeNimi} kuoli` : `${kohdeNimi} kuoli`;
-  return { teksti, onOma };
+  const kohta = laskeOsumakohta(m);
+  const teksti = `${ampujaNimi || 'Vartija'} ampui pelaajan ${kohdeNimi}${kohta ? ' ' + kohta : ''}`;
+  return { teksti, onOma, ampuja: ampujaNimi || 'Vartija', kohde: kohdeNimi, kohta };
 };
 
 const suodataKuolemaIlmoitukset = (lista, nyt, kestoMs = KUOLEMA_ILMOITUS_MS, maxNaytettavat = KUOLEMA_MAX_NAKYVAT) => {
@@ -1300,6 +1325,7 @@ if (typeof module !== 'undefined' && module.exports) {
     laskeSivuNapitSijainti,
     laskeTauluSijainti,
     muotoileKuolemaTeksti,
+    laskeOsumakohta,
     suodataKuolemaIlmoitukset,
     luoViestiTila,
     paivitaViesti,
@@ -1661,7 +1687,7 @@ const sijoitaUi = () => {
     const napit = laskeSivuNapitSijainti(vw, vh);
     const maxH = Math.max(32, napit.pinoYla - 12 - 8);
     kuolemaEl.style.maxHeight = `${maxH}px`;
-    kuolemaEl.style.maxWidth = `${Math.max(140, Math.min(320, vw - 24))}px`;
+    kuolemaEl.style.maxWidth = `${Math.max(140, Math.min(420, vw - 24))}px`;
   }
   if (typeof aaniNappi !== 'undefined' && aaniNappi && aaniNappi.style) {
     const napit = laskeSivuNapitSijainti(vw, vh);
@@ -1788,13 +1814,16 @@ const paivitaZoomVinkki = () => {
   vinkkiEl.style.display = 'block';
 };
 
+// Counter-Striken tapaan: ampuja, ase, (pääosuma), uhri (omistaja 1.1.2027 03:22).
+const TAPPO_KIVAARI = '<svg width="58" height="18" viewBox="0 0 58 18" fill="#fff"><path d="M1 8h9l3-1h13l1-1h10v1h14v2H37v2h-9l-1 1h-4l-1 5h-4l1-5h-4l-4 1-9 4H1z"/><path d="M19 2h14v3H19z"/><path d="M22 5h2v2h-2zM28 5h2v2h-2zM51 6h5v4h-5z"/></svg>';
+const TAPPO_PAA = '<svg width="20" height="18" viewBox="0 0 20 18" style="margin-left:6px"><circle cx="10" cy="9" r="6" fill="none" stroke="#ff4d4d" stroke-width="2"/><path d="M10 0v5M10 13v5M1 9h5M14 9h5" stroke="#ff4d4d" stroke-width="2"/></svg>';
 const luoKuolemaEl = () => {
   if (kuolemaEl || typeof document === 'undefined' || !document.body) return kuolemaEl;
   const d = document.createElement('div');
   d.setAttribute('data-squid1369', 'kuolemat');
   d.style.cssText = 'position:fixed;top:12px;left:12px;z-index:99999;pointer-events:none;'
     + 'display:none;flex-direction:column;gap:6px;align-items:flex-start;overflow:hidden;'
-    + 'max-width:min(320px,calc(100vw - 24px));box-sizing:border-box;';
+    + 'max-width:min(420px,calc(100vw - 24px));box-sizing:border-box;';
   document.body.appendChild(d);
   kuolemaEl = d;
   sijoitaUi();
@@ -1830,16 +1859,25 @@ const piirraKuolemaIlmoitukset = (nyt = Date.now()) => {
     if (typeof rivi.setAttribute === 'function') rivi.setAttribute('data-squid1369', 'kuolema-rivi');
     const ika = Math.max(0, nyt - it.alku);
     const opacity = ika <= haipymaAlku ? 1 : Math.max(0, 1 - (ika - haipymaAlku) / KUOLEMA_HAIPYMA_MS);
-    const baseCss = it.onOma
-      ? 'background:rgba(95,18,28,0.95);border:1.5px solid #ff4d4d;border-left:4px solid #ff4d4d;color:#ffe5e5;font-weight:700;'
-      : 'background:rgba(16,18,24,0.92);border:1.5px solid rgba(255,255,255,0.22);border-left:3.5px solid #e0569c;color:#f5f7fa;font-weight:600;';
     if (rivi.style) {
-      rivi.style.cssText = 'pointer-events:none;box-sizing:border-box;max-width:100%;padding:6px 10px;'
-        + 'border-radius:8px;font:13px/1.3 sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'
-        + 'box-shadow:0 3px 10px rgba(0,0,0,0.52);transition:opacity 180ms linear;' + baseCss
-        + `opacity:${opacity.toFixed(3)};`;
+      rivi.style.cssText = 'pointer-events:none;box-sizing:border-box;max-width:100%;display:flex;align-items:center;gap:9px;padding:5px 11px;'
+        + 'border-radius:5px;font:700 16px/1.3 Ubuntu,sans-serif;white-space:nowrap;overflow:hidden;color:#fff;text-shadow:0 1px 2px #000;'
+        + `background:rgba(10,10,12,0.78);border:2px solid ${it.onOma || it.ampuja === omaNimi() ? '#e0262f' : 'transparent'};transition:opacity 180ms linear;opacity:${opacity.toFixed(3)};`;
     }
-    rivi.textContent = kaanna(it.teksti);
+    if (typeof rivi.setAttribute === 'function') rivi.setAttribute('aria-label', it.teksti);
+    const osa = (teksti, css) => {
+      const o = document.createElement('span');
+      if (o.style) o.style.cssText = css;
+      o.textContent = teksti;
+      rivi.appendChild(o);
+      return o;
+    };
+    const nimiCss = 'overflow:hidden;text-overflow:ellipsis;min-width:0;';
+    osa(it.ampuja === 'Vartija' ? kaanna('Vartija') : it.ampuja, nimiCss + 'color:#ff7ab8;');
+    osa('', 'flex:none;display:flex;').innerHTML = TAPPO_KIVAARI + (it.kohta === 'päähän' ? TAPPO_PAA : '');
+    osa(it.kohde === 'Tuntematon' ? kaanna('Tuntematon') : it.kohde, nimiCss + 'color:#7fe0a4;');
+    if (it.kohta === 'päähän') osa('HEADSHOT', 'flex:none;font-size:13px;letter-spacing:.5px;color:#ff4d4d;');
+    else if (it.kohta) osa(kaanna(it.kohta), 'flex:none;font-size:13px;color:#d5d8de;');
     el.appendChild(rivi);
   }
   if (piilossa > 0) {
@@ -1872,8 +1910,11 @@ const piirraKuolemaIlmoitukset = (nyt = Date.now()) => {
 
 const lisaaKuolemaIlmoitus = (m, nyt = Date.now()) => {
   if (!paalla || !m) return;
-  const { teksti, onOma } = muotoileKuolemaTeksti(m, omaPalvelinId);
-  kuolemaIlmoitukset.unshift({ teksti, onOma, alku: nyt, seq: ++kuolemaSeq });
+  // Viestissä ei ole ampujan paikkaa: se luetaan huoneen hahmosta, kuten telkkarin uusinnassa.
+  const amp = m.ampuja === 'pelaaja' ? etsiVartijaObjekti(m) : null;
+  const l = amp && typeof amp.getLocation === 'function' ? amp.getLocation() : null;
+  const rivi = muotoileKuolemaTeksti(l ? { ...m, ax: l.x, ay: l.y, kx: m.x, ky: m.y } : m, omaPalvelinId);
+  kuolemaIlmoitukset.unshift({ ...rivi, alku: nyt, seq: ++kuolemaSeq });
   piirraKuolemaIlmoitukset(nyt);
 };
 
