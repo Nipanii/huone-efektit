@@ -566,9 +566,9 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   assert.equal(tilaStr.includes('ammuttu'), false);
   assert.equal(tilaStr.includes('pendingSiirry'), false);
 
-  // Oma ruutu näyttää "Klikkaa hävinnyttä" ja jäljellä olevat sekunnit
+  // Oma ruutu näyttää ohjeen ja jäljellä olevat sekunnit
   c1.ajaIntervalit();
-  assert.match(c1.haeViestirivi().textContent, /Klikkaa hävinnyttä.*\d+\s*s/);
+  assert.match(c1.haeViestirivi().textContent, /(Klikkaa hävinnyttä|avaa kiikarin).*\d+\s*s/);
 
   // Oikea klikkaus ampuu c2:n, ei kävelytä omaa hahmoa eikä avaa infotaulua
   const blockEnnen = ymp.mouseEventsBlocked.length;

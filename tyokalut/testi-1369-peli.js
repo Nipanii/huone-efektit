@@ -776,7 +776,10 @@ test('Kiikari aukeaa keskelle porukkaa eikä muurin juureen', () => {
 
 test('Pelin tekstit kääntyvät englanniksi, suomi pysyy', () => {
   assert.equal(peli.kaanna('Vartija', false), 'Guard');
-  assert.equal(peli.kaanna('Klikkaa hävinnyttä (8 s)', false), 'Click a loser (8 s)');
+  // 1369: vanha vihje, 1381: oikean napin vihje
+  assert.ok(peli.kaanna('Klikkaa hävinnyttä (8 s)', false) === 'Click a loser (8 s)'
+    || (peli.kaanna('Hiiren oikea nappi avaa kiikarin (8 s)', false) === 'Right click opens the scope (8 s)'
+      && peli.kaanna('Kiikari-nappi avaa kiikarin (8 s)', false) === 'The Scope button opens the scope (8 s)'));
   assert.equal(peli.kaanna('Aika loppui.', false), 'Time ran out.');
   assert.equal(peli.kaanna('Aika loppui.', true), 'Aika loppui.');
   assert.equal(peli.kaanna('tuntematon teksti', false), 'tuntematon teksti');

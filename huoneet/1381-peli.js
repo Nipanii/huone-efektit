@@ -321,8 +321,8 @@ const ENGLANNIKSI = {
   'Kuolemia yhteensä': 'Total deaths',
 };
 const ENGLANTI_KAAVAT = [
-  [/^Klikkaa hävinnyttä \((\d+) s\)$/, 'Click a loser ($1 s)'],
-  [/^Klikkaa hävinnyttä$/, 'Click a loser'],
+  [/^Hiiren oikea nappi avaa kiikarin( \(\d+ s\))?$/, 'Right click opens the scope$1'],
+  [/^Kiikari-nappi avaa kiikarin( \(\d+ s\))?$/, 'The Scope button opens the scope$1'],
   [/^Peli alkaa (\d+) s$/, 'Game starts in $1 s'],
   [/^Olet mukana\. Peli alkaa (\d+) s$/, 'You are in. Game starts in $1 s'],
   [/^Salasana loungeen: (.+)\. Kirjoita se chattiin, niin pääset tänne suoraan ensi kerralla\.$/, 'Lounge password: $1. Type it in chat to come straight here next time.'],
@@ -401,7 +401,7 @@ const asetaViesti = (t, teksti, nyt) => {
   t.viestiAsti = nyt + VIESTI_MS;
 };
 
-const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true, sniperIkkuna = false, ikkunaMs = 0, vartija = false, voittaja = false, kopissa = false, perilla = false, salissa = false, verkkarit = true, vihjeAlueella = null, salasana = '', sivussa = false }) => {
+const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true, sniperIkkuna = false, ikkunaMs = 0, vartija = false, voittaja = false, kopissa = false, perilla = false, salissa = false, verkkarit = true, vihjeAlueella = null, salasana = '', sivussa = false, kosketus = false }) => {
   if (!yhteysAuki) {
     t.nakyva = '';
     t.seis = true;
@@ -479,7 +479,9 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
 
   if (sniperIkkuna && vartija && alue === 'parveke') {
     const s = Math.max(0, Math.ceil((Number(ikkunaMs) || 0) / 1000));
-    return s ? `Klikkaa hävinnyttä (${s} s)` : 'Klikkaa hävinnyttä';
+    // Omistaja 1.1.2027 19:29: "vaan hint että oikealla hiiren napilla avaa scopen tai mobile equivalent".
+    const ohje = kosketus ? 'Kiikari-nappi avaa kiikarin' : 'Hiiren oikea nappi avaa kiikarin';
+    return s ? `${ohje} (${s} s)` : ohje;
   }
   if (t.viesti && nyt < t.viestiAsti) return vihje('viesti', t.viesti);
   if (t.porrasVihje) return vihje('porras', PORRAS_VIHJE);
@@ -4907,7 +4909,7 @@ const paivitaKiikariNapit = () => {
   Object.assign(kiikariNapit.laatikko.style, ylos
     ? { left: '50%', right: 'auto', top: `${Math.max(8, Math.round(window.innerHeight / 2 - laskeKaukoputkiSade(window.innerWidth, window.innerHeight) - 62))}px`, transform: 'translateX(-50%)', flexDirection: 'row' }
     : { left: 'auto', right: '12px', top: '50%', transform: 'none', flexDirection: 'column' });
-  kiikariNapit.avaa.textContent = putkiCanvas ? kaanna('Sulje') : kaanna('Kiikari') + (kosketus ? '' : ' (§)');
+  kiikariNapit.avaa.textContent = putkiCanvas ? kaanna('Sulje') : kaanna('Kiikari') + (kosketus ? '' : ' (M2)');
   kiikariNapit.auto.textContent = kaanna(autoZoomPaalla() ? 'Autozoom: päällä' : 'Autozoom: pois');
   kiikariNapit.scope.textContent = kaanna(autoScopePaalla() ? 'Autokiikari: päällä' : 'Autokiikari: pois');
   kiikariNapit.scope.style.display = kosketus && putkiCanvas ? 'none' : '';
@@ -5285,6 +5287,9 @@ const kasitteleOsoitinAlas = (ev) => {
   if (!onEnsisijainenPainallus(ev)) return;
   if (onOmaUiKohde(ev.target)) return;
   if (ev.type === 'mousedown' && painallusAuki && painallusLaji === 'pointerdown') return;
+
+  // Hiirellä kiikarin avaa vain oikea nappi: vasen klikkaus avasi sen vahingossa (omistaja 1.1.2027 19:29).
+  if (!AMMU_ILMAN_KIIKARIA && !onKosketusnaytto()) return;
 
   painallusAuki = true;
   painallusLaji = ev.type;
@@ -6177,6 +6182,7 @@ const paivitaUi = (nyt = Date.now()) => {
     verkkarit: Boolean(omaT && omaT.verkkarit),
     salissa: Boolean(l && AS.sali && alueissa(Math.round(l.x), Math.round(l.y), AS.sali)),
     salasana: loungeSalasana,
+    kosketus: onKosketusnaytto(),
   });
   paivitaAanet();
   paivitaPossu();
@@ -6799,11 +6805,11 @@ const paivitaTauluSisalto = () => {
 const OHJEET = onSuomi ? [
   ['Pelaaja', ['Kävele, kun nukke katsoo poispäin. Pysähdy, kun se kääntyy.', 'Myös eleet ja tanssi lasketaan liikkeeksi.', 'Toisen pelaajan takana nukke ei näe sinua.', 'Ehdi maaliin ennen kuin aika loppuu.']],
   ['Ampuja', [TEKSTIT.ohjeAmpuja || 'Loungen vasen pukukoppi antaa vartijan asun. Kävele portaat ylös muurille.', 'Ammu vain pelaajia, joilla on punainen kallo.', 'Pää ja vartalo tappavat, käsi ja jalka vain haavoittavat.', 'Jokainen tappo antaa 1 s lisää.']],
-  ['Ohjaimet', ['Oikea klikkaus kenttään: kiikari siihen kohtaan. Omalla vuorolla myös vasen.', 'Vasen klikkaus kiikarissa: ammu', 'Rulla: zoom. Rullan painallus: automaattinen zoom', 'Oikea klikkaus tai §: sulje kiikari', 'Tab pohjassa: rundin ampujat']],
+  ['Ohjaimet', ['Oikea klikkaus kenttään: kiikari siihen kohtaan', 'Vasen klikkaus kiikarissa: ammu', 'Rulla: zoom. Rullan painallus: automaattinen zoom', 'Oikea klikkaus: sulje kiikari', 'Tab pohjassa: rundin ampujat']],
 ] : [
   ['Player', ['Walk while the doll looks away. Stop when it turns.', 'Emotes and dancing count as moving too.', 'The doll cannot see you behind another player.', 'Reach the finish before time runs out.']],
   ['Sniper', [TEKSTIT.ohjeAmpujaEn || 'The left booth in the lounge gives the guard outfit. Walk up the stairs to the wall.', 'Shoot only players with a red skull.', 'Head and body kill, arms and legs only wound.', 'Every kill adds 1 s.']],
-  ['Controls', ['Right click the field: scope to that spot. On your turn left click works too.', 'Left click in scope: shoot', 'Scroll: zoom. Middle click: auto zoom', 'Right click or §: close the scope', 'Hold Tab: round snipers']],
+  ['Controls', ['Right click the field: scope to that spot', 'Left click in scope: shoot', 'Scroll: zoom. Middle click: auto zoom', 'Right click: close the scope', 'Hold Tab: round snipers']],
 ];
 let ohjeNappi = null;
 let ohjePaneeli = null;

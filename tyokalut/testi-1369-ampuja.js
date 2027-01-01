@@ -755,7 +755,9 @@ test('5. anteeksiantava klikkaus osuu kohdemerkkiin ja klikkaus lattiaan ei käv
   ymp.pois();
 });
 
-test('5b. ilman kiikaria ei ammuta: klikkaus avaa kiikarin, kosketusnäytölläkin se aukeaa itse', () => {
+test('5b. ilman kiikaria ei ammuta: kiikari aukeaa itse, kosketuksella myös napautuksesta', () => {
+  // 1381: hiiren vasen nappi ei avaa kiikaria (omistaja 1.1.2027 19:29). 1369 avaa sen yhä.
+  const vainOikea = require('fs').readFileSync(require('path').join(__dirname, '../huoneet/1369-peli.js'), 'utf8').includes('Hiiren oikea nappi avaa kiikarin');
   for (const kosketus of [false, true]) {
     const g = luoHahmo(1, 'Vartija', 0, 20, 0);
     g._nimi = 'Vartija';
@@ -779,7 +781,8 @@ test('5b. ilman kiikaria ei ammuta: klikkaus avaa kiikarin, kosketusnäytölläk
     ymp.win.lahetaWinTapahtuma('mousedown', { clientX: p.x, clientY: p.y - 20 });
     ymp.events.dispatchEvent({ type: 'ROE_MOUSE_CLICK', category: 100, objectId: 2, eventId: 2, stopPropagation: () => {} });
     assert.strictEqual(ammuttu(), 0, 'ammuttiin ilman kiikaria');
-    assert.ok(kiikari(), 'klikkaus ei avannut kiikaria');
+    if (vainOikea && !kosketus) assert.strictEqual(kiikari(), undefined, 'vasen klikkaus avasi kiikarin');
+    else assert.ok(kiikari(), 'klikkaus ei avannut kiikaria');
     ymp.pois();
   }
 });
