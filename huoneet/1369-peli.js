@@ -255,7 +255,7 @@ const ENGLANNIKSI = {
   'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.': 'You made it! Wait for the round to end or go through the door in the wall.',
   'Palasit radalle. Olet taas pelissä ja sinuun voidaan osua.': 'You are back on the field. You are in the game again and can be shot.',
   'Haluatko ampujaksi? Astu hohtavaan pukukoppiin, saat vartijan asun. Oikea koppi: pelaajan verkkarit.': 'Want to snipe? Step into the glowing booth for the guard outfit. Right booth: player tracksuit.',
-  'Mene hohtavasta oviaukosta portaat ylös muurille. Sieltä ammutaan.': 'Go through the glowing doorway and up the stairs. You shoot from the wall.',
+  'Seuraa nuolia portaat ylös muurille. Ammut vasta nuolten päästä.': 'Follow the arrows up the stairs. You can only shoot from where they end.',
   'Pääse maaliin ennen kuin aika loppuu. Älä liiku, kun nukke katsoo.': 'Reach the finish before time runs out. Do not move when the doll is looking.',
   'Olit kentän puolella, sinut siirrettiin lähtöön.': 'You were on the field, so you were moved to the start.',
   'Olet mukana.': 'You are in.',
@@ -316,10 +316,11 @@ const kaanna = (teksti, suomi = onSuomi) => {
 const MAALI_VIESTI = 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.';
 const PALUU_RADALLE_VIESTI = 'Palasit radalle. Olet taas pelissä ja sinuun voidaan osua.';
 const LOUNGE_VIHJE = 'Haluatko ampujaksi? Astu hohtavaan pukukoppiin, saat vartijan asun. Oikea koppi: pelaajan verkkarit.';
-const PORRAS_VIHJE = 'Mene hohtavasta oviaukosta portaat ylös muurille. Sieltä ammutaan.';
+const PORRAS_VIHJE = 'Seuraa nuolia portaat ylös muurille. Ammut vasta nuolten päästä.';
 const LAHTO_VIESTI = 'Pääse maaliin ennen kuin aika loppuu. Älä liiku, kun nukke katsoo.';
 const ETULAHTO_VIESTI = 'Olit kentän puolella, sinut siirrettiin lähtöön.';
 
+const PORRAS_VIHJE_MS = 20000; // portaiden nousu kestää noin 10 s
 const VIHJE_MS = 10000; // loungen vihje ja hohto häviävät itsestään (omistaja 1.1.2027 06:38)
 
 const luoViestiTila = () => ({
@@ -341,7 +342,7 @@ const asetaViesti = (t, teksti, nyt) => {
   t.viestiAsti = nyt + VIESTI_MS;
 };
 
-const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true, sniperIkkuna = false, ikkunaMs = 0, vartija = false, voittaja = false, kopissa = false }) => {
+const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true, sniperIkkuna = false, ikkunaMs = 0, vartija = false, voittaja = false, kopissa = false, perilla = false }) => {
   if (!yhteysAuki) {
     t.seis = true;
     t.alue = alue;
@@ -375,15 +376,17 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
   if (alue === 'lounge' && edAlue !== 'lounge' && edAlue !== 'parveke' && voittaja) {
     t.loungeVihje = true;
     t.porrasVihje = vartija;
-    t.vihjeAsti = Math.max(nyt, t.viestiAsti) + VIHJE_MS;
+    t.vihjeAsti = Math.max(nyt, t.viestiAsti) + (vartija ? PORRAS_VIHJE_MS : VIHJE_MS);
   }
   // Asun saanut ohjataan portaisiin (omistaja 1.1.2027 06:26). Muurilta alas tullutta ei ohjata takaisin.
   if (vartija && !t.edVartija) {
     t.porrasVihje = true;
-    t.vihjeAsti = Math.max(nyt, t.viestiAsti) + VIHJE_MS;
+    t.vihjeAsti = Math.max(nyt, t.viestiAsti) + PORRAS_VIHJE_MS;
   }
+  // Portaiden yläpäässä seinä on vielä edessä: nuolet näkyvät, kunnes ampuja on paikassa, josta voi ampua (omistaja 1.1.2027 06:40).
+  if (vartija && alue === 'parveke' && edAlue === 'lounge') t.porrasVihje = true;
   t.edVartija = vartija;
-  if (alue !== 'lounge' || !vartija || nyt >= t.vihjeAsti) t.porrasVihje = false;
+  if (!vartija || perilla || (alue !== 'lounge' && alue !== 'parveke') || (alue === 'lounge' && nyt >= t.vihjeAsti)) t.porrasVihje = false;
   if (alue !== 'lounge' || kopissa || !voittaja || vartija || nyt >= t.vihjeAsti) {
     t.loungeVihje = false;
   }
@@ -5886,6 +5889,7 @@ const paivitaUi = (nyt = Date.now()) => {
     vartija: Boolean(omaT && omaT.vartija),
     voittaja: Boolean(omaT && omaT.voittaja),
     kopissa: Boolean(l && onkoPukukoppi(l.x, l.y)),
+    perilla: Boolean(l && ampujaPaikalla(l)),
   });
   paivitaAanet();
   paivitaPossu();
@@ -5942,14 +5946,31 @@ const ruutuKohta = (pos) => {
 
 // ---- Vihjeen korostus: hohtava ääriviiva pukukopin tai portaiden oviaukon ympärillä (omistaja 1.1.2027 06:26)
 const KOROSTE_KOPPI = { x: 48, y: 4, h: 3 };
-const KOROSTE_PORTAAT = { x: 46, y: 3, h: 3 };
+// Kävelyreitti loungesta ensimmäiseen ruutuun, josta voi ampua: [x, y]. Korkeus luetaan huoneesta.
+const NUOLI_REITTI = [[46, 5], [46, 4], [46, 3], [46, 2], [45, 1], [44, 1], [43, 1], [42, 1], [41, 1], [40, 1], [39, 1], [38, 1], [37, 1], [36, 1], [35, 0], [34, 0], [33, 0], [32, 0], [31, 0]];
+const ruudunKorkeus = (x, y) => {
+  const kartta = typeof e.getFurnitureStackingHeightMap === 'function' ? e.getFurnitureStackingHeightMap(huone) : null;
+  const z = kartta && typeof kartta.getTileHeight === 'function' ? Number(kartta.getTileHeight(x, y)) : NaN;
+  return Number.isFinite(z) && z >= 0 ? z : 0;
+};
+// Lattian suuntainen nuolenkärki ruudussa i kohti seuraavaa ruutua.
+const nuoliPisteet = (i) => {
+  const [x, y] = NUOLI_REITTI[i];
+  const [ax, ay] = NUOLI_REITTI[Math.max(0, i - 1)];
+  const [bx, by] = NUOLI_REITTI[Math.min(NUOLI_REITTI.length - 1, i + 1)];
+  const p = Math.hypot(bx - ax, by - ay) || 1;
+  const sx = (bx - ax) / p, sy = (by - ay) / p;
+  const z = ruudunKorkeus(x, y) + 0.05;
+  return [[0.38, 0], [0, 0.36], [-0.22, 0.36], [0.14, 0], [-0.22, -0.36], [0, -0.36]]
+    .map(([e1, s1]) => ruutuKohta({ x: x + sx * e1 - sy * s1, y: y + sy * e1 + sx * s1, z }));
+};
 let koroste = null;
 const poistaKoroste = () => {
   if (koroste) koroste.el.remove();
   koroste = null;
 };
 const paivitaKoroste = () => {
-  const kohde = !paalla || putkiCanvas ? null : viestiTila.porrasVihje ? KOROSTE_PORTAAT : viestiTila.loungeVihje ? KOROSTE_KOPPI : null;
+  const kohde = !paalla || putkiCanvas || viestiTila.porrasVihje ? null : viestiTila.loungeVihje ? KOROSTE_KOPPI : null;
   if (!kohde || typeof document.createElementNS !== 'function') { poistaKoroste(); return; }
   const a = 0.5;
   const kulmat = [[-a, -a, kohde.h], [a, -a, kohde.h], [a, -a, 0], [a, a, 0], [-a, a, 0], [-a, a, kohde.h]]
@@ -5975,6 +5996,49 @@ const paivitaKoroste = () => {
     koroste.p.setAttribute('points', pisteet);
   }
   koroste.p.style.opacity = (0.78 + 0.22 * Math.sin(Date.now() / 300)).toFixed(2);
+};
+
+let nuolet = null;
+const poistaNuolet = () => {
+  if (nuolet) nuolet.el.remove();
+  nuolet = null;
+};
+const paivitaNuolet = () => {
+  if (!paalla || putkiCanvas || !viestiTila.porrasVihje || typeof document.createElementNS !== 'function') { poistaNuolet(); return; }
+  const NS = 'http://www.w3.org/2000/svg';
+  if (!nuolet) {
+    const el = document.createElementNS(NS, 'svg');
+    el.setAttribute('data-squid1369', 'nuolet');
+    el.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:1;overflow:visible;filter:drop-shadow(0 0 4px #ffb000);';
+    const osat = [...NUOLI_REITTI, null].map(() => {
+      const p = document.createElementNS(NS, 'polygon');
+      p.setAttribute('fill', '#ffe27a');
+      p.setAttribute('stroke', '#5a3a00');
+      p.setAttribute('stroke-width', '1');
+      el.appendChild(p);
+      return p;
+    });
+    document.body.appendChild(el);
+    nuolet = { el, osat };
+  }
+  const nyt = Date.now();
+  NUOLI_REITTI.forEach((_, i) => {
+    const k = nuoliPisteet(i);
+    const p = nuolet.osat[i];
+    if (k.some((q) => !q)) { p.style.opacity = '0'; return; }
+    p.setAttribute('points', k.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' '));
+    const vaihe = ((nyt / 90 - i) % 7 + 7) % 7; // valo kulkee reittiä ylös
+    p.style.opacity = (vaihe < 3 ? 1 - vaihe * 0.15 : 0.5).toFixed(2);
+  });
+  // Iso alas osoittava nuoli ampumapaikan päällä.
+  const [lx, ly] = NUOLI_REITTI[NUOLI_REITTI.length - 1];
+  const m = ruutuKohta({ x: lx, y: ly, z: ruudunKorkeus(lx, ly) });
+  const iso = nuolet.osat[NUOLI_REITTI.length];
+  if (!m) { iso.style.opacity = '0'; return; }
+  const y = m.y - (82 + 7 * Math.sin(nyt / 220)) * m.sk;
+  iso.style.opacity = '1';
+  iso.setAttribute('points', [[0, 0], [-20, -22], [-9, -22], [-9, -46], [9, -46], [9, -22], [20, -22]]
+    .map(([dx, dy]) => `${(m.x + dx * m.sk).toFixed(1)},${(y + dy * m.sk).toFixed(1)}`).join(' '));
 };
 
 let viimKameraSijainti = null;
@@ -6011,6 +6075,7 @@ const kameraSilmukka = () => {
   if (!paalla) return;
   paivitaKamera();
   paivitaKoroste();
+  paivitaNuolet();
   if (paalla && typeof requestAnimationFrame === 'function') {
     kameraRaf = requestAnimationFrame(kameraSilmukka);
   }
@@ -6801,6 +6866,7 @@ const pois = () => {
   poistaAaniNappi();
   paivitaPossu(0);
   poistaKoroste();
+  poistaNuolet();
   poistaOhjeUi();
   poistaTauluUi();
   suljeKaukoputki();

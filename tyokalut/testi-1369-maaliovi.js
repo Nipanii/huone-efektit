@@ -605,19 +605,24 @@ test('asun löytäminen loungessa: näkyy voittajalle kunnes menee koppiin tai l
 
   // Asun saatuaan vihje ohjaa portaisiin, kunnes hän on muurilla
   kello.advance(6000); c1.ajaIntervalit();
-  assert.match(c1.haeViestirivi().textContent, /oviaukosta portaat/i);
+  assert.match(c1.haeViestirivi().textContent, /nuolia portaat ylös/i);
 
   // Voittaja palaa loungesta pois -> ei näy muurilla
   c1.omaHahmo.move(36, 3); c1.ajaIntervalit();
   c1.omaHahmo.move(0, 12); c1.ajaIntervalit();
-  assert.equal(/portaat/i.test(c1.haeViestirivi().textContent), false, 'muurilla ei ohjata portaisiin');
+  assert.equal(/portaat/i.test(c1.haeViestirivi().textContent), false, 'ampumapaikalla ei ohjata portaisiin');
+  c1.omaHahmo.move(40, 1); c1.ajaIntervalit();
+  c1.omaHahmo.move(34, 0); c1.ajaIntervalit();
+  assert.match(c1.haeViestirivi().textContent, /nuolia portaat ylös/i, 'seinän takana ohjataan vielä eteenpäin');
+  c1.omaHahmo.move(31, 0); c1.ajaIntervalit();
+  assert.equal(/portaat/i.test(c1.haeViestirivi().textContent), false, 'perillä vihje häviää');
   assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false);
 
   // Voittaja palaa pelialueelta uudelleen loungeen (pukukoppiohjeen näyttöajan jälkeen) -> näkyy taas kunnes lähtee loungesta
   kello.advance(6000);
   c1.omaHahmo.move(10, 54); c1.ajaIntervalit();
   c1.omaHahmo.move(46, 7); c1.ajaIntervalit();
-  assert.match(c1.haeViestirivi().textContent, /oviaukosta portaat/i, 'asu on jo päällä: ohjataan portaisiin');
+  assert.match(c1.haeViestirivi().textContent, /nuolia portaat ylös/i, 'asu on jo päällä: ohjataan portaisiin');
   c1.omaHahmo.move(10, 54); c1.ajaIntervalit();
   assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false);
 
