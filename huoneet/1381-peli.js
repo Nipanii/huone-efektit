@@ -5984,7 +5984,9 @@ const onkoToistoKomento = (nimi, nyt) => {
   return toisto;
 };
 
-// Joku ohitti eston: vedetty pysähtyy heti nykyiseen ruutuunsa, eikä palvelin laske askelta rikkeeksi.
+// Joku ohitti eston: vedetty palaa ruutuun, jossa hän oli, eikä palvelin laske askelia rikkeeksi. Pyyntö omaan ruutuun ennen
+// ensimmäistä askelta ei pysäytä vetoa (mitattu 1.1.2027 10:46), joten se lähtee vasta, kun hahmo on liikkeessä.
+let supervetoAjastin = null;
 const torjuSuperveto = (p) => {
   const sijainti = (id) => {
     const o = e.getRoomObject(huone, id, KAT_HAHMOT);
@@ -5994,10 +5996,20 @@ const torjuSuperveto = (p) => {
   const ud = (istunto() || {}).userDataManager;
   const tieto = ud && haeHahmoTieto(ud, omaIdx);
   if (!onkoSupervetoMinuun(p.message, tieto && tieto.name, oma, sijainti(p.roomIndex))) return;
+  if (supervetoAjastin) return; // sama kaiku tulee koukulle kahdesti
   lahetaPalvelimelle({ t: 'superveto' });
-  const c = yhteys(), Ctor = haeLahettavaLuokka(c, KAVELY_OTSAKE);
-  if (typeof Ctor === 'function') c.send(new Ctor(Math.round(oma.x), Math.round(oma.y)));
-  loki.push({ superveto: 'torjuttu', x: oma.x, y: oma.y });
+  const x = Math.round(oma.x), y = Math.round(oma.y), alku = Date.now();
+  supervetoAjastin = setInterval(() => {
+    const l = sijainti(omaIdx);
+    const liikkuu = l && Math.hypot(l.x - x, l.y - y) > 0.05;
+    if (!liikkuu && l && paalla && Date.now() - alku < 2000) return; // veto lähtee viimeistään palvelimen seuraavalla askeleella (500 ms)
+    clearInterval(supervetoAjastin);
+    supervetoAjastin = null;
+    if (!liikkuu) return;
+    const c = yhteys(), Ctor = haeLahettavaLuokka(c, KAVELY_OTSAKE);
+    if (typeof Ctor === 'function') c.send(new Ctor(x, y));
+    loki.push({ superveto: 'torjuttu', x, y });
+  }, 50);
 };
 const asennaKoukku = () => {
   const c = yhteys();
@@ -7223,6 +7235,7 @@ const pois = () => {
   poistaNuolet();
   poistaOmaMerkki();
   poistaPaluuMerkki();
+  if (supervetoAjastin) { clearInterval(supervetoAjastin); supervetoAjastin = null; }
   if (lopetaMerkit) lopetaMerkit();
   if (kiikariNapit) kiikariNapit.laatikko.remove();
   poistaKiikariNapit();
