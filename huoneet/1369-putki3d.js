@@ -39,6 +39,16 @@
   const PUU_OLETUS_PX = 460;
   const PUU_EDESSA = 6;                // takamuurilla näin monen ruudun päässä sivulla puu on kentän edessä
   const PUU_KUULTAA = 0.35;
+  // Iso telkkari muurilla (omistaja 1.1.2027 05:22). Mitat kalusteen kuvasta (1369-tv.js ISO_RUUTU): ruutu 6 x 4,31, kehys sen ympärillä.
+  const TV_RUUTU_W = 6, TV_RUUTU_H = 138 / 32, TV_KEHYS_W = 8.2, TV_KEHYS_H = 5.5;
+  const TV_SEINASTA = 1.12;
+  // Huonekuvassa kaluste on irti seinästä mutta näyttää olevan siinä: sama kohta ruudulla on seinän pinnassa (x, y ja z vähenevät yhtä paljon).
+  const laskeTvPaikka = (tv) => {
+    const vasen = (((Number(tv.suunta) || 0) % 360) + 360) % 360 === 90;
+    const t = (vasen ? tv.x : tv.y) - 0.5;
+    const pitkin = (vasen ? tv.y : tv.x) - t + 2 + 0.5, z = tv.z - t + 0.5 + TV_RUUTU_H / 2;
+    return vasen ? { x: TV_SEINASTA, y: z, z: pitkin, kulma: Math.PI / 2 } : { x: pitkin, y: z, z: TV_SEINASTA, kulma: 0 };
+  };
   const KELLO_ID = 1031920;
   const KELLO_TYYPPI = 'bb_counter';
   const KELLO_TAUSTA_TYYPPI = 'habbox_store_linette';
@@ -491,6 +501,7 @@
     let nukkeTex = null;
     let puuMesh = null;
     let kelloMesh = null;
+    let tvMesh = null, tvTex = null, tvNro = -1;
     let kelloTex = null;
     let kelloKanvas = null;
     let kelloViimTeksti = null;
@@ -1072,6 +1083,8 @@
         nukkeKayttaaSettia = false;
         puuMesh = kohde.puuMesh;
         kelloMesh = kohde.kelloMesh;
+        tvMesh = null;
+        tvTex = null;
         kelloTex = kohde.kelloTex;
         kelloViimTeksti = muotoileKelloAika(null);
       }
@@ -1268,6 +1281,8 @@
       nukkeTex = null;
       puuMesh = null;
       kelloMesh = null;
+      tvMesh = null;
+      tvTex = null;
       kelloTex = null;
       kelloViimTeksti = null;
       if (kelloKanvas) {
@@ -1570,6 +1585,29 @@
         // Puu näkyy aina (omistaja 1.1.2027 05:17). Aivan sen takana muurilla se olisi kentän edessä: siellä läpikuultavana.
         puuMesh.visible = Boolean(puuKuva.tex);
         puuMesh.material.opacity = viimCamPos.z < puuMesh.position.z && Math.abs(viimCamPos.x - puuMesh.position.x) < PUU_EDESSA ? PUU_KUULTAA : 1;
+      }
+
+      const tv = opt.tv;
+      if (tv && tv.kanvas && !tvMesh) {
+        const T = THREE_MOD, p = laskeTvPaikka(tv);
+        tvTex = teeTekstuuri(T, tv.kanvas);
+        matkallaTekstuureihin.push(tvTex);
+        tvNro = -1;
+        const levy = (w, h, mat, ulos) => {
+          const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial(mat));
+          m.position.set(p.x + (p.kulma ? ulos : 0), p.y, p.z + (p.kulma ? 0 : ulos));
+          if (m.rotation) m.rotation.y = p.kulma;
+          scene.add(m);
+          staattisetObjektit.push(m);
+          return m;
+        };
+        levy(TV_KEHYS_W, TV_KEHYS_H, { color: 0x2c2c28 }, 0);
+        tvMesh = levy(TV_RUUTU_W, TV_RUUTU_H, { map: tvTex }, 0.06);
+      }
+      if (tv && tv.kanvas && tvTex && (tvNro !== tv.nro || tvTex.image !== tv.kanvas)) {
+        tvNro = tv.nro;
+        tvTex.image = tv.kanvas;
+        tvTex.needsUpdate = true;
       }
 
       if (kelloMesh) {
@@ -1954,6 +1992,7 @@
     PUU_TYYPPI,
     PUU_SIJAINTI,
     PUU_KOKO,
+    laskeTvPaikka,
     KELLO_ID,
     KELLO_TYYPPI,
     KELLO_TAUSTA_TYYPPI,

@@ -3050,6 +3050,18 @@ const luePutki3dHahmot = () => {
   }
   return ulos;
 };
+let isoTvId = 0;
+const lueIsoTv = () => {
+  const tv = window.tv1369, kanvas = tv && typeof tv.nukenKuva === 'function' ? tv.nukenKuva() : null;
+  if (!kanvas) return null;
+  let o = isoTvId ? e.getRoomObject(huone, isoTvId, KAT_LATTIA) : null;
+  if (!o) {
+    o = (e.getRoomObjects(huone, KAT_LATTIA) || []).find((q) => q && q.type === 'cine_screen') || null;
+    isoTvId = o ? o.id : 0;
+  }
+  const l = o && o.getLocation(), d = o && typeof o.getDirection === 'function' ? o.getDirection() : null;
+  return l ? { kanvas, nro: tv.tila ? tv.tila.piirrot : 0, x: l.x, y: l.y, z: l.z, suunta: d ? d.x : 0 } : null;
+};
 const paivitaPutki3d = () => {
   if (!putki3dAuki || !putki3dOhjain) return null;
   const w = Math.max(1, Number(window.innerWidth) || 800);
@@ -3067,6 +3079,7 @@ const paivitaPutki3d = () => {
     porttiAuki: Boolean(palvelinTila && palvelinTila.porttiAuki),
     nukkeKatsoo: lueEsineTila(e.getRoomObject(huone, NUKKE_ID, KAT_LATTIA)) === 1,
     kelloAika: lueEsineTila(etsiKello()),
+    tv: lueIsoTv(),
   });
 };
 const ruudustaHuoneeksi = (sx, sy, tila = null) => {

@@ -718,3 +718,11 @@ test('aiming past the back wall lifts the view so the timer is in the picture', 
   const q = p3d.projisoiPiste(x, y, z, m, VW, VH, R);
   assert.ok(Math.hypot(q.ndcX, q.ndcY) < 0.9, `timer at ${q.ndcX}, ${q.ndcY}`);
 });
+
+test('iso telkkari on muurin pinnassa samassa kohdassa kuin huonekuvassa', () => {
+  const p = p3d.laskeTvPaikka({ x: 4, y: 27, z: 5.4, suunta: 90 });
+  assert.ok(p.x > 1 && p.x < 1.3 && p.kulma > 1.5, JSON.stringify(p));
+  const px = (x, y, z) => [(x - y) * 32, (x + y) * 16 - z * 32];
+  const a = px(0.5, p.z - 0.5, p.y), b = px(4, 29, 5.4 + 0.5 + 138 / 64);
+  assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6, a + ' | ' + b);
+});
