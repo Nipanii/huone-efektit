@@ -387,11 +387,13 @@ const onkoLopetaKomento = (viesti, puhujaId, vaihe) => {
   return LOPETA_SALLITUT.has(Number(puhujaId));
 };
 
+const SNIPER_SALLITUT = new Set([555]);         // userId:t, joille vain !sniper
 // Testikomennot (samat sallitut kuin !lopeta): toimivat myös tauolla.
 const TESTIKOMENNOT = { '!restart': 'restart', '!lounge': 'lounge', '!sniper': 'sniper', '!scope': 'scope', '!bots': 'bots' };
 const tulkkaaTestikomento = (viesti, puhujaId) => {
-  if (typeof viesti !== 'string' || !LOPETA_SALLITUT.has(Number(puhujaId))) return null;
+  if (typeof viesti !== 'string') return null;
   const avain = viesti.trim().toLowerCase();
+  if (!LOPETA_SALLITUT.has(Number(puhujaId)) && !(avain === '!sniper' && SNIPER_SALLITUT.has(Number(puhujaId)))) return null;
   return Object.prototype.hasOwnProperty.call(TESTIKOMENNOT, avain) ? TESTIKOMENNOT[avain] : null;
 };
 // Lähtevä puhe, huuto tai kuiskaus, jonka koko teksti on komento: palauttaa komennon nimen, muuten null.
