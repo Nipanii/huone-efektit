@@ -303,6 +303,13 @@ const ENGLANNIKSI = {
   Tuntematon: 'Unknown',
   Tilastot: 'Stats',
   Sulje: 'Close',
+  Kiikari: 'Scope',
+  'Autozoom: päällä': 'Auto zoom: on',
+  'Autozoom: pois': 'Auto zoom: off',
+  'Autokiikari: päällä': 'Auto-scope: on',
+  'Autokiikari: pois': 'Auto-scope: off',
+  'AMPUJAN SILMIN': "SHOOTER'S VIEW",
+  UUSINTA: 'REPLAY',
   Ohje: 'Help',
   'Kuolemia yhteensä': 'Total deaths',
   'Eniten kuolleet': 'Most deaths',
@@ -332,6 +339,7 @@ const kaanna = (teksti, suomi = onSuomi) => {
   return teksti;
 };
 
+const pelaajaTeksti = (numero) => `${kaanna('Pelaaja')} ${String(numero).padStart(3, '0')}`; // ei nimiä, kolme numeroa kuten takissa
 const TEKSTIT = AS.tekstit || {};
 Object.assign(ENGLANNIKSI, AS.englanniksi || {});
 const MAALI_VIESTI = TEKSTIT.maali || 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.';
@@ -1204,14 +1212,14 @@ const piirraKillCamKuva = (ctx, leveys, korkeus, laukaus, ikaMs) => {
   ctx.fillText('KILL CAM', 10, 18);
   ctx.fillStyle = 'rgba(255,255,255,0.75)';
   ctx.textAlign = 'right';
-  ctx.fillText(uusinta ? 'AMPUJAN SILMIN' : 'UUSINTA', leveys - 10, 18);
+  ctx.fillText(kaanna(uusinta ? 'AMPUJAN SILMIN' : 'UUSINTA'), leveys - 10, 18);
 
-  const ampuja = (laukaus.ampuja === 'pelaaja' && Number.isInteger(laukaus.ampujaNumero)) ? `Pelaaja ${String(laukaus.ampujaNumero).padStart(3, '0')}` : 'Vartija';
-  const kohde = Number.isInteger(laukaus.kohdeNumero) ? `Pelaaja ${String(laukaus.kohdeNumero).padStart(3, '0')}` : 'Pelaaja';
+  const ampuja = (laukaus.ampuja === 'pelaaja' && Number.isInteger(laukaus.ampujaNumero)) ? pelaajaTeksti(laukaus.ampujaNumero) : 'Vartija';
+  const kohde = Number.isInteger(laukaus.kohdeNumero) ? pelaajaTeksti(laukaus.kohdeNumero) : kaanna('Pelaaja');
   ctx.fillStyle = '#fff';
   ctx.font = '600 12px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText(`${ampuja} -> ${kohde}`, leveys / 2, korkeus - 11);
+  ctx.fillText(`${kaanna(ampuja)} -> ${kohde}`, leveys / 2, korkeus - 11);
 
   ctx.strokeStyle = 'rgba(224,86,156,0.55)';
   ctx.lineWidth = 2;
@@ -1341,11 +1349,11 @@ const laskeOsumakohta = (m) => {
   return sivu > 0.32 ? 'käteen' : z >= 0.9 ? 'rintaan' : 'vatsaan';
 };
 const muotoileKuolemaTeksti = (m, omaPalvId = 0) => {
-  const kohdeNimi = (m && Number.isInteger(m.kohdeNumero)) ? `Pelaaja ${String(m.kohdeNumero).padStart(3, '0')}` : 'Pelaaja';
+  const kohdeNimi = (m && Number.isInteger(m.kohdeNumero)) ? pelaajaTeksti(m.kohdeNumero) : kaanna('Pelaaja');
   const onOma = Boolean(omaPalvId && m && Number(m.kohdeId) === Number(omaPalvId));
-  const ampujaNimi = (m && m.ampuja === 'pelaaja' && Number.isInteger(m.ampujaNumero)) ? `Pelaaja ${String(m.ampujaNumero).padStart(3, '0')}` : '';
+  const ampujaNimi = (m && m.ampuja === 'pelaaja' && Number.isInteger(m.ampujaNumero)) ? pelaajaTeksti(m.ampujaNumero) : '';
   const kohta = laskeOsumakohta(m);
-  const teksti = `${ampujaNimi || 'Vartija'} ampui pelaajan ${kohdeNimi}${kohta ? ' ' + kohta : ''}`;
+  const teksti = onSuomi ? `${ampujaNimi || 'Vartija'} ampui pelaajan ${kohdeNimi}${kohta ? ' ' + kohta : ''}` : `${ampujaNimi || 'Guard'} shot ${kohdeNimi}`;
   return { teksti, onOma, ampuja: ampujaNimi || 'Vartija', kohde: kohdeNimi, kohta };
 };
 
@@ -3193,7 +3201,7 @@ const lueSeinaKuvat = (oma = null) => {
   }
 };
 const luePutki3dKuvat = () => {
-  const kuvat = { hiekka: null, nukke: null, esineet: [] };
+  const kuvat = { hiekka: null, nukke: null, esineet: [], seinat: null };
   const oma = lueSijainti();
   const paikka = oma ? `${Math.round(oma.x)},${Math.round(oma.y)}` : '';
   if (putki3dVarasto && putki3dVarasto.paikka !== paikka) vapautaPutki3dVarasto(); // toinen paikka muurilla = toiset suunnat
@@ -3210,7 +3218,8 @@ const luePutki3dKuvat = () => {
     }
     kuvat.esineet = lueKentanEsineet(oma);
     kuvat.seinat = lueSeinaKuvat(oma);
-    if (kuvat.hiekka && kuvat.esineet.length) putki3dVarasto = { hiekka: kuvat.hiekka, esineet: kuvat.esineet, seinat: kuvat.seinat, paikka };
+    // Seinän kuva voi vielä latautua: puuttuvaa seinää ei jätetä talteen, muuten viljaseinä puuttuisi kiikarista ja telkkarista.
+    if (kuvat.hiekka && kuvat.esineet.length && kuvat.seinat) putki3dVarasto = { hiekka: kuvat.hiekka, esineet: kuvat.esineet, seinat: kuvat.seinat, paikka };
     kuvat.nukke = kokoaKalusteKuva(e.getRoomObject(huone, PUTKI3D_NUKKE_ID, KAT_LATTIA));
   } catch (err) {}
   return kuvat;
@@ -4882,9 +4891,9 @@ const paivitaKiikariNapit = () => {
   Object.assign(kiikariNapit.laatikko.style, ylos
     ? { left: '50%', right: 'auto', top: `${Math.max(8, Math.round(window.innerHeight / 2 - laskeKaukoputkiSade(window.innerWidth, window.innerHeight) - 62))}px`, transform: 'translateX(-50%)', flexDirection: 'row' }
     : { left: 'auto', right: '12px', top: '50%', transform: 'none', flexDirection: 'column' });
-  kiikariNapit.avaa.textContent = putkiCanvas ? 'Close' : kosketus ? 'Scope' : 'Scope (§)';
-  kiikariNapit.auto.textContent = `Auto zoom: ${autoZoomPaalla() ? 'on' : 'off'}`;
-  kiikariNapit.scope.textContent = `Auto-scope: ${autoScopePaalla() ? 'on' : 'off'}`;
+  kiikariNapit.avaa.textContent = putkiCanvas ? kaanna('Sulje') : kaanna('Kiikari') + (kosketus ? '' : ' (§)');
+  kiikariNapit.auto.textContent = kaanna(autoZoomPaalla() ? 'Autozoom: päällä' : 'Autozoom: pois');
+  kiikariNapit.scope.textContent = kaanna(autoScopePaalla() ? 'Autokiikari: päällä' : 'Autokiikari: pois');
   kiikariNapit.scope.style.display = kosketus && putkiCanvas ? 'none' : '';
   kiikariNapit.auto.style.display = !kosketus || (putkiCanvas && putki3dAuki) ? '' : 'none';
 };
@@ -4919,12 +4928,15 @@ const piirraVuoronTekstit = (ctx, w, h, nyt, skannaa = false) => {
   const y = h / 2 + laskeKaukoputkiSade(w, h) + 28;
   ctx.save();
   ctx.textAlign = 'left';
+  ctx.font = '700 16px sans-serif';
+  // "Nukke katsoo" on keskellä samalla rivillä: lisäaika alkaa vasta sen jälkeen, kielen pituuden mukaan.
+  const lisaX = w / 2 + (skannaa && typeof ctx.measureText === 'function' ? Math.max(26, ctx.measureText(NUKKE_KATSOO).width / 2 + 12) : 26);
   ctx.font = '800 22px sans-serif';
   for (const alku of lisaajat) {
     const u = (nyt - alku) / LISAAIKA_NAKYY_MS;
     ctx.globalAlpha = Math.max(0, Math.min(1, 2 - 2 * u));
     ctx.fillStyle = '#5dff8f';
-    ctx.fillText('+1 s', w / 2 + 26, y + 2 - 22 * u);
+    ctx.fillText('+1 s', lisaX, y + 2 - 22 * u);
   }
   if (skannaa) {
     ctx.globalAlpha = 1;
@@ -6597,7 +6609,7 @@ const naytaRundi = () => {
       const vari = r.nimi === omaNimi() ? 'color:#ff8fc4;font-weight:700;' : '';
       // Vain numero tulostauluun: ei nimiä pelin ilmoituksissa (kp 1.1.2027 09:19).
       const n = solu('', `overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${vari}`);
-      n.textContent = Number.isInteger(r.numero) ? `Pelaaja ${String(r.numero).padStart(3, '0')}` : 'Pelaaja';
+      n.textContent = Number.isInteger(r.numero) ? pelaajaTeksti(r.numero) : kaanna('Pelaaja');
       for (const arvo of [r.tapot, r.paa, r.osumat, r.hudit, `${kaikki ? Math.round(100 * osui / kaikki) : 0} %`]) solu(String(arvo), `text-align:right;font-variant-numeric:tabular-nums;${vari}`);
     }
     t.appendChild(ruudukko);

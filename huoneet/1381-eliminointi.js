@@ -60,6 +60,7 @@
   const pehmea = (v) => { const t = rajaa(v); return t * t * t * (t * (t * 6 - 15) + 10); };
   const vali = (a, b, t) => a + (b - a) * t;
   const avainTeksti = (v) => String(v);
+  const numeroTeksti = (v) => String(v).padStart(3, '0'); // 54 -> 054 kuten takissa
 
   // ---- Asettelu ----
 
@@ -350,7 +351,7 @@
       (vaihe.nousu > 0 && uudet.has(p) ? nousevat : taulussa).push(q);
     });
     for (const q of taulussa) piirraRuutu(cx, q.p, q.x, q.y, q.koko, harmaus(q.p), vari, u);
-    for (const q of taulussa) piirraNumero(cx, avainTeksti(q.p.numero), q.x, q.y, q.koko, harmaus(q.p), u);
+    for (const q of taulussa) piirraNumero(cx, numeroTeksti(q.p.numero), q.x, q.y, q.koko, harmaus(q.p), u);
 
     if (nousevat.length) {
       cx.globalAlpha = vaihe.nousu * u.himmennys;
@@ -365,7 +366,7 @@
         const y = vali(q.y, isot[i].y, vaihe.nousu);
         const koko = vali(q.koko, isot[i].koko, vaihe.nousu);
         piirraRuutu(cx, q.p, x, y, koko, vaihe.harmaa, vari, u);
-        piirraNumero(cx, avainTeksti(q.p.numero), x, y, koko, vaihe.harmaa, u);
+        piirraNumero(cx, numeroTeksti(q.p.numero), x, y, koko, vaihe.harmaa, u);
       });
     }
     cx.restore();

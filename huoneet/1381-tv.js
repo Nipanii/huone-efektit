@@ -102,7 +102,8 @@ return (function (root) {
   const ISO_RUUTU_W = 32;
   const ISO_RUUTU_H = 16;
   const VERI_KUVAPOLKU_OLETUS = 'https://nipanii.github.io/huone-efektit/kuvat/1369/';
-  const TAUSTA_VERSIO = 4; // bump when the background images are rendered again, browsers cache them
+  const VALMIS_TIIVISTE = '1238:3a330720'; // huone, josta valmiit taustakuvat on otettu: samassa huoneessa selain ei kuvaa niitä itse (kuvaus nykäisee yli 0,5 s)
+  const TAUSTA_VERSIO = 5; // bump when the background images are rendered again, browsers cache them
   const KUVAT_OLETUS = 'https://nipanii.github.io/huone-efektit/kuvat/1381-tv-';
   const TAUSTA_TARKISTUS_MS = 5000;
   const TAUSTA_VIIVE_MS = 8000;
@@ -2177,7 +2178,8 @@ return (function (root) {
         const l = typeof o.getLocation === 'function' ? o.getLocation() : o;
         if (!l) continue;
         const d = typeof o.getDirection === 'function' ? o.getDirection() : null;
-        const suunta = d ? (Number(d.x) || 0) : (Number(o.suunta) || 0);
+        // Muurin vartijafiguuri kääntyy pelin mukana: pelkkä kääntyminen ei ole huoneen muutos.
+        const suunta = o.type === 'SG_Yvess5_Figurine1' ? 0 : (d ? (Number(d.x) || 0) : (Number(o.suunta) || 0));
         const r2 = (v) => Math.round((Number(v) || 0) * 100);
         rivit.push([kat, Number(o.id) || 0, String(o.type || o.tyyppi || ''), r2(l.x), r2(l.y), r2(l.z), Math.round(suunta)].join(','));
       }
@@ -2551,6 +2553,7 @@ return (function (root) {
     const kamerat = haeKaytetytKamerat();
     const kartta = new Map(kamerat.map((k) => [k.nimi, k]));
     const kuvat = apiPeli.taustaKuvat(tila.taustat.lahde === 'huone');
+    if (kuvat && kuvat.seinat === null) { taustaAjastin.asetaKaynnissa(false); return; } // seinän kuva latautuu vielä: uusi yritys seuraavalla tarkistuksella
     Promise.resolve(ohj.kuvaaTaustat(kamerat, {
       kuvat,
       peruttu: () => !paalla || kuvausAbort || document.hidden || jono.onAktiivinen() || Boolean(apiPeli.kaukoputki) || (typeof ohj.onAuki === 'function' && ohj.onAuki()),
@@ -2598,6 +2601,7 @@ return (function (root) {
     const lattia = e.getRoomObjects ? e.getRoomObjects(HUONE, 10) || [] : [];
     const seina = e.getRoomObjects ? e.getRoomObjects(HUONE, 20) || [] : [];
     const tiiviste = huoneTiiviste(lattia, seina);
+    if (tiiviste === VALMIS_TIIVISTE && tila.taustat.lahde === 'webp') { taustaAjastin.merkitseKuvattu(tiiviste); return; } // valmiit kuvat ovat tästä huoneesta
     const paatos = taustaAjastin.tarkista({ nytMs: nyt, tiiviste, voiKuvata: voiKuvataTaustat() });
     if (paatos.kuvaa) ajaTaustaKuvaus(tiiviste);
   };
