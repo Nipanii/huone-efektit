@@ -8,7 +8,7 @@
 const HUONE = 1369;
 const KAT_LATTIA = 10;
 const KAT_HAHMOT = 100;
-const LOPETA_SALLITUT = new Set([245, 282]);    // userId:t, joiden !lopeta päättää pelin
+const LOPETA_SALLITUT = new Set([245, 282, 1]);    // userId:t, joiden !lopeta päättää pelin
 const PIILO_KOMENTO = 'squid-43';               // pienen wired-laatikon laukaisin (rivi 54)
 const PIILO_LOUNGE = 'squid-lounge';            // loungeen (46,7)
 const PIILO_PALUU = 'squid-paluu';              // paluulaatalta (49-50,11-12) odotusriville
