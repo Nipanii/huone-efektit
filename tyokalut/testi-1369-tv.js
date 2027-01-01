@@ -641,6 +641,23 @@ test('15. taustat: huoneTiiviste jättää tilan huomiotta ja havaitsee muuttune
   assert.strictEqual(tv.huoneTiiviste([], []), '');
 });
 
+if (tv.uhrinLiike) test('15b. konevartijan kill cam: uhrin liike, ele ja asento laukauksen hetkellä (omistaja 1.1.2027 19:41)', () => {
+  const n = (t, x, posture, lisa = {}) => ({ t, x, y: 30, z: 0, asento: { _posture: posture, _dance: 0, _expression: 0, _sign: -1, ...lisa } });
+  const kavely = [0, 100, 200, 300, 400, 500].map((t) => n(t, t / 500, 'mv'));
+  const k = tv.uhrinLiike([...kavely, n(520, 1, 'lay')], 530);
+  assert.strictEqual(k.loppuMs, 500, 'kaatuminen ei kuulu liikkeeseen');
+  assert.ok(k.kokovartalo);
+  assert.strictEqual(tv.uhrinLiike([0, 200, 400, 600].map((t) => n(t, 1, 'std')), 600), null, 'paikallaan seisova: ennallaan');
+  assert.strictEqual(tv.uhrinLiike([...kavely, ...[700, 900, 1100].map((t) => n(t, 1, 'std'))], 1100), null, 'pysähtyi jo ennen laukausta');
+  assert.ok(tv.uhrinLiike([n(0, 1, 'lay'), n(300, 1, 'lay')], 300), 'valmiiksi makaava');
+  assert.ok(tv.uhrinLiike([n(0, 1, 'sit'), n(300, 1, 'sit')], 300), 'istuva');
+  assert.strictEqual(tv.uhrinLiike([n(0, 1, 'std', { _expression: 1 }), n(300, 1, 'std', { _expression: 1 })], 300).kokovartalo, false, 'vilkutus: puolikuva kuten ennen');
+  assert.strictEqual(tv.uhrinLiike([], 5), null);
+  const ajat = tv.laskeKillCamAjat({ kohdeId: 5, ampuja: 'npc', kx: 20, ky: 30, liike: k }, {});
+  const ennen = tv.laskeKillCamAjat({ kohdeId: 5, ampuja: 'npc', kx: 20, ky: 30 }, {});
+  assert.ok(ajat.osumaMs > ennen.osumaMs && ajat.victimMs > ajat.osumaMs);
+});
+
 test('16. taustat: luoTaustaAjastin viive, odotusehdot ja virheesto', () => {
   const aj = tv.luoTaustaAjastin({ tarkistusMs: 5000, viiveMs: 8000 });
   assert.strictEqual(aj.pitaisiTarkistaa(0), true);

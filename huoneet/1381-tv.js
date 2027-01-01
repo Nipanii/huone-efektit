@@ -36,6 +36,10 @@ return (function (root) {
   const KC_MAALI_MS = 550;
   const KC_UHRI_MS = 900;
   const KC_UHRI_OSUMA_MS = 350;
+  const KC_LIIKE_OSUMA_MS = 900;  // liikkuvan uhrin liike näkyy näin pitkään ennen osumaa
+  const KC_LIIKE_UHRI_MS = 1450;
+  const LIIKE_TUORE_MS = 400;     // liike lasketaan laukauksen hetken liikkeeksi, jos sitä oli näin lähellä sitä
+  const LIIKE_MUISTI_MS = 1600;
   const KC_DOWN_MS = 1700;
   const KC_DOWN_LYHYT_MS = 800;
   const KC_KETJU_UHRI_MS = 600;
@@ -539,6 +543,9 @@ return (function (root) {
       if (ruuhka) {
         victimMs = KC_RUUHKA_UHRI_MS;
         osumaMs = KC_RUUHKA_OSUMA_MS;
+      } else if (laukaus && laukaus.liike) {
+        victimMs = KC_LIIKE_UHRI_MS;
+        osumaMs = KC_LIIKE_OSUMA_MS;
       } else if (jatkoa) {
         victimMs = KC_KETJU_UHRI_MS;
         osumaMs = KC_KETJU_OSUMA_MS;
@@ -939,6 +946,21 @@ return (function (root) {
   };
 
   // Interpolates position linearly between samples; pose comes from the earlier sample.
+  // Uhrin liike laukauksen hetkellä: kävely, ele, istuminen tai makaaminen näkyy kill camissa (omistaja 1.1.2027 19:41).
+  // Kaatuminen itse voi ehtiä viimeisiin näytteisiin: ne jätetään pois, ellei uhri maannut jo ennestään.
+  const uhrinLiike = (naytteet, nytMs) => {
+    const lista = (Array.isArray(naytteet) ? naytteet : []).filter((n) => n && n.asento && n.t <= nytMs);
+    const makaa = (n) => n.asento._posture === 'lay';
+    if (lista.some((n) => !makaa(n))) while (lista.length && makaa(lista[lista.length - 1])) lista.pop();
+    if (!lista.length) return null;
+    const viim = lista[lista.length - 1];
+    const tuoreet = lista.filter((n) => n.t >= viim.t - LIIKE_TUORE_MS);
+    const liikkui = tuoreet.some((n) => Math.hypot(n.x - viim.x, n.y - viim.y) > 0.05);
+    const matala = makaa(viim) || viim.asento._posture === 'sit';
+    if (!liikkui && !matala && !onEleKesken({ vis: viim.asento })) return null;
+    return { naytteet: lista, loppuMs: viim.t, kokovartalo: liikkui || matala || Number(viim.asento._dance) > 0 };
+  };
+
   const nayteHetkella = (naytteet, tMs) => {
     if (!Array.isArray(naytteet) || !naytteet.length) return null;
     const t = Number(tMs) || 0;
@@ -2362,6 +2384,7 @@ return (function (root) {
     valitseKillCamKamera,
     samaAmpuja,
     laskeKillCamAjat,
+    uhrinLiike,
     uusinnanHetki,
     tahtaysKohteella,
     killCamVaihe,
@@ -2423,6 +2446,7 @@ return (function (root) {
   const liveOhjaaja = luoLiveOhjaaja();
   const nukkeSilmat = luoNukkeSilmat();
   const liikeToisto = luoLiikeToisto();
+  const uhriMuisti = luoLiikeHistoria(LIIKE_MUISTI_MS);
   const vilkuilu = luoVilkuilu();
   const tila = {
     tila: 'live',
@@ -3953,6 +3977,10 @@ return (function (root) {
       : [{ t: 0, x: Number(laukaus.kx) || 19, y: Number(laukaus.ky) || 30 }];
     const toistoT = uusinta ? uusinnanHetki(uusinta, ikaMs, laukaus.jatkuuT) : 0;
     const kohdePos = interpoloiPolku(polku, toistoT) || { x: Number(laukaus.kx) || 19, y: Number(laukaus.ky) || 30 };
+    // Nauhoitettu liike kulkee osumaan asti, sen jälkeen uhri jää osuman asentoon.
+    const liikeNayte = laukaus.liike && ajat
+      ? nayteHetkella(laukaus.liike.naytteet, laukaus.liike.loppuMs - Math.max(0, ajat.shooterMs + ajat.finishMs + ajat.osumaMs - ikaMs))
+      : null;
 
     // SHOT: Shooter close-up (NPC guard furni or player guard avatar facing camera)
     if (info.vaihe === 'shooter') {
@@ -4003,9 +4031,10 @@ return (function (root) {
       const k = haeKamera('maali_sivu');
       tila.kamera = k.nimi;
       // The victim is the subject here: frame him, not everyone at the line.
-      const uhrit = hahmot.filter((q) => q.id === kohdeId);
-      const mr = laskeMaaliRajaus(k, uhrit.length ? uhrit : hahmot);
-      piirraKameraNakyma(k, hahmot, laskeRajaus(k, mr.fx, mr.fy, mr.zoom));
+      const mukana = liikeNayte ? hahmot.map((q) => (q.id === kohdeId ? Object.assign({}, q, { x: liikeNayte.x, y: liikeNayte.y, z: liikeNayte.z, vis: liikeNayte.asento || q.vis }) : q)) : hahmot;
+      const uhrit = mukana.filter((q) => q.id === kohdeId);
+      const mr = laskeMaaliRajaus(k, uhrit.length ? uhrit : mukana);
+      piirraKameraNakyma(k, mukana, laskeRajaus(k, mr.fx, mr.fy, mr.zoom));
       piirraYlarivi('KILL CAM', '#ff4040');
       piirraTekstiLaatta(naytaPelaajaTeksti(laukaus, false), W / 2, H - 30, 44, '#ffffff', 'center');
       return true;
@@ -4021,12 +4050,17 @@ return (function (root) {
         rekY = Math.sin((info.ikaJalkeenMs / REKYYLI_KOURA_MS) * Math.PI) * 8;
       }
       if (uhri) {
-        const nyk = (uhri.vis._avatarImage && uhri.vis._avatarImage._mainDirection) || 0;
+        const vis = (liikeNayte && liikeNayte.asento) || uhri.vis;
+        const makaa = Boolean(liikeNayte) && vis._posture === 'lay';
+        const nyk = (vis._avatarImage && vis._avatarImage._mainDirection) || 0;
         const kierto = (3 - (nyk % 8) + 8) % 8;
-        const h = mallinKuva(uhri.m, uhri.vis, kierto, 'std');
-        const ur = (h && hahmonRajat(uhri, false, h)) || RAJAT_OLETUS;
-        const sr = sovitaPuolikuva(ur);
-        const keski = lahikuvanKeski(viimPos.x, viimPos.y, uhri.z, sr);
+        const h = mallinKuva(uhri.m, vis, kierto, liikeNayte ? makaa : 'std');
+        const ur = (h && hahmonRajat(uhri, makaa, h)) || RAJAT_OLETUS;
+        const koko = Boolean(liikeNayte && laukaus.liike.kokovartalo); // jalat ja asento näkyviin
+        const sr = koko ? sovitaLahikuva(ur, KAATUNUT_ISO_ZOOM, 3, 52) : sovitaPuolikuva(ur);
+        if (koko) sr.paaYla = sr.jalkaY - ur.yla * sr.zoom;
+        const paikka = liikeNayte || viimPos;
+        const keski = lahikuvanKeski(paikka.x, paikka.y, liikeNayte ? liikeNayte.z : uhri.z, sr);
         piirraIsoTausta(keski.fx, keski.fy, sr.zoom);
         if (h) {
           cx.imageSmoothingEnabled = false;
@@ -4035,7 +4069,7 @@ return (function (root) {
         }
         if (info.osunut) {
           const [dx, dy] = OSUMA_KOHTA[laukaus.kohta] || OSUMA_KOHTA.vartalo;
-          piirraVeriRoiske(W / 2 + dx * sr.zoom, sr.paaYla + Math.min(ur.yla, dy) * sr.zoom + rekY, Math.max(2, sr.zoom * 1.1), info.ikaJalkeenMs);
+          piirraVeriRoiske((koko ? sr.jalkaX : W / 2) + dx * sr.zoom, sr.paaYla + Math.min(makaa ? ur.yla * 0.6 : ur.yla, dy) * sr.zoom + rekY, Math.max(2, sr.zoom * 1.1), info.ikaJalkeenMs);
         }
       } else {
         piirraIsoTausta(viimPos.x, viimPos.y, 3);
@@ -4487,6 +4521,7 @@ return (function (root) {
       if (vaiheNyt === 2 && viimePeliVaihe === 0) jono.tyhjenna();
       if (vaiheNyt === 2 && viimePeliVaihe === 1) jono.pudotaMuut();
       if (vaiheNyt !== null) viimePeliVaihe = vaiheNyt;
+      if (vaiheNyt === 1 || vaiheNyt === 3) uhriMuisti.lisaa(hahmot, nyt); else if (vaiheNyt !== null) uhriMuisti.nollaa();
       paivitaTauluPelaajat(hahmot);
       if (!uusinta3dValmis && vaiheNyt === 0 && nyt >= uusinta3dAt) {
         uusinta3dAt = nyt + 2000;
@@ -4532,7 +4567,8 @@ return (function (root) {
       if (!vuoroNaytetyt.has(m.kohdePalvId)) vuoronPudonneet.add(m.kohdePalvId);
     }
     if (!haePieniTvObjekti() && !haeIsoTvObjekti()) return false;
-    const ok = jono.lisaa(m, Date.now());
+    const liike = m && !m.ohi && m.ampuja !== 'pelaaja' && Number(m.kohdeId) ? uhrinLiike(uhriMuisti.hae(Number(m.kohdeId)), Date.now()) : null;
+    const ok = jono.lisaa(liike ? Object.assign({}, m, { liike }) : m, Date.now());
     if (ok) {
       const k = valitseKillCamKamera(m.ax, m.ay, m.kx, m.ky);
       lataaKamera(k);
@@ -4560,6 +4596,7 @@ return (function (root) {
     liveOhjaaja.nollaa();
     nukkeSilmat.nollaa();
     liikeToisto.nollaa();
+    uhriMuisti.nollaa();
     nollaaNukkeSilmatKamera();
     tila.katseId = null;
     tila.lukittuId = null;
