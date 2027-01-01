@@ -681,9 +681,11 @@ const klikkausKohta = (m, px, py) => {
   if (v > 0.74) return 'jalka';
   return Math.abs(px - m.x - m.w / 2) / m.h > 0.16 ? 'kasi' : 'vartalo';
 };
+// Huonekuvassa kallo ei kutistu uloszoomattunakaan: ampuja etsii kohteen siitä (omistaja 1.1.2027 05:12).
+const kallonPikseli = (m) => Math.max(m.huone ? 2 : 1, Math.round(2 * (Number(m.sk) || 1)));
 const piirraKohdeMerkki = (ctx, m) => {
   if (!ctx || !m) return;
-  const p = Math.max(1, Math.round(2 * (Number(m.sk) || 1)));
+  const p = kallonPikseli(m);
   const x0 = Math.round(m.x + m.w * (m.makaako ? MAKAAVAN_PAA / 2 : 0.5) - (KALLO[0].length * p) / 2);
   const y0 = Math.round(m.y - (KALLO.length + 3) * p);
   ctx.save();
@@ -4507,6 +4509,18 @@ const vaihdaVapaaPutki = () => {
   putkiVapaa = true;
   putkiVapaaOdottaa = !avaaPutkiKasin();
 };
+// Kallo tai hahmo hiiren alla: kiikari aukeaa häneen, ei kenttään hänen takanaan (omistaja 1.1.2027 05:12). Muuten kentän kohta.
+const klikatunKohta = (px, py) => {
+  const kallot = paivitaKohdeMerkit().map((m) => {
+    const p = kallonPikseli(m), lev = Math.max(m.w, KALLO[0].length * p), ylos = (KALLO.length + 3) * p;
+    return { objectId: m.objectId, x: m.x + m.w / 2 - lev / 2, y: m.y - ylos, w: lev, h: m.h + ylos };
+  });
+  const hahmot = luePutki3dHahmot();
+  const laatikot = hahmot.map((h) => { const q = ruutuKohta(h); return q && { objectId: h.objectId, ...laskeKohdeLaatikko(q.x, q.y, q.sk) }; });
+  const osuma = osuuKohdeMerkkiin(px, py, kallot) || osuuKohdeMerkkiin(px, py, laatikot);
+  const h = osuma && hahmot.find((q) => q.objectId === osuma.objectId);
+  return h ? { x: h.x, y: h.y, z: h.z } : kentanKohta(px, py);
+};
 const kasitteleOikeaNappi = (ev) => {
   if (!ev || (ev.isTrusted === false && ev._s1369Test !== true) || onKosketusnaytto()) return;
   if (ev.type !== 'contextmenu' && Number(ev.button) !== 2) return;
@@ -4522,7 +4536,7 @@ const kasitteleOikeaNappi = (ev) => {
     suljeKaukoputki();
     return;
   }
-  avaaPutkiKasin(kentanKohta(Number(ev.clientX), Number(ev.clientY)));
+  avaaPutkiKasin(klikatunKohta(Number(ev.clientX), Number(ev.clientY)));
 };
 
 // Kosketusnäytöllä ei ole oikeaa nappia: kiikari avataan ja suljetaan napista. Hiirellä napit näkyvät muurilla,
@@ -4763,7 +4777,7 @@ const paivitaKohdeMerkit = () => {
     if (!pt) continue;
     const sk = pt.sk;
     const box = laskeKohdeLaatikko(pt.x, pt.y, sk);
-    uudet.push({ id: nimiKartta.get(nimi), nimi, objectId: o.id, ...box });
+    uudet.push({ id: nimiKartta.get(nimi), nimi, objectId: o.id, huone: true, ...box });
   }
   piirretytKohdeMerkit = uudet;
   return uudet;

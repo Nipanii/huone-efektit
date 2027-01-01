@@ -2517,3 +2517,17 @@ test('kiinni jääneet näkevät toisensa livenä, seuraavalla kierroksella viiv
     assert.strictEqual(api.viivasta(2, () => {}), true, 'uudella vuorolla viive toimii taas');
   } finally { Date.now = nyt; ymp.pois(); }
 }));
+
+test('oikea nappi kallon tai hahmon päällä avaa kiikarin häneen, tyhjässä kohdassa kenttään', () => {
+  const lahde = require('fs').readFileSync(require('path').join(__dirname, '..', 'huoneet', '1369-peli.js'), 'utf8');
+  const osa = lahde.slice(lahde.indexOf('const klikatunKohta = '), lahde.indexOf('const kasitteleOikeaNappi = '));
+  const hahmot = [{ objectId: 5, x: 10, y: 20, z: 0 }, { objectId: 6, x: 12, y: 24, z: 0 }];
+  const laatikko = (x, y) => ({ x: x - 22, y: y - 74, w: 44, h: 74 });
+  const f = new Function('paivitaKohdeMerkit', 'kallonPikseli', 'KALLO', 'luePutki3dHahmot', 'ruutuKohta', 'laskeKohdeLaatikko', 'osuuKohdeMerkkiin', 'kentanKohta', osa + '\nreturn klikatunKohta;')(
+    () => [{ objectId: 5, huone: true, ...laatikko(100, 200) }], () => 2, Array(10).fill('...........'), () => hahmot,
+    (h) => ({ x: h.objectId === 5 ? 100 : 300, y: 200, sk: 1 }), laatikko, puhdas.osuuKohdeMerkkiin, () => 'kentta');
+  assert.deepStrictEqual(f(100, 110), { x: 10, y: 20, z: 0 }, 'kallo');
+  assert.deepStrictEqual(f(300, 150), { x: 12, y: 24, z: 0 }, 'merkitsemätön hahmo');
+  assert.strictEqual(f(300, 110), 'kentta', 'kallon korkeudella ilman merkkiä');
+  assert.strictEqual(f(200, 150), 'kentta');
+});
