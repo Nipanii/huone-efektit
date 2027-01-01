@@ -14,7 +14,7 @@ const huone = Number((typeof kupla !== 'undefined' && kupla && kupla.roomId && k
 if (!e || huone !== HUONE) return () => {};
 if (w.squidMuuri && typeof w.squidMuuri.pois === 'function') w.squidMuuri.pois();
 
-const VERSIO = '1369-muuri-4';
+const VERSIO = '1369-muuri-5';
 const MUURI_PALIKKA = 'bc_block_1';
 const VIIPALE_LEVEYS = 32;
 const VIIPALE_PAKSUUS = 36;           // peittää NPC-vartijan jalat (21-22 px) ja pelaajan jalat (29-30 px)
@@ -526,13 +526,67 @@ function paivitaSeisovat() {
     const ry = Math.round(l.y);
     if (l.x !== rx || l.y !== ry) continue;
     const asento = h.model && typeof h.model.getValue === 'function' ? h.model.getValue('figure_posture') : null;
-    if (asento === 'mv') continue;
+    if (asento === 'mv' || asento === 'lay') continue;
     const luokka = luokittelePalikka(l);
     if (luokka === 'oikea' || luokka === 'vasen') seuraava.add(rx + ',' + ry);
   }
   seisovat = seuraava;
   const vaihe = w.squid1369Peli && typeof w.squid1369Peli.vaihe === 'function' ? w.squid1369Peli.vaihe() : 0;
   ammunta = vaihe === 1 || vaihe === 3; // kuten kalustevartijoilla: ase ylhäällä punaisella ja ammunnassa
+}
+
+// Muurilla kävelevä on seinän takana. Hahmo piirtyy aina seinätason päälle, joten se piilotetaan, kunnes
+// se pysähtyy ja seinään tulee reikä (omistaja 1.1.2027 03:04: "pelaaja näkyy seinän läpi").
+// Ruudusta x 31 alkaa silta, jossa hahmo on jo seinän reunan ulkopuolella.
+const onSeinanTakana = (l) => Boolean(l) && Number(l.z) >= 7
+  && ((Math.abs(l.y) < 0.5 && l.x <= 30.5) || (Math.abs(l.x) < 0.5 && l.y <= 54.5));
+const hahmoKoukut = new Map();      // visualization -> { alku, oma, piilotetut, paikka }
+let paivitysTilattu = false;
+function tilaaPaivitys() {
+  if (paivitysTilattu || suljettu) return;
+  paivitysTilattu = true;
+  Promise.resolve().then(() => { paivitysTilattu = false; kasitteleMuurinPalikat(); });
+}
+function koukutaHahmo(o) {
+  const vis = o && o.visualization;
+  if (!vis || typeof vis.update !== 'function' || !vis.sprites || hahmoKoukut.has(vis) || Number(o.id) < 0) return;
+  const k = { alku: vis.update, piilotetut: new Set(), paikka: '', pois: false };
+  k.oma = function (...muut) {
+    const tulos = k.alku.apply(this, muut);
+    if (k.pois) return tulos;
+    const l = o.getLocation && o.getLocation();
+    const takana = onSeinanTakana(l);
+    const asento = takana && o.model && o.model.getValue('figure_posture');
+    const av = takana ? Math.round(l.x) + ',' + Math.round(l.y) : '';
+    const paikka = takana && l.x === Math.round(l.x) && l.y === Math.round(l.y) && asento !== 'mv' && asento !== 'lay' ? av : '';
+    if (paikka !== k.paikka) { k.paikka = paikka; tilaaPaivitys(); }   // reikä auki tai kiinni heti
+    asetaHahmonPiilo(this, k, takana && !(paikka && seisovat.has(paikka)));
+    return tulos;
+  };
+  vis.update = k.oma;
+  hahmoKoukut.set(vis, k);
+}
+function asetaHahmonPiilo(vis, k, piiloon) {
+  if (piiloon) {
+    for (const s of vis.sprites) if (s && s.visible) { s.visible = false; k.piilotetut.add(s); paivitetty(vis, s); }
+  } else if (k.piilotetut.size) {
+    for (const s of k.piilotetut) { s.visible = true; paivitetty(vis, s); }
+    k.piilotetut.clear();
+  }
+}
+function irrotaHahmo(vis) {
+  const k = hahmoKoukut.get(vis);
+  if (!k) return;
+  k.pois = true;
+  if (vis.update === k.oma) vis.update = k.alku;
+  asetaHahmonPiilo(vis, k, false);
+  hahmoKoukut.delete(vis);
+}
+function koukutaHahmot() {
+  const hahmot = (typeof e.getRoomObjects === 'function' ? e.getRoomObjects(HUONE, KAT_HAHMOT) : null) || [];
+  const elossa = new Set();
+  for (const h of hahmot) { if (h && h.visualization) elossa.add(h.visualization); koukutaHahmo(h); }
+  for (const vis of [...hahmoKoukut.keys()]) if (!elossa.has(vis)) irrotaHahmo(vis);
 }
 
 function laskePalikanTila(tieto) {
@@ -593,6 +647,7 @@ function kasitteleMuurinPalikat() {
   if (suljettu) return;
   try {
     paivitaSeisovat();
+    koukutaHahmot();
     const ri = haeHuoneInstanssi();
     if (!ri || typeof ri.getRoomObjectsForCategory !== 'function') return;
     const geo = e.getRoomInstanceGeometry && e.getRoomInstanceGeometry(HUONE, 1);
@@ -660,6 +715,7 @@ function pois() {
     ajastin = null;
   }
   for (const vis of [...koukut.keys()]) irrota(vis);
+  for (const vis of [...hahmoKoukut.keys()]) irrotaHahmo(vis);
   viipalePalikat.clear();
   viipaleTiedot.clear();
   seisovat.clear();
@@ -705,6 +761,7 @@ const rajapinta = w.squidMuuri = {
   },
   luokittelePalikka,
   reianSeina,
+  onSeinanTakana,
   paivita: kasitteleMuurinPalikat,
   maara: () => viipalePalikat.size,
   pelaajia: () => seisovat.size,
