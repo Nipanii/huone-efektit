@@ -1693,8 +1693,18 @@ return (function (root) {
     { kamera: 'iso-follow', koko: 'close', kestoMs: LIVE_SEURANTA_KESTO_MS },
   ];
 
-  // The corner doll is left out when the big picture is the doll itself or her own view.
-  const naytaKulmaruutu = (vaihe) => vaihe !== 'doll_eyes' && vaihe !== KOHTI_KAMERA;
+  // The corner doll is left out when the big picture is the doll itself, her own view, or the elimination board.
+  const naytaKulmaruutu = (vaihe) => vaihe !== 'doll_eyes' && vaihe !== KOHTI_KAMERA && vaihe !== 'eliminointi';
+
+  // Teksti ruudulla: vain numero ("Player N" / "Guard"), ei koskaan pelaajan nimeä (kp 1.1.2027 09:19).
+  const naytaPelaajaTeksti = (laukaus, onAmpuja = false) => {
+    if (!laukaus) return onAmpuja ? 'Guard' : 'Player';
+    if (onAmpuja) {
+      if (laukaus.ampuja === 'pelaaja' && Number.isInteger(laukaus.ampujaNumero)) return 'Player ' + laukaus.ampujaNumero;
+      return 'Guard';
+    }
+    return Number.isInteger(laukaus.kohdeNumero) ? 'Player ' + laukaus.kohdeNumero : 'Player';
+  };
 
   // Straight-on shot right after the doll turned: null = not now, otherwise whether the face is already visible.
   const kohtiKaannos = (kulunutMs) => {
@@ -2808,7 +2818,37 @@ return (function (root) {
     }
     const [sx = 0, sy = 0] = o.getCanvasOffsets() || [];
     const offset = pakkoAsento ? 0 : (vis._postureOffset || 0);
-    return (m.kuva = { c, x: c.width / 2 - sx, y: c.height - 16 - sy - offset, kAvain });
+    let drawC = c;
+    let drawScale = 1;
+    const numApi = typeof window !== 'undefined' && window.squidNumerot;
+    if (numApi && typeof numApi.kuva === 'function') {
+      const peli = window.squid1369Peli;
+      const srv = peli && typeof peli.tila === 'function' ? peli.tila() : null;
+      const pInfo = srv && Array.isArray(srv.pelaajat) && m.nimi
+        ? srv.pelaajat.find((p) => p && p.nimi === m.nimi)
+        : null;
+      if (pInfo && !pInfo.vartija && Number.isInteger(pInfo.numero)) {
+        try {
+          const nk = numApi.kuva(
+            { figure: vis._figure, sex: vis._gender, numero: pInfo.numero, vartija: false },
+            c,
+            {
+              numero: pInfo.numero,
+              suunta: runko,
+              asento: pakkoAsento || vis._posture || 'std',
+              vaihe,
+              sukupuoli: vis._gender || 'M',
+              kuvaAvain: (kAvain || '') + '|n' + pInfo.numero,
+            },
+          );
+          if (nk) {
+            drawC = nk;
+            drawScale = numApi.S || 2;
+          }
+        } catch (err) {}
+      }
+    }
+    return (m.kuva = { c: drawC, w: c.width, h: c.height, s: drawScale, x: c.width / 2 - sx, y: c.height - 16 - sy - offset, kAvain });
   };
 
   // Hahmon näkyvät rajat jalkapisteestä. Kävelyn ja kääntymisen kuvat yhdistetään, jotta rajaus ei nyi.
@@ -2839,7 +2879,8 @@ return (function (root) {
     const avain = makaa ? 'maku' : 'pysty';
     if (h) {
       const b = lueKuvanRajat(h.c);
-      const u = { yla: h.y - b.y0, ala: b.y1 - h.y, vasen: h.x - b.x0, oikea: b.x1 - h.x };
+      const sc = h.s || 1;
+      const u = { yla: h.y - b.y0 / sc, ala: b.y1 / sc - h.y, vasen: h.x - b.x0 / sc, oikea: b.x1 / sc - h.x };
       const v = q.m.rajat[avain];
       q.m.rajat[avain] = v ? {
         yla: Math.max(v.yla, u.yla), ala: Math.max(v.ala, u.ala), vasen: Math.max(v.vasen, u.vasen), oikea: Math.max(v.oikea, u.oikea),
@@ -2864,10 +2905,12 @@ return (function (root) {
   const jalkaZ = (q) => (q.vis._posture === 'lay' ? q.z : q.z - (q.vis._postureOffset || 0) * PIKSELI);
 
   const leikkaaEdesta = (m, k, c, r, h, vasen, yla, s, jalat, eiPeittoa = false) => {
+    const lw = (h && h.w) || c.width;
+    const lh = (h && h.h) || c.height;
     const ax = Math.round((r.x - h.x * r.koko - vasen) * s);
     const ay = Math.round((r.y - h.y * r.koko - yla) * s);
-    const aw = Math.round(c.width * r.koko * s);
-    const ah = Math.round(c.height * r.koko * s);
+    const aw = Math.round(lw * r.koko * s);
+    const ah = Math.round(lh * r.koko * s);
     if (ax >= W || ay >= H || ax + aw <= 0 || ay + ah <= 0 || aw <= 0 || ah <= 0) return null;
     if (!k.savy || eiPeittoa) return { c, ax, ay, aw, ah, peitetty: false };
 
@@ -2875,8 +2918,8 @@ return (function (root) {
     const dh = k.dh || k.h;
     const sx0 = Math.max(0, Math.floor(r.x - h.x * r.koko));
     const sy0 = Math.max(0, Math.floor(r.y - h.y * r.koko));
-    const sx1 = Math.min(k.w, Math.ceil(r.x + (c.width - h.x) * r.koko));
-    const sy1 = Math.min(k.h, Math.ceil(r.y + (c.height - h.y) * r.koko));
+    const sx1 = Math.min(k.w, Math.ceil(r.x + (lw - h.x) * r.koko));
+    const sy1 = Math.min(k.h, Math.ceil(r.y + (lh - h.y) * r.koko));
     if (sx1 <= sx0 || sy1 <= sy0) return { c, ax, ay, aw, ah, peitetty: false };
 
     const pw = Math.max(1, sx1 - sx0);
@@ -3099,8 +3142,8 @@ return (function (root) {
           c: h.c,
           ax: Math.round(p.x - h.x * zoom),
           ay: Math.round(p.y - h.y * zoom),
-          aw: Math.round(h.c.width * zoom),
-          ah: Math.round(h.c.height * zoom),
+          aw: Math.round((h.w || h.c.width) * zoom),
+          ah: Math.round((h.h || h.c.height) * zoom),
           etaisyys: p.etaisyys,
         });
       }
@@ -3234,7 +3277,13 @@ return (function (root) {
       // Miinus-id on 1369-veri.js:n apuhahmo, ellei se ole testipelaaja.
       if (o.id < 0 && !(window.squid1369Testi && window.squid1369Testi.onBotti && window.squid1369Testi.onBotti(o.id))) continue;
       let m = mallit.get(o.id);
-      if (!m) mallit.set(o.id, (m = { avatar: null, asu: '', toiminnot: null, avain: '', kuvat: new Map(), aariviivat: new Map(), kuva: null, peite: null, omaKangas: null }));
+      if (!m) mallit.set(o.id, (m = { avatar: null, asu: '', toiminnot: null, avain: '', kuvat: new Map(), aariviivat: new Map(), kuva: null, peite: null, omaKangas: null, nimi: '' }));
+      try {
+        const rs = e.getRoomSessionManager ? e.getRoomSessionManager() : null;
+        const ses = rs && rs.getSession ? rs.getSession(HUONE) : null;
+        const ud = ses && ses.userDataManager && ses.userDataManager.getUserDataByIndex ? ses.userDataManager.getUserDataByIndex(o.id) : null;
+        if (ud && ud.name) m.nimi = String(ud.name);
+      } catch (err) {}
       askelVaiheet.set(vis, askelKello.paivita({ id: o.id, x: L.x, y: L.y, vis }, nytMs));
       lista.push({ id: o.id, o, x: L.x, y: L.y, z: L.z, L, vis, m, peitossa: onPeitossa(L, maavartijat) });
     }
@@ -3375,9 +3424,12 @@ return (function (root) {
     if (!m.aariviivat) m.aariviivat = new Map();
     const key = (h.kAvain || '') + '|' + vari;
     const hit = m.aariviivat.get(key);
+    const hsc = h.s || 1;
+    const hlw = h.w || h.c.width;
+    const hlh = h.h || h.c.height;
     if (hit && hit.src === h.c) {
       muistaKuva(m.aariviivat, key, hit);
-      return { c: hit.c, x: h.x + hit.pad, y: h.y + hit.pad, pad: hit.pad, kAvain: h.kAvain };
+      return { c: hit.c, x: h.x + hit.pad / hsc, y: h.y + hit.pad / hsc, w: hlw + (hit.pad * 2) / hsc, h: hlh + (hit.pad * 2) / hsc, s: hsc, pad: hit.pad, kAvain: h.kAvain };
     }
     if (hit && hit.c) {
       try { hit.c.width = 0; hit.c.height = 0; } catch (err) {}
@@ -3429,7 +3481,7 @@ return (function (root) {
     sc.height = 0;
 
     muistaKuva(m.aariviivat, key, { c: oc, pad, src: h.c });
-    return { c: oc, x: h.x + pad, y: h.y + pad, pad, kAvain: h.kAvain };
+    return { c: oc, x: h.x + pad / hsc, y: h.y + pad / hsc, w: hlw + (pad * 2) / hsc, h: hlh + (pad * 2) / hsc, s: hsc, pad, kAvain: h.kAvain };
   };
 
   // Static doll-eyes overlay: vignette, very faint scanlines, thin dark ring + crosshair, optional MOTION DETECTED bar.
@@ -3912,7 +3964,7 @@ return (function (root) {
           if (h) {
             const sr = sovitaPuolikuva(hahmonRajat(amp, false, h) || RAJAT_OLETUS);
             cx.imageSmoothingEnabled = false;
-            cx.drawImage(h.c, Math.round(sr.jalkaX - h.x * sr.zoom), Math.round(sr.jalkaY - h.y * sr.zoom + rekY), Math.round(h.c.width * sr.zoom), Math.round(h.c.height * sr.zoom));
+            cx.drawImage(h.c, Math.round(sr.jalkaX - h.x * sr.zoom), Math.round(sr.jalkaY - h.y * sr.zoom + rekY), Math.round((h.w || h.c.width) * sr.zoom), Math.round((h.h || h.c.height) * sr.zoom));
             cx.imageSmoothingEnabled = true;
           }
         }
@@ -3934,7 +3986,7 @@ return (function (root) {
         }
       }
       piirraYlarivi('KILL CAM', '#ff4040');
-      piirraTekstiLaatta(lyhytNimi(laukaus.ampujaNimi, 'Guard'), W / 2, H - 30, 44, '#ffffff', 'center');
+      piirraTekstiLaatta(naytaPelaajaTeksti(laukaus, true), W / 2, H - 30, 44, '#ffffff', 'center');
       return true;
     }
 
@@ -3947,7 +3999,7 @@ return (function (root) {
       const mr = laskeMaaliRajaus(k, uhrit.length ? uhrit : hahmot);
       piirraKameraNakyma(k, hahmot, laskeRajaus(k, mr.fx, mr.fy, mr.zoom));
       piirraYlarivi('KILL CAM', '#ff4040');
-      piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
+      piirraTekstiLaatta(naytaPelaajaTeksti(laukaus, false), W / 2, H - 30, 44, '#ffffff', 'center');
       return true;
     }
 
@@ -3970,7 +4022,7 @@ return (function (root) {
         piirraIsoTausta(keski.fx, keski.fy, sr.zoom);
         if (h) {
           cx.imageSmoothingEnabled = false;
-          cx.drawImage(h.c, Math.round(sr.jalkaX - h.x * sr.zoom), Math.round(sr.jalkaY - h.y * sr.zoom + rekY), Math.round(h.c.width * sr.zoom), Math.round(h.c.height * sr.zoom));
+          cx.drawImage(h.c, Math.round(sr.jalkaX - h.x * sr.zoom), Math.round(sr.jalkaY - h.y * sr.zoom + rekY), Math.round((h.w || h.c.width) * sr.zoom), Math.round((h.h || h.c.height) * sr.zoom));
           cx.imageSmoothingEnabled = true;
         }
         if (info.osunut) {
@@ -3981,7 +4033,7 @@ return (function (root) {
         piirraIsoTausta(viimPos.x, viimPos.y, 3);
       }
       piirraYlarivi('KILL CAM', '#ff4040');
-      piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
+      piirraTekstiLaatta(naytaPelaajaTeksti(laukaus, false), W / 2, H - 30, 44, '#ffffff', 'center');
       return true;
     }
 
@@ -4000,13 +4052,13 @@ return (function (root) {
         veri: { x: viimPos.x, y: viimPos.y, ikaMs: info.ikaJalkeenMs },
       });
       piirraYlarivi('KILL CAM', '#ff4040');
-      piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
+      piirraTekstiLaatta(naytaPelaajaTeksti(laukaus, false), W / 2, H - 30, 44, '#ffffff', 'center');
       return true;
     }
 
     if (piirraKiikariUusinta(laukaus, info, toistoT, polku, kohdePos, tulevat)) {
       piirraYlarivi('REPLAY', '#ff4040');
-      piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
+      piirraTekstiLaatta(naytaPelaajaTeksti(laukaus, false), W / 2, H - 30, 44, '#ffffff', 'center');
       return true;
     }
 
@@ -4128,7 +4180,7 @@ return (function (root) {
     }
 
     piirraYlarivi('REPLAY', '#ff4040');
-    piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
+    piirraTekstiLaatta(naytaPelaajaTeksti(laukaus, false), W / 2, H - 30, 44, '#ffffff', 'center');
     return true;
   };
 
@@ -4247,6 +4299,74 @@ return (function (root) {
   const piirronJalkeen = window.squidPiirronJalkeen || null;
   const lopetaSijoitus = piirronJalkeen ? piirronJalkeen.lisaa(sijoitaPiirronJalkeen) : null;
 
+  // ---- Eliminointitaulu (huoneet/1381-eliminointi.js): näytetään uusintojen jälkeen, katkeaa uuden kierroksen alkuun ----
+  const tauluPelaajat = new Map(); // id -> { id, numero, elossa, naama }
+  const tauluEliminoidut = new Set(); // idt, jotka putosivat tällä kierroksella
+  let tauluAlku = 0;
+  let tauluValmis = false;
+  let tauluViimMs = 0;
+  let tauluMaxMs = 0;
+
+  const teeNaamaKangas = (w, h) => {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    return c;
+  };
+  const paivitaTauluPelaajat = (hahmot) => {
+    const el = window.squidEliminointi;
+    const peli = window.squid1369Peli;
+    const srv = peli && typeof peli.tila === 'function' ? peli.tila() : null;
+    if (!el || !srv || !Array.isArray(srv.pelaajat)) return;
+    for (const p of srv.pelaajat) {
+      if (!p || p.katsoja || p.vartija || !Number.isInteger(p.numero)) continue;
+      let ent = tauluPelaajat.get(p.id);
+      if (!ent) {
+        ent = { id: p.id, numero: p.numero, elossa: !p.makaa, naama: null };
+        tauluPelaajat.set(p.id, ent);
+      } else {
+        ent.numero = p.numero;
+        ent.elossa = !p.makaa;
+      }
+      if (ent.naama || !Array.isArray(hahmot)) continue;
+      const h = hahmot.find((q) => q && q.vis && q.nimi === p.nimi);
+      if (!h) continue;
+      try {
+        const av = h.vis._data.createAvatarImage(h.vis._figure, 64, h.vis._gender);
+        if (!av || (av.isPlaceholder && av.isPlaceholder())) { if (av && av.dispose) av.dispose(); continue; }
+        if (typeof av.initActionAppends === 'function') { av.initActionAppends(); av.appendAction('posture', 'std'); av.endActionAppends(); }
+        if (typeof av.setDirection === 'function') av.setDirection('full', 3);
+        const r = renderoija();
+        const tex = r && typeof av.processAsTexture === 'function' ? av.processAsTexture('full', false) : null;
+        if (tex) {
+          const c = r.texture.generateCanvas(tex);
+          if (c) ent.naama = el.teeNaama(c, teeNaamaKangas);
+        }
+        if (av.dispose) av.dispose();
+      } catch (err) {}
+    }
+  };
+  const piirraEliminointiTaulu = (nyt) => {
+    const el = window.squidEliminointi;
+    if (!el || !tauluEliminoidut.size || !tauluPelaajat.size) return false;
+    const lista = [...tauluPelaajat.values()];
+    const eliminoidut = [...tauluEliminoidut];
+    const kesto = el.laskeKesto(lista, eliminoidut);
+    if (!tauluAlku) tauluAlku = nyt;
+    const ms = nyt - tauluAlku;
+    if (ms >= kesto) { tauluValmis = true; return false; }
+    tila.vaihe = 'eliminointi';
+    tila.kamera = 'eliminointi';
+    const t0 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+    el.piirra(cx, { w: W, h: H, pelaajat: lista, eliminoidut, ms, tausta: 'pinkki' });
+    const t1 = typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now();
+    tauluViimMs = t1 - t0;
+    if (tauluViimMs > tauluMaxMs) tauluMaxMs = tauluViimMs;
+    tila.tauluMs = Math.round(tauluViimMs * 100) / 100;
+    tila.tauluMaxMs = Math.round(tauluMaxMs * 100) / 100;
+    return true;
+  };
+
   const paivita = () => {
     if (!paalla) return;
     try {
@@ -4306,11 +4426,19 @@ return (function (root) {
       const nukkeKatsoo = lueNukkeKatsoo();
       const silmaTila = nukkeSilmat.paivita(hahmot, nyt, nukkeKatsoo);
       liikeToisto.syota(hahmot, nyt, nukkeKatsoo, silmaTila.liikkujat);
-      // A new round starts live: kill cams left over from the previous round are dropped.
+      // A new round starts live: kill cams and elimination board left over from the previous round are dropped.
       const vaiheNyt = luePeliVaihe();
+      if (vaiheNyt === 2 && viimePeliVaihe !== 2) {
+        tauluAlku = 0;
+        tauluValmis = false;
+        tauluEliminoidut.clear();
+        tauluPelaajat.clear();
+        if (window.squidNumerot && typeof window.squidNumerot.tyhjenna === 'function') window.squidNumerot.tyhjenna();
+      }
       if (vaiheNyt === 2 && viimePeliVaihe === 0) jono.tyhjenna();
       if (vaiheNyt === 2 && viimePeliVaihe === 1) jono.pudotaMuut();
       if (vaiheNyt !== null) viimePeliVaihe = vaiheNyt;
+      paivitaTauluPelaajat(hahmot);
       if (!uusinta3dValmis && vaiheNyt === 0 && nyt >= uusinta3dAt) {
         uusinta3dAt = nyt + 2000;
         const peli = window.squid1369Peli;
@@ -4319,9 +4447,14 @@ return (function (root) {
       const kc = jono.hae(nyt);
       tila.jonossa = jono.koko();
       if (kc) liikeToisto.keskeyta();
-      const piirretty = kc
-        ? piirraKillCam(kc, nyt - kc.alku, hahmot, jono.haeAjat(), jono.ketju())
-        : piirraLive(hahmot, nyt, nukkeKatsoo, silmaTila);
+      let piirretty = false;
+      if (kc) {
+        piirretty = piirraKillCam(kc, nyt - kc.alku, hahmot, jono.haeAjat(), jono.ketju());
+      } else if (vaiheNyt === 0 && !tauluValmis && tauluEliminoidut.size > 0 && piirraEliminointiTaulu(nyt)) {
+        piirretty = true;
+      } else {
+        piirretty = piirraLive(hahmot, nyt, nukkeKatsoo, silmaTila);
+      }
       // Kiikari peittää ruudut: kopiointi niihin jää väliin, ja ne päivittyvät heti sen sulkeuduttua.
       if (window.hahmoPiilossa === 'kiikari') { for (const slot of slotit) slot.synced = false; return naytaKerros(true); }
       for (const slot of slotit) if (piirretty || nukkeMuuttui || !slot.synced) { kopioiRuutuun(slot); slot.kuplaVanha = true; }
@@ -4341,6 +4474,7 @@ return (function (root) {
 
   const naytaLaukaus = (m) => {
     if (!paalla) return false;
+    if (m && !m.ohi && Number.isInteger(m.kohdePalvId)) tauluEliminoidut.add(m.kohdePalvId);
     if (!haePieniTvObjekti() && !haeIsoTvObjekti()) return false;
     const ok = jono.lisaa(m, Date.now());
     if (ok) {
