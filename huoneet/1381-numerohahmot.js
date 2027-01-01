@@ -1,6 +1,7 @@
 // Huone 1381: pelaajanumero huoneen omiin hahmoihin. 1381-numerot.js piirtää numeron kuvaan; tämä vaihtaa sen hahmon
 // vartalokuvan tilalle heti pelin oman päivityksen jälkeen. Vain oma näkymä, ei paketteja.
-// Pelin kehyskuvat (_avatarImage._frameTextures) ovat pysyviä: jokainen luetaan kerran ja numeroidaan kerran per numero.
+// Peli piirtää hahmon kehykset kahdeksaan kierrätettävään kuvaan: sama kuvaolio näyttää myöhemmin eri askeleen ja suunnan.
+// Siksi kehys tunnetaan pelin omasta avaimesta (_frameTextures), ei kuvaoliosta.
 'use strict';
 const w = window;
 const e = w.NitroDevTools && w.NitroDevTools.roomEngine;
@@ -12,7 +13,7 @@ const KAT_HAHMOT = 100;
 const TYO_MS = 6; // uusien kuvien teko yhdessä ruudussa: kierroksen alussa kaikki lähtevät yhtä aikaa
 const TARKISTUS_MS = 250; // numero tai asu vaihtui, tai hahmo tuli huoneeseen
 const koukut = new Map();   // visualization -> koukku
-let lahteet = new WeakMap(); // pelin kehyskuva -> { id, c }
+let lahteet = new WeakMap(); // hahmon _avatarImage -> Map(pelin kehysavain -> { id, c, suunta, asento })
 let valmiit = new Map();    // kehys|numero|suunta|asento -> tekstuuri
 let omat = new WeakSet();
 let seuraavaKehys = 1;
@@ -34,22 +35,35 @@ const paivita = (v, s) => {
   if (s.increaseUpdateCounter) s.increaseUpdateCounter();
   if (v.updateSpriteCounter !== undefined) v.updateSpriteCounter++;
 };
+const s0 = (k, kehys) => (k.viime && k.viime.width === kehys.width && k.viime.height === kehys.height && !k.viime.destroyed ? k.viime : null);
+const kehysavain = (a, kehys) => {
+  for (const [avain, t] of a._frameTextures || []) if (t === kehys) return avain;
+  return null;
+};
 // Numeroitu kuva pelin kehyksestä tai null, jos kuvaa ei voi lukea (hahmon osat latautuvat vielä).
 const numeroi = (k, kehys) => {
   const v = k.vis, a = v._avatarImage, api = w.squidNumerot, r = renderoija();
   if (!a || !api || !r || (a.isPlaceholder && a.isPlaceholder()) || !a._activeTextureCached || a._activeTexture !== kehys) { mittari.ohitettu++; return null; }
-  let l = lahteet.get(kehys);
+  const ka = kehysavain(a, kehys);
+  if (ka == null || a._changes) { // kuva on vielä edellisestä askeleesta tai suunnasta
+    mittari.ohitettu++;
+    return s0(k, kehys);
+  }
+  let omatKehykset = lahteet.get(a);
+  if (!omatKehykset) lahteet.set(a, omatKehykset = new Map());
+  const nytSuunta = ((Number(a._mainDirection) || 0) % 8 + 8) % 8, nytAsento = v._posture || 'std', la = ka + '|' + nytSuunta + '|' + nytAsento;
+  let l = omatKehykset.get(la);
   if (tyoMs >= TYO_MS && !(l && valmiit.has([l.id, k.tila.numero, l.suunta, l.asento].join('|')))) {
     // Tämän ruudun työaika on käytetty: näytetään edellinen kuva, ja uusi tehdään seuraavissa ruuduissa
     mittari.siirretty++;
-    return k.viime && k.viime.width === kehys.width && k.viime.height === kehys.height && !k.viime.destroyed ? k.viime : null;
+    if (k.viimeAsento === nytSuunta + '|' + nytAsento) { const ed = s0(k, kehys); if (ed) return ed; } // sama suunta ja asento: vain askel myöhässä
   }
   const alku = performance.now();
   if (!l) {
-    if (a._changes) { mittari.ohitettu++; return null; } // hahmo on jo kääntynyt, mutta kuva on vielä edellisestä suunnasta
     const t0 = performance.now();
-    l = { id: seuraavaKehys++, c: r.texture.generateCanvas(kehys), suunta: ((Number(a._mainDirection) || 0) % 8 + 8) % 8, asento: v._posture || 'std' };
-    lahteet.set(kehys, l);
+    l = { id: seuraavaKehys++, c: r.texture.generateCanvas(kehys), suunta: nytSuunta, asento: nytAsento };
+    if (omatKehykset.size >= 160) omatKehykset.clear();
+    omatKehykset.set(la, l);
     mittari.luettu++;
     mittari.luettuMs += performance.now() - t0;
   }
@@ -71,6 +85,7 @@ const numeroi = (k, kehys) => {
     tyoMs += performance.now() - alku;
   }
   k.viime = t;
+  k.viimeAsento = suunta + '|' + asento;
   return t;
 };
 const pue = (k) => {
