@@ -10,6 +10,8 @@ const PELI_POLKU = path.join(__dirname, '..', 'huoneet', '1369-peli.js');
 const KOODI = fs.readFileSync(PELI_POLKU, 'utf8');
 const ydinPolku = process.env.SQUID_YDIN;
 const { luoYdin, VAKIOT } = ydinPolku ? require(ydinPolku) : {};
+// Nukke odottaa pelaajien liikettä ennen kääntymistä (oma testi palvelimen testeissä). Näissä kokeissa pelaaja seisoo, joten odotus pois.
+if (VAKIOT) Object.assign(VAKIOT, { LIIKE_MIN_MS: 0, LIIKE_ODOTUS_MAX_MS: 0 });
 
 const puhdas = require(PELI_POLKU);
 

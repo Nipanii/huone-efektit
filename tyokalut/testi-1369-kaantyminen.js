@@ -12,6 +12,8 @@ const PELI_KOODI = fs.readFileSync(PELI_POLKU, 'utf8');
 
 if (!process.env.SQUID_YDIN) throw new Error('Aseta SQUID_YDIN = pelipalvelimen kupla-squid.js:n polku');
 const { luoYdin, VAKIOT, ELE_NIMET } = require(process.env.SQUID_YDIN);
+// Nukke odottaa pelaajien liikettä ennen kääntymistä (oma testi palvelimen testeissä). Näissä kokeissa pelaaja seisoo, joten odotus pois.
+if (VAKIOT) Object.assign(VAKIOT, { LIIKE_MIN_MS: 0, LIIKE_ODOTUS_MAX_MS: 0 });
 
 class Vec3 {
   constructor(x = 0, y = 0, z = 0) {
