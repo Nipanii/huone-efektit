@@ -21,6 +21,7 @@ window.squidAsetukset = Object.assign(window.squidAsetukset || {}, {
       { x: 50, y: 25, verkkarit: true },       // omat vaatteet <-> verkkarit
     ],
     paluu: { xMin: 46, xMax: 48, yMin: 43, yMax: 44 },
+    salasanaTarkiste: 3191759616,              // loungen salasanan tarkiste, sana on palvelimen asetuksissa
     nukkeId: 1035642,
     kelloId: 1035641,
     sniperit: [1035629, 1035630, 1035631, 1035632, 1035633, 1035634, 1035635, 1035636, 1035637, 1035638],
@@ -49,4 +50,27 @@ window.squidAsetukset = Object.assign(window.squidAsetukset || {}, {
     nuoliReitti: Array.from({ length: 15 }, (_, i) => [45 - i, 0]),
   },
 });
-return () => {};
+// Huoneen päälle piirretyt merkit sijoitetaan heti pelin oman piirron jälkeen samassa kuvaruudussa (omistaja 1.1.2027 09:48:
+// "hommat hajoo kun zoomaa"). Omassa requestAnimationFramessa laskettu paikka oli zoomatessa ruudun myöhässä.
+const sijoittajat = new Set();
+let kangas = null, oma = null;
+const irrota = () => {
+  if (kangas && kangas.render === oma) delete kangas.render; // peruu oman kääreen, luokan render jää
+  kangas = oma = null;
+};
+const kaari = (uusi) => {
+  if (!uusi || uusi === kangas || typeof uusi.render !== 'function') return;
+  irrota();
+  const alkup = uusi.render;
+  kangas = uusi;
+  oma = uusi.render = function (...a) {
+    const tulos = alkup.apply(this, a);
+    if (kangas === uusi) for (const f of sijoittajat) { try { f(); } catch (err) {} }
+    return tulos;
+  };
+};
+window.squidPiirronJalkeen = {
+  kaari,                                       // kutsutaan joka ruudulla: kangas vaihtuu huoneeseen palatessa
+  lisaa: (f) => { sijoittajat.add(f); return () => sijoittajat.delete(f); },
+};
+return () => { irrota(); sijoittajat.clear(); delete window.squidPiirronJalkeen; };

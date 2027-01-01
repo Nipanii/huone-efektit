@@ -4223,6 +4223,30 @@ return (function (root) {
     slot.synced = true;
   };
 
+  // Ruutujen paikka ja koko huoneen nykyisestä piirrosta. Kutsutaan myös heti pelin piirron jälkeen, muuten kuva irtoaa telkkarista zoomatessa.
+  const laskeRuudut = (rc, geo, r) => {
+    const pieniTv = haePieniTvObjekti();
+    const isoTv = haeIsoTvObjekti();
+    const isoSuunta = isoTv && typeof isoTv.getDirection === 'function' ? ((isoTv.getDirection().x % 360) + 360) % 360 : 0;
+    const isoMitta = isoSuunta === 0 ? ISO_RUUTU : (isoSuunta === 90 ? ISO_RUUTU_VASEN : null);
+    return {
+      pieni: pieniTv && typeof pieniTv.getLocation === 'function' ? laskeRuutuMuunnos(pieniTv.getLocation(), tvRuutu, rc, geo, r) : { nakyy: false },
+      iso: isoTv && isoMitta && typeof isoTv.getLocation === 'function' ? laskeRuutuMuunnos(isoTv.getLocation(), isoMitta, rc, geo, r) : { nakyy: false },
+    };
+  };
+  let kangasRect = null;
+  const sijoitaPiirronJalkeen = () => {
+    if (!paalla || !kangasRect || !nakyy || document.hidden || Number(e.activeRoomId) !== HUONE) return;
+    const rc = e.getRoomInstanceRenderingCanvas(HUONE, 1);
+    const geo = e.getRoomInstanceGeometry(HUONE, 1);
+    if (!rc || !geo) return;
+    const q = laskeRuudut(rc, geo, kangasRect);
+    asetaSlot(pieniSlot, q.pieni);
+    asetaSlot(isoSlot, q.iso);
+  };
+  const piirronJalkeen = window.squidPiirronJalkeen || null;
+  const lopetaSijoitus = piirronJalkeen ? piirronJalkeen.lisaa(sijoitaPiirronJalkeen) : null;
+
   const paivita = () => {
     if (!paalla) return;
     try {
@@ -4249,14 +4273,9 @@ return (function (root) {
       }
 
       const r = cv.getBoundingClientRect();
-      const pieniRes = pieniTv && typeof pieniTv.getLocation === 'function'
-        ? laskeRuutuMuunnos(pieniTv.getLocation(), tvRuutu, rc, geo, r)
-        : { nakyy: false };
-      const isoSuunta = isoTv && typeof isoTv.getDirection === 'function' ? ((isoTv.getDirection().x % 360) + 360) % 360 : 0;
-      const isoMitta = isoSuunta === 0 ? ISO_RUUTU : (isoSuunta === 90 ? ISO_RUUTU_VASEN : null);
-      const isoRes = isoTv && isoMitta && typeof isoTv.getLocation === 'function'
-        ? laskeRuutuMuunnos(isoTv.getLocation(), isoMitta, rc, geo, r)
-        : { nakyy: false };
+      kangasRect = r;
+      if (piirronJalkeen) piirronJalkeen.kaari(rc);
+      const { pieni: pieniRes, iso: isoRes } = laskeRuudut(rc, geo, r);
 
       asetaSlot(pieniSlot, pieniRes);
       asetaSlot(isoSlot, isoRes);
@@ -4386,6 +4405,7 @@ return (function (root) {
     nukkeKangas.height = 0;
     kerros.remove();
     kuplaKerros.remove();
+    if (lopetaSijoitus) lopetaSijoitus();
     if (window.tv1369 === api) delete window.tv1369;
   };
 
