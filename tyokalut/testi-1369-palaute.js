@@ -9,6 +9,7 @@ const vm = require('node:vm');
 const peli = require('../huoneet/1369-peli.js');
 if (!process.env.SQUID_YDIN) throw new Error('Aseta SQUID_YDIN = pelipalvelimen kupla-squid.js:n polku');
 const { luoYdin, VAKIOT } = require(process.env.SQUID_YDIN);
+require(process.env.SQUID_YDIN).VAKIOT.LIIKE_MIN_MS = 0; // testien hahmot seisovat: nukke ei jää odottamaan liikettä
 
 const PELI_KOODI = fs.readFileSync(path.join(__dirname, '..', 'huoneet', '1369-peli.js'), 'utf8');
 
@@ -460,6 +461,10 @@ test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, j
   // Paikallinen klikkaus niellään
   const pysaytetty = c1.klikkaa(10, 0, 99);
   assert.equal(pysaytetty, true);
+  assert.equal(c1.estetytKlikit.length, 1);
+
+  // Hahmoa saa klikata kuolleenakin (omistaja 1.1.2027 01:03), mutta klikkaus ei saa kääntää kuollutta
+  assert.equal(c1.klikkaa(100, 2, 100), false);
   assert.equal(c1.estetytKlikit.length, 1);
 
   // Sekä P1 että P2 näkevät P1:n makaavan

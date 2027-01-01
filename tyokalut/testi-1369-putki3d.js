@@ -27,7 +27,7 @@ test('zoom keeps a standing character the same size near and far', () => {
     const d = Math.hypot(kohde.x - cam.x, cam.y, kohde.z - cam.z);
     return 2.45 / (2 * d * Math.tan((p3d.laskeFov(cam, kohde) * Math.PI) / 360));
   });
-  for (const o of osuus) assert.ok(Math.abs(o - 1 / 6.8) < 0.01, String(o));
+  for (const o of osuus) assert.ok(Math.abs(o - 1 / 4.4) < 0.01, String(o));
 });
 
 test('own wall blocks are filtered out', () => {
@@ -157,13 +157,37 @@ test('bounds clamping and immediate edge turn-back', () => {
   const lookAt = p3d.maailmaan(x1, 30, 0);
   const m = p3d.rakennaKameraMatriisit(camPos, { x: lookAt[0], y: lookAt[1], z: lookAt[2] }, p3d.PUTKI_FOV, 1);
 
-  // Pushing further past the edge stays clamped
-  const pushed = p3d.panoroiFokus({ x: x1, y: 30 }, 0, -500, camPos, m, VW, VH, R);
-  assert.equal(pushed.x, x1);
+  const kulmat = (f) => {
+    const k = p3d.katseenKohde(f);
+    return [Math.atan2(k.z - camPos.z, k.x - camPos.x), Math.atan2(k.y - camPos.y, Math.hypot(k.x - camPos.x, k.z - camPos.z))];
+  };
+  // Pushing far up stops at the pitch limit, and turning back responds at once
+  const pushed = p3d.panoroiFokus({ x: x1, y: 30 }, 0, -99999, camPos, m, VW, VH, R);
+  assert.ok(kulmat(p3d.panoroiFokus(pushed, 0, 50, camPos, m, VW, VH, R))[1] < kulmat(pushed)[1]);
+});
 
-  // Turning back immediately moves inside the field
-  const back = p3d.panoroiFokus(pushed, 0, 50, camPos, m, VW, VH, R);
-  assert.ok(back.x < x1, `expected immediate response inside bound, got x=${back.x}`);
+test('aim moves with the mouse inside the arena and slides along its edges', () => {
+  for (const paikka of [{ x: 0, y: 42, z: 8.5 }, { x: 27, y: 0, z: 8.5 }, { x: 0, y: 0, z: 8.5 }]) {
+    const cam = p3d.laskeKameranPaikka(paikka);
+    for (const [dx, dy] of [[10, 0], [-10, 0], [0, -10], [0, 10], [7, -7], [-7, 7]]) {
+      let f = { x: 20, y: 30 };
+      for (let i = 0; i < 400; i++) {
+        const m = p3d.rakennaKameraMatriisit(cam, p3d.katseenKohde(f), 20, 1);
+        const g = p3d.panoroiFokus(f, dx, dy, cam, m, VW, VH, R);
+        const k = p3d.katseenKohde(g);
+        assert.ok(k.x > 3.9 && k.x < 36.1 && k.z > 3.9 && k.z < 56.1 && k.y >= 0 && k.y <= 16.1, `outside the arena: ${JSON.stringify(g)}`);
+        const q = p3d.projisoiPiste(k.x, k.y, k.z, m, VW, VH, R);
+        if (i < 5) assert.ok(Math.abs(Math.hypot(q.x - VW / 2, q.y - VH / 2) - Math.hypot(dx, dy)) < 1.5, 'moves exactly as far as the mouse');
+        f = g;
+      }
+      const loppu = p3d.katseenKohde(f);
+      assert.ok(loppu.y <= 5.01 || (loppu.z < 4.5 && Math.abs(loppu.x - 19.5) < 9), 'high only at the timer');
+      // At the edge the opposite movement and the sideways movement both respond at once.
+      const m = p3d.rakennaKameraMatriisit(cam, p3d.katseenKohde(f), 20, 1);
+      const back = p3d.panoroiFokus(f, -dx, -dy, cam, m, VW, VH, R);
+      assert.ok(Math.hypot(back.x - f.x, back.y - f.y, (back.z || 0) - (f.z || 0)) > 0.01, 'turns back at once');
+    }
+  }
 });
 
 test('same avatar from two different wall positions projects differently and hits accurately', () => {
@@ -262,9 +286,20 @@ test('mouse wheel zooms the scope in and out within limits', () => {
   assert.ok(o.zoomaa(-100) < alku);
   for (let i = 0; i < 40; i++) o.zoomaa(-100);
   const lahin = o.zoomaa(-100);
-  assert.ok(lahin > 1 && lahin < alku, String(lahin));
+  assert.ok(lahin > 0.5 && lahin < alku, String(lahin));
   for (let i = 0; i < 40; i++) o.zoomaa(100);
   assert.ok(o.zoomaa(100) > alku);
+  // Nipistys: sormet kaksi kertaa kauempana toisistaan = kaksi kertaa lähempi kuva.
+  const ennen = o.zoomaaKerroin(1);
+  assert.ok(Math.abs(o.zoomaaKerroin(2) - ennen / 2) < 1e-9);
+  assert.strictEqual(o.zoomaaKerroin(NaN), ennen / 2);
+});
+
+test('manual zoom keeps the same angle at every distance, auto zoom follows the distance', () => {
+  const cam = { x: 0, y: 10, z: 0 };
+  const lahi = { x: 12, y: 0, z: 0 }, kauko = { x: 45, y: 0, z: 0 };
+  assert.strictEqual(p3d.laskeFov(cam, lahi, 2.2, false), p3d.laskeFov(cam, kauko, 2.2, false));
+  assert.ok(p3d.laskeFov(cam, lahi, 2.2, true) > p3d.laskeFov(cam, kauko, 2.2, true));
 });
 
 function luoMockThree(opts = {}) {
@@ -658,7 +693,9 @@ test('scope doll uses fallback when images fail and disposes all preloaded textu
     assert.equal(puu && puu.visible, true, 'tree is shown from the field side');
     ohjOk.paivita({ omaLoc: { x: 19, y: 0, z: 8.5 }, nukkeKatsoo: false, kelloAika: 41 });
     assert.equal(kelloMesh.visible, false);
-    assert.equal(puu.visible, false, 'tree is hidden from the back wall');
+    assert.equal(puu.visible && puu.material.opacity < 0.5, true, 'tree is see-through right behind it on the back wall');
+    ohjOk.paivita({ omaLoc: { x: 29, y: 0, z: 8.5 }, nukkeKatsoo: false, kelloAika: 41 });
+    assert.equal(puu.visible && puu.material.opacity, 1, 'tree is solid from further along the wall');
 
     ohjOk.sulje();
     assert.equal(luodutTekstuurit.every((t) => t.disposed), true, 'every preloaded texture must be disposed on sulje()');
@@ -680,4 +717,12 @@ test('aiming past the back wall lifts the view so the timer is in the picture', 
   const [x, y, z] = p3d.maailmaan(k.x, k.y, k.z);
   const q = p3d.projisoiPiste(x, y, z, m, VW, VH, R);
   assert.ok(Math.hypot(q.ndcX, q.ndcY) < 0.9, `timer at ${q.ndcX}, ${q.ndcY}`);
+});
+
+test('iso telkkari on muurin pinnassa samassa kohdassa kuin huonekuvassa', () => {
+  const p = p3d.laskeTvPaikka({ x: 4, y: 27, z: 5.4, suunta: 90 });
+  assert.ok(p.x > 1 && p.x < 1.3 && p.kulma > 1.5, JSON.stringify(p));
+  const px = (x, y, z) => [(x - y) * 32, (x + y) * 16 - z * 32];
+  const a = px(0.5, p.z - 0.5, p.y), b = px(4, 29, 5.4 + 0.5 + 138 / 64);
+  assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6, a + ' | ' + b);
 });

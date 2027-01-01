@@ -465,6 +465,31 @@ ok('pelaajan aukko avautuu pysähtyneelle ja sulkeutuu lähtiessä, käveleväll
   p.pura();
 });
 
+ok('muurilla kävelevä on seinän takana piilossa, reikään pysähtynyt näkyy, silta ja kenttä ennallaan', () => {
+  const h = teeHahmo(11.4, 0, 8.5, 'mv');
+  h.id = 5;
+  const runko = { visible: true }, varjo = { visible: false };
+  h.visualization = { sprites: [runko, varjo], updateSpriteCounter: 0, update() { return 'alku'; } };
+  const alku = h.visualization.update;
+  const p = teeTestiYmp(1, { hahmot: [h] });
+  const paivita = () => { p.muuri.paivita(); return h.visualization.update({ scale: 64 }); };
+  assert.strictEqual(paivita(), 'alku');
+  assert.strictEqual(runko.visible, false, 'kävelevä on piilossa');
+  h.setLocation(11, 0, 8.5); h.model.setValue('figure_posture', 'std');
+  paivita();
+  assert.strictEqual(runko.visible, true, 'reiässä seisova näkyy');
+  assert.strictEqual(varjo.visible, false, 'valmiiksi piilotettu jää piiloon');
+  h.setLocation(12, 0, 8.5); h.model.setValue('figure_posture', 'mv');
+  paivita(); assert.strictEqual(runko.visible, false);
+  h.setLocation(33, 0, 8.5); paivita(); assert.strictEqual(runko.visible, true, 'sillalla kävelevä näkyy');
+  h.setLocation(0, 20, 8.5); paivita(); assert.strictEqual(runko.visible, false, 'vasen muuri');
+  h.setLocation(0, 20, 0); paivita(); assert.strictEqual(runko.visible, true, 'kentällä näkyy');
+  h.setLocation(12, 0, 8.5); paivita(); assert.strictEqual(runko.visible, false);
+  p.pura();
+  assert.strictEqual(runko.visible, true, 'siivous palauttaa hahmon');
+  assert.strictEqual(h.visualization.update, alku);
+});
+
 ok('piippu näkyy punaisella ja ammunnassa', () => {
   const h = teeHahmo(11, 0, 8.5, 'std');
   const p = teeTestiYmp(1, { hahmot: [h], lataaReiat: true, peli: true, vaihe: 0 });
@@ -493,6 +518,18 @@ ok('piippu näkyy punaisella ja ammunnassa', () => {
   p.pura();
 });
 
+ok('kiikari auki: piippu ulkona vihreälläkin, vain omasta luukusta', () => {
+  const h = teeHahmo(11, 0, 8.5, 'std');
+  const p = teeTestiYmp(1, { hahmot: [h], lataaReiat: true, peli: true, vaihe: 2 });
+  const m = p.muuri.pelaajaMitat, palikka = p.palikat[2];
+  const piippu = () => String(luePikseli(palikka.s0.texture.src, m.x0 - 8, 80 + (m.y0 - 36))) === '60,60,60,255';
+  const tila = (x, kiikari) => { p.ikkuna.squid1369Peli.tila = () => ({ pelaajat: [{ x, y: 0, kiikari }] }); p.muuri.paivita(); return piippu(); };
+  assert.strictEqual(tila(11, false), false);
+  assert.strictEqual(tila(11, true), true);
+  assert.strictEqual(tila(20, true), false, 'toisen kiikari');
+  p.pura();
+});
+
 ok('vasen seinä on peilikuva takaseinästä (aukko, tausta ja piippu)', () => {
   const hO = teeHahmo(11, 0, 8.5, 'std');
   const hV = teeHahmo(0, 11, 8.5, 'std');
@@ -512,17 +549,19 @@ ok('vasen seinä on peilikuva takaseinästä (aukko, tausta ja piippu)', () => {
   p.pura();
 });
 
-ok('kulmaruutu 0,0 ja sillan pääruutu 31,0 jäävät ilman aukkoa', () => {
+ok('kulmaruutu 0,0 jää ilman aukkoa, muurin viimeinen ruutu 31,0 saa sen ja seinä loppuu kehykseen', () => {
   const hK = teeHahmo(0, 0, 8.5, 'std');
   const hP = teeHahmo(31, 0, 8.5, 'std');
   const p = teeTestiYmp(1, { hahmot: [hK, hP], lisaaPaa: true });
-  assert.strictEqual(p.muuri.pelaajia(), 0);
+  assert.strictEqual(p.muuri.pelaajia(), 1);
   const kulma = p.palikat[4];
   const paa = p.palikat[p.palikat.length - 1];
   assert.strictEqual(kulma.s0.texture.src.width, 32);
   assert.strictEqual(kulma.s1.visible, false);
-  assert.strictEqual(paa.s0.texture.src.width, 32);
-  assert.strictEqual(paa.s1.visible, false);
+  assert.strictEqual(paa.s0.texture.src.width, 96);
+  assert.strictEqual(luePikseli(paa.s0.texture.src, 16 + 53, 90)[3], 0, 'kehyksen oikealla puolella ei ole seinää');
+  assert.ok(luePikseli(paa.s0.texture.src, 16 + 52, 90)[3] > 0);
+  assert.strictEqual(paa.s1.visible, true);
   p.pura();
 });
 

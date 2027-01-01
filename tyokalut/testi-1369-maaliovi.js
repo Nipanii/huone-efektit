@@ -9,6 +9,7 @@ const vm = require('node:vm');
 const peli = require('../huoneet/1369-peli.js');
 if (!process.env.SQUID_YDIN) throw new Error('Aseta SQUID_YDIN = pelipalvelimen kupla-squid.js:n polku');
 const ydinMod = require(process.env.SQUID_YDIN);
+ydinMod.VAKIOT.LIIKE_MIN_MS = 0; // testien hahmot seisovat: nukke ei jää odottamaan liikettä
 const { luoYdin, VAKIOT } = ydinMod;
 
 const PELI_KOODI = fs.readFileSync(path.join(__dirname, '..', 'huoneet', '1369-peli.js'), 'utf8');
@@ -584,12 +585,15 @@ test('asun löytäminen loungessa: näkyy voittajalle kunnes menee koppiin tai l
   const v = c1.haeViestirivi().textContent;
   assert.match(v, /pukukop/i);
   assert.match(v, /vartijan asu/i);
-  assert.match(v, /sniper/i);
+  assert.match(v, /ampuja/i);
   assert.equal(/[-–—]/.test(v), false, 'ei ajatusviivoja tekstissä: ' + v);
 
-  kello.advance(15000);
+  kello.advance(4000);
   c1.ajaIntervalit();
-  assert.equal(c1.haeViestirivi().textContent, v, 'pysyy näkyvissä loungessa');
+  assert.equal(c1.haeViestirivi().textContent, v, 'näkyy 10 s');
+  kello.advance(12000);
+  c1.ajaIntervalit();
+  assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false, 'häviää itsestään');
 
   // Ei-voittaja ei näe vihjettä
   c2.omaHahmo.move(46, 7); c2.ajaIntervalit();
@@ -599,16 +603,26 @@ test('asun löytäminen loungessa: näkyy voittajalle kunnes menee koppiin tai l
   c1.omaHahmo.move(48, 4); c1.ajaIntervalit();
   assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false);
 
+  // Asun saatuaan vihje ohjaa portaisiin, kunnes hän on muurilla
+  kello.advance(6000); c1.ajaIntervalit();
+  assert.match(c1.haeViestirivi().textContent, /nuolia portaat ylös/i);
+
   // Voittaja palaa loungesta pois -> ei näy muurilla
   c1.omaHahmo.move(36, 3); c1.ajaIntervalit();
   c1.omaHahmo.move(0, 12); c1.ajaIntervalit();
+  assert.equal(/portaat/i.test(c1.haeViestirivi().textContent), false, 'ampumapaikalla ei ohjata portaisiin');
+  c1.omaHahmo.move(40, 1); c1.ajaIntervalit();
+  c1.omaHahmo.move(34, 0); c1.ajaIntervalit();
+  assert.match(c1.haeViestirivi().textContent, /nuolia portaat ylös/i, 'seinän takana ohjataan vielä eteenpäin');
+  c1.omaHahmo.move(31, 0); c1.ajaIntervalit();
+  assert.equal(/portaat/i.test(c1.haeViestirivi().textContent), false, 'perillä vihje häviää');
   assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false);
 
   // Voittaja palaa pelialueelta uudelleen loungeen (pukukoppiohjeen näyttöajan jälkeen) -> näkyy taas kunnes lähtee loungesta
   kello.advance(6000);
   c1.omaHahmo.move(10, 54); c1.ajaIntervalit();
   c1.omaHahmo.move(46, 7); c1.ajaIntervalit();
-  assert.match(c1.haeViestirivi().textContent, /pukukop/i);
+  assert.match(c1.haeViestirivi().textContent, /nuolia portaat ylös/i, 'asu on jo päällä: ohjataan portaisiin');
   c1.omaHahmo.move(10, 54); c1.ajaIntervalit();
   assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false);
 

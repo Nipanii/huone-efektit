@@ -8,7 +8,7 @@
 const HUONE = 1369;
 const KAT_LATTIA = 10;
 const KAT_HAHMOT = 100;
-const LOPETA_SALLITUT = new Set([245, 282]);    // userId:t, joiden !lopeta päättää pelin
+const LOPETA_SALLITUT = new Set([245, 282, 1]);    // userId:t, joiden !lopeta päättää pelin
 const PIILO_KOMENTO = 'squid-43';               // pienen wired-laatikon laukaisin (rivi 54)
 const PIILO_LOUNGE = 'squid-lounge';            // loungeen (46,7)
 const PIILO_PALUU = 'squid-paluu';              // paluulaatalta (49-50,11-12) odotusriville
@@ -63,8 +63,8 @@ const LOUNGE_ALUEET = [
   [37, 4, 14, 10],
 ];
 const PUKUKOPIT = [
-  { x: 48, y: 4, verkkarit: true },
-  { x: 49, y: 4 },
+  { x: 49, y: 4, verkkarit: true },
+  { x: 48, y: 4 },
 ];
 const PALUU = { xMin: 49, xMax: 50, yMin: 11, yMax: 12 };
 
@@ -96,7 +96,7 @@ const KAANNOS_S = 0.14;             // oman kääntymisäänen kesto s
 const ISKU_MS = 700;                // osuman roiske ja ohilaukauksen hiekkapöly (31.12.2026)
 const OSUMAMERKKI_MS = 420;         // ampujan oma osumamerkki
 const LATAUS_SADE_PX = 20;           // latausrenkaan säde tähtäyskohdan ympärillä
-const LAUKAUS_VALI_MS = 500;        // omistaja 31.12.2026: "0,5s delay ammusten välissä", sama raja palvelimella
+const LAUKAUS_VALI_MS = 250;        // omistaja 1.1.2027 06:12: "delay between shots 0,25s", sama raja palvelimella
 const REKYYLI_MS = 260;             // kaukoputken potku laukauksesta
 const LAUKAUS_JUOVA_MS = 380;       // EHDOTUS (30.12.2026): luotijuovan tasainen häipymisaika ms
 const SUULIEKKI_MS = 90;            // EHDOTUS (30.12.2026): suuliekin kesto ms (yksi lyhyt välähdys, ei vilku)
@@ -107,11 +107,14 @@ const PIIPPU_NOJA_PX = 18;          // EHDOTUS (30.12.2026): aseen piipun siirty
 const SUULIEKKI_SADE_PX = 11;       // EHDOTUS (30.12.2026): suuliekin säde px (skaalalla 1)
 const TAHTAIN_SADE_PX = 120;        // EHDOTUS (30.12.2026): tähtäimen kirkkaan pyöreän alueen säde px
 const TAHTAIN_TUMMENNUS = 0.58;     // EHDOTUS (30.12.2026): tähtäimen ulkopuolisen ruudun tummennus
+// Omistaja 1.1.2027 02:17: ampuminen ilman kiikaria pois pelistä, koodi säilytetään. true = vanha tapa takaisin.
+const AMMU_ILMAN_KIIKARIA = false;
 const KAUKOPUTKI_ZOOM = 2;          // EHDOTUS (31.12.2026): kaukoputken suurennos (sama oletus kuin huoneet/kaukoputki-kierto.js:22)
 const KAUKOPUTKI_MIN_SADE = 90;     // EHDOTUS (31.12.2026): sama kuin huoneet/kaukoputki-kierto.js:173
-const KAUKOPUTKI_MAX_SADE = 170;    // EHDOTUS (31.12.2026): sama kuin huoneet/kaukoputki-kierto.js:173
+const KAUKOPUTKI_MAX_SADE = 520;    // EHDOTUS (31.12.2026): sama kuin huoneet/kaukoputki-kierto.js:173
 const KAUKOPUTKI_OHI_MIN = 1.2;       // EHDOTUS (31.12.2026): kaukoputki aukeaa näin monen ruudun päähän kohteesta
 const KAUKOPUTKI_OHI_MAX = 2.2;       // EHDOTUS (31.12.2026)
+const KAUKOPUTKI_AVAUS_MIN = 14;        // EHDOTUS (1.1.2027): käsin avattu kiikari katsoo vähintään näin monen ruudun päähän, ei muurin juureen
 const KAUKOPUTKI_OLETUS_KOHDE = { x: 20, y: 50, z: 0 }; // lähtöviivan edusta, josta pelaajat tulevat, jos ketään ei ole kentällä
 const KAUKOPUTKI_MYKKA_LIPPU = 6;  // huoneet/kaukoputki-kierto.js:120 (figure_is_muted IGNORED 2 | HIDDEN 4)
 const KILL_CAM_TV_ID = 1034154;     // voittajien loungen TV (tv_flat, 43,4)
@@ -125,10 +128,9 @@ const TAHTAYS_MAX_NAYTE = 200;      // tähtäysnäytteiden enimmäismäärä 8 
 const TAHTAYS_COORD_MIN = -10;       // samat rajat kuin kupla-squid.js
 const TAHTAYS_COORD_MAX = 80;
 const TAHTAYS_VALI_MS = 50;         // EHDOTUS (31.12.2026): tähtäyksen tallennusväli ms
-const GET_SOUND_SETTINGS_HEADER = 2388; // OutgoingHeader.GET_SOUND_SETTINGS (Nitro_Render_V3)
 const KOHDE_KEHYS_L = 44;           // EHDOTUS (30.12.2026): kohdemerkin kehyksen leveys px (skaalalla 1)
 const KOHDE_KEHYS_K = 74;           // EHDOTUS (30.12.2026): kohdemerkin kehyksen korkeus px (skaalalla 1)
-const HOTELLI_AANI_TAPAHTUMA = 'NSE_SETTINGS_UPDATED'; // NitroSettingsEvent.SETTINGS_UPDATED
+
 const KOPPI_PUE_VIESTI = 'Sait vartijan asun ja sniperin paikan. Astu koppiin uudelleen riisuaksesi sen.';
 const VERKKARIT_PUE_VIESTI = 'Puit pelaajan verkkarit. Astu koppiin uudelleen saadaksesi omat vaatteesi.';
 const VERKKARIT_RIISU_VIESTI = 'Sait omat vaatteesi takaisin.';
@@ -145,9 +147,9 @@ const CHAT_VALI_PX = 10;              // EHDOTUS (31.12.2026): rako chattikentä
 const NAPPI_KOKO_PX = 44;             // EHDOTUS (31.12.2026): kosketusnäytölle helppo napin koko
 const NAPPI_VALI_PX = 10;             // EHDOTUS (31.12.2026): väli vasemman reunan nappien välissä
 const NAPPI_VASEN_PX = 12;            // EHDOTUS (31.12.2026): vasemman reunan marginaali
-const KUOLEMA_ILMOITUS_MS = 4500;     // EHDOTUS (31.12.2026): yksittäisen kuolemailmoituksen näyttöaika ms
+const KUOLEMA_ILMOITUS_MS = 7000;     // EHDOTUS (31.12.2026): yksittäisen kuolemailmoituksen näyttöaika ms
 const KUOLEMA_HAIPYMA_MS = 800;       // EHDOTUS (31.12.2026): tasaisen loppuhäivytysvaiheen kesto ms
-const KUOLEMA_MAX_NAKYVAT = 3;        // EHDOTUS (31.12.2026): enintään 3 riviä (+ N muuta), mahtuu matalallekin näytölle nappien yläpuolelle
+const KUOLEMA_MAX_NAKYVAT = 5;        // EHDOTUS (31.12.2026): enintään 5 riviä (+ N muuta), mahtuu matalallekin näytölle nappien yläpuolelle
 
 // Elekoodit: AvatarAction.ts:16,54 (1 wave, 2 blow, 3 laugh, 4 cry, 6 jump, 7 respect, 67 six-seven)
 const ELE_NIMET = {
@@ -177,6 +179,10 @@ const luoPelaajanAlue = (x, y) => {
   if (alueissa(rx, ry, LOUNGE_ALUEET)) return 'lounge';
   return 'muu';
 };
+
+// Kokonaan seinän takana olevat muurin ruudut; takamuurin seinä loppuu ruutuun x = 31. Sama raja on palvelimessa.
+const AMPUJA_X_MAX = 31;
+const ampujaPaikalla = (l) => luoPelaajanAlue(l.x, l.y) === 'parveke' && Math.round(l.x) <= AMPUJA_X_MAX;
 
 const onkoOvi = (x, y) => {
   const rx = Math.round(x);
@@ -230,11 +236,92 @@ const laskeSuunta8 = (ax, ay, bx, by) => {
   return (((Math.round(kulma / 45) * 45) % 360) + 360) % 360;
 };
 
+// Pelin tekstit englanniksi muille kuin suomalaisille (omistaja 1.1.2027 03:07). Suomi: Suomen aikavyöhyke tai suomi selaimen kielissä.
+const onSuomi = (() => {
+  try {
+    const oma = typeof localStorage !== 'undefined' && localStorage ? localStorage.getItem('squid1369Kieli') : null;
+    if (oma === 'fi' || oma === 'en') return oma === 'fi';
+    if (typeof window === 'undefined' || !window.navigator || !window.navigator.language) return true;
+    const kielet = [window.navigator.language, ...(window.navigator.languages || [])];
+    return kielet.some((k) => /^fi\b/i.test(k)) || /Helsinki|Mariehamn/.test(Intl.DateTimeFormat().resolvedOptions().timeZone || '');
+  } catch (err) { return true; }
+})();
+const ENGLANNIKSI = {
+  'Yhteys peliin katkesi, yhdistetään uudelleen': 'Lost connection to the game, reconnecting',
+  'Sait vartijan asun ja sniperin paikan. Astu koppiin uudelleen riisuaksesi sen.': 'You got the guard outfit and a sniper spot. Step into the booth again to take it off.',
+  'Puit pelaajan verkkarit. Astu koppiin uudelleen saadaksesi omat vaatteesi.': 'You put on the player tracksuit. Step into the booth again to get your own clothes back.',
+  'Sait omat vaatteesi takaisin.': 'You got your own clothes back.',
+  'Vartijan asu ja sniperin paikka poistettu.': 'Guard outfit and sniper spot removed.',
+  'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.': 'You made it! Wait for the round to end or go through the door in the wall.',
+  'Palasit radalle. Olet taas pelissä ja sinuun voidaan osua.': 'You are back on the field. You are in the game again and can be shot.',
+  'Haluatko ampujaksi? Astu hohtavaan pukukoppiin, saat vartijan asun. Oikea koppi: pelaajan verkkarit.': 'Want to snipe? Step into the glowing booth for the guard outfit. Right booth: player tracksuit.',
+  'Seuraa nuolia portaat ylös muurille. Ammut vasta nuolten päästä.': 'Follow the arrows up the stairs. You can only shoot from where they end.',
+  'Pääse maaliin ennen kuin aika loppuu. Älä liiku, kun nukke katsoo.': 'Reach the finish before time runs out. Do not move when the doll is looking.',
+  'Olit kentän puolella, sinut siirrettiin lähtöön.': 'You were on the field, so you were moved to the start.',
+  'Olet mukana.': 'You are in.',
+  'Rundin ampujat': 'Round snipers',
+  Pelaaja: 'Player',
+  Tapot: 'Kills',
+  Pääosumat: 'Headshots',
+  Raajaosumat: 'Limb hits',
+  Hudit: 'Misses',
+  Tarkkuus: 'Accuracy',
+  'Kukaan ei ole vielä ampunut.': 'No shots yet.',
+  'Sinuun osui. Et voi enää jatkaa peliä.': 'You were hit. You can no longer continue.',
+  'Aika loppui.': 'Time ran out.',
+  'Liikuit punaisella. Olet pudonnut.': 'You moved on red. You are out.',
+  'Väärä kohde, menetit vartijan paikan': 'Wrong target, you lost your guard spot',
+  'Komento ei onnistunut.': 'The command failed.',
+  'Äänet mykistetty, ota ääni käyttöön': 'Muted, click to unmute',
+  'Mykistä äänet': 'Mute sounds',
+  'Koko huoneen kaikki kierrokset: maaliin päässeet / yrittäneet': 'All rounds in this room: finished / tried',
+  'Läpi päässeet / yrittäneet': 'Finished / tried',
+  'Nopeimmat ylitykset': 'Fastest runs',
+  'Ei vielä tuloksia.': 'No results yet.',
+  'Eniten ampuneet': 'Most hits',
+  'Ei vielä osumia.': 'No hits yet.',
+  'ei vielä': 'not yet',
+  Vartija: 'Guard',
+  Tuntematon: 'Unknown',
+  Tilastot: 'Stats',
+  Sulje: 'Close',
+  Ohje: 'Help',
+  'Kuolemia yhteensä': 'Total deaths',
+  'Eniten kuolleet': 'Most deaths',
+  'Ei vielä kuolemia.': 'No deaths yet.',
+};
+const ENGLANTI_KAAVAT = [
+  [/^Klikkaa hävinnyttä \((\d+) s\)$/, 'Click a loser ($1 s)'],
+  [/^Klikkaa hävinnyttä$/, 'Click a loser'],
+  [/^Peli alkaa (\d+) s$/, 'Game starts in $1 s'],
+  [/^Olet mukana\. Peli alkaa (\d+) s$/, 'You are in. Game starts in $1 s'],
+  [/^Oma aika: ei vielä$/, 'Your time: not yet'],
+  [/^Oma aika: (.+)$/, 'Your time: $1'],
+  [/^Omat osumat: (\d+)$/, 'Your hits: $1'],
+  [/^\+ (\d+) muuta$/, '+ $1 more'],
+  [/^Näe koko kenttä: (.+)$/, 'See the whole field: $1'],
+  [/^Näe pidemmälle: (.+)$/, 'See further: $1'],
+];
+const kaanna = (teksti, suomi = onSuomi) => {
+  if (suomi || typeof teksti !== 'string') return teksti;
+  if (Object.prototype.hasOwnProperty.call(ENGLANNIKSI, teksti)) return ENGLANNIKSI[teksti];
+  for (const [re, en] of ENGLANTI_KAAVAT) {
+    if (re.test(teksti)) {
+      return teksti.replace(re, en).replace('Ctrl + hiiren rulla pelin päällä tai', 'Ctrl + mouse wheel over the game or').replace('kirjoita', 'type').replace('takaisin', 'back with');
+    }
+  }
+  return teksti;
+};
+
 const MAALI_VIESTI = 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.';
 const PALUU_RADALLE_VIESTI = 'Palasit radalle. Olet taas pelissä ja sinuun voidaan osua.';
-const LOUNGE_VIHJE = 'Vasen pukukoppi: pelaajan verkkarit. Oikea: vartijan asu ja sniperin paikka.';
+const LOUNGE_VIHJE = 'Haluatko ampujaksi? Astu hohtavaan pukukoppiin, saat vartijan asun. Oikea koppi: pelaajan verkkarit.';
+const PORRAS_VIHJE = 'Seuraa nuolia portaat ylös muurille. Ammut vasta nuolten päästä.';
 const LAHTO_VIESTI = 'Pääse maaliin ennen kuin aika loppuu. Älä liiku, kun nukke katsoo.';
 const ETULAHTO_VIESTI = 'Olit kentän puolella, sinut siirrettiin lähtöön.';
+
+const PORRAS_VIHJE_MS = 20000; // portaiden nousu kestää noin 10 s
+const VIHJE_MS = 10000; // loungen vihje ja hohto häviävät itsestään (omistaja 1.1.2027 06:38)
 
 const luoViestiTila = () => ({
   seis: true,
@@ -245,6 +332,9 @@ const luoViestiTila = () => ({
   edVaihe: null,
   maaliVihje: false,
   loungeVihje: false,
+  porrasVihje: false,
+  vihjeAsti: 0,
+  edVartija: false,
 });
 
 const asetaViesti = (t, teksti, nyt) => {
@@ -252,12 +342,13 @@ const asetaViesti = (t, teksti, nyt) => {
   t.viestiAsti = nyt + VIESTI_MS;
 };
 
-const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true, sniperIkkuna = false, ikkunaMs = 0, vartija = false, voittaja = false, kopissa = false }) => {
+const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true, sniperIkkuna = false, ikkunaMs = 0, vartija = false, voittaja = false, kopissa = false, perilla = false }) => {
   if (!yhteysAuki) {
     t.seis = true;
     t.alue = alue;
     t.maaliVihje = false;
     t.loungeVihje = false;
+    t.porrasVihje = false;
     return YHTEYS_KATKESI;
   }
 
@@ -284,8 +375,19 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
   }
   if (alue === 'lounge' && edAlue !== 'lounge' && edAlue !== 'parveke' && voittaja) {
     t.loungeVihje = true;
+    t.porrasVihje = vartija;
+    t.vihjeAsti = Math.max(nyt, t.viestiAsti) + (vartija ? PORRAS_VIHJE_MS : VIHJE_MS);
   }
-  if (alue !== 'lounge' || kopissa || !voittaja) {
+  // Asun saanut ohjataan portaisiin (omistaja 1.1.2027 06:26). Muurilta alas tullutta ei ohjata takaisin.
+  if (vartija && !t.edVartija) {
+    t.porrasVihje = true;
+    t.vihjeAsti = Math.max(nyt, t.viestiAsti) + PORRAS_VIHJE_MS;
+  }
+  // Portaiden yläpäässä seinä on vielä edessä: nuolet näkyvät, kunnes ampuja on paikassa, josta voi ampua (omistaja 1.1.2027 06:40).
+  if (vartija && alue === 'parveke' && edAlue === 'lounge') t.porrasVihje = true;
+  t.edVartija = vartija;
+  if (!vartija || perilla || (alue !== 'lounge' && alue !== 'parveke') || (alue === 'lounge' && nyt >= t.vihjeAsti)) t.porrasVihje = false;
+  if (alue !== 'lounge' || kopissa || !voittaja || vartija || nyt >= t.vihjeAsti) {
     t.loungeVihje = false;
   }
 
@@ -294,9 +396,10 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
 
   if (sniperIkkuna && vartija && alue === 'parveke') {
     const s = Math.max(0, Math.ceil((Number(ikkunaMs) || 0) / 1000));
-    return `Klikkaa hävinnyttä (${s} s)`;
+    return s ? `Klikkaa hävinnyttä (${s} s)` : 'Klikkaa hävinnyttä';
   }
   if (t.viesti && nyt < t.viestiAsti) return t.viesti;
+  if (t.porrasVihje) return PORRAS_VIHJE;
   if (t.loungeVihje && alue === 'lounge' && voittaja) return LOUNGE_VIHJE;
   if (t.maaliVihje && !t.seis) return MAALI_VIESTI;
   if (!t.seis && alue === 'lahto') return LAHTO_VIESTI;
@@ -318,17 +421,24 @@ const onkoLopetaKomento = (viesti, puhujaId, vaihe) => {
   return LOPETA_SALLITUT.has(Number(puhujaId));
 };
 
+const SNIPER_SALLITUT = new Set([555]);         // userId:t, joille vain !sniper
 // Testikomennot (samat sallitut kuin !lopeta): toimivat myös tauolla.
-const TESTIKOMENNOT = { '!restart': 'restart', '!lounge': 'lounge', '!sniper': 'sniper', '!scope': 'scope', '!bots': 'bots' };
+const TESTIKOMENNOT = { '!restart': 'restart', '!lounge': 'lounge', '!winners-lobby': 'lounge', '!sniper': 'sniper', '!scope': 'scope', '!bots': 'bots' };
 const tulkkaaTestikomento = (viesti, puhujaId) => {
-  if (typeof viesti !== 'string' || !LOPETA_SALLITUT.has(Number(puhujaId))) return null;
+  if (typeof viesti !== 'string') return null;
   const avain = viesti.trim().toLowerCase();
+  if (!LOPETA_SALLITUT.has(Number(puhujaId)) && !(avain === '!sniper' && SNIPER_SALLITUT.has(Number(puhujaId)))) return null;
   return Object.prototype.hasOwnProperty.call(TESTIKOMENNOT, avain) ? TESTIKOMENNOT[avain] : null;
 };
 // Lähtevä puhe, huuto tai kuiskaus, jonka koko teksti on komento: palauttaa komennon nimen, muuten null.
 const PUHE_OTSAKE = 1314;
 const HUUTO_OTSAKE = 2085;
 const KUISKAUS_OTSAKE = 1543;
+// Hahmon klikkaus kääntää klikkaajan klikattua kohti (RoomUnitLook ja WiredClickUser). Kuollut ei saa kääntyä maassa.
+const KAANTO_OTSAKKEET = new Set([3301, 7004]);
+const estetaankoKuolleenKaanto = (otsake, makaa) => Boolean(makaa) && KAANTO_OTSAKKEET.has(otsake);
+// Kuollut saa klikata hahmoja (omistaja 1.1.2027 01:03), mutta ei lattiaa eikä esineitä.
+const estetaankoKuolleenKlikkaus = (kategoria, makaa) => Boolean(makaa) && kategoria !== KAT_HAHMOT;
 const tulkkaaLahtevaKomento = (otsake, arvot, puhujaId) => {
   if (otsake !== PUHE_OTSAKE && otsake !== HUUTO_OTSAKE && otsake !== KUISKAUS_OTSAKE) return null;
   let teksti = Array.isArray(arvot) ? arvot[0] : null;
@@ -488,20 +598,6 @@ const osuuKohdeMerkkiin = (px, py, merkit) => {
   return null;
 };
 
-const laskeHotelliAani = (soundManager, asetusFurni = null) => {
-  try {
-    if (soundManager && typeof soundManager.getVolumesSnapshot === 'function') {
-      const snap = soundManager.getVolumesSnapshot();
-      if (snap && Number.isFinite(snap.furni)) return Math.max(0, Math.min(1, snap.furni));
-    }
-    if (soundManager && Number.isFinite(soundManager.furniVolume)) {
-      return Math.max(0, Math.min(1, soundManager.furniVolume));
-    }
-  } catch (err) {}
-  if (Number.isFinite(asetusFurni)) return Math.max(0, Math.min(1, asetusFurni));
-  return 1;
-};
-
 // Isku: osumasta veriroiske luodin suuntaan, ohi menneestä hiekkaa ylös. Hiukkaset lasketaan iästä, joten tilaa ei tarvita.
 const piirraIskuEfekti = (ctx, paat, ika, { ohi = false, oma = false } = {}) => {
   if (!ctx || !paat || !(ika >= 0) || ika >= ISKU_MS) return;
@@ -602,11 +698,30 @@ const KALLO = [
   '..#o#o#o#..',
   '...#####...',
 ];
+const MAKAAVAN_PAA = 0.38;
+const MAKAAVAN_JALAT = 0.66;
+// Mihin kohtaan hahmoa klikattiin: pää 42 % korkeudesta, jalat alin neljännes, kädet vartalon sivuilla.
+const klikkausKohta = (m, px, py) => {
+  if (!m || !(m.h > 0) || !(m.w > 0)) return 'vartalo';
+  if (m.makaako) { // kiikarissa makaava piirretään aina pää vasemmalla, jalat oikealla
+    const u = (px - m.x) / m.w;
+    if (u > MAKAAVAN_JALAT) return 'jalka';
+    if ((py - m.y) / m.h > (u < MAKAAVAN_PAA ? 0.6 : 0.68)) return 'kasi'; // etummainen käsi kulkee vartalon alareunassa
+    return u < MAKAAVAN_PAA ? 'paa' : 'vartalo';
+  }
+  const v = (py - m.y) / m.h;
+  if (v < 0.42) return 'paa';
+  if (v > 0.74) return 'jalka';
+  return Math.abs(px - m.x - m.w / 2) / m.h > 0.16 ? 'kasi' : 'vartalo';
+};
+// Huonekuvassa kallo ei kutistu uloszoomattunakaan: ampuja etsii kohteen siitä (omistaja 1.1.2027 05:12).
+const kallonPikseli = (m) => Math.max(m.huone ? 2 : 1, Math.round(2 * (Number(m.sk) || 1)));
 const piirraKohdeMerkki = (ctx, m) => {
   if (!ctx || !m) return;
-  const p = Math.max(1, Math.round(2 * (Number(m.sk) || 1)));
-  const x0 = Math.round(m.x + m.w / 2 - (KALLO[0].length * p) / 2);
-  const y0 = Math.round(m.y - (KALLO.length + 3) * p);
+  const p = kallonPikseli(m);
+  piirraKallo(ctx, Math.round(m.x + m.w * (m.makaako ? MAKAAVAN_PAA / 2 : 0.5) - (KALLO[0].length * p) / 2), Math.round(m.y - (KALLO.length + 3) * p), p);
+};
+const piirraKallo = (ctx, x0, y0, p) => {
   ctx.save();
   KALLO.forEach((rivi, j) => {
     for (let i = 0; i < rivi.length; i++) {
@@ -649,14 +764,14 @@ const laskeMuuriSuunta = (x, y) => {
 const laskeKaukoputkiSade = (leveys, korkeus) => {
   const w = Math.max(1, Number(leveys) || 800);
   const h = Math.max(1, Number(korkeus) || 600);
-  return Math.max(KAUKOPUTKI_MIN_SADE, Math.min(KAUKOPUTKI_MAX_SADE, Math.min(w, h) * 0.24));
+  return Math.max(KAUKOPUTKI_MIN_SADE, Math.min(KAUKOPUTKI_MAX_SADE, w * 0.46, h * 0.36));
 };
 
-const piirraKaukoputki = (ctx, leveys, korkeus, jaljellaS, vihje = 'Klikkaa ampuaksesi · oikea nappi avaa ja sulkee') => {
+const piirraKaukoputki = (ctx, leveys, korkeus, jaljellaS, vihje = 'Klikkaa ampuaksesi · oikea nappi avaa ja sulkee', esto = false, sade = 0) => {
   if (!ctx || leveys <= 0 || korkeus <= 0) return;
   const x = leveys / 2;
   const y = korkeus / 2;
-  const R = laskeKaukoputkiSade(leveys, korkeus);
+  const R = sade || laskeKaukoputkiSade(leveys, korkeus);
   ctx.save();
   if (typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, leveys, korkeus);
   ctx.fillStyle = 'rgb(4,4,8)';
@@ -729,10 +844,10 @@ const piirraKaukoputki = (ctx, leveys, korkeus, jaljellaS, vihje = 'Klikkaa ampu
   ctx.strokeStyle = 'rgba(0,0,0,0.55)';
   ctx.stroke();
   ctx.lineWidth = 1.25;
-  ctx.strokeStyle = 'rgba(255,70,70,0.88)';
+  ctx.strokeStyle = esto ? 'rgba(190,195,205,0.55)' : 'rgba(255,70,70,0.88)';
   ctx.stroke();
 
-  ctx.fillStyle = '#ff3c3c';
+  ctx.fillStyle = esto ? '#aeb4bf' : '#ff3c3c';
   ctx.beginPath();
   ctx.arc(x, y, 2.5, 0, Math.PI * 2);
   ctx.fill();
@@ -740,12 +855,30 @@ const piirraKaukoputki = (ctx, leveys, korkeus, jaljellaS, vihje = 'Klikkaa ampu
   const sek = Math.max(0, Math.ceil(Number(jaljellaS) || 0));
   ctx.font = '700 16px sans-serif';
   ctx.textAlign = 'center';
+  if (esto) {
+    // Pieni kieltomerkki ristikon keskelle ja syy sen alle.
+    const q = Math.max(12, R * 0.07);
+    for (const [vari, paksuus] of [['rgba(0,0,0,0.7)', 6], ['#e6e9ef', 3]]) {
+      ctx.strokeStyle = vari;
+      ctx.lineWidth = paksuus;
+      ctx.beginPath();
+      ctx.arc(x, y, q, 0, Math.PI * 2);
+      ctx.moveTo(x - q * 0.7, y - q * 0.7);
+      ctx.lineTo(x + q * 0.7, y + q * 0.7);
+      ctx.stroke();
+    }
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    if (typeof ctx.strokeText === 'function') ctx.strokeText('Did not move', x, y + q + 24);
+    ctx.fillStyle = '#e6e9ef';
+    ctx.fillText('Did not move', x, y + q + 24);
+  }
   ctx.fillStyle = '#fff';
   if (sek > 0) ctx.fillText(`${sek} s`, x, y + R + 28);
   if (vihje) {
     ctx.font = '13px sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.68)';
-    ctx.fillText(vihje, x, korkeus - 18);
+    ctx.fillText(vihje, x, korkeus > leveys ? Math.max(14, y - R - 76) : korkeus - 18); // pystypuhelimessa alareuna on valikon alla
   }
   ctx.restore();
 };
@@ -1048,13 +1181,14 @@ const laskeViestiriviSijainti = ({ leveys = 800, korkeus = 600, chattiRect = nul
 
 const laskeSivuNapitSijainti = (leveys = 800, korkeus = 600) => {
   const vh = Math.max(1, Number(korkeus) || 600);
-  const pinoK = NAPPI_KOKO_PX * 2 + NAPPI_VALI_PX;
+  const pinoK = NAPPI_KOKO_PX * 3 + NAPPI_VALI_PX * 2;
   const alkuTop = Math.max(12, Math.round(vh / 2 - pinoK / 2));
   return {
     left: NAPPI_VASEN_PX,
     koko: NAPPI_KOKO_PX,
     tauluTop: alkuTop,
     mykkaTop: alkuTop + NAPPI_KOKO_PX + NAPPI_VALI_PX,
+    ohjeTop: alkuTop + 2 * (NAPPI_KOKO_PX + NAPPI_VALI_PX),
     pinoYla: alkuTop,
     pinoAla: alkuTop + pinoK,
     oikeaReuna: NAPPI_VASEN_PX + NAPPI_KOKO_PX,
@@ -1072,12 +1206,35 @@ const laskeTauluSijainti = (leveys = 800, korkeus = 600) => {
   return { left, top, width, maxHeight };
 };
 
+// Mihin laukaus osui: ampujan viimeinen tähtäyslinja uhrin kohdalla. Hahmo on noin 2,1 ruutua korkea, siitä pää 40 %.
+// Konevartijan laukauksessa ei ole tähtäystä: kohtaa ei keksitä.
+const AMPUJAN_SILMA_Z = 10; // muurin kävelytaso 8,5 + silmät 1,5 (sama kuin 1369-tv.js)
+const laskeOsumakohta = (m) => {
+  if (m && m.kohta) return m.kohta === 'paa' ? 'päähän' : '';
+  if (m && m.makasi) return '';
+  const u = m && m.ampuja === 'pelaaja' ? m.uusinta : null;
+  const aim = u && Array.isArray(u.tahtays) ? u.tahtays[u.tahtays.length - 1] : null;
+  const polku = u && Array.isArray(u.kohdePolku) ? u.kohdePolku : [];
+  const kohde = polku[polku.length - 1] || { x: Number(m && m.kx), y: Number(m && m.ky) };
+  const ax = Number(m && m.ax), ay = Number(m && m.ay);
+  if (!aim || ![aim.x, aim.y, kohde.x, kohde.y, ax, ay].every(Number.isFinite)) return '';
+  const nx = kohde.x - ax, ny = kohde.y - ay;
+  const dd = nx * nx + ny * ny;
+  const pitkin = (aim.x - ax) * nx + (aim.y - ay) * ny;
+  if (!(dd > 1e-6) || !(pitkin > 1e-6)) return '';
+  const z = AMPUJAN_SILMA_Z * (1 - Math.min(1, dd / pitkin));
+  const sivu = Math.abs((aim.x - ax) * ny - (aim.y - ay) * nx) / Math.sqrt(dd) * Math.min(1, dd / pitkin);
+  if (z >= 1.27) return 'päähän';
+  if (z < 0.55) return 'jalkaan';
+  return sivu > 0.32 ? 'käteen' : z >= 0.9 ? 'rintaan' : 'vatsaan';
+};
 const muotoileKuolemaTeksti = (m, omaPalvId = 0) => {
   const kohdeNimi = (m && m.kohdeNimi) ? String(m.kohdeNimi).trim() : 'Tuntematon';
   const onOma = Boolean(omaPalvId && m && Number(m.kohdeId) === Number(omaPalvId));
   const ampujaNimi = (m && m.ampuja === 'pelaaja' && m.ampujaNimi) ? String(m.ampujaNimi).trim() : '';
-  const teksti = ampujaNimi ? `${ampujaNimi} ampui: ${kohdeNimi} kuoli` : `${kohdeNimi} kuoli`;
-  return { teksti, onOma };
+  const kohta = laskeOsumakohta(m);
+  const teksti = `${ampujaNimi || 'Vartija'} ampui pelaajan ${kohdeNimi}${kohta ? ' ' + kohta : ''}`;
+  return { teksti, onOma, ampuja: ampujaNimi || 'Vartija', kohde: kohdeNimi, kohta };
 };
 
 const suodataKuolemaIlmoitukset = (lista, nyt, kestoMs = KUOLEMA_ILMOITUS_MS, maxNaytettavat = KUOLEMA_MAX_NAKYVAT) => {
@@ -1087,6 +1244,40 @@ const suodataKuolemaIlmoitukset = (lista, nyt, kestoMs = KUOLEMA_ILMOITUS_MS, ma
   const nakyvat = aktiiviset.slice(0, Math.max(1, Number(maxNaytettavat) || KUOLEMA_MAX_NAKYVAT));
   const piilossa = Math.max(0, aktiiviset.length - nakyvat.length);
   return { aktiiviset, nakyvat, piilossa };
+};
+
+// Kaukoputki aukeaa kohteen lähelle, ei suoraan kohteeseen: tähtääminen jää ampujalle.
+// Siirtymä on aina sivulle katselusuunnasta: ampujaa kohti siirretty piste käänsi kiikarin alas muurin juureen.
+const kohteenViereen = (kohde, omaLoc = null) => {
+  if (!kohde) return null;
+  const matka = (Math.random() < 0.5 ? -1 : 1) * (KAUKOPUTKI_OHI_MIN + Math.random() * (KAUKOPUTKI_OHI_MAX - KAUKOPUTKI_OHI_MIN));
+  const dx = omaLoc ? kohde.x - omaLoc.x : 0;
+  const dy = omaLoc ? kohde.y - omaLoc.y : 1;
+  const d = Math.hypot(dx, dy) || 1;
+  return { ...kohde, x: kohde.x - (dy / d) * matka, y: kohde.y + (dx / d) * matka };
+};
+// Ilman merkittyä kohdetta kiikari aukeaa keskelle porukkaa, ja lähelle jäävä katse nostetaan kauemmas kentälle.
+const valitseAvauskohta = (hahmot, omaLoc) => {
+  const k = (hahmot || []).filter((h) => h && !h.makaako && h.z <= 3 && h.x >= 1 && h.x <= 36 && h.y >= 1 && h.y <= 56);
+  if (!k.length || !omaLoc) return null;
+  const kx = k.reduce((a, h) => a + h.x, 0) / k.length;
+  const ky = k.reduce((a, h) => a + h.y, 0) / k.length;
+  const paras = k.reduce((a, h) => (Math.hypot(h.x - kx, h.y - ky) < Math.hypot(a.x - kx, a.y - ky) ? h : a));
+  const dx = paras.x - omaLoc.x;
+  const dy = paras.y - omaLoc.y;
+  const d = Math.hypot(dx, dy);
+  if (d >= KAUKOPUTKI_AVAUS_MIN) return { x: paras.x, y: paras.y, z: paras.z };
+  const o = KAUKOPUTKI_OLETUS_KOHDE;
+  const od = Math.hypot(o.x - omaLoc.x, o.y - omaLoc.y) || 1;
+  const [ux, uy] = d > 1 ? [dx / d, dy / d] : [(o.x - omaLoc.x) / od, (o.y - omaLoc.y) / od];
+  return { x: omaLoc.x + ux * KAUKOPUTKI_AVAUS_MIN, y: omaLoc.y + uy * KAUKOPUTKI_AVAUS_MIN, z: paras.z };
+};
+
+// Eniten tappaneen otos ensin: nukke odottaa vain sen, muut näkyvät jos aikaa jää (omistaja 1.1.2027 03:59).
+const jarjestaUusinnat = (lista) => {
+  const tapot = new Map();
+  for (const q of lista) tapot.set(q.ampujaId, (tapot.get(q.ampujaId) || 0) + 1);
+  return lista.slice().sort((a, b) => tapot.get(b.ampujaId) - tapot.get(a.ampujaId));
 };
 
 // Node-testien vienti (selaimessa module ei ole määritelty)
@@ -1151,7 +1342,6 @@ if (typeof module !== 'undefined' && module.exports) {
     KILL_CAM_LAUKAUS_OSUUS,
     TAHTAYS_MAX_NAYTE,
     TAHTAYS_VALI_MS,
-    GET_SOUND_SETTINGS_HEADER,
     KOPPI_PUE_VIESTI,
     KOPPI_RIISU_VIESTI,
     AANI_KUVA_PAALLA,
@@ -1167,7 +1357,6 @@ if (typeof module !== 'undefined' && module.exports) {
     KUOLEMA_MAX_NAKYVAT,
     KOHDE_KEHYS_L,
     KOHDE_KEHYS_K,
-    HOTELLI_AANI_TAPAHTUMA,
     ELE_NIMET,
     luoPelaajanAlue,
     onkoOvi,
@@ -1185,12 +1374,12 @@ if (typeof module !== 'undefined' && module.exports) {
     ISKU_MS,
     laskeKohdeLaatikko,
     osuuKohdeMerkkiin,
-    laskeHotelliAani,
     piirraLaukausEfekti,
     piirraKohdeMerkki,
     piirraLataus,
     LAUKAUS_VALI_MS,
     piirraKaukoputki,
+    jarjestaUusinnat,
     piirraKillCamKuva,
     piirraTahtain,
     interpoloiPolku,
@@ -1199,12 +1388,20 @@ if (typeof module !== 'undefined' && module.exports) {
     laskeSivuNapitSijainti,
     laskeTauluSijainti,
     muotoileKuolemaTeksti,
+    klikkausKohta,
+    laskeOsumakohta,
     suodataKuolemaIlmoitukset,
     luoViestiTila,
     paivitaViesti,
     onkoLopetaKomento,
     tulkkaaTestikomento,
+    kaanna,
+    ENGLANNIKSI,
+    valitseAvauskohta,
+    kohteenViereen,
     tulkkaaLahtevaKomento,
+    estetaankoKuolleenKaanto,
+    estetaankoKuolleenKlikkaus,
     onkoOmaPiiloKaiku,
     onkoTyonnosKaiku,
     luoEleMuisti,
@@ -1306,6 +1503,19 @@ const lueSuunta = (o) => {
   const d = o && typeof o.getDirection === 'function' ? o.getDirection() : null;
   if (!d || !Number.isFinite(d.x)) return 0;
   return (((Math.round(d.x / 45)) % 8) + 8) % 8;
+};
+// Lähtevän paketin luokka: clientissä kartta on luokka -> numero (_messageIdByComposer), vanhemmassa numero -> luokka.
+const haeLahettavaLuokka = (c, otsake) => {
+  const msgs = c && dv(c, '_messages');
+  const vanha = msgs && dv(msgs, '_composers');
+  if (vanha && typeof vanha.get === 'function' && vanha.get(otsake)) return vanha.get(otsake);
+  const kartta = msgs && dv(msgs, '_messageIdByComposer');
+  if (kartta && typeof kartta.forEach === 'function') {
+    let loytyi = null;
+    kartta.forEach((numero, luokka) => { if (numero === otsake) loytyi = luokka; });
+    return loytyi;
+  }
+  return null;
 };
 const lueSijainti = () => {
   const oma = omaHahmo();
@@ -1539,9 +1749,9 @@ const sijoitaUi = () => {
   }
   if (kuolemaEl && kuolemaEl.style) {
     const napit = laskeSivuNapitSijainti(vw, vh);
-    const maxH = Math.max(32, napit.pinoYla - 12 - 8);
+    const maxH = Math.max(32, napit.pinoYla - TAPPOLISTA_YLA - 8);
     kuolemaEl.style.maxHeight = `${maxH}px`;
-    kuolemaEl.style.maxWidth = `${Math.max(140, Math.min(320, vw - 24))}px`;
+    kuolemaEl.style.maxWidth = `${Math.max(140, Math.min(420, vw - 24))}px`;
   }
   if (typeof aaniNappi !== 'undefined' && aaniNappi && aaniNappi.style) {
     const napit = laskeSivuNapitSijainti(vw, vh);
@@ -1556,6 +1766,11 @@ const sijoitaUi = () => {
     tauluNappi.style.top = `${napit.tauluTop}px`;
     tauluNappi.style.right = 'auto';
     tauluNappi.style.bottom = 'auto';
+  }
+  if (typeof ohjeNappi !== 'undefined' && ohjeNappi) {
+    const tp = laskeTauluSijainti(vw, vh);
+    ohjeNappi.style.top = `${laskeSivuNapitSijainti(vw, vh).ohjeTop}px`;
+    Object.assign(ohjePaneeli.style, { left: `${tp.left}px`, top: `${tp.top}px`, width: `${Math.max(tp.width, Math.min(330, vw - tp.left - 8))}px`, maxHeight: `${tp.maxHeight}px` });
   }
   if (typeof tauluPaneeli !== 'undefined' && tauluPaneeli && tauluPaneeli.style) {
     const tp = laskeTauluSijainti(vw, vh);
@@ -1609,7 +1824,7 @@ const asetaNaytettyViesti = (teksti) => {
   }
   sijoitaUi();
   if (teksti === viimViesti) return;
-  el.textContent = teksti;
+  el.textContent = kaanna(teksti);
   el.style.display = teksti ? 'block' : 'none';
   viimViesti = teksti;
 };
@@ -1651,7 +1866,7 @@ const paivitaZoomVinkki = () => {
     vinkkiEl.style.cssText = 'position:fixed;transform:translateX(-50%);z-index:99997;pointer-events:none;box-sizing:border-box;'
       + 'width:max-content;padding:7px 14px;border-radius:10px;border:1.5px solid rgba(255,255,255,0.2);background:rgba(14,16,22,0.82);'
       + 'color:#dfe7f0;font:600 14px/1.35 sans-serif;text-align:center;overflow-wrap:anywhere;box-shadow:0 4px 16px rgba(0,0,0,0.45);';
-    vinkkiEl.textContent = (window.innerWidth >= ZOOMVINKKI_KOKO_KENTTA_PX ? 'Näe koko kenttä: ' : 'Näe pidemmälle: ') + (onKosketusnaytto() ? ZOOMVINKKI_PUHELIN : ZOOMVINKKI_TIETOKONE);
+    vinkkiEl.textContent = kaanna((window.innerWidth >= ZOOMVINKKI_KOKO_KENTTA_PX ? 'Näe koko kenttä: ' : 'Näe pidemmälle: ') + (onKosketusnaytto() ? ZOOMVINKKI_PUHELIN : ZOOMVINKKI_TIETOKONE));
     document.body.appendChild(vinkkiEl);
   }
   const sij = laskeViestiriviSijainti({
@@ -1668,13 +1883,18 @@ const paivitaZoomVinkki = () => {
   vinkkiEl.style.display = 'block';
 };
 
+// Counter-Striken tapaan: ampuja, ase, (pääosuma), uhri (omistaja 1.1.2027 03:22).
+const TAPPO_KIVAARI = '<svg width="58" height="18" viewBox="0 0 58 18" fill="#fff"><path d="M1 8h9l3-1h13l1-1h10v1h14v2H37v2h-9l-1 1h-4l-1 5h-4l1-5h-4l-4 1-9 4H1z"/><path d="M19 2h14v3H19z"/><path d="M22 5h2v2h-2zM28 5h2v2h-2zM51 6h5v4h-5z"/></svg>';
+const TAPPO_PAA = '<svg width="20" height="18" viewBox="0 0 20 18" style="margin-left:6px"><circle cx="10" cy="9" r="6" fill="none" stroke="#ff4d4d" stroke-width="2"/><path d="M10 0v5M10 13v5M1 9h5M14 9h5" stroke="#ff4d4d" stroke-width="2"/></svg>';
+const TAPPOLISTA_YLA = 30; // hotellin FPS-laskuri on vasemmassa yläkulmassa 4-20 px (omistaja 1.1.2027 06:02)
 const luoKuolemaEl = () => {
   if (kuolemaEl || typeof document === 'undefined' || !document.body) return kuolemaEl;
   const d = document.createElement('div');
   d.setAttribute('data-squid1369', 'kuolemat');
-  d.style.cssText = 'position:fixed;top:12px;left:12px;z-index:99999;pointer-events:none;'
+  d.style.cssText = `position:fixed;top:${TAPPOLISTA_YLA}px;left:12px;z-index:99999;`
+    + 'pointer-events:none;'
     + 'display:none;flex-direction:column;gap:6px;align-items:flex-start;overflow:hidden;'
-    + 'max-width:min(320px,calc(100vw - 24px));box-sizing:border-box;';
+    + 'max-width:min(420px,calc(100vw - 24px));box-sizing:border-box;';
   document.body.appendChild(d);
   kuolemaEl = d;
   sijoitaUi();
@@ -1710,16 +1930,24 @@ const piirraKuolemaIlmoitukset = (nyt = Date.now()) => {
     if (typeof rivi.setAttribute === 'function') rivi.setAttribute('data-squid1369', 'kuolema-rivi');
     const ika = Math.max(0, nyt - it.alku);
     const opacity = ika <= haipymaAlku ? 1 : Math.max(0, 1 - (ika - haipymaAlku) / KUOLEMA_HAIPYMA_MS);
-    const baseCss = it.onOma
-      ? 'background:rgba(95,18,28,0.95);border:1.5px solid #ff4d4d;border-left:4px solid #ff4d4d;color:#ffe5e5;font-weight:700;'
-      : 'background:rgba(16,18,24,0.92);border:1.5px solid rgba(255,255,255,0.22);border-left:3.5px solid #e0569c;color:#f5f7fa;font-weight:600;';
     if (rivi.style) {
-      rivi.style.cssText = 'pointer-events:none;box-sizing:border-box;max-width:100%;padding:6px 10px;'
-        + 'border-radius:8px;font:13px/1.3 sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'
-        + 'box-shadow:0 3px 10px rgba(0,0,0,0.52);transition:opacity 180ms linear;' + baseCss
-        + `opacity:${opacity.toFixed(3)};`;
+      rivi.style.cssText = 'pointer-events:none;box-sizing:border-box;max-width:100%;display:flex;align-items:center;gap:9px;padding:5px 11px;'
+        + 'border-radius:5px;font:700 16px/1.3 Ubuntu,sans-serif;white-space:nowrap;overflow:hidden;color:#fff;text-shadow:0 1px 2px #000;'
+        + `background:rgba(10,10,12,0.78);border:2px solid ${it.onOma || it.ampuja === omaNimi() ? '#e0262f' : 'transparent'};transition:opacity 180ms linear;opacity:${opacity.toFixed(3)};`;
     }
-    rivi.textContent = it.teksti;
+    if (typeof rivi.setAttribute === 'function') rivi.setAttribute('aria-label', it.teksti);
+    const osa = (teksti, css) => {
+      const o = document.createElement('span');
+      if (o.style) o.style.cssText = css;
+      o.textContent = teksti;
+      rivi.appendChild(o);
+      return o;
+    };
+    const nimiCss = 'overflow:hidden;text-overflow:ellipsis;min-width:0;';
+    osa(it.ampuja === 'Vartija' ? kaanna('Vartija') : it.ampuja, nimiCss + 'color:#ff7ab8;');
+    osa('', 'flex:none;display:flex;').innerHTML = TAPPO_KIVAARI + (it.kohta === 'päähän' ? TAPPO_PAA : '');
+    osa(it.kohde === 'Tuntematon' ? kaanna('Tuntematon') : it.kohde, nimiCss + 'color:#7fe0a4;');
+    if (it.kohta === 'päähän') osa('HEADSHOT', 'flex:none;font-size:13px;letter-spacing:.5px;color:#ff4d4d;');
     el.appendChild(rivi);
   }
   if (piilossa > 0) {
@@ -1730,7 +1958,7 @@ const piirraKuolemaIlmoitukset = (nyt = Date.now()) => {
         + 'background:rgba(16,18,24,0.88);border:1px solid rgba(255,255,255,0.2);color:#d7dde6;'
         + 'font:600 12px/1.2 sans-serif;box-shadow:0 2px 8px rgba(0,0,0,0.45);';
     }
-    lisa.textContent = `+ ${piilossa} muuta`;
+    lisa.textContent = kaanna(`+ ${piilossa} muuta`);
     el.appendChild(lisa);
   }
 
@@ -1752,8 +1980,11 @@ const piirraKuolemaIlmoitukset = (nyt = Date.now()) => {
 
 const lisaaKuolemaIlmoitus = (m, nyt = Date.now()) => {
   if (!paalla || !m) return;
-  const { teksti, onOma } = muotoileKuolemaTeksti(m, omaPalvelinId);
-  kuolemaIlmoitukset.unshift({ teksti, onOma, alku: nyt, seq: ++kuolemaSeq });
+  // Viestissä ei ole ampujan paikkaa: se luetaan huoneen hahmosta, kuten telkkarin uusinnassa.
+  const amp = m.ampuja === 'pelaaja' ? etsiVartijaObjekti(m) : null;
+  const l = amp && typeof amp.getLocation === 'function' ? amp.getLocation() : null;
+  const rivi = muotoileKuolemaTeksti(l ? { ...m, ax: l.x, ay: l.y, kx: m.x, ky: m.y } : m, omaPalvelinId);
+  kuolemaIlmoitukset.unshift({ ...rivi, alku: nyt, seq: ++kuolemaSeq });
   piirraKuolemaIlmoitukset(nyt);
 };
 
@@ -2184,19 +2415,29 @@ let viimKopissa = false;
 let viimPaluu = false;
 
 // Puhekuplat osuvat ruudulla juuri muurin päälle ja söivät kävelyklikkaukset (omistaja 31.12.2026 05:33):
-// muurilla seisovalle klikkaus menee kuplan läpi.
-const KUPLA_TYYLI_ID = 'squid1369-kuplat';
-const asetaKuplatLapi = (lapi) => {
-  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
-  const vanha = document.getElementById(KUPLA_TYYLI_ID);
-  if (!lapi) { if (vanha) vanha.remove(); return; }
-  if (vanha || !document.head) return;
-  const tyyli = document.createElement('style');
-  tyyli.id = KUPLA_TYYLI_ID;
-  tyyli.textContent = '.nitro-chat-widget .bubble-container,.nitro-chat-widget .bubble-container *{pointer-events:none!important}'
-    // linkit, kuvat ja napit jäävät klikattaviksi (omistaja 31.12.2026 06:34)
-    + '.nitro-chat-widget .bubble-container a,.nitro-chat-widget .bubble-container a *,.nitro-chat-widget .bubble-container button,.nitro-chat-widget .kuplafix-chat-image-preview img{pointer-events:auto!important}';
-  document.head.appendChild(tyyli);
+// muurilla seisovalle pelkkä klikkaus menee kuplan läpi. Vastausnappi, raahaus ja linkit toimivat kuplassa (omistaja 1.1.2027 03:18).
+let kuplatLapi = false;
+let kuplaPainallus = null;
+const KUPLA_LIIKE_PX = 5;
+const asetaKuplatLapi = (lapi) => { kuplatLapi = Boolean(lapi); };
+const onKuplaPohja = (el) => Boolean(el && typeof el.closest === 'function' && el.closest('.nitro-chat-widget .bubble-container')
+  && !el.closest('a,button,input,img,video,audio,[role="button"],.chat-rx-strip'));
+const kasitteleKuplaKlikki = (ev) => {
+  if (!ev || ev.isTrusted === false || putkiCanvas) return;
+  if (ev.type === 'mousedown') {
+    kuplaPainallus = kuplatLapi && Number(ev.button) === 0 && onKuplaPohja(ev.target) ? { x: ev.clientX, y: ev.clientY } : null;
+    return;
+  }
+  const p = kuplaPainallus;
+  kuplaPainallus = null;
+  if (!p || !kuplatLapi || Math.hypot(ev.clientX - p.x, ev.clientY - p.y) > KUPLA_LIIKE_PX || !onKuplaPohja(ev.target)) return;
+  const kangas = document.elementsFromPoint(ev.clientX, ev.clientY).find((el) => el.tagName === 'CANVAS' && getComputedStyle(el).pointerEvents !== 'none');
+  if (!kangas) return;
+  ev.preventDefault();
+  ev.stopImmediatePropagation();
+  for (const type of ['mousemove', 'mousedown', 'mouseup', 'click']) {
+    kangas.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, clientX: ev.clientX, clientY: ev.clientY, button: 0, buttons: type === 'mousedown' ? 1 : 0, detail: 1 }));
+  }
 };
 
 const tarkistaVoittajaRuudut = (s) => {
@@ -2240,6 +2481,114 @@ const tarkistaVoittajaRuudut = (s) => {
   viimPaluu = paluulla;
 };
 
+// ---- Kiinni jääneen pelaajan viive (omistaja 1.1.2027 04:55): muut näkevät hänen liikkeensä, eleensä ja puheensa vasta
+// uusinnan tahdissa. Hän itse ja ampujat näkevät kaiken livenä.
+const VIIVE_ALKAA_MS = 600; // kiinni jäämisen paljastanut askel saa näkyä loppuun
+const VIIVE_METODIT = ['updateRoomObjectUserLocation', 'updateRoomObjectUserPosture', 'updateRoomObjectUserAction', 'updateRoomObjectUserGesture'];
+const viivastetyt = new Map(); // huoneen hahmo -> { alkaa, viive, jono }
+const viiveKoukut = [];
+const viivasta = (roomIndex, aja) => {
+  const v = viivastetyt.get(roomIndex);
+  if (!v || Date.now() < v.alkaa) return false;
+  // Ampuja näkee liikkeen livenä ja uusinnassa uudestaan tästä paikasta alkaen (omistaja 1.1.2027 05:57).
+  if (v.elava && v.viive === null && !v.alku) v.alku = hahmonPaikka(roomIndex);
+  const q = { at: Date.now(), aja, ajastin: 0 };
+  v.jono.push(q);
+  if (v.viive !== null) ajoitaViive(v, q);
+  return !(v.elava && v.viive === null);
+};
+const nakeeLivena = (roomIndex) => {
+  const v = viivastetyt.get(roomIndex);
+  return Boolean(v && v.elava && v.viive === null);
+};
+const ajaViive = (v, q) => {
+  const i = v.jono.indexOf(q);
+  if (i < 0) return;
+  // Myöhästynyt ajastin ei saa vaihtaa järjestystä.
+  for (const edellinen of v.jono.splice(0, i + 1)) {
+    clearTimeout(edellinen.ajastin);
+    try { edellinen.aja(); } catch (err) {}
+  }
+};
+const ajoitaViive = (v, q) => { q.ajastin = setTimeout(() => ajaViive(v, q), Math.max(0, q.at + v.viive - Date.now())); };
+const vapautaViive = (roomIndex) => {
+  const v = viivastetyt.get(roomIndex);
+  if (!v) return;
+  viivastetyt.delete(roomIndex);
+  if (v.elava && v.viive === null) return; // kaikki näkyi jo livenä
+  if (v.jono.length) ajaViive(v, v.jono[v.jono.length - 1]);
+};
+const vapautaViiveet = (vainOdottavat = false) => {
+  for (const [id, v] of [...viivastetyt]) if (!vainOdottavat || v.viive === null) vapautaViive(id);
+};
+// Kiinni jääneet näkevät toisensa livenä (omistaja 1.1.2027 05:09): oma kiinni jääminen purkaa viiveet omasta näkymästä.
+let omaKiinni = false;
+const hahmonPaikka = (roomIndex) => {
+  const o = e.getRoomObject(huone, roomIndex, KAT_HAHMOT);
+  const l = o && typeof o.getLocation === 'function' ? o.getLocation() : null;
+  const d = o && typeof o.getDirection === 'function' ? o.getDirection() : null;
+  if (!l || !d) return null;
+  return { l: new l.constructor(l.x, l.y, l.z), d: new d.constructor(d.x, d.y, d.z) };
+};
+let viiveOhi = false;
+const ohiViiveen = (aja) => {
+  viiveOhi = true;
+  try { return aja(); } finally { viiveOhi = false; }
+};
+const aloitaViive = (roomIndex, nimi) => {
+  if (nimi === omaNimi()) {
+    omaKiinni = true;
+    vapautaViiveet();
+  }
+  if (omaKiinni) return;
+  if (!roomIndex || viivastetyt.has(roomIndex) || !palvelinTila || !palvelinTila.sniperIkkuna) return;
+  if (nimi === omaNimi()) return;
+  const p = (palvelinTila.pelaajat || []).find((q) => q && q.nimi === nimi);
+  if (!p || p.botti) return;
+  viivastetyt.set(roomIndex, { alkaa: Date.now() + VIIVE_ALKAA_MS, viive: null, jono: [], elava: vartijanaParvekkeella(), alku: null });
+};
+const kaynnistaViiveet = (viiveet) => {
+  for (const [nimi, ms] of Object.entries(viiveet || {})) {
+    const v = viivastetyt.get(haeHahmonObjektiId(nimi));
+    if (!v || !Number.isFinite(Number(ms))) continue;
+    v.viive = Math.max(0, Number(ms));
+    if (v.elava && v.alku && v.jono.length) ohiViiveen(() => e.updateRoomObjectUserLocation(huone, haeHahmonObjektiId(nimi), v.alku.l, v.alku.l, false, 0, v.alku.d, v.alku.d.x));
+    for (const q of [...v.jono]) ajoitaViive(v, q);
+  }
+};
+const asennaViiveKoukut = () => {
+  const koukku = (olio, nimi, tee) => {
+    if (!olio || typeof olio[nimi] !== 'function') return;
+    const oma = Object.prototype.hasOwnProperty.call(olio, nimi);
+    const alku = olio[nimi];
+    const uusi = tee(alku);
+    olio[nimi] = uusi;
+    viiveKoukut.push(() => {
+      if (olio[nimi] !== uusi) return;
+      if (oma) olio[nimi] = alku; else delete olio[nimi];
+    });
+  };
+  for (const nimi of VIIVE_METODIT) {
+    koukku(e, nimi, (alku) => function viiveKoukku(rid, roomIndex, arvo) {
+      // Kaatuneen asento tulee pelistä, ei hotellista: se näytetään heti.
+      if (viivastetyt.size && !viiveOhi && rid === huone && !(nimi === 'updateRoomObjectUserPosture' && arvo === 'lay')) {
+        const a = [...arguments];
+        if (viivasta(roomIndex, () => alku.apply(this, a))) return true;
+      }
+      return alku.apply(this, arguments);
+    });
+  }
+  koukku(e.events, 'dispatchEvent', (alku) => function viivePuhe(ev) {
+    if (viivastetyt.size && ev && ev.type === 'RSCE_CHAT_EVENT' && !nakeeLivena(ev.objectId) && viivasta(ev.objectId, () => alku.call(this, ev))) return true;
+    return alku.apply(this, arguments);
+  });
+};
+const poistaViiveKoukut = () => {
+  vapautaViiveet();
+  for (const pura of viiveKoukut.splice(0).reverse()) pura();
+};
+asennaViiveKoukut(); // ensimmäisenä: muut koukut asettuvat tämän päälle
+
 // ---- Kuolleen makaaminen ja kävelyn esto (paikallinen asento + freeze/unfreeze + klikkauksen nieleminen)
 
 const makaavatIndeksit = new Set(); // roomIndex, joille asetettu 'lay'
@@ -2274,7 +2623,7 @@ const asetaHahmoAsento = (roomIndex, asento) => {
   const aseta = asentoAlku || e.updateRoomObjectUserPosture;
   if (typeof aseta !== 'function') return false;
   try {
-    aseta.call(e, huone, roomIndex, asento, '');
+    ohiViiveen(() => aseta.call(e, huone, roomIndex, asento, ''));
     return true;
   } catch (err) {
     return false;
@@ -2390,6 +2739,8 @@ let putkiOliLukittu = false;
 let putkiHiiri = { x: 0, y: 0 };
 let putkiOmaPiilo = null;
 let putkiEscSuljettu = false;
+// Itse suljettu kiikari ei aukea ammuntavuoron alkaessa (omistaja 1.1.2027 03:15). Nollautuu, kun sen avaa itse, kierros vaihtuu tai parveke jää.
+let putkiSuljettuKasin = false;
 let putkiKeskelleAlustettu = false;
 let putkiSeina = null;
 let putkiKuuntelijatAsennettu = false;
@@ -2399,6 +2750,7 @@ let putki3dEdHiiri = null;
 let tahtaysTallenne = [];
 let tahtaysAlkuAt = 0;
 let tahtaysViimAt = 0;
+let tahtaysOhitettu = null; // viimeinen tallennusvälin takia ohitettu näyte
 
 // Kill cam TV:n tila (pohja: huoneet/1161-tv.js:15)
 let killCamKerros = null;
@@ -2438,13 +2790,6 @@ const nakymaKerroin = (cv) => {
   const suhde = ikkuna / leveys;
   return suhde > 0.995 ? 1 : suhde;
 };
-// Kaukoputki aukeaa kohteen lähelle, ei suoraan kohteeseen: tähtääminen jää ampujalle.
-const kohteenViereen = (kohde) => {
-  if (!kohde) return null;
-  const kulma = Math.random() * Math.PI * 2;
-  const matka = KAUKOPUTKI_OHI_MIN + Math.random() * (KAUKOPUTKI_OHI_MAX - KAUKOPUTKI_OHI_MIN);
-  return { ...kohde, x: kohde.x + Math.cos(kulma) * matka, y: kohde.y + Math.sin(kulma) * matka };
-};
 const haeHuoneInstanssi = () => {
   try { return typeof e.getRoomInstance === 'function' ? e.getRoomInstance(huone) : null; } catch (err) { return null; }
 };
@@ -2458,6 +2803,22 @@ const nayttoKierto = (cv, V, x, y, z, piirretty = null) => {
   const ox = Number.isFinite(cv._screenOffsetX) ? cv._screenOffsetX : (cv.screenOffsetX || 0);
   const oy = Number.isFinite(cv._screenOffsetY) ? cv._screenOffsetY : (cv.screenOffsetY || 0);
   return [(p.x + Math.trunc(w / 2)) * s + ox, (p.y + Math.trunc(h / 2)) * s + oy];
+};
+// Hiiren alla oleva kentän kohta: oikea nappi avaa kiikarin siihen (omistaja 1.1.2027 05:03). null = ei kenttää siinä kohdassa.
+const kentanKohta = (px, py) => {
+  const cv = haeKanvas();
+  const V = cv && cv.geometry.direction && cv.geometry.direction.constructor;
+  if (!V || !Number.isFinite(px) || !Number.isFinite(py)) return null;
+  try {
+    const nk = nakymaKerroin(cv);
+    const [o, a, b] = [[10, 20], [20, 20], [10, 30]].map(([x, y]) => nayttoKierto(cv, V, x, y, 0).map((v) => v * nk));
+    const ax = (a[0] - o[0]) / 10, ay = (a[1] - o[1]) / 10, bx = (b[0] - o[0]) / 10, by = (b[1] - o[1]) / 10;
+    const det = ax * by - ay * bx;
+    if (!(Math.abs(det) > 1e-6)) return null;
+    const dx = px - o[0], dy = py - o[1];
+    const x = 10 + (dx * by - dy * bx) / det, y = 20 + (ax * dy - ay * dx) / det;
+    return x >= 1 && x <= 36 && y >= 1 && y <= 56 ? { x, y, z: 0 } : null;
+  } catch (err) { return null; }
 };
 const haePutki3dOhjain = () => {
   if (putki3dOhjain) return putki3dOhjain;
@@ -2701,7 +3062,19 @@ const luePutki3dKuvat = () => {
   } catch (err) {}
   return kuvat;
 };
-const luePutki3dHahmot = () => {
+// Kiikarissa ammuttu pysyy maassa myös uusinnan aikana. Vasta kiikarin sulkenut näkee hänet taas pystyssä ja
+// kaatumassa luotien kanssa (omistaja 1.1.2027 06:04). Huoneen hahmo -> paikka, jossa hän kaatui.
+const kiikarissaMaassa = new Map();
+const kirjaaKiikariosuma = (m) => {
+  const id = haeHahmonObjektiId(m.kohdeNimi);
+  if (!id) return;
+  if (m.uusinnassa) { kiikarissaMaassa.delete(id); return; }
+  if (!m.heti || !Number.isFinite(Number(m.x)) || !Number.isFinite(Number(m.y))) return;
+  const o = e.getRoomObject(huone, id, KAT_HAHMOT);
+  const l = o && typeof o.getLocation === 'function' ? o.getLocation() : null;
+  kiikarissaMaassa.set(id, { x: Number(m.x), y: Number(m.y), z: l && Number.isFinite(l.z) ? l.z : 0 });
+};
+const luePutki3dHahmot = (muuta = null) => {
   const ulos = [];
   const s = istunto();
   const ud = s && s.userDataManager;
@@ -2716,10 +3089,12 @@ const luePutki3dHahmot = () => {
   for (const o of e.getRoomObjects(huone, KAT_HAHMOT) || []) {
     // Miinus-id on 1369-veri.js:n näkymätön apuhahmo: se ei saa piirtyä pelaajan päälle eikä napata osumaa.
     // Testipelaaja (1369-testi.js) päästetään läpi.
-    if (!o || o.type !== 'user' || (o.id < 0 && !onTestiBotti(o.id)) || o.id === omaObjId || typeof o.getLocation !== 'function') continue;
-    const l = o.getLocation();
+    if (!o || o.type !== 'user' || (o.id < 0 && !onTestiBotti(o.id)) || (o.id === omaObjId && !muuta) || typeof o.getLocation !== 'function') continue;
+    const maassa = muuta ? null : kiikarissaMaassa.get(o.id);
+    const l = (muuta && muuta.get(o.id)) || maassa || o.getLocation(); // muuta: uusinnassa hahmo on siinä missä laukauksen aikaan
     if (!l || !Number.isFinite(l.x) || !Number.isFinite(l.y)) continue;
     if (l.x >= 36) continue; // lounge on putken seinän takana: ei piirretä eikä voi tähdätä
+    if (l.x < 4 || l.y < 4) continue; // muurin takana kulkeva vartija näkyi seinän läpi (omistaja 1.1.2027 03:44)
     const u = haeHahmoTieto(ud, o.id);
     const nimi = u && u.name ? String(u.name) : '';
     const d = typeof o.getDirection === 'function' ? o.getDirection() : null;
@@ -2735,12 +3110,48 @@ const luePutki3dHahmot = () => {
       suunta,
       figure: u && u.figure ? haePeliAsu(nimi, u.figure, u.sex) : '',
       sex: u && u.sex ? String(u.sex) : 'M',
-      makaako: posture === 'lay' || makaavatIndeksit.has(o.id),
-      kavelee: posture === 'mv',
-      istuu: posture === 'sit',
+      makaako: Boolean(maassa) || posture === 'lay' || makaavatIndeksit.has(o.id),
+      kavelee: !maassa && posture === 'mv',
+      istuu: !maassa && posture === 'sit',
+      ...((muuta && muuta.get(o.id) && muuta.get(o.id).tila) || {}),
     });
   }
   return ulos;
+};
+let isoTvId = 0;
+const lueIsoTv = () => {
+  const tv = window.tv1369, kanvas = tv && typeof tv.nukenKuva === 'function' ? tv.nukenKuva() : null;
+  if (!kanvas) return null;
+  let o = isoTvId ? e.getRoomObject(huone, isoTvId, KAT_LATTIA) : null;
+  if (!o) {
+    o = (e.getRoomObjects(huone, KAT_LATTIA) || []).find((q) => q && q.type === 'cine_screen') || null;
+    isoTvId = o ? o.id : 0;
+  }
+  const l = o && o.getLocation(), d = o && typeof o.getDirection === 'function' ? o.getDirection() : null;
+  return l ? { kanvas, nro: tv.tila ? tv.tila.piirrot : 0, x: l.x, y: l.y, z: l.z, suunta: d ? d.x : 0 } : null;
+};
+const putki3dYmparisto = () => ({
+  e,
+  huone,
+  porttiAuki: Boolean(palvelinTila && palvelinTila.porttiAuki),
+  kelloAika: lueEsineTila(etsiKello()),
+  tv: lueIsoTv(),
+});
+// Telkkarin uusinta samalla 3D-kiikarilla kuin ampujalla: puu, telkkari, suurennos ja tähtäin ovat samat (omistaja 1.1.2027 05:31).
+// q: { ampuja, katse, fov, leveys, korkeus, sade, hahmot: Map(objektin numero -> { x, y, z, tila }), ohitaVeri }. null = 3D ei ole vielä valmis.
+let uusinta3d = null;
+const avaaUusinta3d = (koko) => {
+  const paa = haePutki3dOhjain();
+  if (!paa || typeof paa.three !== 'function') return false;
+  if (!paa.three()) { paa.esikata(); return false; }
+  if (!uusinta3d) uusinta3d = window.squid1369Putki3d.luoPutki3dOhjain({ THREE: paa.three(), piilossa: true });
+  return uusinta3d.onAuki() || Boolean(uusinta3d.avaa({ ...koko, kuvat: luePutki3dKuvat() }));
+};
+const piirraUusinta3d = (q) => {
+  const koko = { leveys: q.leveys, korkeus: q.korkeus, sade: q.sade, omaLoc: q.ampuja };
+  if (!avaaUusinta3d(koko)) return null;
+  if (!uusinta3d.paivita({ ...koko, ...putki3dYmparisto(), nukkeKatsoo: true, katse: q.katse, fov: q.fov, hahmot: luePutki3dHahmot(q.hahmot), ohitaVeri: q.ohitaVeri })) return null;
+  return { kanvas: uusinta3d.kanvas(), kohta: uusinta3d.kohta, laatikot: uusinta3d.haeLaatikot(), ms: uusinta3d.haeTila().renderMs };
 };
 const paivitaPutki3d = () => {
   if (!putki3dAuki || !putki3dOhjain) return null;
@@ -2753,12 +3164,9 @@ const paivitaPutki3d = () => {
     leveys: w,
     korkeus: h,
     sade,
-    e,
-    huone,
+    ...putki3dYmparisto(),
     hahmot: luePutki3dHahmot(),
-    porttiAuki: Boolean(palvelinTila && palvelinTila.porttiAuki),
     nukkeKatsoo: lueEsineTila(e.getRoomObject(huone, NUKKE_ID, KAT_LATTIA)) === 1,
-    kelloAika: lueEsineTila(etsiKello()),
   });
 };
 const ruudustaHuoneeksi = (sx, sy, tila = null) => {
@@ -2794,10 +3202,13 @@ const ruudustaHuoneeksi = (sx, sy, tila = null) => {
     return null;
   }
 };
+const laukaustenHetket = new Map(); // kohteen nimi -> viimeisimmän häneen ammutun laukauksen hetki nauhalla
 const nollaaTahtaysTallenne = () => {
+  laukaustenHetket.clear();
   tahtaysTallenne = [];
   tahtaysAlkuAt = 0;
   tahtaysViimAt = 0;
+  tahtaysOhitettu = null;
 };
 // Lähelle taivaanrantaa osuva linja menee palvelimen rajojen yli, ja yksikin sellainen näyte hylkäisi koko tallenteen.
 // Piste vedetään katselinjaa pitkin rajalle, joten suunta säilyy.
@@ -2814,32 +3225,51 @@ const rajaaTahtays = (pt, oma) => {
 const tallennaTahtaysNayte = (nyt = Date.now(), pakota = false) => {
   if (!sniperIkkunaAukiOma()) return;
   if (!tahtaysAlkuAt) tahtaysAlkuAt = nyt;
-  if (!pakota && tahtaysViimAt && (nyt - tahtaysViimAt) < TAHTAYS_VALI_MS) return;
   const cx = Math.max(1, Number(window.innerWidth) || 800) / 2;
   const cy = Math.max(1, Number(window.innerHeight) || 600) / 2;
   const sx = putkiCanvas ? cx : (hiiriAlustettu ? hiiriX : cx);
   const sy = putkiCanvas ? cy : (hiiriAlustettu ? hiiriY : cy);
-  const pt = rajaaTahtays(ruudustaHuoneeksi(sx, sy), lueSijainti());
+  const in3d = putki3dAuki && putki3dOhjain; // seinään tai taivaalle tähdätessä mukana on korkeus
+  const pt = rajaaTahtays(in3d ? putki3dOhjain.ruudustaHuoneeksi(sx, sy, true) : ruudustaHuoneeksi(sx, sy), lueSijainti());
   if (!pt) return;
-  const t = Math.max(0, Math.round(nyt - tahtaysAlkuAt));
+  const f = putki3dAuki && putki3dOhjain && typeof putki3dOhjain.haeFov === 'function' ? putki3dOhjain.haeFov() : 0;
+  const nayte = { t: Math.max(0, Math.round(nyt - tahtaysAlkuAt)), x: pt.x, y: pt.y, ...(pt.z > 0.05 ? { z: Math.round(pt.z * 10) / 10 } : {}), ...(f > 0 ? { f: Math.round(f * 10) / 10 } : {}) };
+  // Liian tiheä näyte jää odottamaan: nopean rullauksen tai vedon loppu puuttui uusinnasta ja kuva jäi liian kauas (omistaja 1.1.2027 03:06).
+  if (!pakota && tahtaysViimAt && (nyt - tahtaysViimAt) < TAHTAYS_VALI_MS) { tahtaysOhitettu = nayte; return; }
+  const lisaa = (n) => {
+    // Pitkä vuoro ei mahdu: vanhempi puolikas harvennetaan, ettei otoksen alku katoa.
+    if (tahtaysTallenne.length >= TAHTAYS_MAX_NAYTE) tahtaysTallenne = tahtaysTallenne.filter((q, i) => i % 2 === 0 || i >= TAHTAYS_MAX_NAYTE / 2);
+    tahtaysTallenne.push(n);
+  };
+  if (tahtaysOhitettu) lisaa(tahtaysOhitettu);
+  tahtaysOhitettu = null;
   // Näyte tulee vain liikkeestä: paikallaan pidetty tähtäin ei saa näkyä uusinnassa hitaana liukumana.
   const ed = tahtaysTallenne[tahtaysTallenne.length - 1];
-  if (ed && t - ed.t > 2 * TAHTAYS_VALI_MS) tahtaysTallenne.push({ t: t - TAHTAYS_VALI_MS, x: ed.x, y: ed.y });
+  if (ed && nayte.t - ed.t > 2 * TAHTAYS_VALI_MS) lisaa({ ...ed, t: nayte.t - TAHTAYS_VALI_MS });
   tahtaysViimAt = nyt;
-  while (tahtaysTallenne.length >= TAHTAYS_MAX_NAYTE) tahtaysTallenne.shift();
-  tahtaysTallenne.push({ t, x: pt.x, y: pt.y });
+  lisaa(nayte);
 };
-// Jokainen pätkä alkaa ampumaikkunan alusta tai edellisestä omasta laukauksesta (kp 31.12.2026 18:12).
+// Nauha kulkee koko ampumavuoron läpi, myös hutien ja raajaosumien yli: TV näyttää vuoron yhtenä otoksena (omistaja 1.1.2027 03:59).
+// Tappoon asti nauhoitettu osa lähtee tapon mukana, ja seuraava pätkä jatkaa siitä.
 const aloitaTahtaysTallenne = () => {
   nollaaTahtaysTallenne();
   if (putkiCanvas) tallennaTahtaysNayte(Date.now(), true);
 };
-const rakennaAmmuViesti = (kohde) => {
+const rakennaAmmuViesti = (kohde, kohta = '') => {
   tallennaTahtaysNayte(Date.now(), true);
-  const viesti = { t: 'ammu', kohde: String(kohde) };
-  if (tahtaysTallenne.length > 0) viesti.tahtays = tahtaysTallenne.slice();
-  aloitaTahtaysTallenne();
+  const viesti = { t: 'ammu', kohde: String(kohde), ...(kohta ? { kohta } : {}) };
+  if (tahtaysTallenne.length > 0) {
+    viesti.tahtays = tahtaysTallenne.slice();
+    laukaustenHetket.set(viesti.kohde, tahtaysTallenne[tahtaysTallenne.length - 1].t);
+  }
   return viesti;
+};
+// Palvelin vahvisti oman tapon: sitä vanhempi nauha on jo lähetetty.
+const lyhennaTahtaysTallenne = (kohdeNimi) => {
+  const t = laukaustenHetket.get(String(kohdeNimi));
+  if (t === undefined) return;
+  laukaustenHetket.delete(String(kohdeNimi));
+  tahtaysTallenne = tahtaysTallenne.filter((q) => q.t >= t);
 };
 const pidaKeskella = (cv, V, k) => {
   if (!cv || !V || !k || !cv.geometry || typeof cv.geometry.getScreenPoint !== 'function') return;
@@ -3212,6 +3642,11 @@ const haeEnsimmainenMerkittySijainti = () => {
   }
   return null;
 };
+// Lähellä muuria oleva kohde: katse jää kauemmas samaan suuntaan, jottei kiikari aukea hiekkaan.
+const merkitynViereen = (omaLoc) => {
+  const m = haeEnsimmainenMerkittySijainti();
+  return m ? kohteenViereen(valitseAvauskohta([m], omaLoc) || m, omaLoc) : null;
+};
 const asetaPutkiKulma = (omaLoc, fokus) => {
   if (!putkiKierto || !putkiKierto.g || !putkiKierto.V) return;
   const k = putkiKierto;
@@ -3370,7 +3805,7 @@ const putkiPanoroi = () => {
     // Siirtymä on käytetty: laskuri takaisin keskelle, ettei sen raja pysäytä kääntöä.
     putkiHiiri = { x: Math.max(1, Number(window.innerWidth) || 800) / 2, y: Math.max(1, Number(window.innerHeight) || 600) / 2 };
     putki3dEdHiiri = { x: putkiHiiri.x, y: putkiHiiri.y };
-    paivitaPutki3d();
+    pyydaPutkiPiirto(); // kuva piirtyy kerran ruudussa, ei joka hiiren liikkeestä
     return;
   }
   if (!putkiPanAlku) return;
@@ -3395,6 +3830,41 @@ const putkiPanoroi = () => {
   } catch (err) {}
 };
 const putkiLukittu = () => Boolean(putkiCanvas && typeof document !== 'undefined' && document.pointerLockElement === putkiCanvas);
+// Nuken silmien kuva telkkarista kiikarin kulmaan: ampuja näkee, kuka jäi kiinni (omistaja 1.1.2027 04:39).
+let nukkeRuutu = null;
+let nukkeRuutuNro = -1;
+const poistaNukkeRuutu = () => {
+  if (!nukkeRuutu) return;
+  nukkeRuutu.remove();
+  nukkeRuutu = null;
+  nukkeRuutuNro = -1;
+};
+const piirraNukkeRuutu = (w, h) => {
+  const tv = window.tv1369;
+  const kuva = tv && typeof tv.nukenKuva === 'function' ? tv.nukenKuva() : null;
+  if (!kuva) { poistaNukkeRuutu(); return; }
+  if (!nukkeRuutu) {
+    nukkeRuutu = document.createElement('canvas');
+    nukkeRuutu.width = kuva.width;
+    nukkeRuutu.height = kuva.height;
+    nukkeRuutu.setAttribute('data-squid1369', 'nukkeruutu');
+    document.body.appendChild(nukkeRuutu);
+  }
+  const lev = Math.round(Math.max(120, Math.min(360, h > w ? w * 0.4 : (w / 2 - laskeKaukoputkiSade(w, h)) - 40)));
+  const tyyli = `position:fixed;right:16px;top:16px;width:${lev}px;z-index:99997;pointer-events:none;border:3px solid ${typeof tv.nukkeKatsoo === 'function' && !tv.nukkeKatsoo() ? '#3ad17a' : '#e8303c'};border-radius:6px;box-sizing:border-box;`;
+  if (nukkeRuutu._tyyli !== tyyli) { nukkeRuutu._tyyli = tyyli; nukkeRuutu.style.cssText = tyyli; }
+  // Kopio vain, kun telkkari on piirtänyt uuden kuvan.
+  const nro = tv.tila ? tv.tila.piirrot : -1;
+  if (nro === nukkeRuutuNro && nro >= 0) return;
+  nukkeRuutuNro = nro;
+  nukkeRuutu.getContext('2d').drawImage(kuva, 0, 0);
+};
+// Palvelimen tila tulee ammunnassa vain tapahtumista: sekunnit lasketaan itse, muuten ne seisoivat laukaukseen asti (omistaja 1.1.2027 04:44).
+// Nuken skannatessa aika ei kulu: 0 = ei sekunteja näkyviin.
+const ampumaAikaMs = (nyt) => {
+  if (!palvelinTila || palvelinTila.vaihe === 3) return 0;
+  return sniperIkkunaLoppuuAt > 0 ? Math.max(0, sniperIkkunaLoppuuAt - nyt) : Number(palvelinTila.ikkunaMs) || 0;
+};
 const piirraPutkiNyt = () => {
   putkiPiirtoRaf = 0;
   if (!putkiCanvas) return;
@@ -3405,15 +3875,28 @@ const piirraPutkiNyt = () => {
   const ctx = typeof putkiCanvas.getContext === 'function' ? putkiCanvas.getContext('2d') : null;
   if (!ctx) return;
   const nyt = Date.now();
-  const jaljellaMs = sniperIkkunaLoppuuAt > 0
-    ? Math.max(0, sniperIkkunaLoppuuAt - nyt)
-    : (palvelinTila ? Number(palvelinTila.ikkunaMs) || 0 : 0);
+  const jaljellaMs = ampumaAikaMs(nyt);
+  const skannaa = sniperIkkunaLoppuuAt > 0 && Boolean(palvelinTila) && palvelinTila.vaihe === 3;
   if (putki3dAuki && putki3dOhjain) {
     paivitaPutki3d();
   }
-  piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, putki3dAuki ? 'Click to shoot · right-click to toggle' : undefined);
+  const vihje = putki3dAuki ? (onKosketusnaytto() ? 'Drag to aim · tap to shoot · pinch to zoom' : `Click to shoot · scroll to zoom · auto zoom ${autoZoomPaalla() ? 'on' : 'off'} · right-click to toggle`) : undefined;
+  const esto = Boolean(vaaraKohdeKohdassa(w / 2, h / 2));
+  // Kehys on koko ruudun kokoinen: se piirretään uudelleen vain, kun jokin siinä muuttuu.
+  while (lisaajat.length && nyt - lisaajat[0] >= LISAAIKA_NAKYY_MS) lisaajat.shift();
+  const kiinniLuku = sniperIkkunaAukiOma() ? kohdeIdt.size : 0;
+  const kehys = [w, h, kiinniLuku, Math.ceil(jaljellaMs / 1000), vihje, esto, nyt < vuoroValmisAsti, lisaajat.length ? nyt : 0, skannaa].join('|');
+  if (putkiCanvas._kehys !== kehys) {
+    putkiCanvas._kehys = kehys;
+    piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, vihje, esto);
+    if (kiinniLuku > 0) piirraKiinniLuku(ctx, w, h, kiinniLuku);
+    if (lisaajat.length || nyt < vuoroValmisAsti || skannaa) piirraVuoronTekstit(ctx, w, h, nyt, skannaa);
+  }
+  piirraNukkeRuutu(w, h);
   // Joka ruudulla: 200 ms:n tahdissa juokseva kohde oli kuvassa ja osumatarkistuksessa myöhässä.
   if (putki3dAuki) pyydaPutkiPiirto();
+  // Kohdemerkit samasta kuvasta kuin hahmot: omassa silmukassaan ne jäivät käännöksessä ruudun jälkeen.
+  if (putki3dAuki && efektiCanvas) piirraEfektitNyt(nyt);
 };
 const pyydaPutkiPiirto = () => {
   if (!putkiPiirtoRaf && putkiCanvas && typeof requestAnimationFrame === 'function') {
@@ -3421,14 +3904,96 @@ const pyydaPutkiPiirto = () => {
   }
 };
 let putkiOsoitinLiikkui = false;
+// Zoom on käsin; etäisyyden mukaan säätyvä automaatti on valinta ja muistetaan selaimessa.
+const AUTOZOOM_AVAIN = 'squid1369AutoZoom';
+// Auto-scope (omistaja 1.1.2027 05:02): päällä kiikari aukeaa nuken kääntyessä ja sulkeutuu vuoron lopussa,
+// pois päältä (oletus, omistaja 05:14) se on auki tai kiinni niin kuin ampuja sen jättää.
+const AUTOSCOPE_AVAIN = 'squid1369AutoScope';
+const autoScopePaalla = () => {
+  try { return window.localStorage.getItem(AUTOSCOPE_AVAIN) === '1'; } catch (err) { return false; }
+};
+const vaihdaAutoScope = () => {
+  try { window.localStorage.setItem(AUTOSCOPE_AVAIN, autoScopePaalla() ? '0' : '1'); } catch (err) {}
+  if (autoScopePaalla()) { putkiSuljettuKasin = false; putkiEscSuljettu = false; }
+  paivitaKiikariNapit();
+};
+const autoZoomPaalla = () => {
+  try { return window.localStorage.getItem(AUTOZOOM_AVAIN) === '1'; } catch (err) { return false; }
+};
+const vaihdaAutoZoom = () => {
+  const arvo = !autoZoomPaalla();
+  try { window.localStorage.setItem(AUTOZOOM_AVAIN, arvo ? '1' : '0'); } catch (err) {}
+  if (putki3dOhjain && typeof putki3dOhjain.asetaAutoZoom === 'function') putki3dOhjain.asetaAutoZoom(arvo);
+  paivitaKiikariNapit();
+  pyydaPutkiPiirto();
+};
+// Kosketus: yksi sormi vetää tähtäintä, lyhyt napautus ampuu, kaksi sormea zoomaa.
+const NAPAUTUS_LIIKE_PX = 10;
+const NAPAUTUS_MS = 350;
+const kosketukset = new Map();
+let napautus = null; // {id, x, y, alku}; null = vedettiin tai käytettiin kahta sormea
+const sormienVali = () => {
+  const [a, b] = [...kosketukset.values()];
+  return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+};
+const onKosketus = (ev) => Boolean(ev && (ev.pointerType === 'touch' || ev.pointerType === 'pen'));
+const kosketusAlas = (ev) => {
+  kosketukset.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  napautus = kosketukset.size === 1 ? { id: ev.pointerId, x: ev.clientX, y: ev.clientY, alku: Date.now() } : null;
+};
+const kosketusLiike = (ev) => {
+  const ed = kosketukset.get(ev.pointerId);
+  if (!ed) return;
+  const vali = sormienVali();
+  const dx = ev.clientX - ed.x;
+  const dy = ev.clientY - ed.y;
+  if (kosketukset.size === 1 && napautus) {
+    if (Math.hypot(ev.clientX - napautus.x, ev.clientY - napautus.y) < NAPAUTUS_LIIKE_PX) return; // sormen tärinä ei siirrä tähtäintä
+    napautus = null;
+  }
+  kosketukset.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+  if (kosketukset.size >= 2) {
+    const uusi = sormienVali();
+    if (vali > 0 && uusi > 0 && putki3dOhjain && typeof putki3dOhjain.zoomaaKerroin === 'function') putki3dOhjain.zoomaaKerroin(uusi / vali);
+  } else {
+    putkiHiiri = { x: putkiHiiri.x + dx, y: putkiHiiri.y + dy };
+    putkiPanoroi();
+    tallennaTahtaysNayte(Date.now());
+  }
+  pyydaPutkiPiirto();
+};
+const kosketusYlos = (ev) => {
+  if (!kosketukset.delete(ev.pointerId)) return;
+  const n = napautus;
+  napautus = null;
+  if (ev.type === 'pointerup' && n && n.id === ev.pointerId && Date.now() - n.alku <= NAPAUTUS_MS) ammuPutkesta();
+};
+// Lukittu hiiri antaa Chromessa joskus yhden valtavan liikkeen: se ei ole kättä, joten näkymä ei saa hypätä.
+// Nopea käden liike kasvaa vaiheittain, joten edellinen liike on silloin jo iso.
+const HYPPY_PX = 250;
+let putkiEdLiike = { d: 0, x: 0, y: 0, hyppy: false };
+const onkoHiirenHyppy = (dx, dy) => {
+  const d = Math.hypot(dx, dy);
+  const ed = putkiEdLiike;
+  // Hypyn jälkeen sama suunta = oikea nopea liike, vastakkainen = hypyn paluu.
+  const hyppy = d > HYPPY_PX && (ed.hyppy ? dx * ed.x + dy * ed.y < 0 : d > ed.d * 8);
+  putkiEdLiike = { d, x: dx, y: dy, hyppy };
+  return hyppy;
+};
 const kasittelePutkiLiike = (ev) => {
   if (!putkiCanvas || !ev) return;
+  if (onKosketus(ev)) { kosketusLiike(ev); return; }
+  if (onKosketusnaytto()) return; // napin napautuksesta selain tekee myös hiiren liikkeen
   // Selain lähettää samasta liikkeestä sekä pointermoven että mousemoven: lasketaan vain toinen.
   if (ev.type === 'pointermove') putkiOsoitinLiikkui = true;
   else if (ev.type === 'mousemove' && putkiOsoitinLiikkui) return;
   const w = Math.max(1, Number(window.innerWidth) || 800);
   const h = Math.max(1, Number(window.innerHeight) || 600);
   if (putkiLukittu()) {
+    if (onkoHiirenHyppy(Number(ev.movementX) || 0, Number(ev.movementY) || 0)) {
+      loki.push({ kiikariHyppy: [ev.movementX, ev.movementY], at: Date.now() });
+      return;
+    }
     putkiHiiri = {
       x: Math.max(-w, Math.min(2 * w, putkiHiiri.x + (Number(ev.movementX) || 0))),
       y: Math.max(-h, Math.min(2 * h, putkiHiiri.y + (Number(ev.movementY) || 0))),
@@ -3443,23 +4008,38 @@ const kasittelePutkiLiike = (ev) => {
     }
     putkiEdellinen = { x: ev.clientX, y: ev.clientY };
   }
+  putkiKeskelleAlustettu = true; // pelaaja tähtää jo itse: kohteen merkintä ei enää siirrä näkymää
   putkiPanoroi();
   tallennaTahtaysNayte(Date.now());
   pyydaPutkiPiirto();
-  if (efektiCanvas) piirraEfektitNyt(Date.now());
+  if (efektiCanvas && !putki3dAuki) piirraEfektitNyt(Date.now());
 };
 const kasittelePutkiLukko = () => {
   if (putkiLukittu()) {
     putkiOliLukittu = true;
   } else if (putkiOliLukittu) {
     putkiOliLukittu = false;
-    if (putkiCanvas) {
+    // Lukitus irtoaa Esc-napista tai ikkunan vaihdosta: vain Esc on oma sulkeminen.
+    if (putkiCanvas && (typeof document.hasFocus !== 'function' || document.hasFocus())) suljePutkiItse();
+    else if (putkiCanvas) {
       putkiEscSuljettu = true;
       suljeKaukoputki();
     }
   }
 };
+// Ilman lukitusta piilossa oleva osoitin pysähtyy ruudun reunaan eikä kiikari enää käänny (omistaja 1.1.2027 03:30).
+// Selain hylkää lukituksen itsestään avautuessa ja heti edellisen jälkeen: yritetään uudelleen ja jokaisella klikkauksella.
+let putkiLukkoAjastin = 0;
+const lukitsePutkiHiiri = () => {
+  if (!putkiCanvas || putkiLukittu() || onKosketusnaytto() || typeof putkiCanvas.requestPointerLock !== 'function') return;
+  try {
+    const p = putkiCanvas.requestPointerLock();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (err) {}
+};
 const kasittelePutkiLukkoVirhe = () => {
+  if (putkiLukkoAjastin) clearTimeout(putkiLukkoAjastin);
+  putkiLukkoAjastin = setTimeout(() => { putkiLukkoAjastin = 0; lukitsePutkiHiiri(); }, 1400);
   // Pointer lock hylättiin (esim. automaattiavaus ilman käyttäjän elettä): pysytään auki hiiriseurannalla.
   putkiOliLukittu = false;
 };
@@ -3482,6 +4062,14 @@ const laskeChatAlas = () => {
   if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
   document.querySelectorAll('[data-squid1369-chat]').forEach((el) => el.removeAttribute('data-squid1369-chat'));
 };
+// Itse suljettu kiikari ei aukea enää itsestään, ennen kuin sen avaa itse: Esc ja oikea nappi (omistaja 1.1.2027 05:04).
+const suljePutkiItse = () => {
+  putkiKasin = false;
+  putkiVapaa = false;
+  putkiEscSuljettu = true;
+  putkiSuljettuKasin = true;
+  suljeKaukoputki();
+};
 const kasittelePutkiNappain = (ev) => {
   if (!putkiCanvas || !ev) return;
   if (typeof ev.key === 'string' && ev.key.length === 1 && ev.key !== ' ' && !ev.ctrlKey && !ev.metaKey && !onTekstikentta(document.activeElement)) {
@@ -3489,8 +4077,7 @@ const kasittelePutkiNappain = (ev) => {
   }
   if (ev.key === 'Escape') {
     if (typeof ev.preventDefault === 'function') ev.preventDefault();
-    putkiEscSuljettu = true;
-    suljeKaukoputki();
+    suljePutkiItse();
   }
 };
 const onOmaLaukaus = (m) => Boolean(m && omaPalvelinId && Number(m.ampujaId) === Number(omaPalvelinId));
@@ -3521,7 +4108,7 @@ const onOmaUiKohde = (target) => {
   if (tagi && tagi !== 'CANVAS') return true;
   let el = target;
   while (el) {
-    if (el === aaniNappi || el === tauluNappi || el === tauluPaneeli) return true;
+    if (el === aaniNappi || el === tauluNappi || el === tauluPaneeli || el === ohjeNappi || el === ohjePaneeli || el === tulosNappi) return true;
     el = el.parentNode || null;
   }
   return false;
@@ -3571,15 +4158,30 @@ const latausOsuus = (nyt = Date.now()) => {
   const kulunut = nyt - omaLaukausAt;
   return kulunut < 0 ? 1 : Math.min(1, kulunut / LAUKAUS_VALI_MS);
 };
+// Kiikarin ristikon alla seisoo joku, jota ei ole merkitty: silloin ei voi ampua (omistaja 1.1.2027 02:21).
+const vaaraKohdeKohdassa = (px, py) => {
+  if (!sniperIkkunaAukiOma() || osuuKohdeMerkkiin(px, py, piirretytKohdeMerkit)) return null;
+  if (putki3dAuki && putki3dOhjain) {
+    return osuuKohdeMerkkiin(px, py, typeof putki3dOhjain.haeLaatikot === 'function' ? putki3dOhjain.haeLaatikot().filter((b) => !b.makaako) : []);
+  }
+  return osuuKohdeMerkkiin(px, py, luePutki3dHahmot().filter((h) => !h.makaako).map((h) => {
+    const pt = ruutuKohta(h);
+    return pt ? { nimi: h.nimi, objectId: h.objectId, ...laskeKohdeLaatikko(pt.x, pt.y, pt.sk) } : null;
+  }));
+};
 const ammuPisteesta = (px, py, { kaukoputki = false } = {}) => {
   if (latausOsuus() < 1) return 'lataa'; // liian aikainen klikkaus jää pois eikä jää jonoon
+  if (kaukoputki && !AMMU_ILMAN_KIIKARIA) {
+    paivitaKohdeMerkit();
+    if (vaaraKohdeKohdassa(px, py)) return 'lataa';
+  }
   omaLaukausAt = Date.now();
   paivitaKohdeMerkit();
   const osuma = osuuKohdeMerkkiin(px, py, piirretytKohdeMerkit);
   if (osuma && osuma.nimi) {
     const kohdeId = Number(osuma.id) || 0;
     const kohdeNimi = String(osuma.nimi);
-    lahetaPalvelimelle(rakennaAmmuViesti(kohdeNimi));
+    lahetaPalvelimelle(rakennaAmmuViesti(kohdeNimi, kaukoputki ? klikkausKohta(osuma, px, py) : ''));
     omatOdotettavatLaukaukset.push({ kohdeId, kohdeNimi });
     lisaaLaukausEfekti({ ampuja: 'pelaaja', ampujaId: omaPalvelinId, kohdeId, kohdeNimi, tahtays: { x: px, y: py } });
     omaLaukausTuntu();
@@ -3590,7 +4192,6 @@ const ammuPisteesta = (px, py, { kaukoputki = false } = {}) => {
   const pt = putki3dAuki && putki3dOhjain ? putki3dOhjain.ruudustaHuoneeksi(px, py, true) : ruudustaHuoneeksi(px, py);
   if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) {
     lahetaPalvelimelle({ t: 'ohilaukaus', x: pt.x, y: pt.y });
-    aloitaTahtaysTallenne();
     omatOdotettavatOhilaukaukset.push({ x: pt.x, y: pt.y });
     lisaaOhilaukausEfekti({ ampujaId: omaPalvelinId, x: pt.x, y: pt.y, z: pt.z });
     omaLaukausTuntu();
@@ -3622,10 +4223,16 @@ const kasittelePutkiKlikki = (ev) => {
     return;
   }
   if (ev.type !== 'pointerdown' && ev.type !== 'mousedown') return;
+  if (onKosketus(ev)) { if (ev.type === 'pointerdown') kosketusAlas(ev); return; }
+  // Rullan painallus ei vaihda automaattizoomia: se tapahtui vahingossa rullatessa (omistaja 1.1.2027 03:43). Vaihto on napissa.
   if (!onEnsisijainenPainallus(ev)) return;
+  lukitsePutkiHiiri();
   if (ev.type === 'mousedown' && painallusAuki && painallusLaji === 'pointerdown') return;
   painallusAuki = true;
   painallusLaji = ev.type;
+  ammuPutkesta();
+};
+const ammuPutkesta = () => {
   painallusKasitelty = true;
 
   const cx = Math.max(1, Number(window.innerWidth) || 800) / 2;
@@ -3636,7 +4243,7 @@ const kasittelePutkiKlikki = (ev) => {
   painallusTulos = tulos;
   putkiPainallusOsui = tulos === 'osuma';
   putkiPainallusValitetty = false;
-  if (tulos !== 'ohi') return;
+  if (tulos !== 'ohi' || !AMMU_ILMAN_KIIKARIA) return; // klikkaus kiikarin läpi osuisi huonekuvassa väärään hahmoon
 
   // Jos keskellä ei ole kohdemerkkiä, välitetään klikkaus alla olevalle kanvakselle (väärä osuma / tyhjä).
   if (typeof document !== 'undefined' && typeof document.elementFromPoint === 'function') {
@@ -3662,6 +4269,8 @@ const kasittelePutkiRulla = (ev) => {
   if (typeof ev.preventDefault === 'function') ev.preventDefault();
   if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
   putki3dOhjain.zoomaa(ev.deltaMode === 1 ? ev.deltaY * 33 : ev.deltaY);
+  paivitaPutki3d();
+  tallennaTahtaysNayte(Date.now());
 };
 const asennaPutkiKuuntelijat = () => {
   if (putkiKuuntelijatAsennettu || typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
@@ -3670,7 +4279,9 @@ const asennaPutkiKuuntelijat = () => {
   document.addEventListener('pointerlockchange', kasittelePutkiLukko);
   document.addEventListener('pointerlockerror', kasittelePutkiLukkoVirhe);
   document.addEventListener('keydown', kasittelePutkiNappain, true);
-  document.addEventListener('wheel', kasittelePutkiRulla, { capture: true, passive: false });
+  window.addEventListener('wheel', kasittelePutkiRulla, { capture: true, passive: false });
+  document.addEventListener('pointerup', kosketusYlos, true);
+  document.addEventListener('pointercancel', kosketusYlos, true);
   putkiKuuntelijatAsennettu = true;
 };
 const poistaPutkiKuuntelijat = () => {
@@ -3680,27 +4291,20 @@ const poistaPutkiKuuntelijat = () => {
   document.removeEventListener('pointerlockchange', kasittelePutkiLukko);
   document.removeEventListener('pointerlockerror', kasittelePutkiLukkoVirhe);
   document.removeEventListener('keydown', kasittelePutkiNappain, true);
-  document.removeEventListener('wheel', kasittelePutkiRulla, true);
+  window.removeEventListener('wheel', kasittelePutkiRulla, true);
+  document.removeEventListener('pointerup', kosketusYlos, true);
+  document.removeEventListener('pointercancel', kosketusYlos, true);
+  kosketukset.clear();
+  napautus = null;
   putkiKuuntelijatAsennettu = false;
 };
-// Käsin avattu putki aukeaa lähimmän kentällä seisovan pelaajan viereen eikä tyhjään hiekkaan.
-const lahinKentalla = (omaLoc) => {
-  let paras = null;
-  let matka = Infinity;
-  for (const h of luePutki3dHahmot()) {
-    if (h.makaako || h.z > 3 || h.x < 1 || h.x > 36 || h.y < 1 || h.y > 56) continue;
-    const m = Math.hypot(h.x - omaLoc.x, h.y - omaLoc.y);
-    if (m < matka) { matka = m; paras = { x: h.x, y: h.y, z: h.z }; }
-  }
-  return paras;
-};
-const avaaKaukoputki = () => {
-  if (!paalla || putkiCanvas || putkiEscSuljettu || onKosketusnaytto()) return false;
+const avaaKaukoputki = (kohta = null) => {
+  if (!paalla || putkiCanvas || putkiEscSuljettu) return false;
   if (typeof document === 'undefined' || !document.body) return false;
   const omaLoc = lueSijainti();
   if (!omaLoc) return false;
-  const ensi = kohteenViereen(haeEnsimmainenMerkittySijainti());
-  const fokus = ensi || kohteenViereen(lahinKentalla(omaLoc)) || KAUKOPUTKI_OLETUS_KOHDE;
+  const ensi = kohta || merkitynViereen(omaLoc);
+  const fokus = ensi || valitseAvauskohta(luePutki3dHahmot(), omaLoc) || KAUKOPUTKI_OLETUS_KOHDE;
   putkiKeskelleAlustettu = Boolean(ensi);
   const w = Math.max(1, Number(window.innerWidth) || 800);
   const h = Math.max(1, Number(window.innerHeight) || 600);
@@ -3735,6 +4339,7 @@ const avaaKaukoputki = () => {
   }
   if (avattu3d) {
     putki3dAuki = true;
+    if (typeof ohj3d.asetaAutoZoom === 'function') ohj3d.asetaAutoZoom(autoZoomPaalla());
     paivitaPutki3d();
   } else {
     putki3dAuki = false;
@@ -3750,7 +4355,7 @@ const avaaKaukoputki = () => {
 
   const c = document.createElement('canvas');
   c.setAttribute('data-squid1369', 'kaukoputki');
-  c.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:99994;pointer-events:auto;cursor:none;';
+  c.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:99994;pointer-events:auto;cursor:none;touch-action:none;';
   if (typeof c.addEventListener === 'function') {
     c.addEventListener('pointerdown', kasittelePutkiKlikki);
     c.addEventListener('mousedown', kasittelePutkiKlikki);
@@ -3762,7 +4367,7 @@ const avaaKaukoputki = () => {
   if (document.head && typeof document.head.appendChild === 'function') {
     const st = document.createElement('style');
     st.setAttribute('data-squid1369', 'kaukoputki-tyyli');
-    st.textContent = '.bubble-container,.nitro-infostand-container,.nitro-infostand{visibility:hidden!important}canvas{cursor:none!important}'
+    st.textContent = '.kupla-fps-counter{z-index:99999!important}.bubble-container,.nitro-infostand-container,.nitro-infostand{visibility:hidden!important}canvas{cursor:none!important}'
       + '[data-squid1369-chat]{z-index:99995!important;visibility:hidden!important;pointer-events:none!important}'
       + '[data-squid1369-chat] .nitro-chat-input-container,[data-squid1369-chat] .nitro-chat-input-container *{visibility:visible!important;pointer-events:auto!important}';
     document.head.appendChild(st);
@@ -3776,17 +4381,57 @@ const avaaKaukoputki = () => {
   tallennaTahtaysNayte(Date.now(), true);
   piirraPutkiNyt();
   window.hahmoPiilossa = 'kiikari';
+  pysaytaKavely();
   loki.push({ kaukoputki: 'auki', seina: putkiSeina, zoom: KAUKOPUTKI_ZOOM });
-  try {
-    if (typeof c.requestPointerLock === 'function') {
-      const p = c.requestPointerLock();
-      if (p && typeof p.catch === 'function') p.catch(() => {});
-    }
-  } catch (err) {}
+  lukitsePutkiHiiri();
   return true;
+};
+// Kiikarin avaus pysäyttää kävelyn (omistaja 1.1.2027 02:27): määränpääksi annetaan seuraava ruutu.
+const KAVELY_OTSAKE = 3320; // UNIT_WALK
+const PYSAYTYS_VALI_MS = 120;
+let pysaytysAjastin = 0;
+const askeleenRuutu = (ed, l) => {
+  const suunta = (a, b) => (Math.abs(b - a) < 0.02 ? 0 : Math.sign(b - a));
+  const sx = suunta(ed.x, l.x), sy = suunta(ed.y, l.y);
+  if (!sx && !sy) return null;
+  const r = (v, s) => (s > 0 ? Math.ceil(v - 0.01) : s < 0 ? Math.floor(v + 0.01) : Math.round(v));
+  // Palvelin on jo ruudussa, johon askel piirtyy, ja hylkää kävelyn sinne: määränpää on sitä seuraava ruutu.
+  return { x: r(l.x, sx) + sx, y: r(l.y, sy) + sy };
+};
+const pysaytaKavely = () => {
+  const paikka = () => {
+    const o = omaHahmo();
+    const l = o && typeof o.getLocation === 'function' ? o.getLocation() : null;
+    return l ? { x: Number(l.x), y: Number(l.y) } : null;
+  };
+  let ed = paikka();
+  let paikallaan = 0;
+  let annettu = null;
+  if (pysaytysAjastin) clearTimeout(pysaytysAjastin);
+  const katso = () => {
+    pysaytysAjastin = 0;
+    const l = paikka();
+    if (!putkiCanvas || !ed || !l) return;
+    const ruutu = askeleenRuutu(ed, l);
+    ed = l;
+    paikallaan = ruutu ? 0 : paikallaan + 1;
+    if (paikallaan >= 5) return; // seisoo jo
+    // Sama määränpää jää voimaan: uusi lähtee vasta, jos kävely jatkuu sen ohi.
+    const ohi = annettu && ruutu && ((l.x - annettu.x) * Math.sign(annettu.sx) > 0.1 || (l.y - annettu.y) * Math.sign(annettu.sy) > 0.1);
+    if (ruutu && (!annettu || ohi)) {
+      annettu = { ...ruutu, sx: ruutu.x - l.x, sy: ruutu.y - l.y };
+      const c = yhteys();
+      const Ctor = haeLahettavaLuokka(c, KAVELY_OTSAKE);
+      try { if (typeof Ctor === 'function') c.send(new Ctor(ruutu.x, ruutu.y)); } catch (err) {}
+    }
+    pysaytysAjastin = setTimeout(katso, PYSAYTYS_VALI_MS);
+  };
+  pysaytysAjastin = setTimeout(katso, PYSAYTYS_VALI_MS);
 };
 const poistaPiiloLippu = () => { if (window.hahmoPiilossa === 'kiikari') delete window.hahmoPiilossa; };
 const suljeKaukoputki = () => {
+  poistaNukkeRuutu();
+  if (putkiLukkoAjastin) { clearTimeout(putkiLukkoAjastin); putkiLukkoAjastin = 0; }
   poistaPiiloLippu();
   if (putkiPiirtoRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(putkiPiirtoRaf);
   putkiPiirtoRaf = 0;
@@ -3856,8 +4501,8 @@ const haeHahmonObjektiId = (nimi) => {
   }
   return null;
 };
-const naytaKillCamLaukaus = (m) => {
-  if (!paalla || !m || m.ohi) return;
+const naytaKillCamLaukaus = (m, keraa = null) => {
+  if (!paalla || !m || m.ohi || m.heti || m.uusinnassa) return; // salatun laukauksen uusinta tulee 'uusinnat'-viestissä
   const onPieniTv = Boolean(haeKillCamTvObjekti());
   let onIsoTv = false;
   if (!onPieniTv && e && typeof e.getRoomObjects === 'function') {
@@ -3893,8 +4538,30 @@ const naytaKillCamLaukaus = (m) => {
     kx: Number(m.x) || 0,
     ky: Number(m.y) || 0,
     ohi: Boolean(m.ohi),
+    makasi: Boolean(m.makasi),
+    kohta: m.kohta || null, // paa, vartalo, kasi tai jalka
+    kd: Number.isFinite(Number(m.d)) ? Number(m.d) : null, // uhrin katse laukauksen hetkellä
     uusinta: m.uusinta && Array.isArray(m.uusinta.tahtays) ? m.uusinta : null,
   };
+  merkitytHahmot.delete(laukaus.kohdeId);
+  laukaus.merkityt = [...merkitytHahmot]; // TV näyttää samat merkit kuin ampujan kiikari
+  if (keraa) {
+    keraa.push(laukaus);
+    return;
+  }
+  // Ampuja on kiikarissa vuoronsa ajan eikä näe telkkaria: uusinnat alkavat vasta vuoron loputtua (omistaja 1.1.2027 03:24).
+  if (m.ampuja === 'pelaaja' && palvelinTila && palvelinTila.sniperIkkuna) {
+    odottavatUusinnat.push(laukaus);
+    return;
+  }
+  toistaLaukaus(laukaus);
+};
+const odottavatUusinnat = [];
+const merkitytHahmot = new Set(); // tällä punaisella liikkuneet, joita ei ole vielä ammuttu (huoneen hahmojen numerot)
+const toistaOdottavat = () => {
+  for (const laukaus of jarjestaUusinnat(odottavatUusinnat.splice(0))) toistaLaukaus(laukaus);
+};
+const toistaLaukaus = (laukaus) => {
   const tvApi = typeof window !== 'undefined' ? window.tv1369 : null;
   if (tvApi && typeof tvApi.naytaLaukaus === 'function') {
     if (typeof tvApi.asetaTv === 'function') tvApi.asetaTv({ id: haeKillCamTvId(), ruutu: KILL_CAM_TV_RUUTU });
@@ -3916,14 +4583,14 @@ const sniperIkkunaAukiOma = () => {
   if (!paalla || omaMakaa || !palvelinTila || !palvelinTila.sniperIkkuna) return false;
   const omaT = omaPalvelinTila();
   const omaLoc = lueSijainti();
-  return Boolean(omaT && omaT.vartija && omaLoc && luoPelaajanAlue(omaLoc.x, omaLoc.y) === 'parveke');
+  return Boolean(omaT && omaT.vartija && omaLoc && ampujaPaikalla(omaLoc));
 };
 
 const vartijanaParvekkeella = () => {
   if (!paalla || omaMakaa || !palvelinTila) return false;
   const omaT = omaPalvelinTila();
   const omaLoc = lueSijainti();
-  return Boolean(omaT && omaT.vartija && omaLoc && luoPelaajanAlue(omaLoc.x, omaLoc.y) === 'parveke');
+  return Boolean(omaT && omaT.vartija && omaLoc && ampujaPaikalla(omaLoc));
 };
 
 // Oikea nappi avaa ja sulkee kaukoputken milloin vain; ampua voi vain sniperi-ikkunan aikana.
@@ -3932,11 +4599,15 @@ let putkiKasin = false;
 let putkiVapaa = false;
 let putkiVapaaOdottaa = false; // 3D-näkymä latautuu: aukeaa heti kun se on valmis
 const putkiSallittu = () => vartijanaParvekkeella() || Boolean(putkiVapaa && paalla && !omaMakaa && lueSijainti());
-const avaaPutkiKasin = () => {
+const avaaPutkiKasin = (kohta = null) => {
+  putkiSuljettuKasin = false;
   putkiEscSuljettu = false;
-  putkiKasin = Boolean(avaaKaukoputki());
-  if (putkiKasin) putkiKeskelleAlustettu = true;
-  return putkiKasin;
+  // Ennen avausta: ensimmäinen piirto tarkistaa tämän ja sulki ammunnan jälkeen avatun kiikarin samalla hetkellä (1.1.2027).
+  putkiKasin = true;
+  const auki = Boolean(avaaKaukoputki(kohta));
+  putkiKasin = auki; // itse avattu pysyy auki, kunnes sen itse sulkee (omistaja 1.1.2027 04:39)
+  if (auki) putkiKeskelleAlustettu = true;
+  return auki;
 };
 const vaihdaVapaaPutki = () => {
   if (putkiCanvas || putkiVapaaOdottaa) {
@@ -3950,47 +4621,211 @@ const vaihdaVapaaPutki = () => {
   putkiVapaa = true;
   putkiVapaaOdottaa = !avaaPutkiKasin();
 };
+// Kallo tai hahmo hiiren alla: kiikari aukeaa häneen, ei kenttään hänen takanaan (omistaja 1.1.2027 05:12). Muuten kentän kohta.
+const klikatunKohta = (px, py) => {
+  const kallot = paivitaKohdeMerkit().map((m) => {
+    const p = kallonPikseli(m), lev = Math.max(m.w, KALLO[0].length * p), ylos = (KALLO.length + 3) * p;
+    return { objectId: m.objectId, x: m.x + m.w / 2 - lev / 2, y: m.y - ylos, w: lev, h: m.h + ylos };
+  });
+  const hahmot = luePutki3dHahmot();
+  const laatikot = hahmot.map((h) => { const q = ruutuKohta(h); return q && { objectId: h.objectId, ...laskeKohdeLaatikko(q.x, q.y, q.sk) }; });
+  const osuma = osuuKohdeMerkkiin(px, py, kallot) || osuuKohdeMerkkiin(px, py, laatikot);
+  const h = osuma && hahmot.find((q) => q.objectId === osuma.objectId);
+  return h ? { x: h.x, y: h.y, z: h.z } : kentanKohta(px, py);
+};
 const kasitteleOikeaNappi = (ev) => {
   if (!ev || (ev.isTrusted === false && ev._s1369Test !== true) || onKosketusnaytto()) return;
   if (ev.type !== 'contextmenu' && Number(ev.button) !== 2) return;
-  if (!putkiSallittu() || (!putkiCanvas && onOmaUiKohde(ev.target))) return;
+  // Auki oleva kiikari sulkeutuu aina oikeasta napista, vaikka vartijan paikka olisi jo mennyt.
+  if (!putkiCanvas && (!putkiSallittu() || onOmaUiKohde(ev.target))) return;
   if (typeof ev.preventDefault === 'function') ev.preventDefault();
   if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
   if (ev.type !== 'mousedown') return;
   if (putkiCanvas) {
     putkiKasin = false;
     putkiEscSuljettu = true;
+    putkiSuljettuKasin = true;
     suljeKaukoputki();
     return;
   }
-  avaaPutkiKasin();
+  avaaPutkiKasin(klikatunKohta(Number(ev.clientX), Number(ev.clientY)));
 };
 
+// Pikanäppäin § (ykkösen vasemmalla puolella) avaa kiikarin oletuskohtaan ja sulkee sen (omistaja 1.1.2027 05:14).
+// Tab on rundin tulostaulu (05:18).
+const kasitteleScopeNappain = (ev) => {
+  if (!ev || ev.code !== 'Backquote' || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
+  if (ev.isTrusted === false && ev._s1369Test !== true) return;
+  if (!putkiCanvas && !putkiSallittu()) return;
+  if (typeof ev.preventDefault === 'function') ev.preventDefault();
+  if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+  if (ev.repeat) return;
+  if (putkiCanvas) suljePutkiItse();
+  else avaaPutkiKasin();
+};
+
+// Kosketusnäytöllä ei ole oikeaa nappia: kiikari avataan ja suljetaan napista. Hiirellä napit näkyvät muurilla,
+// kun kiikari on kiinni (auki ollessa osoitin on lukittu).
+let kiikariNapit = null;
+// Ennen 1.1.2027 06:45 versiot jättivät napit ruudulle päivittyessään: ne poistetaan käynnistyksessä ja pois()-kutsussa.
+const poistaKiikariNapit = () => {
+  kiikariNapit = null;
+  if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
+  for (const el of document.querySelectorAll('[data-squid1369="kiikarinapit"]')) el.remove();
+};
+poistaKiikariNapit();
+const paivitaKiikariNapit = () => {
+  if (typeof document === 'undefined' || !document.body) return;
+  const kosketus = onKosketusnaytto();
+  // Vain vartijan asussa (omistaja 1.1.2027 06:43). Kosketuksella auki olevan kiikarin saa silti aina kiinni.
+  const omaT = omaPalvelinTila();
+  if (!putkiSallittu() || (!kosketus && putkiCanvas) || (!(omaT && omaT.vartija) && !putkiCanvas)) {
+    if (kiikariNapit) { kiikariNapit.laatikko.remove(); kiikariNapit = null; }
+    return;
+  }
+  if (!kiikariNapit) {
+    const laatikko = document.createElement('div');
+    laatikko.setAttribute('data-squid1369', 'kiikarinapit');
+    laatikko.style.cssText = 'position:fixed;right:12px;top:50%;z-index:99997;display:flex;flex-direction:column;gap:10px;';
+    const tee = (fn) => {
+      const n = document.createElement('button');
+      n.type = 'button';
+      n.style.cssText = 'min-width:76px;height:48px;padding:0 12px;border:2px solid #9aa4b2;border-radius:10px;background:rgba(16,18,24,.96);color:#fff;font:700 14px sans-serif;touch-action:manipulation;';
+      n.addEventListener('click', (ev) => { ev.stopPropagation(); fn(); });
+      laatikko.appendChild(n);
+      return n;
+    };
+    const avaa = tee(() => {
+      if (putkiCanvas) {
+        putkiKasin = false;
+        putkiVapaa = false;
+        putkiEscSuljettu = true;
+        putkiSuljettuKasin = true;
+        suljeKaukoputki();
+      } else {
+        avaaPutkiKasin();
+      }
+      paivitaKiikariNapit();
+    });
+    const scope = tee(vaihdaAutoScope);
+    const auto = tee(vaihdaAutoZoom);
+    document.body.appendChild(laatikko);
+    kiikariNapit = { laatikko, avaa, scope, auto };
+  }
+  // Pystyssä linssi täyttää leveyden: napit sen yläpuolelle. Vaakana ne mahtuvat linssin viereen.
+  const ylos = putkiCanvas && window.innerHeight > window.innerWidth;
+  Object.assign(kiikariNapit.laatikko.style, ylos
+    ? { left: '50%', right: 'auto', top: `${Math.max(8, Math.round(window.innerHeight / 2 - laskeKaukoputkiSade(window.innerWidth, window.innerHeight) - 62))}px`, transform: 'translateX(-50%)', flexDirection: 'row' }
+    : { left: 'auto', right: '12px', top: '50%', transform: 'none', flexDirection: 'column' });
+  kiikariNapit.avaa.textContent = putkiCanvas ? 'Close' : kosketus ? 'Scope' : 'Scope (§)';
+  kiikariNapit.auto.textContent = `Auto zoom: ${autoZoomPaalla() ? 'on' : 'off'}`;
+  kiikariNapit.scope.textContent = `Auto-scope: ${autoScopePaalla() ? 'on' : 'off'}`;
+  kiikariNapit.scope.style.display = kosketus && putkiCanvas ? 'none' : '';
+  kiikariNapit.auto.style.display = !kosketus || (putkiCanvas && putki3dAuki) ? '' : 'none';
+};
+
+// Jokaisesta taposta näkyy vihreä +1 s kellon vieressä (omistaja 1.1.2027 04:33).
+const LISAAIKA_NAKYY_MS = 1100;
+const lisaajat = []; // tappojen hetket
+// Kun viimeinen kohde kaatuu, vuoro päättyy heti: kiikari jää hetkeksi auki ja kertoo miksi, ettei aika näytä loppuneen kesken.
+const VUORO_VALMIS_MS = 1500;
+let vuoroValmisAsti = 0;
+let viimTappoAt = 0;
+const livenaNahdyt = new Set();
+let vuoroAlkoiAt = 0;
+// Kiinni jääneet, joita ei ole vielä ammuttu: kallo ja luku linssin yläosassa, vain ampujalle (omistaja 1.1.2027 05:55).
+const piirraKiinniLuku = (ctx, w, h, maara) => {
+  const p = 3, lev = KALLO[0].length * p, teksti = String(maara);
+  ctx.save();
+  ctx.font = '800 30px sans-serif';
+  ctx.textAlign = 'left';
+  const koko = lev + 8 + (typeof ctx.measureText === 'function' ? ctx.measureText(teksti).width : 17);
+  const x0 = Math.round(w / 2 - koko / 2);
+  const y0 = Math.round(h / 2 - laskeKaukoputkiSade(w, h) * 0.86);
+  piirraKallo(ctx, x0, y0, p);
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+  if (typeof ctx.strokeText === 'function') ctx.strokeText(teksti, x0 + lev + 8, y0 + 26);
+  ctx.fillStyle = '#ff3b46';
+  ctx.fillText(teksti, x0 + lev + 8, y0 + 26);
+  ctx.restore();
+};
+const piirraVuoronTekstit = (ctx, w, h, nyt, skannaa = false) => {
+  const y = h / 2 + laskeKaukoputkiSade(w, h) + 28;
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.font = '800 22px sans-serif';
+  for (const alku of lisaajat) {
+    const u = (nyt - alku) / LISAAIKA_NAKYY_MS;
+    ctx.globalAlpha = Math.max(0, Math.min(1, 2 - 2 * u));
+    ctx.fillStyle = '#5dff8f';
+    ctx.fillText('+1 s', w / 2 + 26, y + 2 - 22 * u);
+  }
+  if (skannaa) {
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'center';
+    ctx.font = '700 16px sans-serif';
+    ctx.fillStyle = '#ffb3b8';
+    ctx.fillText('Doll is watching', w / 2, y);
+  }
+  if (nyt < vuoroValmisAsti) {
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'center';
+    ctx.font = '800 24px sans-serif';
+    ctx.lineWidth = 5;
+    ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+    const ty = h / 2 - laskeKaukoputkiSade(w, h) * 0.45;
+    if (typeof ctx.strokeText === 'function') ctx.strokeText('All targets down', w / 2, ty);
+    ctx.fillStyle = '#5dff8f';
+    ctx.fillText('All targets down', w / 2, ty);
+  }
+  ctx.restore();
+};
+// Muut näkevät piipun muurin luukusta, kun kiikari on auki (omistaja 1.1.2027 05:16).
+let kiikariIlmoitettuAt = 0;
+const ilmoitaKiikari = (nyt = Date.now()) => {
+  const t = omaPalvelinTila();
+  if (!t || !t.vartija || typeof t.kiikari !== 'boolean' || t.kiikari === Boolean(putkiCanvas) || Math.abs(nyt - kiikariIlmoitettuAt) < 400) return;
+  kiikariIlmoitettuAt = nyt;
+  lahetaPalvelimelle({ t: 'kiikari', auki: Boolean(putkiCanvas) });
+};
+let piiputAvain = '';
+const paivitaPiiput = () => {
+  const avain = ((palvelinTila && palvelinTila.pelaajat) || []).filter((p) => p && p.kiikari).map((p) => p.x + ',' + p.y).join(';');
+  if (avain === piiputAvain) return;
+  piiputAvain = avain;
+  if (window.squidMuuri && typeof window.squidMuuri.paivita === 'function') window.squidMuuri.paivita();
+};
 const synkronoiKaukoputki = () => {
+  synkronoiKaukoputkiTila();
+  ilmoitaKiikari();
+  paivitaKiikariNapit();
+};
+const synkronoiKaukoputkiTila = () => {
   if (putkiSallittu()) {
     const ohj3d = haePutki3dOhjain();
     if (ohj3d) {
       if (!ohj3d.onValmis()) ohj3d.esikata();
       if (!putki3dVarasto) luePutki3dKuvat();
-      if (!putki3dAuki && typeof ohj3d.lammita === 'function') ohj3d.lammita(e, huone, luePutki3dHahmot, lueSijainti());
+      if (!putki3dAuki && typeof ohj3d.lammita === 'function') ohj3d.lammita(e, huone, () => luePutki3dHahmot(), lueSijainti());
     }
   }
   if (putkiKasin && !putkiCanvas) putkiKasin = false;
   if (putkiVapaaOdottaa && putkiSallittu() && avaaPutkiKasin()) putkiVapaaOdottaa = false;
   if (putkiKasin && !sniperIkkunaAukiOma() && putkiSallittu()) {
     pyydaPutkiPiirto();
-  } else if (sniperIkkunaAukiOma() && !onKosketusnaytto()) {
-    if (!putkiCanvas && !putkiEscSuljettu) {
+  } else if (sniperIkkunaAukiOma() && (putkiCanvas || !AMMU_ILMAN_KIIKARIA || !onKosketusnaytto())) {
+    if (!putkiCanvas && !putkiEscSuljettu && autoScopePaalla()) {
       avaaKaukoputki();
     } else if (putkiCanvas) {
       if (!putkiKeskelleAlustettu && putki3dAuki && putki3dOhjain) {
-        const ensi = kohteenViereen(haeEnsimmainenMerkittySijainti());
+        const ensi = merkitynViereen(lueSijainti());
         if (ensi) {
           putki3dOhjain.asetaFokus(ensi.x, ensi.y);
           putkiKeskelleAlustettu = true;
         }
       } else if (!putkiKeskelleAlustettu && putkiKierto && putkiKierto.cv && putkiKierto.V) {
-        const ensi = kohteenViereen(haeEnsimmainenMerkittySijainti());
+        const ensi = merkitynViereen(lueSijainti());
         if (ensi) {
           putkiKierto.fokus = ensi;
           pidaKeskella(putkiKierto.cv, putkiKierto.V, ensi);
@@ -4001,8 +4836,10 @@ const synkronoiKaukoputki = () => {
       pyydaPutkiPiirto();
     }
   } else {
-    putkiEscSuljettu = false;
-    if (putkiCanvas) suljeKaukoputki();
+    if (!putkiSallittu()) putkiSuljettuKasin = false;
+    putkiEscSuljettu = putkiSuljettuKasin;
+    if (putkiCanvas && putkiSallittu() && (!autoScopePaalla() || Date.now() < vuoroValmisAsti)) pyydaPutkiPiirto();
+    else if (putkiCanvas) suljeKaukoputki();
   }
 };
 
@@ -4045,6 +4882,7 @@ const haeKohteenSijainti = (m) => {
   return null;
 };
 
+const OSUMAN_NOSTO_PX = { paa: 60, jalka: 14 }; // muiden laukaukset: veri siihen kohtaan, johon osui
 const lisaaLaukausEfekti = (m) => {
   if (!paalla || !m) return;
   const kohdePos = haeKohteenSijainti(m);
@@ -4070,7 +4908,7 @@ const lisaaLaukausEfekti = (m) => {
   // Ilman kiikaria jälki tulee klikattuun kohtaan hahmoa, ei aina keskelle vartaloa.
   const klikki = m.tahtays && !putki3dAuki ? klikkausHahmossa(m.tahtays.x, m.tahtays.y, ruutuKohta(kohdePos)) : null;
   for (const ampujaPos of lahteet) {
-    aktiivisetJuovat.push({ ampujaPos, kohdePos: { ...kohdePos }, tarkka, klikki, alku: nyt, oma: onOmaLaukaus(m) });
+    aktiivisetJuovat.push({ ampujaPos, kohdePos: { ...kohdePos }, tarkka, klikki, nosto: m.makasi ? 10 : OSUMAN_NOSTO_PX[m.kohta], alku: nyt, oma: onOmaLaukaus(m) });
   }
   if (lahteet.length) varmistaEfektiSilmukka();
 };
@@ -4108,7 +4946,7 @@ const paivitaKohdeMerkit = () => {
     if (!pt) continue;
     const sk = pt.sk;
     const box = laskeKohdeLaatikko(pt.x, pt.y, sk);
-    uudet.push({ id: nimiKartta.get(nimi), nimi, objectId: o.id, ...box });
+    uudet.push({ id: nimiKartta.get(nimi), nimi, objectId: o.id, huone: true, ...box });
   }
   piirretytKohdeMerkit = uudet;
   return uudet;
@@ -4185,7 +5023,7 @@ const piirraEfektitNyt = (nyt = Date.now()) => {
     const sk = kohdePt.sk;
     const klikki = !in3d && j.klikki;
     const loppuPt = klikki ? { x: kohdePt.x + klikki.x * sk, y: kohdePt.y } : kohdePt;
-    const paat = laskeJuovaPaat(ampujaPt, loppuPt, sk, j.ohi || (in3d && j.tarkka) ? 0 : klikki ? klikki.nosto : KOHDE_NOSTO_PX, in3d ? 0 : j.ampujaPos.pelaaja ? PELAAJA_AMPUJA_NOSTO_PX : AMPUJA_NOSTO_PX);
+    const paat = laskeJuovaPaat(ampujaPt, loppuPt, sk, j.ohi || (in3d && j.tarkka) ? 0 : klikki ? klikki.nosto : j.nosto || KOHDE_NOSTO_PX, in3d ? 0 : j.ampujaPos.pelaaja ? PELAAJA_AMPUJA_NOSTO_PX : AMPUJA_NOSTO_PX);
     if (paat) {
       piirraLaukausEfekti(ctx, paat, nyt - j.alku);
       piirraIskuEfekti(ctx, paat, nyt - j.alku, j);
@@ -4202,7 +5040,8 @@ const piirraEfektitNyt = (nyt = Date.now()) => {
 const efektiSilmukka = () => {
   efektiRaf = 0;
   if (!paalla) return;
-  const jatka = piirraEfektitNyt(Date.now());
+  // Kiikarin auki ollessa piirraPutkiNyt piirtää merkit oman kuvansa perään.
+  const jatka = putki3dAuki && putkiPiirtoRaf && efektiCanvas ? true : piirraEfektitNyt(Date.now());
   if (jatka && paalla && typeof requestAnimationFrame === 'function') {
     efektiRaf = requestAnimationFrame(efektiSilmukka);
   }
@@ -4221,7 +5060,7 @@ const kasitteleHiiriLiike = (ev) => {
   hiiriX = ev.clientX;
   hiiriY = ev.clientY;
   hiiriAlustettu = true;
-  if (sniperIkkunaAukiOma() && !onKosketusnaytto()) piirraEfektitNyt(Date.now());
+  if (sniperIkkunaAukiOma() && !onKosketusnaytto() && !(putki3dAuki && efektiCanvas)) piirraEfektitNyt(Date.now());
 };
 
 const kasitteleOsoitinYlos = (ev) => {
@@ -4256,6 +5095,11 @@ const kasitteleOsoitinAlas = (ev) => {
   painallusAuki = true;
   painallusLaji = ev.type;
   painallusKasitelty = true;
+  if (!AMMU_ILMAN_KIIKARIA) {
+    painallusTulos = 'lataa'; // sama klikkaus avaa vain kiikarin, se ei ammu
+    avaaPutkiKasin(klikatunKohta(ev.clientX, ev.clientY)); // klikattuun kohtaan niin kuin oikea nappi (omistaja 1.1.2027 06:19)
+    return;
+  }
   const tulos = ammuPisteesta(ev.clientX, ev.clientY, { kaukoputki: false });
   painallusTulos = tulos;
   sniperPainallusOsui = tulos === 'osuma';
@@ -4266,6 +5110,13 @@ const asennaEfektiKuuntelijat = () => {
   window.addEventListener('mousemove', kasitteleHiiriLiike, true);
   window.addEventListener('mousedown', kasitteleOikeaNappi, true);
   window.addEventListener('contextmenu', kasitteleOikeaNappi, true);
+  window.addEventListener('keydown', kasitteleScopeNappain, true);
+  window.addEventListener('keydown', kasitteleMuuriNappain, true);
+  window.addEventListener('keydown', kasitteleRundiNappain, true);
+  window.addEventListener('keyup', kasitteleRundiNappain, true);
+  window.addEventListener('blur', piilotaRundi);
+  window.addEventListener('mousedown', kasitteleKuplaKlikki, true);
+  window.addEventListener('click', kasitteleKuplaKlikki, true);
   window.addEventListener('mousedown', kasitteleOsoitinAlas, true);
   window.addEventListener('pointerdown', kasitteleOsoitinAlas, true);
   window.addEventListener('mouseup', kasitteleOsoitinYlos, true);
@@ -4279,6 +5130,14 @@ const poistaEfektiKuuntelijat = () => {
   window.removeEventListener('mousemove', kasitteleHiiriLiike, true);
   window.removeEventListener('mousedown', kasitteleOikeaNappi, true);
   window.removeEventListener('contextmenu', kasitteleOikeaNappi, true);
+  window.removeEventListener('keydown', kasitteleScopeNappain, true);
+  window.removeEventListener('keydown', kasitteleMuuriNappain, true);
+  window.removeEventListener('keydown', kasitteleRundiNappain, true);
+  window.removeEventListener('keyup', kasitteleRundiNappain, true);
+  window.removeEventListener('blur', piilotaRundi);
+  piilotaRundi();
+  window.removeEventListener('mousedown', kasitteleKuplaKlikki, true);
+  window.removeEventListener('click', kasitteleKuplaKlikki, true);
   window.removeEventListener('mousedown', kasitteleOsoitinAlas, true);
   window.removeEventListener('pointerdown', kasitteleOsoitinAlas, true);
   window.removeEventListener('mouseup', kasitteleOsoitinYlos, true);
@@ -4326,9 +5185,16 @@ const pysaytaKlikkaus = (ev) => {
   } catch (err) {}
 };
 
+// Pelin oma klikkaustapahtuma kertoo vain lajin (objectType), ei kategoriaa.
+const klikkauksenKategoria = (ev) => {
+  if (Number.isFinite(ev.category)) return ev.category;
+  return typeof e.getRoomObjectCategoryForType === 'function' ? e.getRoomObjectCategoryForType(ev.objectType) : null;
+};
+
 const kasitteleSniperKlikkaus = (ev) => {
   if (!paalla || !ev) return;
   if (omaMakaa) {
+    if (!estetaankoKuolleenKlikkaus(klikkauksenKategoria(ev), omaMakaa)) return;
     pysaytaKlikkaus(ev);
     loki.push({ klikkausEstetty: true, category: ev.category, objectId: ev.objectId });
     return;
@@ -4344,6 +5210,7 @@ const kasitteleSniperKlikkaus = (ev) => {
   painallusKasitelty = false;
   sniperPainallusOsui = false;
   if (oliDown && (osuiDown || painallusTulos === 'lataa')) return;
+  if (!AMMU_ILMAN_KIIKARIA) return;
 
   if (!oliDown && !putkiCanvas) {
     const px = Number.isFinite(ev.clientX) ? ev.clientX : Number.isFinite(ev.x) ? ev.x : (klikkausX != null ? klikkausX : (hiiriAlustettu ? hiiriX : null));
@@ -4465,13 +5332,22 @@ const kasittelePalvelinViesti = (m) => {
       window.squid1369Testi.paivita(m);
     }
     if (m.vaihe !== 3) viimSuuntaPunaisella = false;
-    if (m.sniperIkkuna && m.vaihe === 1) {
+    if (m.sniperIkkuna) {
       const uusiLoppu = nyt + (Number(m.ikkunaMs) || 0);
-      // Saman ikkunan loppuhetki heittää vain verkon viiveen verran.
-      const uusiIkkuna = !sniperIkkunaLoppuuAt || uusiLoppu - sniperIkkunaLoppuuAt > 1000;
+      // Saman ikkunan loppuhetki heittää verkon viiveen verran ja siirtyy sekunnin jokaisesta taposta.
+      // Nuken skannatessa aika ei kulu, joten loppuhetki siirtyy ilman että ikkuna vaihtuu.
+      const uusiIkkuna = !sniperIkkunaLoppuuAt || (edVaihe !== 3 && uusiLoppu - sniperIkkunaLoppuuAt > 3500);
       sniperIkkunaLoppuuAt = uusiLoppu;
-      if (uusiIkkuna) aloitaTahtaysTallenne();
+      if (uusiIkkuna) {
+        aloitaTahtaysTallenne();
+        vuoroAlkoiAt = nyt;
+      }
     } else {
+      // Aikaa jäljellä ja vuorolla tapettu: kaikki kohteet kaatuivat.
+      if (putkiCanvas && sniperIkkunaLoppuuAt - nyt > 300 && viimTappoAt >= vuoroAlkoiAt) {
+        vuoroValmisAsti = nyt + VUORO_VALMIS_MS;
+        setTimeout(synkronoiKaukoputki, VUORO_VALMIS_MS + 20);
+      }
       sniperIkkunaLoppuuAt = 0;
       kohdeIdt.clear();
       nollaaOmatLaukausTilat();
@@ -4481,6 +5357,7 @@ const kasittelePalvelinViesti = (m) => {
       nollaaOmatLaukausTilat();
     }
     if (edVaihe === 0 && m.vaihe === 2) {
+      putkiSuljettuKasin = false;
       poistaZoomVinkki();
       nollaaKuolemaIlmoitukset();
       // Verimoduuli siivoaa omat verensä 15 min iässä; vain varalätäköt pyyhitään kierroksen alussa.
@@ -4513,6 +5390,14 @@ const kasittelePalvelinViesti = (m) => {
       }
     }
     asetaSniperit([...aktiivisetSniperit], sniperKohde, sniperKohteet);
+    if (!m.sniperIkkuna) {
+      toistaOdottavat();
+      if (m.vaihe !== 1) omaKiinni = false;
+      vapautaViiveet(m.vaihe === 1); // uusinnassa näkyvät jatkavat viiveellä kaatumiseensa asti
+    }
+    if (m.vaihe === 2) merkitytHahmot.clear();
+    if (m.vaihe !== 1 && m.vaihe !== 3) { kiikarissaMaassa.clear(); livenaNahdyt.clear(); }
+    paivitaPiiput();
     paivitaVartijaAsut();
     paivitaMakaavat();
     paivitaUi(nyt);
@@ -4550,8 +5435,43 @@ const kasittelePalvelinViesti = (m) => {
     return;
   }
 
+  // Käsi- tai jalkaosuma: kaatuu maahan, mutta pysyy kohteena kunnes viimeistellään (omistaja 1.1.2027 03:26).
+  if (m.t === 'haavoittui') {
+    const oliOma = kulutaOmaLaukaus(m);
+    kaannaVartija(m);
+    if (!oliOma && !(m.uusinnassa && putkiCanvas)) {
+      lisaaLaukausEfekti(m);
+      soitaLaukaus();
+    }
+    kirjaaKiikariosuma(m);
+    if (m.kohdeId === omaPalvelinId) {
+      asetaViesti(viestiTila, 'Sinuun osui. Et voi enää jatkaa peliä.', nyt);
+      paivitaUi(nyt);
+    }
+    if (window.squid1369 && typeof window.squid1369.laukaus === 'function') window.squid1369.laukaus(m);
+    varmistaEfektiSilmukka();
+    loki.push({ haavoittui: m.kohdeId, kohta: m.kohta });
+    return;
+  }
+
+  // Pelaajien laukaukset vuoron lopussa: huone näkee kaatumiset samassa tahdissa kuin uusinta (omistaja 1.1.2027 04:36).
+  if (m.t === 'uusinnat') {
+    kaynnistaViiveet(m.viiveet);
+    const otokset = [];
+    for (const l of Array.isArray(m.laukaukset) ? m.laukaukset : []) naytaKillCamLaukaus(l, otokset);
+    for (const l of otokset) l.muut = (Array.isArray(m.muut) ? m.muut : []).filter((q) => q && q.ampujaId === l.ampujaId);
+    for (const l of jarjestaUusinnat(otokset)) toistaLaukaus(l);
+    return;
+  }
+
   if (m.t === 'laukaus') {
     const oliOma = kulutaOmaLaukaus(m);
+    if (m.ampuja === 'pelaaja' && !m.uusinnassa && onOmaLaukaus(m)) lyhennaTahtaysTallenne(m.kohdeNimi);
+    if (m.ampuja === 'pelaaja' && !m.uusinnassa) {
+      viimTappoAt = nyt;
+      if (putkiCanvas) lisaajat.push(nyt);
+    }
+    if (m.uusinnassa) vapautaViive(haeHahmonObjektiId(m.kohdeNimi));
     kohdeIdt.delete(Number(m.kohdeId));
     if (m.ampuja === 'pelaaja') {
       kaannaVartija(m);
@@ -4562,11 +5482,14 @@ const kasittelePalvelinViesti = (m) => {
       }
       asetaSniperit([...aktiivisetSniperit], sniperKohde, sniperKohteet);
     }
-    if (!oliOma) {
+    if (!oliOma && !(m.uusinnassa && putkiCanvas)) { // kiikarissa uusinta näkyy vain telkkarissa
       lisaaLaukausEfekti(m);
       soitaLaukaus();
     }
-    lisaaKuolemaIlmoitus(m, nyt);
+    kirjaaKiikariosuma(m);
+    // Ampuja näki ilmoituksen jo osumasta: uusinta ei lisää sitä toista kertaa.
+    if (m.heti) livenaNahdyt.add(m.kohdeId);
+    if (!(m.uusinnassa && livenaNahdyt.delete(m.kohdeId))) lisaaKuolemaIlmoitus(m, nyt);
     naytaKillCamLaukaus(m);
     if (m.kohdeId === omaPalvelinId) {
       suljeKaukoputki();
@@ -4585,7 +5508,7 @@ const kasittelePalvelinViesti = (m) => {
   if (m.t === 'ohilaukaus') {
     const x = Number(m.x);
     const y = Number(m.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y) || (m.uusinnassa && putkiCanvas)) return;
     if (kulutaOmaOhilaukaus(m)) {
       loki.push({ ohilaukaus: m.ampujaId, x, y, oma: true });
       return;
@@ -4594,6 +5517,15 @@ const kasittelePalvelinViesti = (m) => {
     soitaLaukaus();
     varmistaEfektiSilmukka();
     loki.push({ ohilaukaus: m.ampujaId, x, y });
+    return;
+  }
+
+  if (m.t === 'merkitty') {
+    const tvApi = typeof window !== 'undefined' ? window.tv1369 : null;
+    const id = haeHahmonObjektiId(m.nimi);
+    if (id) merkitytHahmot.add(id);
+    aloitaViive(id, m.nimi);
+    if (id && tvApi && typeof tvApi.merkitse === 'function') tvApi.merkitse(id);
     return;
   }
 
@@ -4665,10 +5597,16 @@ const kasittelePalvelinViesti = (m) => {
     return;
   }
 
+  if (m.t === 'rundi') {
+    asetaRundi(m.rivit);
+    return;
+  }
+
   if (m.t === 'tilastot') {
     tilastotData = {
       ennatykset: Array.isArray(m.ennatykset) ? m.ennatykset : [],
       kuolemat: Array.isArray(m.kuolemat) ? m.kuolemat : [],
+      kuolemiaYht: Number.isFinite(m.kuolemiaYht) ? m.kuolemiaYht : null,
       ampumiset: Array.isArray(m.ampumiset) ? m.ampumiset : [],
       huone: m.huone && Number.isFinite(m.huone.lapi) && Number.isFinite(m.huone.yritykset) ? { lapi: m.huone.lapi, yritykset: m.huone.yritykset } : null,
       oma: m.oma && typeof m.oma === 'object' ? {
@@ -4711,6 +5649,10 @@ const yhteysKatkesi = () => {
   palautaVartijaKaannot();
   palautaKaikkiMakaavat();
   suljeKaukoputki();
+  if (uusinta3d) {
+    try { uusinta3d.pois(); } catch (err) {}
+    uusinta3d = null;
+  }
   if (putki3dOhjain) {
     try { putki3dOhjain.pois(); } catch (err) {}
     putki3dOhjain = null;
@@ -4722,6 +5664,7 @@ const yhteysKatkesi = () => {
   viimKopissa = false;
   viestiTila.maaliVihje = false;
   viestiTila.loungeVihje = false;
+  viestiTila.porrasVihje = false;
   asetaNukkeJaKello(0, null);
   asetaSniperit([]);
   palautaKaikkiEsineSuunnat();
@@ -4776,10 +5719,6 @@ let koukkuAlkup = null;
 const eleMuisti = luoEleMuisti();
 
 const kasitteleEleet = (parser) => {
-  if (parser && typeof parser.volumeFurni === 'number' && Number.isFinite(parser.volumeFurni)) {
-    hotelliAaniArvo = Math.max(0, Math.min(1, parser.volumeFurni / 100));
-    paivitaSoivienVoimakkuus();
-  }
   const eleet = tulkkaaEle(parser, eleMuisti);
   if (!yhteysAuki || !heiLahetetty) return;
   const oma = omaIndeksi();
@@ -4829,7 +5768,7 @@ const naytaIlmoitus = (teksti) => {
   el.setAttribute('data-squid1369', 'ilmoitus');
   el.style.cssText = 'position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:99999;pointer-events:none;box-sizing:border-box;'
     + 'max-width:calc(100vw - 24px);padding:8px 14px;border-radius:8px;background:rgba(16,18,24,.96);color:#fff;font:13px sans-serif;text-align:center;';
-  el.textContent = teksti;
+  el.textContent = kaanna(teksti);
   document.body.appendChild(el);
   ilmoitusEl = el;
   ilmoitusAjastin = setTimeout(poistaIlmoitus, 4000);
@@ -4852,6 +5791,7 @@ const asennaLahtevaKoukku = (c) => {
   poistaLahtevaKoukku();
   lahtevaPurku = c.subscribePacketInterceptor((p) => {
     if (!p || p.direction !== 'OUT') return undefined;
+    if (estetaankoKuolleenKaanto(p.header, omaMakaa)) return { blocked: true };
     const omaIdx = p.header === PUHE_OTSAKE || p.header === HUUTO_OTSAKE || p.header === KUISKAUS_OTSAKE ? omaIndeksi() : null;
     if (omaIdx == null) return undefined;
     const komento = tulkkaaLahtevaKomento(p.header, p.arguments, haeKayttajaId(omaIdx));
@@ -4956,12 +5896,15 @@ const paivitaUi = (nyt = Date.now()) => {
     nyt,
     yhteysAuki,
     sniperIkkuna: palvelinTila ? Boolean(palvelinTila.sniperIkkuna) : false,
-    ikkunaMs: palvelinTila ? (Number(palvelinTila.ikkunaMs) || 0) : 0,
+    ikkunaMs: ampumaAikaMs(nyt),
     vartija: Boolean(omaT && omaT.vartija),
     voittaja: Boolean(omaT && omaT.voittaja),
     kopissa: Boolean(l && onkoPukukoppi(l.x, l.y)),
+    perilla: Boolean(l && ampujaPaikalla(l)),
   });
   paivitaAanet();
+  paivitaPossu();
+  paivitaTulosNappi();
   asetaNaytettyViesti(teksti);
 };
 
@@ -5013,6 +5956,184 @@ const ruutuKohta = (pos) => {
   };
 };
 
+// ---- Vihjeen korostus: hohtava ääriviiva pukukopin tai portaiden oviaukon ympärillä (omistaja 1.1.2027 06:26)
+const KOROSTE_KOPPI = { x: 48, y: 4, h: 3 };
+// Kävelyreitti loungesta ensimmäiseen ruutuun, josta voi ampua: [x, y]. Korkeus luetaan huoneesta.
+const NUOLI_REITTI = [[46, 5], [46, 4], [46, 3], [46, 2], [45, 1], [44, 1], [43, 1], [42, 1], [41, 1], [40, 1], [39, 1], [38, 1], [37, 1], [36, 1], [35, 0], [34, 0], [33, 0], [32, 0], [31, 0]];
+const ruudunKorkeus = (x, y) => {
+  const kartta = typeof e.getFurnitureStackingHeightMap === 'function' ? e.getFurnitureStackingHeightMap(huone) : null;
+  const z = kartta && typeof kartta.getTileHeight === 'function' ? Number(kartta.getTileHeight(x, y)) : NaN;
+  return Number.isFinite(z) && z >= 0 ? z : 0;
+};
+// Lattian suuntainen nuolenkärki ruudussa i kohti seuraavaa ruutua.
+const nuoliPisteet = (i) => {
+  const [x, y] = NUOLI_REITTI[i];
+  const [ax, ay] = NUOLI_REITTI[Math.max(0, i - 1)];
+  const [bx, by] = NUOLI_REITTI[Math.min(NUOLI_REITTI.length - 1, i + 1)];
+  const p = Math.hypot(bx - ax, by - ay) || 1;
+  const sx = (bx - ax) / p, sy = (by - ay) / p;
+  const z = ruudunKorkeus(x, y) + 0.05;
+  return [[0.38, 0], [0, 0.36], [-0.22, 0.36], [0.14, 0], [-0.22, -0.36], [0, -0.36]]
+    .map(([e1, s1]) => ruutuKohta({ x: x + sx * e1 - sy * s1, y: y + sy * e1 + sx * s1, z }));
+};
+let koroste = null;
+const poistaKoroste = () => {
+  if (koroste) koroste.el.remove();
+  koroste = null;
+};
+const paivitaKoroste = () => {
+  const kohde = !paalla || putkiCanvas || viestiTila.porrasVihje ? null : viestiTila.loungeVihje ? KOROSTE_KOPPI : null;
+  if (!kohde || typeof document.createElementNS !== 'function') { poistaKoroste(); return; }
+  const a = 0.5;
+  const kulmat = [[-a, -a, kohde.h], [a, -a, kohde.h], [a, -a, 0], [a, a, 0], [-a, a, 0], [-a, a, kohde.h]]
+    .map(([dx, dy, z]) => ruutuKohta({ x: kohde.x + dx, y: kohde.y + dy, z }));
+  if (kulmat.some((k) => !k)) { poistaKoroste(); return; }
+  if (!koroste) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const el = document.createElementNS(NS, 'svg');
+    el.setAttribute('data-squid1369', 'koroste');
+    el.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:1;overflow:visible;filter:drop-shadow(0 0 6px #ffd84a) drop-shadow(0 0 14px #ffb000);';
+    const p = document.createElementNS(NS, 'polygon');
+    p.setAttribute('fill', 'rgba(255,216,74,0.16)');
+    p.setAttribute('stroke', '#ffe27a');
+    p.setAttribute('stroke-width', '2.5');
+    p.setAttribute('stroke-linejoin', 'round');
+    el.appendChild(p);
+    document.body.appendChild(el);
+    koroste = { el, p, pisteet: '' };
+  }
+  const pisteet = kulmat.map((k) => `${k.x.toFixed(1)},${k.y.toFixed(1)}`).join(' ');
+  if (pisteet !== koroste.pisteet) {
+    koroste.pisteet = pisteet;
+    koroste.p.setAttribute('points', pisteet);
+  }
+  koroste.p.style.opacity = (0.78 + 0.22 * Math.sin(Date.now() / 300)).toFixed(2);
+};
+
+let nuolet = null;
+const poistaNuolet = () => {
+  if (nuolet) nuolet.el.remove();
+  nuolet = null;
+};
+const paivitaNuolet = () => {
+  if (!paalla || putkiCanvas || !viestiTila.porrasVihje || typeof document.createElementNS !== 'function') { poistaNuolet(); return; }
+  const NS = 'http://www.w3.org/2000/svg';
+  if (!nuolet) {
+    const el = document.createElementNS(NS, 'svg');
+    el.setAttribute('data-squid1369', 'nuolet');
+    el.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:1;overflow:visible;filter:drop-shadow(0 0 4px #ffb000);';
+    const osat = [...NUOLI_REITTI, null].map(() => {
+      const p = document.createElementNS(NS, 'polygon');
+      p.setAttribute('fill', '#ffe27a');
+      p.setAttribute('stroke', '#5a3a00');
+      p.setAttribute('stroke-width', '1');
+      el.appendChild(p);
+      return p;
+    });
+    document.body.appendChild(el);
+    nuolet = { el, osat };
+  }
+  const nyt = Date.now();
+  NUOLI_REITTI.forEach((_, i) => {
+    const k = nuoliPisteet(i);
+    const p = nuolet.osat[i];
+    if (k.some((q) => !q)) { p.style.opacity = '0'; return; }
+    p.setAttribute('points', k.map((q) => `${q.x.toFixed(1)},${q.y.toFixed(1)}`).join(' '));
+    const vaihe = ((nyt / 90 - i) % 7 + 7) % 7; // valo kulkee reittiä ylös
+    p.style.opacity = (vaihe < 3 ? 1 - vaihe * 0.15 : 0.5).toFixed(2);
+  });
+  // Iso alas osoittava nuoli ampumapaikan päällä.
+  const [lx, ly] = NUOLI_REITTI[NUOLI_REITTI.length - 1];
+  const m = ruutuKohta({ x: lx, y: ly, z: ruudunKorkeus(lx, ly) });
+  const iso = nuolet.osat[NUOLI_REITTI.length];
+  if (!m) { iso.style.opacity = '0'; return; }
+  const y = m.y - (82 + 7 * Math.sin(nyt / 220)) * m.sk;
+  iso.style.opacity = '1';
+  iso.setAttribute('points', [[0, 0], [-20, -22], [-9, -22], [-9, -46], [9, -46], [9, -22], [20, -22]]
+    .map(([dx, dy]) => `${(m.x + dx * m.sk).toFixed(1)},${(y + dy * m.sk).toFixed(1)}`).join(' '));
+};
+
+// ---- Oma paikka muurilla: seinä peittää ampujan, joten hänen päällään on merkki ja nuolet paikan vaihtoon.
+// Myös näppäimet vasen ja oikea kävelevät muuria pitkin, kun viestikenttä on tyhjä (omistaja 1.1.2027 07:06).
+// Muuri yhtenä janana ruudulla vasemmalta oikealle: vasen seinä (0, 54)..(0, 0), sitten takaseinä (0, 0)..(31, 0).
+const MUURI_ALKU = -54;
+const MUURI_ASKEL = 2;
+const MUURI_TOISTO_MS = 300;
+const muuriKohta = (x, y) => (Math.round(x) <= 1 && Math.round(y) > 1 ? -Math.round(y) : Math.round(x));
+const muuriRuutu = (s) => {
+  const r = Math.max(MUURI_ALKU, Math.min(AMPUJA_X_MAX, s));
+  return r < 0 ? { x: 0, y: -r } : { x: r, y: 0 };
+};
+let muuriSiirto = null; // { at, s, suunta, lisa }: viimeksi lähetetty siirto
+const siirryMuurilla = (suunta) => {
+  const nyt = Date.now();
+  if (putkiCanvas || !vartijanaParvekkeella() || (muuriSiirto && nyt - muuriSiirto.at < MUURI_TOISTO_MS)) return false;
+  const l = lueSijainti();
+  const s = muuriKohta(l.x, l.y);
+  // Paikka ei vaihtunut edellisestä siirrosta: ruudussa on joku, tähdätään sen ohi.
+  const jumissa = muuriSiirto && muuriSiirto.s === s && muuriSiirto.suunta === suunta && nyt - muuriSiirto.at > 700 && nyt - muuriSiirto.at < 4000;
+  const lisa = jumissa ? muuriSiirto.lisa + 1 : 0;
+  const ruutu = muuriRuutu(s + suunta * (MUURI_ASKEL + lisa));
+  if (ruutu.x === l.x && ruutu.y === l.y) return false;
+  const c = yhteys();
+  const Ctor = haeLahettavaLuokka(c, KAVELY_OTSAKE);
+  if (typeof Ctor !== 'function') return false;
+  muuriSiirto = { at: nyt, s, suunta, lisa };
+  try { c.send(new Ctor(ruutu.x, ruutu.y)); } catch (err) { return false; }
+  return true;
+};
+const kasitteleMuuriNappain = (ev) => {
+  const suunta = ev && (ev.key === 'ArrowLeft' ? -1 : ev.key === 'ArrowRight' ? 1 : 0);
+  if (!suunta || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
+  if (ev.isTrusted === false && ev._s1369Test !== true) return;
+  const k = typeof document !== 'undefined' ? document.activeElement : null;
+  if (k && (k.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(k.tagName || '') && k.value))) return;
+  if (putkiCanvas || !vartijanaParvekkeella()) return;
+  ev.preventDefault();
+  ev.stopImmediatePropagation();
+  siirryMuurilla(suunta);
+};
+
+const OMA_MERKKI_NOSTO = 128; // px ruudun pisteestä: muurin reunan ja vartijan reiän yläpuolella
+let omaMerkki = null;
+const poistaOmaMerkki = () => {
+  if (omaMerkki) omaMerkki.remove();
+  omaMerkki = null;
+};
+const paivitaOmaMerkki = () => {
+  const o = !putkiCanvas && vartijanaParvekkeella() ? omaHahmo() : null;
+  const l = o && typeof o.getLocation === 'function' ? o.getLocation() : null;
+  const m = l && ruutuKohta(l);
+  if (!m) { poistaOmaMerkki(); return; }
+  if (!omaMerkki) {
+    const el = document.createElement('div');
+    el.setAttribute('data-squid1369', 'omamerkki');
+    el.style.cssText = 'position:fixed;left:0;top:0;z-index:2;display:flex;align-items:center;gap:6px;pointer-events:none;user-select:none;';
+    const nappi = (merkki, suunta) => {
+      const n = document.createElement('button');
+      n.type = 'button';
+      n.textContent = merkki;
+      n.style.cssText = 'pointer-events:auto;width:34px;height:34px;padding:0;border:2px solid #7dffa0;border-radius:50%;background:rgba(10,24,16,.88);color:#7dffa0;font:700 15px sans-serif;cursor:pointer;touch-action:manipulation;';
+      n.addEventListener('click', (ev) => { ev.stopPropagation(); n.blur(); siirryMuurilla(suunta); });
+      return n;
+    };
+    const keski = document.createElement('div');
+    keski.style.cssText = 'text-align:center;color:#7dffa0;font:800 14px/1.1 sans-serif;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 2px #000;';
+    const nimi = document.createElement('div');
+    nimi.textContent = onSuomi ? 'SINÄ' : 'YOU';
+    const nuoli = document.createElement('div');
+    nuoli.textContent = '▼';
+    keski.appendChild(nimi);
+    keski.appendChild(nuoli);
+    el.appendChild(nappi('◀', -1));
+    el.appendChild(keski);
+    el.appendChild(nappi('▶', 1));
+    document.body.appendChild(el);
+    omaMerkki = el;
+  }
+  omaMerkki.style.transform = `translate(${m.x.toFixed(1)}px,${(m.y - OMA_MERKKI_NOSTO * m.sk).toFixed(1)}px) translate(-50%,-100%)`;
+};
+
 let viimKameraSijainti = null;
 let kameraRaf = 0;
 
@@ -5046,6 +6167,9 @@ const kameraSilmukka = () => {
   kameraRaf = 0;
   if (!paalla) return;
   paivitaKamera();
+  paivitaKoroste();
+  paivitaNuolet();
+  paivitaOmaMerkki();
   if (paalla && typeof requestAnimationFrame === 'function') {
     kameraRaf = requestAnimationFrame(kameraSilmukka);
   }
@@ -5079,64 +6203,10 @@ let laukausAaniPuuttuu = false;
 const laukausAudiot = new Set();
 let aaniNappi = null;
 let aaniNappiMykka = null;
-let hotelliAaniArvo = null;
-let aaniAsetusKuuntelijaAsennettu = false;
-let aaniAsetusPyydetty = false;
 
-const pyydaHotelliAaniAlkuun = () => {
-  if (aaniAsetusPyydetty || hotelliAaniArvo !== null) return false;
-  const sm = window.NitroDevTools && window.NitroDevTools.soundManager;
-  if (sm && (typeof sm.getVolumesSnapshot === 'function' || Number.isFinite(sm.furniVolume))) return false;
-  const c = yhteys();
-  if (!c || typeof c.send !== 'function') return false;
-  const msgs = dv(c, '_messages');
-  const composers = msgs && dv(msgs, '_composers');
-  const Ctor = composers && typeof composers.get === 'function' ? composers.get(GET_SOUND_SETTINGS_HEADER) : null;
-  if (typeof Ctor !== 'function') return false;
-  try {
-    aaniAsetusPyydetty = true;
-    c.send(new Ctor());
-    loki.push({ aaniAsetus: 'pyydetty' });
-    return true;
-  } catch (err) {
-    return false;
-  }
-};
-
-const haeHotelliAani = () => {
-  const sm = window.NitroDevTools && window.NitroDevTools.soundManager;
-  return laskeHotelliAani(sm, hotelliAaniArvo);
-};
-
-const paivitaSoivienVoimakkuus = () => {
-  const vol = haeHotelliAani();
-  if (nukkeAani) {
-    try { nukkeAani.volume = vol; } catch (err) {}
-  }
-  for (const a of laukausAudiot) {
-    try { a.volume = vol; } catch (err) {}
-  }
-};
-
-const kasitteleAaniAsetus = (ev) => {
-  if (!ev || !Number.isFinite(ev.volumeFurni)) return;
-  hotelliAaniArvo = Math.max(0, Math.min(1, ev.volumeFurni / 100));
-  paivitaSoivienVoimakkuus();
-};
-
-const asennaAaniAsetusKuuntelija = () => {
-  if (aaniAsetusKuuntelijaAsennettu || !e.events || typeof e.events.addEventListener !== 'function') return;
-  e.events.addEventListener(HOTELLI_AANI_TAPAHTUMA, kasitteleAaniAsetus);
-  aaniAsetusKuuntelijaAsennettu = true;
-};
-
-const poistaAaniAsetusKuuntelija = () => {
-  if (!aaniAsetusKuuntelijaAsennettu) return;
-  if (e.events && typeof e.events.removeEventListener === 'function') {
-    e.events.removeEventListener(HOTELLI_AANI_TAPAHTUMA, kasitteleAaniAsetus);
-  }
-  aaniAsetusKuuntelijaAsennettu = false;
-};
+// Omistaja 1.1.2027 02:45 ("se pitäs olla erillään"): hotellin huonekaluäänet ovat useimmilla nollassa, joten niiden liukuri
+// ei vaikuta pelin ääniin. Vain huoneen oma kaiutinnappi mykistää.
+const PELIN_AANI = 1;
 
 const sammutaSolmu = (solmu) => {
   aanet.delete(solmu);
@@ -5178,7 +6248,7 @@ const paivitaAaniNappi = () => {
   if (!aaniNappi || aaniNappiMykka === mykka) return;
   aaniNappiMykka = mykka;
   aaniNappi.innerHTML = mykka ? AANI_KUVA_POIS : AANI_KUVA_PAALLA;
-  const teksti = mykka ? 'Äänet mykistetty, ota ääni käyttöön' : 'Mykistä äänet';
+  const teksti = kaanna(mykka ? 'Äänet mykistetty, ota ääni käyttöön' : 'Mykistä äänet');
   aaniNappi.title = teksti;
   if (typeof aaniNappi.setAttribute === 'function') {
     aaniNappi.setAttribute('aria-label', teksti);
@@ -5239,6 +6309,81 @@ const poistaAaniNappi = () => {
   aaniNappiMykka = null;
 };
 
+// ---- Rundin tulostaulu: näkyy, kun Tab on pohjassa (omistaja 1.1.2027 05:18: "niinku CS")
+
+let rundiRivit = [];
+let rundiTaulu = null;
+const piilotaRundi = () => {
+  if (!rundiTaulu) return;
+  rundiTaulu.remove();
+  rundiTaulu = null;
+};
+const naytaRundi = () => {
+  if (typeof document === 'undefined' || !document.body) return;
+  piilotaRundi();
+  const t = document.createElement('div');
+  t.setAttribute('data-squid1369', 'rundi');
+  t.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:99999;pointer-events:none;width:min(620px,94vw);box-sizing:border-box;padding:14px 18px 16px;border-radius:8px;background:rgba(12,14,20,.96);border:2px solid #e8308a;color:#fff;font-family:sans-serif;';
+  lisaaTauluTeksti(t, 'div', 'Rundin ampujat', 'font-size:18px;font-weight:800;margin-bottom:10px;');
+  if (!rundiRivit.length) {
+    lisaaTauluTeksti(t, 'div', 'Kukaan ei ole vielä ampunut.', 'font-size:14px;color:#c3cad6;');
+  } else {
+    const ruudukko = document.createElement('div');
+    ruudukko.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr) repeat(5,auto);column-gap:18px;row-gap:6px;font-size:15px;align-items:baseline;';
+    const solu = (teksti, css) => lisaaTauluTeksti(ruudukko, 'div', teksti, css);
+    ['Pelaaja', 'Tapot', 'Pääosumat', 'Raajaosumat', 'Hudit', 'Tarkkuus'].forEach((o, i) => solu(o, `font-size:12px;color:#c3cad6;text-align:${i ? 'right' : 'left'};`));
+    for (const r of rundiRivit) {
+      const osui = r.tapot + r.osumat, kaikki = osui + r.hudit;
+      const vari = r.nimi === omaNimi() ? 'color:#ff8fc4;font-weight:700;' : '';
+      // Nimi suoraan tekstinä: käännös ei saa osua pelaajan nimeen.
+      const n = solu('', `overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${vari}`);
+      n.textContent = r.nimi;
+      for (const arvo of [r.tapot, r.paa, r.osumat, r.hudit, `${kaikki ? Math.round(100 * osui / kaikki) : 0} %`]) solu(String(arvo), `text-align:right;font-variant-numeric:tabular-nums;${vari}`);
+    }
+    t.appendChild(ruudukko);
+  }
+  document.body.appendChild(t);
+  rundiTaulu = t;
+};
+// Sama taulu napista oikeassa reunassa, kaikille (omistaja 1.1.2027 06:43). Kiikarin ollessa auki nappi on piilossa.
+let tulosNappi = null;
+const paivitaTulosNappi = () => {
+  if (!tulosNappi && paalla && typeof document !== 'undefined' && document.body) {
+    const n = document.createElement('button');
+    n.type = 'button';
+    n.setAttribute('data-squid1369', 'tulosnappi');
+    n.textContent = onKosketusnaytto() ? 'Scores' : 'Scores (Tab)';
+    n.style.cssText = 'position:fixed;right:12px;top:calc(50% - 58px);z-index:99997;min-width:' + (onKosketusnaytto() ? 76 : 131) + 'px;height:48px;padding:0 12px;border:2px solid #9aa4b2;border-radius:10px;background:rgba(16,18,24,.96);color:#fff;font:700 14px sans-serif;touch-action:manipulation;';
+    for (const t of ['pointerdown', 'mousedown', 'mouseup']) n.addEventListener(t, estaaAaniKohdistus);
+    n.addEventListener('click', (ev) => {
+      if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+      if (rundiTaulu) piilotaRundi(); else naytaRundi();
+    });
+    document.body.appendChild(n);
+    tulosNappi = n;
+  }
+  if (tulosNappi) tulosNappi.style.display = putkiCanvas ? 'none' : '';
+};
+const poistaTulosNappi = () => {
+  if (tulosNappi) tulosNappi.remove();
+  tulosNappi = null;
+};
+const asetaRundi = (rivit) => {
+  const luku = (v) => Math.max(0, Math.round(Number(v) || 0));
+  rundiRivit = (Array.isArray(rivit) ? rivit : []).filter((r) => r && r.nimi)
+    .map((r) => ({ nimi: String(r.nimi), tapot: luku(r.tapot), paa: luku(r.paa), osumat: luku(r.osumat), hudit: luku(r.hudit) }));
+  if (rundiTaulu) naytaRundi();
+};
+const kasitteleRundiNappain = (ev) => {
+  if (!ev || ev.key !== 'Tab') return;
+  if (ev.isTrusted === false && ev._s1369Test !== true) return;
+  if (ev.type === 'keyup') return piilotaRundi();
+  if (ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey || !paalla) return;
+  if (typeof ev.preventDefault === 'function') ev.preventDefault();
+  if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+  if (!ev.repeat && !rundiTaulu) naytaRundi();
+};
+
 // ---- Tilastot-taulu ja avauskuvake (mykistyskuvakkeen vieressä, oletuksena kiinni)
 
 let tauluNappi = null;
@@ -5250,7 +6395,7 @@ let tauluAuki = false;
 const lisaaTauluTeksti = (parent, tag, teksti, css = '') => {
   const el = document.createElement(tag);
   if (css && el.style) el.style.cssText = css;
-  el.textContent = teksti;
+  el.textContent = kaanna(teksti);
   if (parent && typeof parent.appendChild === 'function') parent.appendChild(el);
   return el;
 };
@@ -5263,10 +6408,18 @@ const paivitaTauluSisalto = () => {
   if (h) {
     const rivi = document.createElement('div');
     if (rivi.style) rivi.style.cssText = 'display:flex;justify-content:space-between;gap:6px;font-size:12px;color:#fff;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,0.12);';
-    rivi.title = 'Koko huoneen kaikki kierrokset: maaliin päässeet / yrittäneet';
+    rivi.title = kaanna('Koko huoneen kaikki kierrokset: maaliin päässeet / yrittäneet');
     lisaaTauluTeksti(rivi, 'span', 'Läpi päässeet / yrittäneet', 'white-space:nowrap;');
     lisaaTauluTeksti(rivi, 'span', `${h.lapi} / ${h.yritykset}`, 'color:#a8e6c1;font-weight:700;white-space:nowrap;');
     tauluSisalto.appendChild(rivi);
+    if (Number.isFinite(tilastotData.kuolemiaYht)) {
+      rivi.style.cssText += 'margin-bottom:2px;padding-bottom:0;border-bottom:none;';
+      const k = document.createElement('div');
+      k.style.cssText = 'display:flex;justify-content:space-between;gap:6px;font-size:12px;color:#fff;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,0.12);';
+      lisaaTauluTeksti(k, 'span', 'Kuolemia yhteensä', 'white-space:nowrap;');
+      lisaaTauluTeksti(k, 'span', String(tilastotData.kuolemiaYht), 'color:#ff8a8a;font-weight:700;white-space:nowrap;');
+      tauluSisalto.appendChild(k);
+    }
   }
   lisaaTauluTeksti(
     tauluSisalto,
@@ -5317,6 +6470,72 @@ const paivitaTauluSisalto = () => {
       tauluSisalto.appendChild(rivi);
     });
   }
+
+  lisaaTauluTeksti(tauluSisalto, 'div', 'Eniten kuolleet', 'font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#ff8a8a;margin:10px 0 4px;');
+  if (!tilastotData.kuolemat.length) lisaaTauluTeksti(tauluSisalto, 'div', 'Ei vielä kuolemia.', 'font-size:12px;color:rgba(255,255,255,0.55);');
+  tilastotData.kuolemat.forEach((r, idx) => {
+    const rivi = document.createElement('div');
+    rivi.style.cssText = 'display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0;color:#fff;';
+    lisaaTauluTeksti(rivi, 'span', `${idx + 1}. ${String(r.nimi || '')}`, 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;');
+    lisaaTauluTeksti(rivi, 'span', String(Number(r.maara) || 0), 'color:#ffb3b3;white-space:nowrap;');
+    tauluSisalto.appendChild(rivi);
+  });
+};
+
+// Ohjenappi tilastojen ja äänen alla (omistaja 1.1.2027 06:24): säännöt ja ohjaimet.
+const OHJEET = onSuomi ? [
+  ['Pelaaja', ['Kävele, kun nukke katsoo poispäin. Pysähdy, kun se kääntyy.', 'Myös eleet ja tanssi lasketaan liikkeeksi.', 'Toisen pelaajan takana nukke ei näe sinua.', 'Ehdi maaliin ennen kuin aika loppuu.']],
+  ['Ampuja', ['Loungen vasen pukukoppi antaa vartijan asun. Kävele portaat ylös muurille.', 'Ammu vain pelaajia, joilla on punainen kallo.', 'Pää ja vartalo tappavat, käsi ja jalka vain haavoittavat.', 'Jokainen tappo antaa 1 s lisää.']],
+  ['Ohjaimet', ['Oikea klikkaus kenttään: kiikari siihen kohtaan. Omalla vuorolla myös vasen.', 'Vasen klikkaus kiikarissa: ammu', 'Rulla: zoom. Rullan painallus: automaattinen zoom', 'Oikea klikkaus tai §: sulje kiikari', 'Tab pohjassa: rundin ampujat']],
+] : [
+  ['Player', ['Walk while the doll looks away. Stop when it turns.', 'Emotes and dancing count as moving too.', 'The doll cannot see you behind another player.', 'Reach the finish before time runs out.']],
+  ['Sniper', ['The left booth in the lounge gives the guard outfit. Walk up the stairs to the wall.', 'Shoot only players with a red skull.', 'Head and body kill, arms and legs only wound.', 'Every kill adds 1 s.']],
+  ['Controls', ['Right click the field: scope to that spot. On your turn left click works too.', 'Left click in scope: shoot', 'Scroll: zoom. Middle click: auto zoom', 'Right click or §: close the scope', 'Hold Tab: round snipers']],
+];
+let ohjeNappi = null;
+let ohjePaneeli = null;
+const asetaOhjeAuki = (auki) => {
+  if (!ohjePaneeli) return;
+  if (auki) asetaTauluAuki(false);
+  ohjePaneeli.style.display = auki ? 'block' : 'none';
+  ohjeNappi.setAttribute('aria-expanded', auki ? 'true' : 'false');
+};
+const luoOhjeUi = () => {
+  if (ohjeNappi || !tauluNappi) return;
+  const nappi = document.createElement('button');
+  nappi.type = 'button';
+  nappi.className = 's1369-ohje-nappi';
+  nappi.textContent = '?';
+  nappi.title = kaanna('Ohje');
+  nappi.setAttribute('aria-label', kaanna('Ohje'));
+  nappi.setAttribute('aria-expanded', 'false');
+  nappi.style.cssText = tauluNappi.style.cssText + 'font:800 24px/1 Ubuntu,sans-serif;';
+  const paneeli = document.createElement('div');
+  paneeli.className = 's1369-ohje';
+  paneeli.setAttribute('data-squid1369', 'ohje');
+  paneeli.style.cssText = tauluPaneeli.style.cssText;
+  paneeli.style.display = 'none';
+  for (const t of ['pointerdown', 'mousedown', 'mouseup', 'click']) paneeli.addEventListener(t, estaaAaniKohdistus);
+  for (const t of ['pointerdown', 'mousedown', 'mouseup']) nappi.addEventListener(t, estaaAaniKohdistus);
+  nappi.addEventListener('click', (ev) => {
+    if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+    asetaOhjeAuki(paneeli.style.display === 'none');
+  });
+  OHJEET.forEach(([otsikko, rivit], i) => {
+    lisaaTauluTeksti(paneeli, 'div', otsikko, `font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:${['#a8e6c1', '#f3a6d0', '#e0a856'][i]};margin:${i ? 12 : 0}px 0 4px;`);
+    for (const r of rivit) lisaaTauluTeksti(paneeli, 'div', r, 'font-size:12px;line-height:1.35;color:#fff;margin-bottom:5px;');
+  });
+  document.body.appendChild(nappi);
+  document.body.appendChild(paneeli);
+  ohjeNappi = nappi;
+  ohjePaneeli = paneeli;
+  sijoitaUi();
+};
+const poistaOhjeUi = () => {
+  if (ohjeNappi) ohjeNappi.remove();
+  if (ohjePaneeli) ohjePaneeli.remove();
+  ohjeNappi = null;
+  ohjePaneeli = null;
 };
 
 const asetaTauluAuki = (arvo) => {
@@ -5332,6 +6551,7 @@ const asetaTauluAuki = (arvo) => {
 
 const vaihdaTaulu = (ev) => {
   if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  asetaOhjeAuki(false);
   asetaTauluAuki(!tauluAuki);
 };
 
@@ -5346,9 +6566,9 @@ const luoTauluUi = () => {
   nappi.type = 'button';
   nappi.className = 's1369-ennatykset-nappi';
   nappi.innerHTML = TAULU_KUVA;
-  nappi.title = 'Tilastot';
+  nappi.title = kaanna('Tilastot');
   if (typeof nappi.setAttribute === 'function') {
-    nappi.setAttribute('aria-label', 'Tilastot');
+    nappi.setAttribute('aria-label', kaanna('Tilastot'));
     nappi.setAttribute('aria-expanded', 'false');
   }
   const vw = Math.max(1, Number(typeof window !== 'undefined' && window.innerWidth) || 800);
@@ -5378,8 +6598,8 @@ const luoTauluUi = () => {
   const sulje = document.createElement('button');
   sulje.type = 'button';
   sulje.textContent = '×';
-  sulje.title = 'Sulje';
-  if (typeof sulje.setAttribute === 'function') sulje.setAttribute('aria-label', 'Sulje');
+  sulje.title = kaanna('Sulje');
+  if (typeof sulje.setAttribute === 'function') sulje.setAttribute('aria-label', kaanna('Sulje'));
   sulje.style.cssText = 'border:none;background:transparent;color:#ccc;font-size:18px;line-height:1;padding:0 4px;cursor:pointer;';
   if (typeof sulje.addEventListener === 'function') {
     for (const t of ['pointerdown', 'mousedown', 'mouseup']) sulje.addEventListener(t, estaaAaniKohdistus);
@@ -5445,7 +6665,7 @@ const haeAudioContext = () => {
 };
 
 const soitaLaukausSynteesi = () => {
-  const vol = haeHotelliAani();
+  const vol = PELIN_AANI;
   if (vol <= 0) return;
   const ctx = haeAudioContext();
   if (!ctx) return;
@@ -5501,7 +6721,7 @@ const soitaLaukausSynteesi = () => {
 };
 
 const soitaLaukaus = () => {
-  const vol = haeHotelliAani();
+  const vol = PELIN_AANI;
   if (!paalla || mykka || vol <= 0) return;
   const AudioCtor = window.Audio;
   if (!laukausAaniPuuttuu && LAUKAUS_AANI_URL && typeof AudioCtor === 'function') {
@@ -5541,7 +6761,7 @@ const soitaLaukaus = () => {
 };
 
 const soitaKaannos = () => {
-  const vol = haeHotelliAani();
+  const vol = PELIN_AANI;
   if (vol <= 0) return;
   const ctx = haeAudioContext();
   if (!ctx) return;
@@ -5571,7 +6791,7 @@ const soitaKaannos = () => {
 };
 
 const aloitaNukkeAani = () => {
-  const vol = haeHotelliAani();
+  const vol = PELIN_AANI;
   if (!paalla || mykka || vol <= 0 || nukkeAaniPuuttuu || !NUKKE_AANI_URL) return;
   const AudioCtor = window.Audio;
   if (typeof AudioCtor !== 'function') return;
@@ -5661,6 +6881,13 @@ const nostaEteen = (o, maara) => {
   etualat.set(vis, k);
   nosta();
 };
+const POSSU_ID = 1033100;
+// Säästöpossun täyttymisen kuvat ovat esineessä valmiina (tilat 0-5). Tila vaihtuu vain omassa näkymässä.
+const paivitaPossu = (tila = palvelinTila && Number(palvelinTila.possu)) => {
+  const o = e.getRoomObject(huone, POSSU_ID, KAT_LATTIA);
+  if (!o || typeof o.setState !== 'function' || !Number.isInteger(tila) || tila < 0 || tila > 5) return;
+  if (o.getState(0) !== tila) o.setState(tila, 0);
+};
 const piilotetutPortit = new Set();
 const paivitaEtualat = () => {
   for (const o of e.getRoomObjects(huone, KAT_LATTIA) || []) {
@@ -5693,18 +6920,16 @@ const palautaEtualat = () => {
 asennaKoukku();
 asennaSniperKuuntelija();
 asennaEfektiKuuntelijat();
-asennaAaniAsetusKuuntelija();
 asennaUiResize();
-pyydaHotelliAaniAlkuun();
 luoAaniNappi();
 luoTauluUi();
+luoOhjeUi();
 // Muurin kävelytason palikoiden piilotus ja reunaviipaleet ovat tiedostossa huoneet/1369-muuri.js.
 const uiAjastin = setInterval(() => {
   if (!paalla) return;
   asennaKoukku();
   asennaSniperKuuntelija();
   asennaEfektiKuuntelijat();
-  asennaAaniAsetusKuuntelija();
   tarkistaOmaSijainti();
   raportoiPorttiJosMuuttui();
   paivitaEtualat();
@@ -5756,9 +6981,20 @@ const pois = () => {
   }
   nukkeAani = null;
   poistaAaniNappi();
+  paivitaPossu(0);
+  poistaKoroste();
+  poistaNuolet();
+  poistaOmaMerkki();
+  if (kiikariNapit) kiikariNapit.laatikko.remove();
+  poistaKiikariNapit();
+  poistaTulosNappi();
+  poistaOhjeUi();
   poistaTauluUi();
-  poistaAaniAsetusKuuntelija();
   suljeKaukoputki();
+  if (uusinta3d) {
+    try { uusinta3d.pois(); } catch (err) {}
+    uusinta3d = null;
+  }
   if (putki3dOhjain) {
     try { putki3dOhjain.pois(); } catch (err) {}
     putki3dOhjain = null;
@@ -5772,6 +7008,7 @@ const pois = () => {
   poistaAsuKoukku();
   poistaSijaintiKoukku();
   palautaKaikkiMakaavat();
+  poistaViiveKoukut(); // viimeisenä: muut koukut ovat tämän päällä
   poistaKoukku();
   palautaKaikkiEsineSuunnat();
   palautaEsineTilat();
@@ -5785,6 +7022,8 @@ const pois = () => {
 const tila = window.squid1369Peli = {
   versio: 'huone-1369-peli',
   get yhteysAuki() { return yhteysAuki; },
+  _viive: { viivasta },
+  _kiikarissaMaassa: kiikarissaMaassa,
   get kaukoputki() { return Boolean(putkiKierto || putki3dAuki); },
   vaihe: () => (palvelinTila ? palvelinTila.vaihe : null),
   tila: () => palvelinTila,
@@ -5797,6 +7036,14 @@ const tila = window.squid1369Peli = {
     try { return kokoaKalusteKuva(e.getRoomObject(huone, id, KAT_LATTIA)); } catch (err) { return null; }
   },
   putki3dOhjain: () => haePutki3dOhjain(),
+  piirraUusinta3d,
+  uusinta3dValmiiksi: (q) => { // kentän rakentaminen vie yli 100 ms: se tehdään tauolla eikä uusinnan alussa
+    try { return Boolean(uusinta3d && uusinta3d.onAuki()) || Boolean(piirraUusinta3d({ ampuja: { x: 20, y: 0 }, katse: { x: 20, y: 30 }, fov: 30, ...q })); } catch (err) { return false; }
+  },
+  piirraIskuEfekti,
+  piirraKaukoputki,
+  piirraLaukausEfekti,
+  piirraKohdeMerkki,
   taustaKuvat: (tuore = false) => {
     if (tuore && !putki3dAuki) vapautaPutki3dVarasto();
     return luePutki3dKuvat();

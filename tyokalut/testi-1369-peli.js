@@ -8,7 +8,8 @@ const vm = require('node:vm');
 
 const peli = require('../huoneet/1369-peli.js');
 if (!process.env.SQUID_YDIN) throw new Error('Aseta SQUID_YDIN = pelipalvelimen kupla-squid.js:n polku');
-const { luoYdin } = require(process.env.SQUID_YDIN);
+const { luoYdin, VAKIOT: YDIN_VAKIOT } = require(process.env.SQUID_YDIN);
+YDIN_VAKIOT.LIIKE_MIN_MS = 0; // testien hahmot seisovat: nukke ei jää odottamaan liikettä
 
 const PELI_KOODI = fs.readFileSync(path.join(__dirname, '..', 'huoneet', '1369-peli.js'), 'utf8');
 const LATAKKO_KOODI = fs.readFileSync(path.join(__dirname, '..', 'huoneet', '1369.js'), 'utf8');
@@ -521,7 +522,9 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
 
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 0);
-  const nousut = () => c2.chatLahetetyt.filter((m) => m.teksti === 'squid-nouse').length;
+  const nousut = () => c2.chatLahetetyt.slice(kuollut()).filter((m) => m.teksti === 'squid-nouse').length;
+  const kuollut = () => c2.chatLahetetyt.findIndex((m) => m.teksti === 'squid-kaadu');
+  assert.ok(kuollut() >= 0);
   assert.equal(nousut(), 0, 'nousee vasta lähdössä');
   c2.omaHahmo.move(10, 54);
   c2.ajaIntervalit();
@@ -599,7 +602,7 @@ test('integrointi: yhteyden katko ja paluu (teksti, nukke lepotilaan, kukaan ei 
   assert.equal(c1.window.squid1369Peli.yhteysAuki, false);
   assert.equal(c1.haeViestirivi().textContent, 'Yhteys peliin katkesi, yhdistetään uudelleen');
   assert.equal(c1.furnit.get(peli.NUKKE_ID).getState(), 0, 'Nukke jäi lepotilaan');
-  assert.equal(c1.chatLahetetyt.filter((m) => m.teksti !== peli.PIILO_PORTTI_AUKI && m.teksti !== peli.PIILO_PORTTI_KIINNI).length, 0, 'Kukaan ei putoa katkon aikana');
+  assert.equal(c1.chatLahetetyt.filter((m) => m.teksti !== peli.PIILO_PORTTI_AUKI && m.teksti !== peli.PIILO_PORTTI_KIINNI && m.teksti !== peli.PIILO_NOUSE).length, 0, 'Kukaan ei putoa katkon aikana');
 
   // Uudelleenyhdistys 5 s päästä
   kello.advance(peli.UUDELLEEN_MS);
@@ -754,4 +757,42 @@ test('äänet: mykistysnappi, tallennus, laukaus-viesti, nuken kääntyminen ja 
   c.cleanup();
   assert.equal(tila.closed, true, 'AudioContext suljettu pois():ssa');
   assert.equal(c.haeAaniNappi(), null, 'Mykistysnappi poistettu pois():ssa');
+});
+
+test('Kiikari aukeaa keskelle porukkaa eikä muurin juureen', () => {
+  const oma = { x: 20, y: 0, z: 7 };
+  const h = (x, y, muu = {}) => ({ x, y, z: 0, makaako: false, ...muu });
+  const k = peli.valitseAvauskohta([h(20, 4), h(18, 30), h(20, 32), h(22, 34), h(5, 50, { makaako: true })], oma);
+  assert.deepEqual([k.x, k.y], [18, 30], 'porukan keskeltä, ei lähintä');
+  const lahi = peli.valitseAvauskohta([h(20, 4)], oma);
+  assert.ok(Math.hypot(lahi.x - oma.x, lahi.y - oma.y) >= 13.9, 'yksin lähellä seisova ei käännä katsetta alas');
+  assert.equal(peli.valitseAvauskohta([h(20, 30, { makaako: true })], oma), null);
+  for (let i = 0; i < 50; i++) {
+    const v = peli.kohteenViereen({ x: 20, y: 20, z: 0 }, oma);
+    assert.ok(Math.abs(v.y - 20) < 1e-9, 'siirtymä on sivulle, ei ampujaa kohti');
+    assert.ok(Math.abs(v.x - 20) >= peli.KAUKOPUTKI_OHI_MIN - 1e-9 && Math.abs(v.x - 20) <= peli.KAUKOPUTKI_OHI_MAX + 1e-9);
+  }
+});
+
+test('Pelin tekstit kääntyvät englanniksi, suomi pysyy', () => {
+  assert.equal(peli.kaanna('Vartija', false), 'Guard');
+  assert.equal(peli.kaanna('Klikkaa hävinnyttä (8 s)', false), 'Click a loser (8 s)');
+  assert.equal(peli.kaanna('Aika loppui.', false), 'Time ran out.');
+  assert.equal(peli.kaanna('Aika loppui.', true), 'Aika loppui.');
+  assert.equal(peli.kaanna('tuntematon teksti', false), 'tuntematon teksti');
+});
+
+test('Osumakohta lasketaan tähtäyslinjasta, konevartijalta sitä ei keksitä', () => {
+  const k = { x: 20, y: 30 };
+  const m = (z, sivu = 0) => { // linja muurilta (20, 0, 10) uhrin kohdalle korkeuteen z
+    const s = 10 / (10 - z);
+    return { ampuja: 'pelaaja', ax: 20, ay: 0, kx: 20, ky: 30, uusinta: { tahtays: [{ t: 0, x: 20 + sivu * s, y: 30 * s }], kohdePolku: [{ t: 0, ...k }] } };
+  };
+  assert.equal(peli.laskeOsumakohta(m(1.7)), 'päähän');
+  assert.equal(peli.laskeOsumakohta(m(1.05)), 'rintaan');
+  assert.equal(peli.laskeOsumakohta(m(0.7)), 'vatsaan');
+  assert.equal(peli.laskeOsumakohta(m(0.9, 0.4)), 'käteen');
+  assert.equal(peli.laskeOsumakohta(m(0.3)), 'jalkaan');
+  assert.equal(peli.laskeOsumakohta({ ...m(1.7), ampuja: 'npc' }), '');
+  assert.equal(peli.laskeOsumakohta({ ampuja: 'pelaaja' }), '');
 });

@@ -8,8 +8,9 @@
   const KAMERA_SILMA_NOSTO = 1.5;      // silmien korkeus muurin kävelytasosta: korkeampi kamera (12) kadotti ampujan paikan ja seinät näkymästä
   const MUURI_Z_OLETUS = 8.5;          // muurin kävelytason korkeus huoneessa 1369
   const PUTKI_FOV = 55;                // teleobjektiivin näkökenttä asteina
-  const RAJAUS_OLETUS = 3.4;           // kuvan korkeus = 2 x tämä x hahmon korkeus: sivuseinä tai kulma mahtuu kuvaan, joten oma paikka muurilla näkyy
-  const RAJAUS_MIN = 1.2;              // rulla lähentää tähän
+  const RAJAUS_OLETUS = 2.2;           // kuvan korkeus = 2 x tämä x hahmon korkeus (omistaja 1.1.2027 01:18: 3.4 oli liian kaukana)
+  const ZOOM_VERTAILU = 25;            // käsizoom: rajaus on tarkka tällä etäisyydellä (ruutua), kuvakulma ei muutu tähdätessä
+  const RAJAUS_MIN = 0.6;              // rulla lähentää tähän
   const RAJAUS_MAX = 9;                // rulla loitontaa tähän
   const PUTKI_NEAR = 0.2;
   const PUTKI_FAR = 200;
@@ -36,6 +37,20 @@
   const PUU_OY_SUHDE = 438 / 460;      // juuren pystysijainti kuvassa yläreunasta
   const PUU_KUVA_POLKU = 'kuvat/1369/puu.png';
   const PUU_OLETUS_PX = 460;
+  const PUU_EDESSA = 6;                // takamuurilla näin monen ruudun päässä sivulla puu on kentän edessä
+  const PUU_KUULTAA = 0.35;
+  // Iso telkkari muurilla (omistaja 1.1.2027 05:22). Mitat kalusteen kuvasta (1369-tv.js ISO_RUUTU): ruutu 6 x 4,31, kehys sen ympärillä.
+  const TV_RUUTU_W = 6, TV_RUUTU_H = 138 / 32, TV_KEHYS_W = 8.2, TV_KEHYS_H = 5.5;
+  const TV_SEINASTA = 1.12;
+  // Kuvan vienti tekstuuriksi odottaa näytönohjainta: joka ruudulla vietynä kiikarin kuvataajuus puolittui (mitattu 60 -> 30).
+  const TV_VALI_MS = 50;
+  // Huonekuvassa kaluste on irti seinästä mutta näyttää olevan siinä: sama kohta ruudulla on seinän pinnassa (x, y ja z vähenevät yhtä paljon).
+  const laskeTvPaikka = (tv) => {
+    const vasen = (((Number(tv.suunta) || 0) % 360) + 360) % 360 === 90;
+    const t = (vasen ? tv.x : tv.y) - 0.5;
+    const pitkin = (vasen ? tv.y : tv.x) - t + 2 + 0.5, z = tv.z - t + 0.5 + TV_RUUTU_H / 2;
+    return vasen ? { x: TV_SEINASTA, y: z, z: pitkin, kulma: Math.PI / 2 } : { x: pitkin, y: z, z: TV_SEINASTA, kulma: 0 };
+  };
   const KELLO_ID = 1031920;
   const KELLO_TYYPPI = 'bb_counter';
   const KELLO_TAUSTA_TYYPPI = 'habbox_store_linette';
@@ -168,8 +183,9 @@
   };
 
   // Zoom etäisyyden mukaan: seisova hahmo on putkessa yhtä iso läheltä ja kaukaa. Rajaus muuttuu hiiren rullalla.
-  const laskeFov = (camPos, kohde, rajaus = RAJAUS_OLETUS) => {
-    const d = Math.hypot(kohde.x - camPos.x, kohde.y - camPos.y, kohde.z - camPos.z);
+  // Käsizoomissa (auto = false) etäisyys ei vaikuta.
+  const laskeFov = (camPos, kohde, rajaus = RAJAUS_OLETUS, auto = true) => {
+    const d = !auto ? ZOOM_VERTAILU : Math.hypot(kohde.x - camPos.x, kohde.y - camPos.y, kohde.z - camPos.z);
     const fov = (Math.atan((HAHMO_KORKEUS_OLETUS * rajaus) / Math.max(1, d)) * 360) / Math.PI;
     return Math.max(4, Math.min(PUTKI_FOV, fov));
   };
@@ -196,10 +212,9 @@
 
   // Takaseinän yli tähdätessä katse nousee maasta ylös, jotta ajastin nuken yläpuolella näkyy. Kentällä piste on maassa.
   const KATSEEN_NOUSU = 0.45; // ruutua ylös jokaista takaseinän yli mentyä ruutua kohti
-  const KATSEEN_NOUSU_VAUHTI = 0.5; // sama hiiren liike kääntää ylhäällä puolet hitaammin, muuten katse karkaisi
   const katseenKohde = (fokus) => {
     const [x, y, z] = maailmaan(fokus.x, fokus.y, 0);
-    return { x, y: y + Math.max(0, -fokus.y) * KATSEEN_NOUSU, z };
+    return { x, y: Number.isFinite(fokus.z) ? fokus.z : y + Math.max(0, -fokus.y) * KATSEEN_NOUSU, z };
   };
 
   const norm3 = (x, y, z) => {
@@ -331,31 +346,58 @@
     };
   };
 
-  // Panoroi katsesuunnan keskipistettä kentällä hiiren siirtymän (dxPx, dyPx) mukaan.
-  // Hiiri oikealle -> näkymä kääntyy oikealle (fokus siirtyy kameran +right -suuntaan).
-  // Hiiri alas -> näkymä kääntyy lähemmäs / alas (fokus siirtyy kameran -forwardXZ -suuntaan).
-  const panoroiFokus = (fokus, dxPx, dyPx, camPos, m, vw, vh, sade, rajat = PUTKI_RAJAT) => {
-    const f = rajaaFokus(fokus ? fokus.x : 20, fokus ? fokus.y : 30, rajat);
+  // Hiiri kääntää katsetta kulmina niin kuin oikeaa kiikaria. Tähtäin pysyy areenassa: kentällä tai sen seinillä,
+  // ei oman muurin takana eikä tyhjässä (omistaja 1.1.2027 03:46). Sivu- ja pystyraja ovat erilliset, joten reunaa pitkin liukuu.
+  // Seinillä maiseman yläreunaan asti, ylempänä on vain tyhjää taivasta. Nuken yläpuolella raja nousee loivasti ajastimeen.
+  const KATSE_YLIN = 5;
+  const katseenYlaraja = (x, z) => {
+    const ero = Math.hypot(x - 0.5 - KELLO_OLETUS_SIJAINTI.x, z - KENTTA_Y0) / 9;
+    return ero >= 1 ? KATSE_YLIN : KATSE_YLIN + (KELLO_OLETUS_SIJAINTI.z + 1 - KATSE_YLIN) * (0.5 + 0.5 * Math.cos(Math.PI * ero));
+  };
+  const rajaa = (v, a, b) => Math.max(a, Math.min(b, v));
+  // Etäisyydet, joilla säde kamerasta suuntaan sivu tulee areenaan ja lähtee siitä.
+  const areenanMatkat = (camPos, sivu) => {
+    let sisaan = 0;
+    let ulos = Infinity;
+    for (const [o, d, r0, r1] of [[camPos.x, Math.cos(sivu), KENTTA_X0, KENTTA_X1], [camPos.z, Math.sin(sivu), KENTTA_Y0, KENTTA_Y1]]) {
+      if (Math.abs(d) < 1e-9) continue;
+      const t0 = (r0 - o) / d;
+      const t1 = (r1 - o) / d;
+      sisaan = Math.max(sisaan, Math.min(t0, t1));
+      ulos = Math.min(ulos, Math.max(t0, t1));
+    }
+    return [sisaan, Math.max(ulos, sisaan + 0.1)];
+  };
+  const panoroiFokus = (fokus, dxPx, dyPx, camPos, m, vw, vh, sade) => {
+    const f = fokus || { x: 20, y: 30 };
     const dx = Number(dxPx) || 0;
     const dy = Number(dyPx) || 0;
     if ((dx === 0 && dy === 0) || !m) return f;
     const r = Number.isFinite(Number(sade)) && Number(sade) > 0 ? Number(sade) : Math.min(vw, vh) / 2;
-    const [fx, fy, fz] = maailmaan(f.x, f.y, 0);
-    const dist = Math.hypot(fx - camPos.x, fy - camPos.y, fz - camPos.z);
-    const tanHalf = Math.tan(((m.fovDeg || PUTKI_FOV) * Math.PI) / 360);
-    // Yksi ruutupikseli kaukoputken ympyrän tasolla maailmayksiköissä:
-    const perPx = (dist * tanHalf) / Math.max(1, r);
-
-    const rightXZ = norm3(m.right[0], 0, m.right[2]);
-    const fwdXZ = norm3(m.forward[0], 0, m.forward[2]);
-    // Pystysuora liike maatasolla kompensoituna katselukulmalla (sin pitch).
-    const pitchSin = Math.max(0.25, Math.abs(m.forward[1]));
-    const moveRight = dx * perPx;
-    const moveFwd = ((-dy * perPx) / pitchSin) * (f.y < 0 ? KATSEEN_NOUSU_VAUHTI : 1);
-
-    const nx = f.x + rightXZ[0] * moveRight + fwdXZ[0] * moveFwd;
-    const ny = f.y + rightXZ[2] * moveRight + fwdXZ[2] * moveFwd;
-    return rajaaFokus(nx, ny, rajat);
+    const k = katseenKohde(f);
+    const ex = k.x - camPos.x;
+    const ez = k.z - camPos.z;
+    const radPx = Math.tan(((m.fovDeg || PUTKI_FOV) * Math.PI) / 360) / Math.max(1, r);
+    const pysty0 = Math.atan2(k.y - camPos.y, Math.hypot(ex, ez));
+    let sivu = Math.atan2(ez, ex) + (dx * radPx) / Math.max(0.3, Math.cos(pysty0));
+    if (camPos.x < KENTTA_X0 || camPos.z < KENTTA_Y0) {
+      const keski = Math.atan2((KENTTA_Y0 + KENTTA_Y1) / 2 - camPos.z, (KENTTA_X0 + KENTTA_X1) / 2 - camPos.x);
+      const ero = (s) => Math.atan2(Math.sin(s - keski), Math.cos(s - keski));
+      const [x0, y0] = [KENTTA_X0 + 1, KENTTA_Y0 + 1]; // ruudun verran irti oman muurin pinnasta
+      const kulmat = [[x0, y0], [KENTTA_X1, y0], [x0, KENTTA_Y1], [KENTTA_X1, KENTTA_Y1]]
+        .map(([x, z]) => ero(Math.atan2(z - camPos.z, x - camPos.x)));
+      sivu = keski + rajaa(ero(sivu), Math.min(...kulmat) + 0.01, Math.max(...kulmat) - 0.01);
+    }
+    const [sisaan, ulos] = areenanMatkat(camPos, sivu);
+    const ylin = katseenYlaraja(camPos.x + Math.cos(sivu) * ulos, camPos.z + Math.sin(sivu) * ulos);
+    const pysty = rajaa(pysty0 - dy * radPx, -Math.atan2(camPos.y, sisaan + 0.2), Math.atan2(ylin - camPos.y, ulos));
+    const maahan = pysty < 0 ? camPos.y / Math.tan(-pysty) : Infinity;
+    const matka = Math.min(ulos, maahan);
+    return {
+      x: camPos.x + Math.cos(sivu) * matka - 0.5,
+      y: camPos.z + Math.sin(sivu) * matka - 0.5,
+      z: maahan <= ulos ? 0 : camPos.y + Math.tan(pysty) * matka,
+    };
   };
 
   // Laskee hahmon piirretyn billboard-suorakulmion ruudulle SAMASTA kamerasta kuin WebGL-piirto.
@@ -443,6 +485,7 @@
     let THREE_MOD = asetukset.THREE || null;
     let latausPromise = null;
     let latausVirhe = null;
+    const piilossa = Boolean(asetukset.piilossa); // telkkarin uusinta: kuva luetaan kankaalta, sitä ei näytetä ruudulla
     let suljettu = false;
     let auki = false;
 
@@ -461,6 +504,7 @@
     let nukkeTex = null;
     let puuMesh = null;
     let kelloMesh = null;
+    let tvMesh = null, tvTex = null, tvNro = -1, tvVietyAt = -Infinity;
     let kelloTex = null;
     let kelloKanvas = null;
     let kelloViimTeksti = null;
@@ -483,6 +527,7 @@
     let viimSade = 140;
     let viimFokus = { x: 20, y: 30 };
     let viimRajaus = RAJAUS_OLETUS;
+    let autoZoom = false;
     let viimCamPos = laskeKameranPaikka({ x: 0, y: 30, z: MUURI_Z_OLETUS });
     let viimRenderMs = 0;
     let viimAika = 0;
@@ -817,14 +862,6 @@
       floor.position.set(KENTTA_X0 + wField / 2, 0, KENTTA_Y0 + hField / 2);
       lisaaStaattinen(floor, kohde);
 
-      // Lähtöalue (y = 53..54).
-      const startG = new T.PlaneGeometry(31, 0.25);
-      const startM = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 });
-      const startLine = new T.Mesh(startG, startM);
-      startLine.rotation.x = -Math.PI / 2;
-      startLine.position.set(20.5, 0.03, 52.5);
-      lisaaStaattinen(startLine, kohde);
-
       // Maaliviiva (y = 9).
       const goalLine = new T.Mesh(new T.PlaneGeometry(31, 0.35), new T.MeshBasicMaterial({ color: 0xe84855 }));
       goalLine.rotation.x = -Math.PI / 2;
@@ -1041,6 +1078,8 @@
         nukkeKayttaaSettia = false;
         puuMesh = kohde.puuMesh;
         kelloMesh = kohde.kelloMesh;
+        tvMesh = null;
+        tvTex = null;
         kelloTex = kohde.kelloTex;
         kelloViimTeksti = muotoileKelloAika(null);
       }
@@ -1061,11 +1100,15 @@
     const KAVELYKUVIA = 4;
     const KAVELYKUVA_MS = 90;
     const hahmoAvain = (figure, sex, asento, suunta, vaihe) => [figure, sex || 'M', asento, suunta].join('|') + (vaihe ? '|' + vaihe : '');
+    // Yhden kuvan teko vie useita millisekunteja: kun kaikki lähtevät yhtä aikaa liikkeelle, ne jaetaan eri ruuduille.
+    let kuviaJaljella = Infinity;
     const pyydaHahmoKuva = (e, huone, figure, sex, asento, suunta, vaihe = 0) => {
       if (!figure) return null;
       const avain = hahmoAvain(figure, sex, asento, suunta, vaihe);
       let q = hahmoKuvat.get(avain);
       if (q && (q.valmis || q.url || Date.now() < q.uusiAt)) return q;
+      if (kuviaJaljella <= 0) return q || null;
+      kuviaJaljella--;
       q = { uusiAt: Date.now() + 700, avain, url: '', kanvas: null, w: 0, h: 0, valmis: false, odottaa: true };
       hahmoKuvat.set(avain, q);
       const rm = haePiirtaja(e, huone);
@@ -1178,13 +1221,13 @@
       for (const t of veriTekstuurit.values()) if (t && t.dispose) t.dispose();
       veriTekstuurit.clear();
     };
-    const paivitaVeret = (T) => {
+    const paivitaVeret = (T, ohita = null) => {
       const sv = typeof window !== 'undefined' ? window.squidVeri : null;
       if (!T.BufferGeometry || !sv || typeof sv.tahrat !== 'function') { if (veriMeshit.size) vapautaVeret(); return; }
       const nahty = new Set();
       let jarjestys = 1;
       for (const t of sv.tahrat()) {
-        if (!t.kanvas || !t.kanvas.width) continue;
+        if (!t.kanvas || !t.kanvas.width || (ohita && ohita(t))) continue;
         nahty.add(t.avain);
         let q = veriMeshit.get(t.avain);
         if (q && q.kanvas !== t.kanvas) { poistaVeriMesh(t.avain); q = null; } // lammikko levisi
@@ -1195,7 +1238,7 @@
           geom.setAttribute('position', new T.Float32BufferAttribute(veriNurkat(t).flat(), 3));
           geom.setAttribute('uv', new T.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2));
           geom.setIndex([0, 2, 1, 0, 3, 2]);
-          const mat = new T.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.1, depthWrite: false, side: T.DoubleSide });
+          const mat = new T.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.1, depthWrite: false, side: T.DoubleSide, forceSinglePass: true });
           const mesh = new T.Mesh(geom, mat);
           const [mx, my, mz] = maailmaan(t.x, t.y, t.z);
           mesh.position.set(mx, my + 0.035, mz);
@@ -1219,6 +1262,7 @@
 
     const vapautaKaikkiObjektit = () => {
       for (const key of [...hahmoMeshit.keys()]) poistaHahmoMesh(key);
+      for (const q of hahmoKuvat.values()) { if (q.tex) { q.tex.dispose(); q.tex = null; } }
       vapautaVeret();
       vapautaNukkeJaPuuTekstuurit();
       vapautaKohde({
@@ -1232,6 +1276,8 @@
       nukkeTex = null;
       puuMesh = null;
       kelloMesh = null;
+      tvMesh = null;
+      tvTex = null;
       kelloTex = null;
       kelloViimTeksti = null;
       if (kelloKanvas) {
@@ -1431,9 +1477,9 @@
     const rekyyliVara = (sade) => Math.ceil(16 + sade * 0.07) + 2;
     const sijoitaKanvas = (vw, vh, sade) => {
       if (!canvas || !renderer) return;
-      const dpr = Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2);
+      const dpr = piilossa ? 1 : Math.min((typeof window !== 'undefined' && window.devicePixelRatio) || 1, 2);
       const nakyma = Math.max(2, Math.round(sade * 2));
-      const vara = camera && typeof camera.setViewOffset === 'function' ? rekyyliVara(sade) : 0;
+      const vara = !piilossa && camera && typeof camera.setViewOffset === 'function' ? rekyyliVara(sade) : 0;
       const koko = nakyma + 2 * vara;
       const left = Math.round(vw / 2 - sade) - vara;
       const top = Math.round(vh / 2 - sade) - vara;
@@ -1463,7 +1509,7 @@
         canvas = renderer.domElement;
         canvas.setAttribute('data-squid1369', 'putki3d');
         canvas.style.cssText = 'position:fixed;z-index:99993;pointer-events:none;border-radius:50%;overflow:hidden;background:#88a8b8;';
-        document.body.appendChild(canvas);
+        if (!piilossa) document.body.appendChild(canvas);
 
         scene = new T.Scene();
         scene.background = new T.Color(0x88a8b8);
@@ -1506,11 +1552,12 @@
       if (opt.omaLoc) viimCamPos = laskeKameranPaikka(opt.omaLoc);
       if (opt.fokus) viimFokus = rajaaFokus(opt.fokus.x, opt.fokus.y, rajatKameralle(viimCamPos));
 
-      const lookAt = katseenKohde(viimFokus);
+      // Uusinnassa katse ja kuvakulma tulevat ampujan nauhalta.
+      const lookAt = opt.katse ? (([x, y, z]) => ({ x, y, z }))(maailmaan(opt.katse.x, opt.katse.y, opt.katse.z || 0)) : katseenKohde(viimFokus);
       camera.position.set(viimCamPos.x, viimCamPos.y, viimCamPos.z);
       camera.lookAt(lookAt.x, lookAt.y, lookAt.z);
       camera.updateMatrixWorld();
-      const fov = laskeFov(viimCamPos, lookAt, viimRajaus);
+      const fov = opt.fov > 0 ? opt.fov : laskeFov(viimCamPos, lookAt, viimRajaus, autoZoom);
       if (camera.fov !== fov) {
         camera.fov = fov;
         camera.updateProjectionMatrix();
@@ -1531,8 +1578,32 @@
           }
         }
         puuMesh.lookAt(viimCamPos.x, puuMesh.position.y, viimCamPos.z);
-        // Takaseinältä ammuttaessa puu on aivan edessä ja peittäisi kentän: piiloon.
-        puuMesh.visible = Boolean(puuKuva.tex) && viimCamPos.z >= puuMesh.position.z;
+        // Puu näkyy aina (omistaja 1.1.2027 05:17). Aivan sen takana muurilla se olisi kentän edessä: siellä läpikuultavana.
+        puuMesh.visible = Boolean(puuKuva.tex);
+        puuMesh.material.opacity = viimCamPos.z < puuMesh.position.z && Math.abs(viimCamPos.x - puuMesh.position.x) < PUU_EDESSA ? PUU_KUULTAA : 1;
+      }
+
+      const tv = opt.tv;
+      if (tv && tv.kanvas && !tvMesh) {
+        const T = THREE_MOD, p = laskeTvPaikka(tv);
+        tvTex = teeTekstuuri(T, tv.kanvas);
+        matkallaTekstuureihin.push(tvTex);
+        tvNro = -1;
+        const levy = (w, h, mat, ulos) => {
+          const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial(mat));
+          m.position.set(p.x + (p.kulma ? ulos : 0), p.y, p.z + (p.kulma ? 0 : ulos));
+          if (m.rotation) m.rotation.y = p.kulma;
+          scene.add(m);
+          staattisetObjektit.push(m);
+          return m;
+        };
+        levy(TV_KEHYS_W, TV_KEHYS_H, { color: 0x2c2c28 }, 0);
+        tvMesh = levy(TV_RUUTU_W, TV_RUUTU_H, { map: tvTex }, 0.06);
+      }
+      if (tv && tv.kanvas && tvTex && tvNro !== tv.nro && t0 - tvVietyAt >= TV_VALI_MS) {
+        tvNro = tv.nro;
+        tvVietyAt = t0;
+        tvTex.needsUpdate = true;
       }
 
       if (kelloMesh) {
@@ -1596,7 +1667,8 @@
       const hahmot = Array.isArray(opt.hahmot) ? opt.hahmot : [];
       const nahty = new Set();
       const laatikot = [];
-      const lerpK = Math.min(1, dt * 14 || 1);
+      const lerpK = piilossa ? 1 : Math.min(1, dt * 14 || 1);
+      kuviaJaljella = piilossa ? 2 : 1;
 
       for (const h of hahmot) {
         if (!h || h.objectId == null) continue;
@@ -1606,7 +1678,8 @@
         let entry = hahmoMeshit.get(key);
         if (!entry) {
           const geom = new THREE_MOD.PlaneGeometry(1, 1);
-          const mat = new THREE_MOD.MeshBasicMaterial({ transparent: true, alphaTest: 0.08, side: THREE_MOD.DoubleSide });
+          // Ilman forceSinglePassia three.js piirtää kahdesti ja laskee varjostimen asetukset uudelleen joka ruudulla.
+          const mat = new THREE_MOD.MeshBasicMaterial({ transparent: true, alphaTest: 0.08, side: THREE_MOD.DoubleSide, forceSinglePass: true });
           const mesh = new THREE_MOD.Mesh(geom, mat);
           scene.add(mesh);
           entry = {
@@ -1639,6 +1712,9 @@
           const seisova = pyydaHahmoKuva(e, huone, h.figure, h.sex, 'std', dir);
           if (seisova && seisova.valmis) imgQ = seisova;
         }
+        // Uusi suunta vielä latautumassa: edellinen kuva jää näkyviin, ettei hahmo vaihdu hetkeksi varakuvaan.
+        if (!(imgQ && imgQ.valmis) && entry.kuvaQ && entry.kuvaQ.valmis && entry.kuvaQ.kanvas && entry.kuvaMakaa === makaako && entry.kuvaAsu === h.figure) imgQ = entry.kuvaQ;
+        if (imgQ && imgQ.valmis) { entry.kuvaQ = imgQ; entry.kuvaMakaa = makaako; entry.kuvaAsu = h.figure; }
 
         let bw = makaako ? MAKAA_LEVEYS_OLETUS : HAHMO_LEVEYS_OLETUS;
         let bh = makaako ? MAKAA_KORKEUS_OLETUS : HAHMO_KORKEUS_OLETUS;
@@ -1657,19 +1733,24 @@
         }
 
         if (entry.texKey !== texKey) {
-          if (entry.tex) { entry.tex.dispose(); entry.tex = null; }
-          const srcC = kanvas || teePlaceholderKanvas(makaako);
-          if (srcC) {
-            const nt = teeTekstuuri(THREE_MOD, srcC);
-            entry.tex = nt;
+          if (entry.tex) { entry.tex.dispose(); entry.tex = null; } // vain varakuvan oma tekstuuri
+          let nt = null;
+          if (kanvas) {
+            nt = imgQ.tex || (imgQ.tex = teeTekstuuri(THREE_MOD, kanvas));
+          } else {
+            const srcC = teePlaceholderKanvas(makaako);
+            if (srcC) nt = entry.tex = teeTekstuuri(THREE_MOD, srcC);
+          }
+          if (nt) {
+            if (!entry.mat.map) entry.mat.needsUpdate = true;
             entry.mat.map = nt;
-            entry.mat.needsUpdate = true;
           }
           entry.texKey = texKey;
         }
 
         const [wx, wy, wz] = maailmaan(entry.sx, entry.sy, entry.sz);
         const yBase = makaako ? wy + 0.08 : wy;
+        entry.mesh.visible = !piilossa || Boolean(kanvas); // telkkarissa ei varakuvia
         entry.mesh.position.set(wx, yBase + bh / 2, wz);
         entry.mesh.scale.set(bw, bh, 1);
         entry.mesh.lookAt(viimCamPos.x, yBase + bh / 2, viimCamPos.z);
@@ -1701,6 +1782,7 @@
               return alfaData[(py * aw + px) * 4 + 3] || 0;
             };
           }
+          box.makaako = makaako;
           laatikot.push(box);
         }
       }
@@ -1713,7 +1795,7 @@
       laatikot.sort((a, b) => a.syvyys - b.syvyys);
       viimLaatikot = laatikot;
 
-      paivitaVeret(THREE_MOD);
+      paivitaVeret(THREE_MOD, opt.ohitaVeri);
       renderer.render(scene, camera);
       const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
       viimRenderMs = t1 - t0;
@@ -1727,6 +1809,7 @@
       if (suljettu || auki || nyt < lammitysAt) return;
       lammitysAt = nyt + 150;
       const cam = laskeKameranPaikka(omaLoc);
+      kuviaJaljella = 1;
       for (const h of haeHahmot() || []) {
         if (!h || !h.figure) continue;
         const asento = h.makaako ? 'lay' : h.istuu ? 'sit' : 'std';
@@ -1766,7 +1849,8 @@
           y: b.y,
           w: b.w,
           h: b.h,
-          sk: b.sk,
+          sk: b.makaako ? Math.max(0.4, Math.min(2.5, b.w / 72)) : b.sk, // makaava on leveä: korkeudesta laskettu merkki jäisi liian pieneksi
+          makaako: Boolean(b.makaako),
           syvyys: b.syvyys,
           alfa: b.alfa,
         });
@@ -1776,7 +1860,7 @@
 
     const panoroi = (dxPx, dyPx) => {
       if (!auki || !viimMatriisit) return viimFokus;
-      viimFokus = panoroiFokus(viimFokus, dxPx, dyPx, viimCamPos, viimMatriisit, viimVw, viimVh, viimSade, rajatKameralle(viimCamPos));
+      viimFokus = panoroiFokus(viimFokus, dxPx, dyPx, viimCamPos, viimMatriisit, viimVw, viimVh, viimSade);
       return viimFokus;
     };
 
@@ -1786,6 +1870,15 @@
       viimRajaus = Math.max(RAJAUS_MIN, Math.min(RAJAUS_MAX, viimRajaus * Math.pow(1.15, askel)));
       return viimRajaus;
     };
+
+    // Nipistys: sormien välin suhde edelliseen (yli 1 lähentää).
+    const zoomaaKerroin = (kerroin) => {
+      const q = Number(kerroin);
+      if (q > 0 && Number.isFinite(q)) viimRajaus = Math.max(RAJAUS_MIN, Math.min(RAJAUS_MAX, viimRajaus / q));
+      return viimRajaus;
+    };
+    const haeFov = () => (auki && viimMatriisit ? viimMatriisit.fovDeg : 0);
+    const asetaAutoZoom = (arvo) => { autoZoom = Boolean(arvo); return autoZoom; };
 
     const asetaFokus = (fx, fy) => {
       viimFokus = rajaaFokus(fx, fy, rajatKameralle(viimCamPos));
@@ -1808,7 +1901,8 @@
       auki = false;
       viimMatriisit = null;
       viimLaatikot = [];
-      vapautaKaikkiObjektit();
+      // Virhe vapautuksessa ei saa jättää 3D-kuvaa ruudulle (omistaja 1.1.2027 03:11: kiikari ei sulkeutunut).
+      try { vapautaKaikkiObjektit(); } catch (err) {}
       if (renderer) {
         try { renderer.dispose(); } catch (err) {}
         try { if (typeof renderer.forceContextLoss === 'function') renderer.forceContextLoss(); } catch (err) {}
@@ -1848,6 +1942,8 @@
     return {
       esikata,
       lataaThree,
+      three: () => THREE_MOD,
+      kanvas: () => canvas,
       kuvaaTaustat,
       onValmis: () => Boolean(THREE_MOD) && !suljettu,
       onAuki: () => auki,
@@ -1860,6 +1956,9 @@
       panoroi,
       asetaFokus,
       zoomaa,
+      zoomaaKerroin,
+      asetaAutoZoom,
+      haeFov,
       haeFokus: () => ({ x: viimFokus.x, y: viimFokus.y }),
       ruudustaHuoneeksi,
       osumaPiste,
@@ -1892,6 +1991,7 @@
     PUU_TYYPPI,
     PUU_SIJAINTI,
     PUU_KOKO,
+    laskeTvPaikka,
     KELLO_ID,
     KELLO_TYYPPI,
     KELLO_TAUSTA_TYYPPI,
