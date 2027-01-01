@@ -287,8 +287,6 @@ const ENGLANNIKSI = {
   Sulje: 'Close',
   Ohje: 'Help',
   'Kuolemia yhteensä': 'Total deaths',
-  'Eniten kuolleet': 'Most deaths',
-  'Ei vielä kuolemia.': 'No deaths yet.',
 };
 const ENGLANTI_KAAVAT = [
   [/^Klikkaa hävinnyttä \((\d+) s\)$/, 'Click a loser ($1 s)'],
@@ -6510,16 +6508,6 @@ const paivitaTauluSisalto = () => {
       tauluSisalto.appendChild(rivi);
     });
   }
-
-  lisaaTauluTeksti(tauluSisalto, 'div', 'Eniten kuolleet', 'font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#ff8a8a;margin:10px 0 4px;');
-  if (!tilastotData.kuolemat.length) lisaaTauluTeksti(tauluSisalto, 'div', 'Ei vielä kuolemia.', 'font-size:12px;color:rgba(255,255,255,0.55);');
-  tilastotData.kuolemat.forEach((r, idx) => {
-    const rivi = document.createElement('div');
-    rivi.style.cssText = 'display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0;color:#fff;';
-    lisaaTauluTeksti(rivi, 'span', `${idx + 1}. ${String(r.nimi || '')}`, 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;');
-    lisaaTauluTeksti(rivi, 'span', String(Number(r.maara) || 0), 'color:#ffb3b3;white-space:nowrap;');
-    tauluSisalto.appendChild(rivi);
-  });
 };
 
 // Ohjenappi tilastojen ja äänen alla (omistaja 1.1.2027 06:24): säännöt ja ohjaimet.

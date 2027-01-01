@@ -1333,9 +1333,9 @@ test('13. Tilastot-taulu: kuvake mykistyksen vieressä, oletuksena kiinni, avaus
   assert.strictEqual(nappi.title, 'Tilastot');
   assert.ok(tekstit.includes('Tilastot') && !tekstit.some((t) => /ennäty/i.test(t)), 'taulun nimi on Tilastot');
   assert.ok(tekstit.includes('Läpi päässeet / yrittäneet') && tekstit.includes('12 / 87'), 'koko huoneen luku puuttuu');
-  // Omistaja 1.1.2027 06:24: kuolemat takaisin tauluun, summa ja pelaajat.
+  // Omistaja 1.1.2027 06:24 ja 19:22: taulussa on vain kuolemien kokonaismäärä, ei pelaajakohtaista listaa.
   assert.ok(tekstit.includes('Kuolemia yhteensä') && tekstit.includes('31'), 'kuolemien summa puuttuu');
-  assert.ok(tekstit.includes('1. B') && tekstit.includes('4'), 'kuolemat pelaajittain puuttuvat');
+  assert.ok(!tekstit.some((t) => /kuolleet/i.test(t) || t.includes('B')), 'kuolleita pelaajia ei saa listata');
 
   // Ohje avautuu omasta napista ja sulkee taulun, ja päinvastoin.
   const ohjeNappi = ymp.body.children.find((el) => el.className === 's1369-ohje-nappi');
