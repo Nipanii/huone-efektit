@@ -258,6 +258,14 @@ const ENGLANNIKSI = {
   'Pääse maaliin ennen kuin aika loppuu. Älä liiku, kun nukke katsoo.': 'Reach the finish before time runs out. Do not move when the doll is looking.',
   'Olit kentän puolella, sinut siirrettiin lähtöön.': 'You were on the field, so you were moved to the start.',
   'Olet mukana.': 'You are in.',
+  'Rundin ampujat': 'Round snipers',
+  Pelaaja: 'Player',
+  Tapot: 'Kills',
+  Pääosumat: 'Headshots',
+  Raajaosumat: 'Limb hits',
+  Hudit: 'Misses',
+  Tarkkuus: 'Accuracy',
+  'Kukaan ei ole vielä ampunut.': 'No shots yet.',
   'Sinuun osui. Et voi enää jatkaa peliä.': 'You were hit. You can no longer continue.',
   'Aika loppui.': 'Time ran out.',
   'Liikuit punaisella. Olet pudonnut.': 'You moved on red. You are out.',
@@ -4539,9 +4547,10 @@ const kasitteleOikeaNappi = (ev) => {
   avaaPutkiKasin(klikatunKohta(Number(ev.clientX), Number(ev.clientY)));
 };
 
-// Pikanäppäin Tab avaa kiikarin oletuskohtaan ja sulkee sen (omistaja 1.1.2027 05:14). Tab ei kirjoita chattiin mitään.
+// Pikanäppäin § (ykkösen vasemmalla puolella) avaa kiikarin oletuskohtaan ja sulkee sen (omistaja 1.1.2027 05:14).
+// Tab on rundin tulostaulu (05:18).
 const kasitteleScopeNappain = (ev) => {
-  if (!ev || ev.key !== 'Tab' || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
+  if (!ev || ev.code !== 'Backquote' || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
   if (ev.isTrusted === false && ev._s1369Test !== true) return;
   if (!putkiCanvas && !putkiSallittu()) return;
   if (typeof ev.preventDefault === 'function') ev.preventDefault();
@@ -4595,7 +4604,7 @@ const paivitaKiikariNapit = () => {
   Object.assign(kiikariNapit.laatikko.style, ylos
     ? { left: '50%', right: 'auto', top: `${Math.max(8, Math.round(window.innerHeight / 2 - laskeKaukoputkiSade(window.innerWidth, window.innerHeight) - 62))}px`, transform: 'translateX(-50%)', flexDirection: 'row' }
     : { left: 'auto', right: '12px', top: '50%', transform: 'none', flexDirection: 'column' });
-  kiikariNapit.avaa.textContent = putkiCanvas ? 'Close' : kosketus ? 'Scope' : 'Scope (Tab)';
+  kiikariNapit.avaa.textContent = putkiCanvas ? 'Close' : kosketus ? 'Scope' : 'Scope (§)';
   kiikariNapit.auto.textContent = `Auto zoom: ${autoZoomPaalla() ? 'on' : 'off'}`;
   kiikariNapit.scope.textContent = `Auto-scope: ${autoScopePaalla() ? 'on' : 'off'}`;
   kiikariNapit.scope.style.display = kosketus && putkiCanvas ? 'none' : '';
@@ -4970,6 +4979,9 @@ const asennaEfektiKuuntelijat = () => {
   window.addEventListener('mousedown', kasitteleOikeaNappi, true);
   window.addEventListener('contextmenu', kasitteleOikeaNappi, true);
   window.addEventListener('keydown', kasitteleScopeNappain, true);
+  window.addEventListener('keydown', kasitteleRundiNappain, true);
+  window.addEventListener('keyup', kasitteleRundiNappain, true);
+  window.addEventListener('blur', piilotaRundi);
   window.addEventListener('mousedown', kasitteleKuplaKlikki, true);
   window.addEventListener('click', kasitteleKuplaKlikki, true);
   window.addEventListener('mousedown', kasitteleOsoitinAlas, true);
@@ -4986,6 +4998,10 @@ const poistaEfektiKuuntelijat = () => {
   window.removeEventListener('mousedown', kasitteleOikeaNappi, true);
   window.removeEventListener('contextmenu', kasitteleOikeaNappi, true);
   window.removeEventListener('keydown', kasitteleScopeNappain, true);
+  window.removeEventListener('keydown', kasitteleRundiNappain, true);
+  window.removeEventListener('keyup', kasitteleRundiNappain, true);
+  window.removeEventListener('blur', piilotaRundi);
+  piilotaRundi();
   window.removeEventListener('mousedown', kasitteleKuplaKlikki, true);
   window.removeEventListener('click', kasitteleKuplaKlikki, true);
   window.removeEventListener('mousedown', kasitteleOsoitinAlas, true);
@@ -5438,6 +5454,11 @@ const kasittelePalvelinViesti = (m) => {
     asetaViesti(viestiTila, ETULAHTO_VIESTI, nyt);
     paivitaUi(nyt);
     loki.push({ etulahto: true });
+    return;
+  }
+
+  if (m.t === 'rundi') {
+    asetaRundi(m.rivit);
     return;
   }
 
@@ -5956,6 +5977,58 @@ const poistaAaniNappi = () => {
   else if (aaniNappi.parentNode && typeof aaniNappi.parentNode.removeChild === 'function') aaniNappi.parentNode.removeChild(aaniNappi);
   aaniNappi = null;
   aaniNappiMykka = null;
+};
+
+// ---- Rundin tulostaulu: näkyy, kun Tab on pohjassa (omistaja 1.1.2027 05:18: "niinku CS")
+
+let rundiRivit = [];
+let rundiTaulu = null;
+const piilotaRundi = () => {
+  if (!rundiTaulu) return;
+  rundiTaulu.remove();
+  rundiTaulu = null;
+};
+const naytaRundi = () => {
+  if (typeof document === 'undefined' || !document.body) return;
+  piilotaRundi();
+  const t = document.createElement('div');
+  t.setAttribute('data-squid1369', 'rundi');
+  t.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:99999;pointer-events:none;width:min(620px,94vw);box-sizing:border-box;padding:14px 18px 16px;border-radius:8px;background:rgba(12,14,20,.96);border:2px solid #e8308a;color:#fff;font-family:sans-serif;';
+  lisaaTauluTeksti(t, 'div', 'Rundin ampujat', 'font-size:18px;font-weight:800;margin-bottom:10px;');
+  if (!rundiRivit.length) {
+    lisaaTauluTeksti(t, 'div', 'Kukaan ei ole vielä ampunut.', 'font-size:14px;color:#c3cad6;');
+  } else {
+    const ruudukko = document.createElement('div');
+    ruudukko.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr) repeat(5,auto);column-gap:18px;row-gap:6px;font-size:15px;align-items:baseline;';
+    const solu = (teksti, css) => lisaaTauluTeksti(ruudukko, 'div', teksti, css);
+    ['Pelaaja', 'Tapot', 'Pääosumat', 'Raajaosumat', 'Hudit', 'Tarkkuus'].forEach((o, i) => solu(o, `font-size:12px;color:#c3cad6;text-align:${i ? 'right' : 'left'};`));
+    for (const r of rundiRivit) {
+      const osui = r.tapot + r.osumat, kaikki = osui + r.hudit;
+      const vari = r.nimi === omaNimi() ? 'color:#ff8fc4;font-weight:700;' : '';
+      // Nimi suoraan tekstinä: käännös ei saa osua pelaajan nimeen.
+      const n = solu('', `overflow:hidden;text-overflow:ellipsis;white-space:nowrap;${vari}`);
+      n.textContent = r.nimi;
+      for (const arvo of [r.tapot, r.paa, r.osumat, r.hudit, `${kaikki ? Math.round(100 * osui / kaikki) : 0} %`]) solu(String(arvo), `text-align:right;font-variant-numeric:tabular-nums;${vari}`);
+    }
+    t.appendChild(ruudukko);
+  }
+  document.body.appendChild(t);
+  rundiTaulu = t;
+};
+const asetaRundi = (rivit) => {
+  const luku = (v) => Math.max(0, Math.round(Number(v) || 0));
+  rundiRivit = (Array.isArray(rivit) ? rivit : []).filter((r) => r && r.nimi)
+    .map((r) => ({ nimi: String(r.nimi), tapot: luku(r.tapot), paa: luku(r.paa), osumat: luku(r.osumat), hudit: luku(r.hudit) }));
+  if (rundiTaulu) naytaRundi();
+};
+const kasitteleRundiNappain = (ev) => {
+  if (!ev || ev.key !== 'Tab') return;
+  if (ev.isTrusted === false && ev._s1369Test !== true) return;
+  if (ev.type === 'keyup') return piilotaRundi();
+  if (ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey || !paalla) return;
+  if (typeof ev.preventDefault === 'function') ev.preventDefault();
+  if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+  if (!ev.repeat && !rundiTaulu) naytaRundi();
 };
 
 // ---- Tilastot-taulu ja avauskuvake (mykistyskuvakkeen vieressä, oletuksena kiinni)

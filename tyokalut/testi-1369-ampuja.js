@@ -2532,19 +2532,19 @@ test('oikea nappi kallon tai hahmon päällä avaa kiikarin häneen, tyhjässä 
   assert.strictEqual(f(200, 150), 'kentta');
 });
 
-test('Tab avaa ja sulkee kiikarin muurilla, muualla se jää selaimelle', () => {
+test('§ avaa ja sulkee kiikarin muurilla, muualla se jää selaimelle', () => {
   const g = luoHahmo(1, 'Vartija', 0, 20, 0);
   g._nimi = 'Vartija';
   const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
   Object.assign(ymp.engine.getRoomInstanceRenderingCanvas(), { scale: 1, _scale: 1 });
   const putki = () => ymp.body.children.some((el) => el.getAttribute('data-squid1369') === 'kaukoputki');
   let estetty = 0;
-  const tab = (lisa = {}) => ymp.win.lahetaWinTapahtuma('keydown', { type: 'keydown', key: 'Tab', preventDefault() { estetty++; }, ...lisa });
+  const tab = (lisa = {}) => ymp.win.lahetaWinTapahtuma('keydown', { type: 'keydown', key: '§', code: 'Backquote', preventDefault() { estetty++; }, ...lisa });
   const tila = (vartija) => ymp.ws.viesti({ t: 'tila', vaihe: 2, nukke: 0, sniperIkkuna: false, ikkunaMs: 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija, alue: 'parveke' }] });
   ymp.ws.viesti({ t: 'sinut', id: 1 });
   tila(false);
   tab();
-  assert.ok(!putki() && estetty === 0, 'ei vartija: Tab toimii normaalisti');
+  assert.ok(!putki() && estetty === 0, 'ei vartija: näppäin toimii normaalisti');
   tila(true);
   tab();
   assert.ok(putki());
@@ -2582,4 +2582,20 @@ test('kiikarin avaus ja sulkeminen ilmoitetaan palvelimelle kerran', () => {
     oikea(); tila(true); tila(false); tila(false);
     assert.deepStrictEqual(ilmoitukset().slice(n), [false]);
   } finally { Date.now = nyt; ymp.pois(); }
+});
+
+test('Tab pohjassa näyttää rundin taulun, irti piilottaa', () => {
+  const g = luoHahmo(1, 'G', 20, 50, 0);
+  g._nimi = 'G';
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+  const taulu = () => ymp.body.children.find((el) => el.getAttribute('data-squid1369') === 'rundi');
+  const teksti = (el) => [el.textContent || '', ...(el.children || []).map(teksti)].join('|');
+  const nappi = (type) => ymp.win.lahetaWinTapahtuma(type, { type, key: 'Tab', preventDefault() {} });
+  nappi('keydown');
+  assert.ok(taulu(), 'tyhjänäkin');
+  ymp.ws.viesti({ t: 'rundi', rivit: [{ nimi: 'Tapot', tapot: 3, paa: 2, osumat: 1, hudit: 4 }] });
+  assert.match(teksti(taulu()), /Tapot.*3.*2.*1.*4.*50 %/s);
+  nappi('keyup');
+  assert.ok(!taulu());
+  ymp.pois();
 });
