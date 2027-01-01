@@ -4,13 +4,13 @@ const lahde = fs.readFileSync(path.join(__dirname, '../huoneet/1381-peli.js'), '
 const a = lahde.indexOf('const haeYhteys = '), b = lahde.indexOf('const paivitaMakaavat = ');
 assert.ok(a > 0 && b > a);
 
-const tee = ({ lukko = { kiinni: 11, auki: 22 }, yhteys = true, huoneNyt = 1381, kaatuu = false } = {}) => {
+const tee = ({ klikit = { kiinni: 11, auki: 22 }, yhteys = true, huoneNyt = 1381, kaatuu = false } = {}) => {
   const paketit = [], chatit = [];
   const c = { _cryptoState: 1, sendRawPacket: (...x) => { if (kaatuu) throw Error('poikki'); paketit.push(x); } };
   const e = { activeRoomId: huoneNyt, _roomSessionManager: { _communication: yhteys ? { _connection: c } : {} } };
   const f = new Function('e', 'huone', 'AS', 'loki', 'lahetaPiiloKomento', 'PIILO_KAADU', 'PIILO_NOUSE',
     'let omaJaa = false;\n' + lahde.slice(a, b) + '\nreturn asetaOmaJaa;');
-  const aseta = f(e, 1381, { lukko }, [], (t) => { chatit.push(t); return true; }, 'squid-kaadu', 'squid-nouse');
+  const aseta = f(e, 1381, { klikit }, [], (t) => { chatit.push(t); return true; }, 'squid-kaadu', 'squid-nouse');
   return { aseta, paketit, chatit };
 };
 
@@ -24,10 +24,27 @@ test('lukko ja vapautus pakettina, ei chattia, ei toistoa samassa tilassa', () =
 });
 
 test('chat-varareitti: ei asetusta, ei yhteyttä, toinen huone tai lähetysvirhe', () => {
-  for (const o of [{ lukko: null }, { yhteys: false }, { huoneNyt: 1369 }, { kaatuu: true }]) {
+  for (const o of [{ klikit: null }, { yhteys: false }, { huoneNyt: 1369 }, { kaatuu: true }]) {
     const t = tee(o);
     t.aseta(true); t.aseta(false);
     assert.deepStrictEqual(t.paketit, []);
     assert.deepStrictEqual(t.chatit, ['squid-kaadu', 'squid-nouse']);
   }
+});
+
+test('siirrot pakettina: lahto, paluu ja pudotus samaan laatikkoon, lounge omaansa; chat vain ilman asetusta', () => {
+  const i = lahde.indexOf('const suoritaSiirry = '), j = lahde.indexOf('const kasittelePalvelinViesti = ');
+  assert.ok(i > 0 && j > i);
+  const aja = (klikit) => {
+    const ulos = [];
+    const f = new Function('e', 'huone', 'AS', 'loki', 'istunto', 'asennaKoukku', 'ON_LOUNGE', 'UUSINTA_MS',
+      "const PIILO_LOUNGE='squid-lounge',PIILO_PALUU='squid-paluu',PIILO_KOMENTO='squid-43',PIILO_KAADU='',PIILO_NOUSE='';const lahetaPiiloKomento=()=>true;let omaJaa=false;let edellinenSiirry={kohde:null,at:0};\n"
+      + lahde.slice(a, b) + lahde.slice(i, j) + '\nreturn suoritaSiirry;');
+    const c = { _cryptoState: 1, sendRawPacket: (n, p) => ulos.push(p[0]) };
+    const siirry = f({ activeRoomId: 1381, _roomSessionManager: { c } }, 1381, { klikit }, [], () => ({ sendChatMessage: (x) => ulos.push(x) }), () => {}, true, 1500);
+    for (const k of ['lahto', 'lahto', 'lounge', 'paluu', 'pudotus']) siirry(k);
+    return ulos;
+  };
+  assert.deepStrictEqual(aja({ lahto: 1, lounge: 2 }), [1, 2, 1, 1]);
+  assert.deepStrictEqual(aja(null), ['squid-43', 'squid-lounge', 'squid-paluu', 'squid-43']);
 });

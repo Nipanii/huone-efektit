@@ -2876,8 +2876,9 @@ const lahetaPiiloKomento = (komento) => {
   return true;
 };
 
-// Kävelylukko klikkauspakettina (443) piilotettuun esineeseen, ei chattina: hotelli mykistää oikeudettoman pelaajan, joka lähettää
-// 6-9 viestiä muutamassa sekunnissa, ja silloin squid-kaadu katosi ja kuollut käveli vapaasti (mitattu 2.1.2027).
+// Kävelylukko ja siirrot klikkauspakettina (443) piilotettuun esineeseen, ei chattina: hotelli mykistää oikeudettoman pelaajan, joka
+// lähettää 6-9 viestiä muutamassa sekunnissa. Silloin squid-kaadu katosi ja kuollut käveli vapaasti, ja squid-43 katosi ja herännyt jäi
+// kentälle kierroksen ulkopuolelle (mitattu 2.1.2027).
 const haeYhteys = () => {
   const nahty = new Set();
   let loyty = null;
@@ -2894,19 +2895,19 @@ const haeYhteys = () => {
   etsi(d && d.value, 0);
   return loyty;
 };
-const lahetaLukko = (kiinni) => {
-  if (AS.lukko) {
-    try {
-      const c = haeYhteys();
-      if (c && typeof c.sendRawPacket === 'function' && Number(e.activeRoomId) === huone) {
-        c.sendRawPacket(443, [kiinni ? AS.lukko.kiinni : AS.lukko.auki, 0], 'squid-lukko');
-        loki.push({ lukko: kiinni ? 'kiinni' : 'auki' });
-        return true;
-      }
-    } catch (err) { loki.push({ lukkoVirhe: String(err) }); }
-  }
-  return lahetaPiiloKomento(kiinni ? PIILO_KAADU : PIILO_NOUSE);
+const lahetaKlikki = (nimi) => {
+  const id = AS.klikit && AS.klikit[nimi];
+  if (!id) return false;
+  try {
+    const c = haeYhteys();
+    if (!c || typeof c.sendRawPacket !== 'function' || Number(e.activeRoomId) !== huone) return false;
+    c.sendRawPacket(443, [id, 0], 'squid-klikki');
+    loki.push({ klikki: nimi });
+    return true;
+  } catch (err) { loki.push({ klikkiVirhe: String(err) }); }
+  return false;
 };
+const lahetaLukko = (kiinni) => lahetaKlikki(kiinni ? 'kiinni' : 'auki') || lahetaPiiloKomento(kiinni ? PIILO_KAADU : PIILO_NOUSE);
 
 const asetaOmaJaa = (lukittu, pakota = false) => {
   const arvo = Boolean(lukittu);
@@ -5591,7 +5592,7 @@ const suoritaSiirry = (kohde) => {
   }
   asennaKoukku();
   edellinenSiirry = { kohde, at: nyt };
-  s.sendChatMessage(komento, 0);
+  if (!lahetaKlikki(kohde === 'lounge' ? 'lounge' : 'lahto')) s.sendChatMessage(komento, 0);
   loki.push({ siirry: 'lahetetty', kohde, komento });
 };
 
