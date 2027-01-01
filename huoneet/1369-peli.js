@@ -4876,8 +4876,8 @@ const kasittelePalvelinViesti = (m) => {
     if (m.vaihe !== 3) viimSuuntaPunaisella = false;
     if (m.sniperIkkuna && m.vaihe === 1) {
       const uusiLoppu = nyt + (Number(m.ikkunaMs) || 0);
-      // Saman ikkunan loppuhetki heittää vain verkon viiveen verran.
-      const uusiIkkuna = !sniperIkkunaLoppuuAt || uusiLoppu - sniperIkkunaLoppuuAt > 1000;
+      // Saman ikkunan loppuhetki heittää verkon viiveen verran ja siirtyy sekunnin jokaisesta taposta.
+      const uusiIkkuna = !sniperIkkunaLoppuuAt || uusiLoppu - sniperIkkunaLoppuuAt > 3500;
       sniperIkkunaLoppuuAt = uusiLoppu;
       if (uusiIkkuna) aloitaTahtaysTallenne();
     } else {
