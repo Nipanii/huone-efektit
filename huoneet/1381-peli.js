@@ -2694,11 +2694,15 @@ const ajaViive = (v, q) => {
   }
 };
 const ajoitaViive = (v, q) => { q.ajastin = setTimeout(() => ajaViive(v, q), Math.max(0, q.at + v.viive - Date.now())); };
+const piilotaVeri = (veriId, piiloon) => {
+  if (window.squid1369 && typeof window.squid1369.piilotaVeri === 'function') window.squid1369.piilotaVeri(veriId, piiloon);
+};
 const vapautaViive = (roomIndex) => {
   const v = viivastetyt.get(roomIndex);
   if (!v) return;
   viivastetyt.delete(roomIndex);
   clearTimeout(v.ajastin);
+  if (v.veriId) piilotaVeri(v.veriId, false);
   // Ilman uusintaa nähtyä ei toisteta, paitsi alkuun palautettu siirtyy sinne, missä hän oikeasti on.
   if (v.viive === null && !v.palautettu) v.jono = v.jono.filter((q) => !q.nahty);
   if (v.jono.length) ajaViive(v, v.jono[v.jono.length - 1]);
@@ -5745,6 +5749,12 @@ const kasittelePalvelinViesti = (m) => {
     }
     if (window.squid1369 && typeof window.squid1369.laukaus === 'function') {
       window.squid1369.laukaus(m);
+    }
+    // Ampujan huoneessa uhri palasi liikkeensä alkuun: veri tulee maahan vasta uusinnan laukauksesta.
+    const odottaa = m.heti && m.veriId ? viivastetyt.get(haeHahmonObjektiId(m.kohdeNimi)) : null;
+    if (odottaa && odottaa.palautettu) {
+      odottaa.veriId = m.veriId;
+      piilotaVeri(m.veriId, true);
     }
     varmistaEfektiSilmukka();
     loki.push({ laukaus: m.kohdeId, ampuja: m.ampuja, sniperit: m.sniperit });

@@ -298,6 +298,7 @@ function luoVale(avain, x, y, z, kuva, syvyys, meta) {
   if (o && o.visualization) {
     q.vis = o.visualization;
     koukuta(q.vis, (v, scale) => {
+      if (q.piilossa) return piilotaKuvat(v);
       const valmis = vaihdaKuva(v, scale, q.kuva.c, q.kuva.ox, q.kuva.oy, syvyys);
       for (const s of (v.sprites || [])) if (s) s.skipMouseHandling = true;
       return valmis;
@@ -313,20 +314,21 @@ function luoVale(avain, x, y, z, kuva, syvyys, meta) {
   return q;
 }
 
+const piilotaKuvat = (v) => {
+  for (const s of (v.sprites || [])) {
+    if (s && s.visible) { s.visible = false; paivitetty(v, s); }
+  }
+  return true;
+};
+
 function poistaVale(avain) {
   const q = aktiiviset.get(avain);
   if (!q) return;
   aktiiviset.delete(avain);
   laajenevat.delete(q);
   if (q.vis) {
-    const piilota = (v) => {
-      for (const s of (v.sprites || [])) {
-        if (s && s.visible) { s.visible = false; paivitetty(v, s); }
-      }
-      return true;
-    };
-    piilota(q.vis);
-    koukuta(q.vis, piilota);
+    piilotaKuvat(q.vis);
+    koukuta(q.vis, piilotaKuvat);
     if (!varasto.has(q.syvyys)) varasto.set(q.syvyys, []);
     varasto.get(q.syvyys).push({ g: q.g, vis: q.vis });
   } else {
@@ -436,6 +438,21 @@ function osuma(x, y, z, suunta, vanha = null) {
   return { id, roiske, lammikko };
 }
 
+// Uusintaa odottava uhri on lähtöruudussaan: hänen verensä näkyy huoneessa vasta uusinnan laukauksesta.
+// Kaukoputki ja TV lukevat tahrat(), joten niissä veri on heti osumasta.
+function piilota(id, paalla) {
+  for (const avain of ['r:' + id, 'l:' + id]) {
+    const q = aktiiviset.get(avain);
+    if (!q || Boolean(q.piilossa) === Boolean(paalla)) continue;
+    q.piilossa = Boolean(paalla);
+    const k = q.vis && koukut.get(q.vis);
+    if (!k || !k.jalki) continue;
+    const geo = e.getRoomInstanceGeometry && e.getRoomInstanceGeometry(HUONE, 1);
+    k.scale = (geo && geo.scale) || 64;
+    k.seis = k.jalki(q.vis, k.scale) === true;
+  }
+}
+
 function pysaytaSiivous() {
   if (siivous !== null) {
     clearInterval(siivous);
@@ -498,6 +515,7 @@ function pois() {
 const rajapinta = w.squidVeri = {
   versio: VERSIO,
   osuma,
+  piilota,
   // kaikki kuvat ladattu tai todettu puuttuviksi
   valmis: () => LAMMIKOT.every((n) => lammikkoKuvat.has(n) || vialliset.has(n))
     && (vialliset.has('veri.json') || ROISKEET.every((n) => roiskeKuvat.has(n) || vialliset.has(n))),
@@ -505,7 +523,7 @@ const rajapinta = w.squidVeri = {
   maara: () => aktiiviset.size + hpVeret.size,
   // näkyvät tahrat kaukoputkelle ja TV:lle: paikka ruutuina, kuva ja sen siirto pikseleinä (zoom 64)
   tahrat: () => [...aktiiviset].map(([avain, q]) => ({
-    avain, x: q.x, y: q.y, z: q.z, tyyppi: q.tyyppi, kanvas: q.kuva.c, ox: q.kuva.ox, oy: q.kuva.oy,
+    avain, x: q.x, y: q.y, z: q.z, tyyppi: q.tyyppi, kanvas: q.kuva.c, ox: q.kuva.ox, oy: q.kuva.oy, piilossa: Boolean(q.piilossa),
   })).sort((a, b) => (a.tyyppi === 'lammikko') - (b.tyyppi === 'lammikko')),
   loki,
   pois,

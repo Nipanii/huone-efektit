@@ -2546,6 +2546,9 @@ test('ampuja näkee kiinni jääneen livenä ja uusinnassa uudestaan alusta', as
     assert.strictEqual(api.viivasta(2, () => nahty.push('a')), false, 'liike näkyy heti');
     const kuolemat = () => ymp.win.squid1369Peli.loki.filter((q) => q.laukaus === 2).length;
     const l = { t: 'laukaus', kohdeId: 2, kohdeNimi: 'P', ampuja: 'pelaaja', ampujaId: 1, ampujaNimi: 'Vartija', sniperit: [], x: 15, y: 30, d: 0 };
+    const verta = [];
+    ymp.win.squid1369 = { laukaus: () => verta.push('veri'), piilotaVeri: (id, piiloon) => verta.push(id + (piiloon ? ' piiloon' : ' esiin')) };
+    l.veriId = 77;
     ymp.ws.viesti({ ...l, heti: true });
     tila(true, 3, true);
     const alku = ymp.engine.updateRoomObjectUserLocation;
@@ -2558,7 +2561,9 @@ test('ampuja näkee kiinni jääneen livenä ja uusinnassa uudestaan alusta', as
     assert.strictEqual(siirrot.length, 1, 'palaa uusinnan alkupaikkaan');
     assert.strictEqual(siirrot[0][2].y, 30);
     assert.deepStrictEqual(nahty, []);
+    assert.deepStrictEqual(verta, ['veri', '77 piiloon'], 'veri odottaa uusinnan laukausta');
     ymp.ws.viesti({ ...l, uusinnassa: true });
+    assert.strictEqual(verta[2], '77 esiin', 'veri tulee maahan uusinnan laukauksesta');
     assert.deepStrictEqual(nahty, ['a'], 'liike toistui ennen kaatumista');
     assert.strictEqual(kuolemat(), 2);
     assert.strictEqual(maassa.size, 0);

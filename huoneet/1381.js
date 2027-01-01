@@ -143,15 +143,21 @@ const ampumasuunta = (viesti, x, y) => {
 // Ainoa paikka, joka piirtää osuman. suunta = pelaaja - sniperi ruutuina, tai null, jos ampujaa ei löydy.
 const veri = (x, y, z, suunta) => {
   if (window.squidVeri && typeof window.squidVeri.osuma === 'function') {
-    window.squidVeri.osuma(x, y, z, suunta);
-    return;
+    const q = window.squidVeri.osuma(x, y, z, suunta);
+    return q ? q.id : null;
   }
   veriLatakot(x, y, z);
+  return null;
 };
 
 // Osumat, jotka tapahtuivat ennen kuin tämä sivu tuli huoneeseen: palvelimen 'veret'-viesti.
 // Palvelin lähettää listan myös uudelleenyhdistyksessä, joten jo piirretyt ohitetaan numeron perusteella.
 const piirretyt = new Set();
+const osumaIdt = new Map(); // palvelimen veriId -> squidVeri-osuman id
+const piilotaVeri = (veriId, piiloon) => {
+  const sv = window.squidVeri;
+  if (osumaIdt.has(veriId) && sv && typeof sv.piilota === 'function') sv.piilota(osumaIdt.get(veriId), piiloon);
+};
 let odottavat = [];
 let odotus = null;
 const piirraOdottavat = () => {
@@ -196,7 +202,8 @@ const kasitteleLaukaus = (viesti) => {
   if (viesti.veriId) piirretyt.add(viesti.veriId);
   const z = Number.isFinite(viesti.z) ? viesti.z : haeHahmonZ(viesti.kohdeNimi);
   const suunta = ampumasuunta(viesti, x, y);
-  veri(x, y, z, suunta);
+  const osumaId = veri(x, y, z, suunta);
+  if (viesti.veriId && osumaId !== null) osumaIdt.set(viesti.veriId, osumaId);
   loki.push({ laukaus: 'osuma', kohdeId: viesti.kohdeId, kohdeNimi: viesti.kohdeNimi, x, y, z, ampuja: viesti.ampuja });
   return true;
 };
@@ -215,6 +222,7 @@ const tila = window.squid1369 = {
   latakot: () => veret.size,
   veri: (x, y, z) => veriLatakko(x, y, z),
   laukaus: kasitteleLaukaus,
+  piilotaVeri,
   veret: kasitteleVeret,
   tyhjenna: tyhjennaLatakot,
   loki,

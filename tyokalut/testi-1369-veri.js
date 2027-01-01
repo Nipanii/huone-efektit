@@ -681,6 +681,24 @@ function ajaTestit(src, nimi = 'normaali') {
     }
   });
 
+  // p) uusintaa odottavan uhrin veri: piilossa huoneessa, mutta kaukoputken ja TV:n listassa; näkyviin samalla kutsulla
+  aja('p', () => {
+    const env = luoYmparisto();
+    env.aja(src);
+    const v = env.sandbox.squidVeri;
+    if (!v.piilota) return; // vain huone 1381
+    const a = v.osuma(14, 25, 0, { dx: 1, dy: 2 }), b = v.osuma(20, 25, 0, null);
+    const nakyy = (q) => q.vis.sprites.some((s) => s && s.visible);
+    v.piilota(a.id, true);
+    for (const scale of [64, 32, 64]) { env.setScale(scale); a.roiske.vis.update({ scale }); a.lammikko.vis.update({ scale }); }
+    assert(!nakyy(a.roiske) && !nakyy(a.lammikko), 'piilotettu veri näkyy');
+    assert(nakyy(b.roiske) && nakyy(b.lammikko), 'toisen uhrin veri katosi');
+    assert.strictEqual(v.tahrat().length, 4, 'kaukoputken lista muuttui');
+    v.piilota(a.id, false);
+    assert(nakyy(a.roiske) && nakyy(a.lammikko), 'veri ei palannut');
+    v.pois();
+  });
+
   // n) jokaisessa 96 kuvassa suihku yltää 1,8-2,3 ruutuun ja >= 50 % pisaroista keskikokoisen lammikon ulkopuolella
   aja('n', () => {
     // Tarkista myös lammikoiden leveys 66-86 px
