@@ -4309,19 +4309,23 @@ return (function (root) {
     const peli = window.squid1369Peli;
     const srv = peli && typeof peli.tila === 'function' ? peli.tila() : null;
     if (!el || !srv || !Array.isArray(srv.pelaajat)) return;
+    const tauolla = luePeliVaihe() === 0; // tauolla pudonneet nousevat ja numerot vaihtuvat: taulu näyttää päättyneen pelin
+    let tehty = false; // yksi naama kerrallaan: kaikkien teko samassa ruudussa nykäisisi
     for (const p of srv.pelaajat) {
       if (!p || p.katsoja || p.vartija || !Number.isInteger(p.numero)) continue;
       let ent = tauluPelaajat.get(p.id);
       if (!ent) {
+        if (tauolla) continue;
         ent = { id: p.id, numero: p.numero, elossa: !p.makaa, naama: null };
         tauluPelaajat.set(p.id, ent);
-      } else {
+      } else if (!tauolla) {
         ent.numero = p.numero;
         ent.elossa = !p.makaa;
       }
-      if (ent.naama || !Array.isArray(hahmot)) continue;
-      const h = hahmot.find((q) => q && q.vis && q.nimi === p.nimi);
+      if (tehty || ent.naama || !Array.isArray(hahmot)) continue;
+      const h = hahmot.find((q) => q && q.vis && q.m && q.m.numero === p.numero);
       if (!h) continue;
+      tehty = true;
       try {
         const av = h.vis._data.createAvatarImage(h.vis._figure, 64, h.vis._gender);
         if (!av || (av.isPlaceholder && av.isPlaceholder())) { if (av && av.dispose) av.dispose(); continue; }
@@ -4331,7 +4335,9 @@ return (function (root) {
         const tex = r && typeof av.processAsTexture === 'function' ? av.processAsTexture('full', false) : null;
         if (tex) {
           const c = r.texture.generateCanvas(tex);
-          if (c) ent.naama = el.teeNaama(c, teeNaamaKangas);
+          const puku = c && window.squidNumerot && window.squidNumerot.piirraKuva(c, null, 3); // sama takki kuin huoneessa, numero on ruudussa itsessään
+          const m = puku ? puku.width / c.width : 1, a = el.HAHMO;
+          if (c) ent.naama = el.teeNaama(puku || c, teeNaamaKangas, { x: a.x * m, y: a.y * m, w: a.w * m, h: a.h * m, paaX: a.paaX * m, paaY: a.paaY * m, paaH: a.paaH * m });
         }
         if (av.dispose) av.dispose();
       } catch (err) {}
@@ -4419,7 +4425,7 @@ return (function (root) {
       liikeToisto.syota(hahmot, nyt, nukkeKatsoo, silmaTila.liikkujat);
       // A new round starts live: kill cams and elimination board left over from the previous round are dropped.
       const vaiheNyt = luePeliVaihe();
-      if (vaiheNyt === 2 && viimePeliVaihe !== 2) {
+      if (vaiheNyt === 2 && (viimePeliVaihe === 0 || viimePeliVaihe === null)) { // uusi peli, ei jokainen vihreä: taulu näyttää koko pelin pudonneet
         tauluAlku = 0;
         tauluValmis = false;
         tauluEliminoidut.clear();
