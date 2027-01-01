@@ -2509,7 +2509,7 @@ const paivitaMakaavat = (synkronoiOma = true) => {
   if (synkronoiOma && omaT) {
     const makaaNyt = Boolean(omaT.makaa);
     omaMakaa = makaaNyt;
-    asetaOmaJaa(makaaNyt);
+    asetaOmaJaa(makaaNyt || Boolean(omaT.lukittu)); // osuma lukitsee jalat ennen kuin kaatuminen näkyy
   }
   const omaN = omaNimi();
   if (!synkronoiOma && omaMakaa && omaN) {
