@@ -2698,7 +2698,9 @@ const vapautaViive = (roomIndex) => {
   const v = viivastetyt.get(roomIndex);
   if (!v) return;
   viivastetyt.delete(roomIndex);
-  if (v.viive === null) v.jono = v.jono.filter((q) => !q.nahty); // ilman uusintaa nähtyä ei toisteta
+  clearTimeout(v.ajastin);
+  // Ilman uusintaa nähtyä ei toisteta, paitsi alkuun palautettu siirtyy sinne, missä hän oikeasti on.
+  if (v.viive === null && !v.palautettu) v.jono = v.jono.filter((q) => !q.nahty);
   if (v.jono.length) ajaViive(v, v.jono[v.jono.length - 1]);
 };
 const vapautaViiveet = (vainOdottavat = false) => {
@@ -2736,11 +2738,26 @@ const aloitaViive = (roomIndex, nimi) => {
     alku: siirto ? siirto.alku : hahmonPaikka(roomIndex),
     jono: tuoreet.map((q) => ({ at: q.at, aja: q.aja, ajastin: 0, nahty: true })),
   });
+  const v = viivastetyt.get(roomIndex);
+  if (!v.elava) v.ajastin = setTimeout(() => { if (viivastetyt.get(roomIndex) === v) palautaAlkuun(roomIndex); }, VIIVE_ALKAA_MS);
+};
+// Uusintaa odottava näkyy huoneessa liikkeensä alussa: ampujalle osumasta, muille paljastaneen askeleen jälkeen
+// (omistaja 1.1.2027 19:46: "näkyy siinä kohtaa kaikille jossa se liike alko"). Kiikarissa hän makaa kaatumispaikassaan.
+const palautaAlkuun = (roomIndex) => {
+  const v = viivastetyt.get(roomIndex);
+  if (!v || v.viive !== null) return;
+  v.elava = false;
+  v.alkaa = 0;
+  if (!v.alku || typeof e.updateRoomObjectUserLocation !== 'function') return;
+  v.palautettu = true;
+  ohiViiveen(() => e.updateRoomObjectUserLocation(huone, roomIndex, v.alku.l, v.alku.l, false, 0, v.alku.d, v.alku.d.x));
+  asetaHahmoAsento(roomIndex, 'std');
 };
 const kaynnistaViiveet = (viiveet) => {
   for (const [nimi, ms] of Object.entries(viiveet || {})) {
     const v = viivastetyt.get(haeHahmonObjektiId(nimi));
     if (!v || !Number.isFinite(Number(ms))) continue;
+    clearTimeout(v.ajastin);
     v.viive = Math.max(0, Number(ms));
     if (v.alku && v.jono.length && typeof e.updateRoomObjectUserLocation === 'function') ohiViiveen(() => e.updateRoomObjectUserLocation(huone, haeHahmonObjektiId(nimi), v.alku.l, v.alku.l, false, 0, v.alku.d, v.alku.d.x));
     for (const q of [...v.jono]) ajoitaViive(v, q);
@@ -2876,7 +2893,8 @@ const paivitaMakaavat = (synkronoiOma = true) => {
     nakyvat.add(o.id);
     const u = haeHahmoTieto(ud, o.id);
     const nimi = u && u.name ? String(u.name) : '';
-    if (nimi && makaavatNimet.has(nimi)) {
+    // Ampujan huonekuvassa uhri on pystyssä uusintaan asti, kiikarissa maassa (omistaja 1.1.2027 05:57 ja 19:45).
+    if (nimi && makaavatNimet.has(nimi) && !kiikarissaMaassa.has(o.id)) {
       asennaAsentoKoukku();
       makaavatIndeksit.add(o.id);
       asetaHahmoAsento(o.id, 'lay');
@@ -4861,19 +4879,6 @@ const kasitteleOikeaNappi = (ev) => {
   avaaPutkiKasin(klikatunKohta(Number(ev.clientX), Number(ev.clientY)));
 };
 
-// Pikanäppäin § (ykkösen vasemmalla puolella) avaa kiikarin oletuskohtaan ja sulkee sen (omistaja 1.1.2027 05:14).
-// Tab on rundin tulostaulu (05:18).
-const kasitteleScopeNappain = (ev) => {
-  if (!ev || ev.code !== 'Backquote' || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
-  if (ev.isTrusted === false && ev._s1369Test !== true) return;
-  if (!putkiCanvas && !putkiSallittu()) return;
-  if (typeof ev.preventDefault === 'function') ev.preventDefault();
-  if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
-  if (ev.repeat) return;
-  if (putkiCanvas) suljePutkiItse();
-  else avaaPutkiKasin();
-};
-
 // Kosketusnäytöllä ei ole oikeaa nappia: kiikari avataan ja suljetaan napista. Hiirellä napit näkyvät muurilla,
 // kun kiikari on kiinni (auki ollessa osoitin on lukittu).
 let kiikariNapit = null;
@@ -5324,7 +5329,6 @@ const asennaEfektiKuuntelijat = () => {
   window.addEventListener('mousemove', kasitteleHiiriLiike, true);
   window.addEventListener('mousedown', kasitteleOikeaNappi, true);
   window.addEventListener('contextmenu', kasitteleOikeaNappi, true);
-  window.addEventListener('keydown', kasitteleScopeNappain, true);
   window.addEventListener('keydown', kasitteleMuuriNappain, true);
   window.addEventListener('keydown', kasitteleRundiNappain, true);
   window.addEventListener('keyup', kasitteleRundiNappain, true);
@@ -5344,7 +5348,6 @@ const poistaEfektiKuuntelijat = () => {
   window.removeEventListener('mousemove', kasitteleHiiriLiike, true);
   window.removeEventListener('mousedown', kasitteleOikeaNappi, true);
   window.removeEventListener('contextmenu', kasitteleOikeaNappi, true);
-  window.removeEventListener('keydown', kasitteleScopeNappain, true);
   window.removeEventListener('keydown', kasitteleMuuriNappain, true);
   window.removeEventListener('keydown', kasitteleRundiNappain, true);
   window.removeEventListener('keyup', kasitteleRundiNappain, true);
@@ -5674,7 +5677,9 @@ const kasittelePalvelinViesti = (m) => {
     const otokset = [];
     for (const l of Array.isArray(m.laukaukset) ? m.laukaukset : []) naytaKillCamLaukaus(l, otokset);
     for (const l of otokset) l.muut = (Array.isArray(m.muut) ? m.muut : []).filter((q) => q && q.ampujaId === l.ampujaId);
-    for (const l of jarjestaUusinnat(otokset)) toistaLaukaus(l);
+    // esiMs: uhrin liike alkaa huoneessa näin paljon ennen telkkarin uusintaa (omistaja 1.1.2027 19:47).
+    const toista = () => { if (paalla) for (const l of jarjestaUusinnat(otokset)) toistaLaukaus(l); };
+    if (Number(m.esiMs) > 0) setTimeout(toista, Number(m.esiMs)); else toista();
     return;
   }
 
@@ -5686,6 +5691,7 @@ const kasittelePalvelinViesti = (m) => {
       if (putkiCanvas) lisaajat.push(nyt);
     }
     if (m.uusinnassa) vapautaViive(haeHahmonObjektiId(m.kohdeNimi));
+    else if (m.heti) palautaAlkuun(haeHahmonObjektiId(m.kohdeNimi));
     kohdeIdt.delete(Number(m.kohdeId));
     if (m.ampuja === 'pelaaja') {
       kaannaVartija(m);
@@ -5701,6 +5707,7 @@ const kasittelePalvelinViesti = (m) => {
       soitaLaukaus();
     }
     kirjaaKiikariosuma(m);
+    if (m.heti || m.uusinnassa) paivitaMakaavat();
     // Ampuja näki ilmoituksen jo osumasta: uusinta ei lisää sitä toista kertaa.
     if (m.heti) livenaNahdyt.add(m.kohdeId);
     if (!(m.uusinnassa && livenaNahdyt.delete(m.kohdeId))) lisaaKuolemaIlmoitus(m, nyt);
@@ -5740,6 +5747,12 @@ const kasittelePalvelinViesti = (m) => {
     if (id) merkitytHahmot.add(id);
     aloitaViive(id, m.nimi);
     if (id && tvApi && typeof tvApi.merkitse === 'function') tvApi.merkitse(id);
+    return;
+  }
+
+  // Ajan loppuessa kentälle jäänyt: sama uusinta kuin liikkeestä kiinni jääneellä.
+  if (m.t === 'viive') {
+    aloitaViive(haeHahmonObjektiId(m.nimi), m.nimi);
     return;
   }
 

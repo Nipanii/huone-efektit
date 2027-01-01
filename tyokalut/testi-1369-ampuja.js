@@ -1209,7 +1209,10 @@ test('uusinta: nukke tuijottaa, kunnes koko kiikariotos on näytetty', () => {
   let ms = 0;
   while (ydin.tila().vaihe === 1 && ms < 20000) { kello.etene(100, ydin); ms += 100; }
   // 2 s ennen ensimmäistä tappoa + 3 s tappojen väli + 1,5 s viimeinen osuma
-  assert.ok(ms >= 6500 && ms <= 6700, 'nukke kääntyi ' + ms + ' ms kohdalla');
+  // Palvelin 1.1.2027 19:47: ennen otosta huoneessa näkyy uhrin liike alusta asti (esiMs).
+  const esiMs = v.viim('uusinnat').esiMs;
+  assert.ok(esiMs > 0, 'liike kesti kauemmin kuin otos näyttää');
+  assert.ok(ms - esiMs >= 6400 && ms - esiMs <= 6700, 'nukke kääntyi ' + ms + ' ms kohdalla, josta liikettä ' + esiMs);
 });
 
 test('11b. virheellinen tähtäysnauhoite hylätään, mutta laukaus menee silti perille', () => {
@@ -2632,7 +2635,9 @@ test('oikea nappi kallon tai hahmon päällä avaa kiikarin häneen, tyhjässä 
   assert.strictEqual(f(200, 150), 'kentta');
 });
 
-test('§ avaa ja sulkee kiikarin muurilla, muualla se jää selaimelle', () => {
+// 1381: kiikari avataan hiiren oikealla napilla, § jää selaimelle (omistaja 1.1.2027 19:29).
+const PYKALA = require('fs').readFileSync(require('path').join(__dirname, '../huoneet/1369-peli.js'), 'utf8').includes("'Backquote'");
+test('§ avaa ja sulkee kiikarin vain vanhassa huoneessa', () => {
   const g = luoHahmo(1, 'Vartija', 0, 20, 0);
   g._nimi = 'Vartija';
   const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
@@ -2647,6 +2652,11 @@ test('§ avaa ja sulkee kiikarin muurilla, muualla se jää selaimelle', () => {
   assert.ok(!putki() && estetty === 0, 'ei vartija: näppäin toimii normaalisti');
   tila(true);
   tab();
+  if (!PYKALA) {
+    assert.ok(!putki() && estetty === 0, '§ ei avaa kiikaria');
+    ymp.pois();
+    return;
+  }
   assert.ok(putki());
   tab({ repeat: true });
   assert.ok(putki(), 'pohjassa pidetty ei vilkuta');

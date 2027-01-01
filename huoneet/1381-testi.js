@@ -208,7 +208,9 @@ const paivita = (tila) => {
     const td = Number.isFinite(Number(p.d)) ? Number(p.d) : 0;
     const figure = typeof p.figure === 'string' && p.figure ? p.figure : OLETUS_FIGURE;
     const sex = p.sex === 'F' ? 'F' : 'M';
-    const makaa = Boolean(p.makaa);
+    // Ampuja näkee botin huoneessa pystyssä uusintaan asti, kiikarissa maassa (omistaja 1.1.2027 05:57 ja 19:45).
+    const maassa = window.squid1369Peli && window.squid1369Peli._kiikarissaMaassa, ennestaan = botit.get(id);
+    const makaa = Boolean(p.makaa) && !(maassa && ennestaan && maassa.has(ennestaan.objectId));
     const ele = (!makaa && typeof p.ele === 'string') ? p.ele : '';
     const nimi = p.nimi ? String(p.nimi) : `Testi-${id}`;
 

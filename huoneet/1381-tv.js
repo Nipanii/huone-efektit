@@ -4417,7 +4417,7 @@ return (function (root) {
     return false;
   };
   const nollaaVuoroTaulu = () => { vuoronPudonneet.clear(); vuoroTaulu = null; };
-  // Alkaa vihreällä, kun uusinnat ovat ohi, ja näkyy loppuun, vaikka nukke ehtisi kääntyä.
+  // Alkaa vihreällä, kun uusinnat ovat ohi, ja loppuu, kun nukke kääntyy: punaisella telkkarissa on nuken katse.
   const piirraVuoroTaulu = (nyt, vaihe) => {
     if (!vuoroTaulu && vaihe === 2) {
       const idt = [...vuoronPudonneet].filter((id) => tauluPelaajat.has(id));
@@ -4426,6 +4426,7 @@ return (function (root) {
       for (const id of idt) vuoroNaytetyt.add(id);
       vuoroTaulu = { alku: nyt, idt };
     }
+    if (vuoroTaulu && vaihe !== 2) vuoroTaulu = null;
     if (!vuoroTaulu) return false;
     if (piirraTaulu(vuoroTaulu.idt, nyt - vuoroTaulu.alku)) return true;
     vuoroTaulu = null;
