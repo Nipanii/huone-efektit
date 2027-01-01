@@ -664,9 +664,17 @@ const KALLO = [
   '..#o#o#o#..',
   '...#####...',
 ];
+const MAKAAVAN_PAA = 0.38;
+const MAKAAVAN_JALAT = 0.66;
 // Mihin kohtaan hahmoa klikattiin: pää 42 % korkeudesta, jalat alin neljännes, kädet vartalon sivuilla.
 const klikkausKohta = (m, px, py) => {
-  if (!m || !(m.h > 0) || !(m.w > 0) || m.makaako) return 'vartalo';
+  if (!m || !(m.h > 0) || !(m.w > 0)) return 'vartalo';
+  if (m.makaako) { // kiikarissa makaava piirretään aina pää vasemmalla, jalat oikealla
+    const u = (px - m.x) / m.w;
+    if (u > MAKAAVAN_JALAT) return 'jalka';
+    if ((py - m.y) / m.h > (u < MAKAAVAN_PAA ? 0.6 : 0.68)) return 'kasi'; // etummainen käsi kulkee vartalon alareunassa
+    return u < MAKAAVAN_PAA ? 'paa' : 'vartalo';
+  }
   const v = (py - m.y) / m.h;
   if (v < 0.42) return 'paa';
   if (v > 0.74) return 'jalka';
@@ -675,7 +683,7 @@ const klikkausKohta = (m, px, py) => {
 const piirraKohdeMerkki = (ctx, m) => {
   if (!ctx || !m) return;
   const p = Math.max(1, Math.round(2 * (Number(m.sk) || 1)));
-  const x0 = Math.round(m.x + m.w / 2 - (KALLO[0].length * p) / 2);
+  const x0 = Math.round(m.x + m.w * (m.makaako ? MAKAAVAN_PAA / 2 : 0.5) - (KALLO[0].length * p) / 2);
   const y0 = Math.round(m.y - (KALLO.length + 3) * p);
   ctx.save();
   KALLO.forEach((rivi, j) => {
