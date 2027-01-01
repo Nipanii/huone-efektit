@@ -4266,6 +4266,8 @@ const naytaKillCamLaukaus = (m) => {
     kd: Number.isFinite(Number(m.d)) ? Number(m.d) : null, // uhrin katse laukauksen hetkellä
     uusinta: m.uusinta && Array.isArray(m.uusinta.tahtays) ? m.uusinta : null,
   };
+  merkitytHahmot.delete(laukaus.kohdeId);
+  laukaus.merkityt = [...merkitytHahmot]; // TV näyttää samat merkit kuin ampujan kiikari
   // Ampuja on kiikarissa vuoronsa ajan eikä näe telkkaria: uusinnat alkavat vasta vuoron loputtua (omistaja 1.1.2027 03:24).
   if (m.ampuja === 'pelaaja' && palvelinTila && palvelinTila.sniperIkkuna) {
     odottavatUusinnat.push(laukaus);
@@ -4274,6 +4276,7 @@ const naytaKillCamLaukaus = (m) => {
   toistaLaukaus(laukaus);
 };
 const odottavatUusinnat = [];
+const merkitytHahmot = new Set(); // tällä punaisella liikkuneet, joita ei ole vielä ammuttu (huoneen hahmojen numerot)
 const toistaOdottavat = () => {
   for (const laukaus of jarjestaUusinnat(odottavatUusinnat.splice(0))) toistaLaukaus(laukaus);
 };
@@ -4975,6 +4978,7 @@ const kasittelePalvelinViesti = (m) => {
     }
     asetaSniperit([...aktiivisetSniperit], sniperKohde, sniperKohteet);
     if (!m.sniperIkkuna) toistaOdottavat();
+    if (m.vaihe === 2) merkitytHahmot.clear();
     paivitaVartijaAsut();
     paivitaMakaavat();
     paivitaUi(nyt);
@@ -5081,6 +5085,7 @@ const kasittelePalvelinViesti = (m) => {
   if (m.t === 'merkitty') {
     const tvApi = typeof window !== 'undefined' ? window.tv1369 : null;
     const id = haeHahmonObjektiId(m.nimi);
+    if (id) merkitytHahmot.add(id);
     if (id && tvApi && typeof tvApi.merkitse === 'function') tvApi.merkitse(id);
     return;
   }
@@ -6227,6 +6232,7 @@ const tila = window.squid1369Peli = {
   piirraIskuEfekti,
   piirraKaukoputki,
   piirraLaukausEfekti,
+  piirraKohdeMerkki,
   taustaKuvat: (tuore = false) => {
     if (tuore && !putki3dAuki) vapautaPutki3dVarasto();
     return luePutki3dKuvat();

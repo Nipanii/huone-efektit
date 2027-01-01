@@ -2842,6 +2842,16 @@ return (function (root) {
   };
   const RAJAT_OLETUS = { yla: 110, ala: 8, vasen: 32, oikea: 32 };
 
+  // Kohteen punaisen merkin laatikko TV-kuvassa: hahmon näkyvät rajat ruudulla.
+  const kohdeMerkinPaikka = (r, b, vasen, yla, s, makaako = false) => ({
+    x: (r.x - b.vasen * r.koko - vasen) * s,
+    y: (r.y - b.yla * r.koko - yla) * s,
+    w: (b.vasen + b.oikea) * r.koko * s,
+    h: (b.yla + b.ala) * r.koko * s,
+    sk: Math.max(1, r.koko * s),
+    makaako: Boolean(makaako),
+  });
+
   // Per-character foreground occlusion mask (own canvas, no shared atlas!)
   // Makaavan asennon siirtymä veisi jalat lattian alle, jolloin lattia peittäisi koko hahmon.
   const jalkaZ = (q) => (q.vis._posture === 'lay' ? q.z : q.z - (q.vis._postureOffset || 0) * PIKSELI);
@@ -3929,10 +3939,19 @@ return (function (root) {
 
     // Kamera seuraa ampujan tähtäintä: kohde tulee ristikkoon samalla tavalla kuin ampujalle.
     const silma = { x: Number(laukaus.ax) || 0, y: Number(laukaus.ay) || 0, z: AMPUJAN_SILMA_Z };
-    const tahtain = (t) => {
+    // Edellisestä kohteesta seuraavaan syvyys liukuu: heti vaihtuva etäisyys hyppäytti kuvaa jokaisen tapon kohdalla.
+    const edOsuma = (laukaus.osumat || []).at(-1);
+    const otosLoppuT = uusinta ? Number(uusinta.tahtays[uusinta.tahtays.length - 1].t) || 0 : 0;
+    const syvyysKohta = (t) => {
       const kohta = interpoloiPolku(polku, t);
+      if (!kohta || !edOsuma || !(otosLoppuT > edOsuma.t)) return kohta;
+      const u = Math.max(0, Math.min(1, (t - edOsuma.t) / (otosLoppuT - edOsuma.t)));
+      return { x: edOsuma.laukaus.kx + (kohta.x - edOsuma.laukaus.kx) * u, y: edOsuma.laukaus.ky + (kohta.y - edOsuma.laukaus.ky) * u };
+    };
+    const tahtain = (t) => {
+      const kohta = syvyysKohta(t);
       const p = uusinta && kohta ? tahtaysKohteella(interpoloiPolku(uusinta.tahtays, t), kohta, silma) : null;
-      return p ? kuvaan(k, p.x, p.y, p.z) : null;
+      return p ? Object.assign({ matka: Math.hypot(p.x - silma.x, p.y - silma.y, silma.z - p.z) }, kuvaan(k, p.x, p.y, p.z)) : null;
     };
     const kohdeKuvassa = kuvaan(k, kohdePos.x, kohdePos.y, 1.45);
     const aimKuvassa = tahtain(toistoT);
@@ -3948,8 +3967,10 @@ return (function (root) {
     const paaVara = H * 0.06;
     const kulma = uusinta ? uusinnanKulma(uusinta.tahtays, toistoT) : 0;
     const linssi = kiikariKehys();
-    const matka = Math.hypot(kohdePos.x - silma.x, kohdePos.y - silma.y, silma.z - 1.2);
-    const zoom = kulma > 0 ? kiikarinZoom(kohdeKuvassa.koko, kulma, matka, linssi ? 2 * KIIKARI_SADE : H) : Math.min(tappokuvanZoom(focus.koko, laukaus.ketjussa ? 1 : info.osuus), (H / 2 - paaVara) / Math.max(1, paanYla));
+    // Suurennos siitä kohdasta, johon tähdätään: kesken siirtymän kohteen oma etäisyys antaisi väärän koon.
+    const aimOk = aimKuvassa && aimKuvassa.w > 0 && aimKuvassa.koko > 0;
+    const matka = aimOk ? aimKuvassa.matka : Math.hypot(kohdePos.x - silma.x, kohdePos.y - silma.y, silma.z - 1.2);
+    const zoom = kulma > 0 ? kiikarinZoom(aimOk ? aimKuvassa.koko : kohdeKuvassa.koko, kulma, matka, linssi ? 2 * KIIKARI_SADE : H) : Math.min(tappokuvanZoom(focus.koko, laukaus.ketjussa ? 1 : info.osuus), (H / 2 - paaVara) / Math.max(1, paanYla));
 
     const rajaus = laskeKiikariRajaus(focus.x, focus.y, zoom);
     const { s, vasen, yla } = rajaus;
@@ -3977,12 +3998,18 @@ return (function (root) {
       const h = mallinKuva(q.m, q.vis, laskeUusinnanKierto(silma, paikka.x, paikka.y, Number.isFinite(katse) ? katse : null, nykyKatse), pysty ? (ammuttu || (onKohde && (laukaus.makasi || info.osunut)) ? true : onKohde && kohdeLiikkuu ? 'mv' : 'std') : q.vis._posture === 'lay');
       if (!h) continue;
       const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, pysty ? 0 : jalkaZ(q), pysty);
-      if (pala) piirrettavat.push({ pala, etaisyys: r.etaisyys });
+      const kohteena = onKohde ? !info.osunut : Boolean(tuleva) || (!ammuttu && q.vis._posture !== 'lay' && (laukaus.merkityt || []).includes(q.id));
+      if (pala) piirrettavat.push({ pala, etaisyys: r.etaisyys, merkki: kohteena ? kohdeMerkinPaikka(r, hahmonRajat(q, onKohde && laukaus.makasi, h) || RAJAT_OLETUS, vasen, yla, s, onKohde && laukaus.makasi) : null });
     }
     piirrettavat.sort((a, b) => b.etaisyys - a.etaisyys);
     cx.imageSmoothingEnabled = false;
     for (const p of piirrettavat) cx.drawImage(p.pala.c, p.pala.ax, p.pala.ay, p.pala.aw, p.pala.ah);
     cx.imageSmoothingEnabled = true;
+    // Sama punainen merkki kuin ampujan kiikarissa (omistaja 1.1.2027 04:16).
+    const merkkiApi = window.squid1369Peli;
+    if (merkkiApi && typeof merkkiApi.piirraKohdeMerkki === 'function') {
+      for (const p of piirrettavat) if (p.merkki) merkkiApi.piirraKohdeMerkki(cx, p.merkki);
+    }
 
     const ristiX = W / 2;
     const ristiY = H / 2;
