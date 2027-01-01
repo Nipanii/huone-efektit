@@ -5111,6 +5111,7 @@ const asennaEfektiKuuntelijat = () => {
   window.addEventListener('mousedown', kasitteleOikeaNappi, true);
   window.addEventListener('contextmenu', kasitteleOikeaNappi, true);
   window.addEventListener('keydown', kasitteleScopeNappain, true);
+  window.addEventListener('keydown', kasitteleMuuriNappain, true);
   window.addEventListener('keydown', kasitteleRundiNappain, true);
   window.addEventListener('keyup', kasitteleRundiNappain, true);
   window.addEventListener('blur', piilotaRundi);
@@ -5130,6 +5131,7 @@ const poistaEfektiKuuntelijat = () => {
   window.removeEventListener('mousedown', kasitteleOikeaNappi, true);
   window.removeEventListener('contextmenu', kasitteleOikeaNappi, true);
   window.removeEventListener('keydown', kasitteleScopeNappain, true);
+  window.removeEventListener('keydown', kasitteleMuuriNappain, true);
   window.removeEventListener('keydown', kasitteleRundiNappain, true);
   window.removeEventListener('keyup', kasitteleRundiNappain, true);
   window.removeEventListener('blur', piilotaRundi);
@@ -6051,6 +6053,87 @@ const paivitaNuolet = () => {
     .map(([dx, dy]) => `${(m.x + dx * m.sk).toFixed(1)},${(y + dy * m.sk).toFixed(1)}`).join(' '));
 };
 
+// ---- Oma paikka muurilla: seinä peittää ampujan, joten hänen päällään on merkki ja nuolet paikan vaihtoon.
+// Myös näppäimet vasen ja oikea kävelevät muuria pitkin, kun viestikenttä on tyhjä (omistaja 1.1.2027 07:06).
+// Muuri yhtenä janana ruudulla vasemmalta oikealle: vasen seinä (0, 54)..(0, 0), sitten takaseinä (0, 0)..(31, 0).
+const MUURI_ALKU = -54;
+const MUURI_ASKEL = 2;
+const MUURI_TOISTO_MS = 300;
+const muuriKohta = (x, y) => (Math.round(x) <= 1 && Math.round(y) > 1 ? -Math.round(y) : Math.round(x));
+const muuriRuutu = (s) => {
+  const r = Math.max(MUURI_ALKU, Math.min(AMPUJA_X_MAX, s));
+  return r < 0 ? { x: 0, y: -r } : { x: r, y: 0 };
+};
+let muuriSiirto = null; // { at, s, suunta, lisa }: viimeksi lähetetty siirto
+const siirryMuurilla = (suunta) => {
+  const nyt = Date.now();
+  if (putkiCanvas || !vartijanaParvekkeella() || (muuriSiirto && nyt - muuriSiirto.at < MUURI_TOISTO_MS)) return false;
+  const l = lueSijainti();
+  const s = muuriKohta(l.x, l.y);
+  // Paikka ei vaihtunut edellisestä siirrosta: ruudussa on joku, tähdätään sen ohi.
+  const jumissa = muuriSiirto && muuriSiirto.s === s && muuriSiirto.suunta === suunta && nyt - muuriSiirto.at > 700 && nyt - muuriSiirto.at < 4000;
+  const lisa = jumissa ? muuriSiirto.lisa + 1 : 0;
+  const ruutu = muuriRuutu(s + suunta * (MUURI_ASKEL + lisa));
+  if (ruutu.x === l.x && ruutu.y === l.y) return false;
+  const c = yhteys();
+  const Ctor = haeLahettavaLuokka(c, KAVELY_OTSAKE);
+  if (typeof Ctor !== 'function') return false;
+  muuriSiirto = { at: nyt, s, suunta, lisa };
+  try { c.send(new Ctor(ruutu.x, ruutu.y)); } catch (err) { return false; }
+  return true;
+};
+const kasitteleMuuriNappain = (ev) => {
+  const suunta = ev && (ev.key === 'ArrowLeft' ? -1 : ev.key === 'ArrowRight' ? 1 : 0);
+  if (!suunta || ev.ctrlKey || ev.altKey || ev.metaKey || ev.shiftKey) return;
+  if (ev.isTrusted === false && ev._s1369Test !== true) return;
+  const k = typeof document !== 'undefined' ? document.activeElement : null;
+  if (k && (k.isContentEditable || (/^(INPUT|TEXTAREA|SELECT)$/.test(k.tagName || '') && k.value))) return;
+  if (putkiCanvas || !vartijanaParvekkeella()) return;
+  ev.preventDefault();
+  ev.stopImmediatePropagation();
+  siirryMuurilla(suunta);
+};
+
+const OMA_MERKKI_NOSTO = 128; // px ruudun pisteestä: muurin reunan ja vartijan reiän yläpuolella
+let omaMerkki = null;
+const poistaOmaMerkki = () => {
+  if (omaMerkki) omaMerkki.remove();
+  omaMerkki = null;
+};
+const paivitaOmaMerkki = () => {
+  const o = !putkiCanvas && vartijanaParvekkeella() ? omaHahmo() : null;
+  const l = o && typeof o.getLocation === 'function' ? o.getLocation() : null;
+  const m = l && ruutuKohta(l);
+  if (!m) { poistaOmaMerkki(); return; }
+  if (!omaMerkki) {
+    const el = document.createElement('div');
+    el.setAttribute('data-squid1369', 'omamerkki');
+    el.style.cssText = 'position:fixed;left:0;top:0;z-index:2;display:flex;align-items:center;gap:6px;pointer-events:none;user-select:none;';
+    const nappi = (merkki, suunta) => {
+      const n = document.createElement('button');
+      n.type = 'button';
+      n.textContent = merkki;
+      n.style.cssText = 'pointer-events:auto;width:34px;height:34px;padding:0;border:2px solid #7dffa0;border-radius:50%;background:rgba(10,24,16,.88);color:#7dffa0;font:700 15px sans-serif;cursor:pointer;touch-action:manipulation;';
+      n.addEventListener('click', (ev) => { ev.stopPropagation(); n.blur(); siirryMuurilla(suunta); });
+      return n;
+    };
+    const keski = document.createElement('div');
+    keski.style.cssText = 'text-align:center;color:#7dffa0;font:800 14px/1.1 sans-serif;text-shadow:0 0 3px #000,0 0 3px #000,0 1px 2px #000;';
+    const nimi = document.createElement('div');
+    nimi.textContent = onSuomi ? 'SINÄ' : 'YOU';
+    const nuoli = document.createElement('div');
+    nuoli.textContent = '▼';
+    keski.appendChild(nimi);
+    keski.appendChild(nuoli);
+    el.appendChild(nappi('◀', -1));
+    el.appendChild(keski);
+    el.appendChild(nappi('▶', 1));
+    document.body.appendChild(el);
+    omaMerkki = el;
+  }
+  omaMerkki.style.transform = `translate(${m.x.toFixed(1)}px,${(m.y - OMA_MERKKI_NOSTO * m.sk).toFixed(1)}px) translate(-50%,-100%)`;
+};
+
 let viimKameraSijainti = null;
 let kameraRaf = 0;
 
@@ -6086,6 +6169,7 @@ const kameraSilmukka = () => {
   paivitaKamera();
   paivitaKoroste();
   paivitaNuolet();
+  paivitaOmaMerkki();
   if (paalla && typeof requestAnimationFrame === 'function') {
     kameraRaf = requestAnimationFrame(kameraSilmukka);
   }
@@ -6900,6 +6984,7 @@ const pois = () => {
   paivitaPossu(0);
   poistaKoroste();
   poistaNuolet();
+  poistaOmaMerkki();
   if (kiikariNapit) kiikariNapit.laatikko.remove();
   poistaKiikariNapit();
   poistaTulosNappi();

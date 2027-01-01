@@ -862,14 +862,6 @@
       floor.position.set(KENTTA_X0 + wField / 2, 0, KENTTA_Y0 + hField / 2);
       lisaaStaattinen(floor, kohde);
 
-      // Lähtöalue (y = 53..54).
-      const startG = new T.PlaneGeometry(31, 0.25);
-      const startM = new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 });
-      const startLine = new T.Mesh(startG, startM);
-      startLine.rotation.x = -Math.PI / 2;
-      startLine.position.set(20.5, 0.03, 52.5);
-      lisaaStaattinen(startLine, kohde);
-
       // Maaliviiva (y = 9).
       const goalLine = new T.Mesh(new T.PlaneGeometry(31, 0.35), new T.MeshBasicMaterial({ color: 0xe84855 }));
       goalLine.rotation.x = -Math.PI / 2;
