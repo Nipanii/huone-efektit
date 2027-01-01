@@ -494,7 +494,6 @@ return (() => {
     }
 
     if (bbMaxX >= bbMinX) {
-      const midX = (bbMinX + bbMaxX) / 2 + 1;
       for (let oy = bbMinY; oy <= bbMaxY; oy++) {
         for (let ox = bbMinX; ox <= bbMaxX; ox++) {
           const sx = Math.min(w - 1, Math.floor(ox / S));
@@ -506,7 +505,7 @@ return (() => {
           if (onkoIhoTaiKasivarsi(sr, sg, sb, sa)) continue;
 
           const oi = (oy * ow + ox) * 4;
-          const onVetoketjuAlue = makaa || (d === 2 && ox >= midX - 2) || (d === 4 && ox <= midX + 2) || (d === 3 && ox < midX + 2);
+          const onVetoketjuAlue = p.puoli === 'etu'; // koko numeron alue: vetoketju on joka suunnassa eri numeron kohdalla
           // Rintapuolella vetoketjun tummat pikselit numeron alta korvataan verkkarin vihreällä
           if (p.puoli === 'etu' && onVetoketjuAlue && onkoTumma(op[oi], op[oi + 1], op[oi + 2], op[oi + 3])) {
             op[oi] = vartalo.vihr[0];
@@ -620,7 +619,7 @@ return (() => {
   };
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { luoNumerot, piirraKuvaTyyliC, muunnaPuku, onkoVerkkari, muotoileNumero, SUUNTA_PARAMS, S };
+    module.exports = { haeMaski, KYNNYS, luoNumerot, piirraKuvaTyyliC, muunnaPuku, onkoVerkkari, muotoileNumero, SUUNTA_PARAMS, S };
   }
 
   if (typeof window !== 'undefined') {
