@@ -2904,6 +2904,7 @@ const luePutki3dHahmot = () => {
     const l = o.getLocation();
     if (!l || !Number.isFinite(l.x) || !Number.isFinite(l.y)) continue;
     if (l.x >= 36) continue; // lounge on putken seinän takana: ei piirretä eikä voi tähdätä
+    if (l.x < 4 || l.y < 4) continue; // muurin takana kulkeva vartija näkyi seinän läpi (omistaja 1.1.2027 03:44)
     const u = haeHahmoTieto(ud, o.id);
     const nimi = u && u.name ? String(u.name) : '';
     const d = typeof o.getDirection === 'function' ? o.getDirection() : null;

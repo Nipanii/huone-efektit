@@ -157,13 +157,37 @@ test('bounds clamping and immediate edge turn-back', () => {
   const lookAt = p3d.maailmaan(x1, 30, 0);
   const m = p3d.rakennaKameraMatriisit(camPos, { x: lookAt[0], y: lookAt[1], z: lookAt[2] }, p3d.PUTKI_FOV, 1);
 
-  // Pushing further past the edge stays clamped
-  const pushed = p3d.panoroiFokus({ x: x1, y: 30 }, 0, -500, camPos, m, VW, VH, R);
-  assert.equal(pushed.x, x1);
+  const kulmat = (f) => {
+    const k = p3d.katseenKohde(f);
+    return [Math.atan2(k.z - camPos.z, k.x - camPos.x), Math.atan2(k.y - camPos.y, Math.hypot(k.x - camPos.x, k.z - camPos.z))];
+  };
+  // Pushing far up stops at the pitch limit, and turning back responds at once
+  const pushed = p3d.panoroiFokus({ x: x1, y: 30 }, 0, -99999, camPos, m, VW, VH, R);
+  assert.ok(kulmat(p3d.panoroiFokus(pushed, 0, 50, camPos, m, VW, VH, R))[1] < kulmat(pushed)[1]);
+});
 
-  // Turning back immediately moves inside the field
-  const back = p3d.panoroiFokus(pushed, 0, 50, camPos, m, VW, VH, R);
-  assert.ok(back.x < x1, `expected immediate response inside bound, got x=${back.x}`);
+test('aim moves with the mouse inside the arena and slides along its edges', () => {
+  for (const paikka of [{ x: 0, y: 42, z: 8.5 }, { x: 27, y: 0, z: 8.5 }, { x: 0, y: 0, z: 8.5 }]) {
+    const cam = p3d.laskeKameranPaikka(paikka);
+    for (const [dx, dy] of [[10, 0], [-10, 0], [0, -10], [0, 10], [7, -7], [-7, 7]]) {
+      let f = { x: 20, y: 30 };
+      for (let i = 0; i < 400; i++) {
+        const m = p3d.rakennaKameraMatriisit(cam, p3d.katseenKohde(f), 20, 1);
+        const g = p3d.panoroiFokus(f, dx, dy, cam, m, VW, VH, R);
+        const k = p3d.katseenKohde(g);
+        assert.ok(k.x > 3.9 && k.x < 36.1 && k.z > 3.9 && k.z < 56.1 && k.y >= 0 && k.y <= 16.1, `outside the arena: ${JSON.stringify(g)}`);
+        const q = p3d.projisoiPiste(k.x, k.y, k.z, m, VW, VH, R);
+        if (i < 5) assert.ok(Math.abs(Math.hypot(q.x - VW / 2, q.y - VH / 2) - Math.hypot(dx, dy)) < 1.5, 'moves exactly as far as the mouse');
+        f = g;
+      }
+      const loppu = p3d.katseenKohde(f);
+      assert.ok(loppu.y <= 5.01 || (loppu.z < 4.5 && Math.abs(loppu.x - 19.5) < 9), 'high only at the timer');
+      // At the edge the opposite movement and the sideways movement both respond at once.
+      const m = p3d.rakennaKameraMatriisit(cam, p3d.katseenKohde(f), 20, 1);
+      const back = p3d.panoroiFokus(f, -dx, -dy, cam, m, VW, VH, R);
+      assert.ok(Math.hypot(back.x - f.x, back.y - f.y, (back.z || 0) - (f.z || 0)) > 0.01, 'turns back at once');
+    }
+  }
 });
 
 test('same avatar from two different wall positions projects differently and hits accurately', () => {

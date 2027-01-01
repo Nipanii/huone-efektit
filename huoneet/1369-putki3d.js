@@ -198,10 +198,9 @@
 
   // Takaseinän yli tähdätessä katse nousee maasta ylös, jotta ajastin nuken yläpuolella näkyy. Kentällä piste on maassa.
   const KATSEEN_NOUSU = 0.45; // ruutua ylös jokaista takaseinän yli mentyä ruutua kohti
-  const KATSEEN_NOUSU_VAUHTI = 0.5; // sama hiiren liike kääntää ylhäällä puolet hitaammin, muuten katse karkaisi
   const katseenKohde = (fokus) => {
     const [x, y, z] = maailmaan(fokus.x, fokus.y, 0);
-    return { x, y: y + Math.max(0, -fokus.y) * KATSEEN_NOUSU, z };
+    return { x, y: Number.isFinite(fokus.z) ? fokus.z : y + Math.max(0, -fokus.y) * KATSEEN_NOUSU, z };
   };
 
   const norm3 = (x, y, z) => {
@@ -333,31 +332,58 @@
     };
   };
 
-  // Panoroi katsesuunnan keskipistettä kentällä hiiren siirtymän (dxPx, dyPx) mukaan.
-  // Hiiri oikealle -> näkymä kääntyy oikealle (fokus siirtyy kameran +right -suuntaan).
-  // Hiiri alas -> näkymä kääntyy lähemmäs / alas (fokus siirtyy kameran -forwardXZ -suuntaan).
-  const panoroiFokus = (fokus, dxPx, dyPx, camPos, m, vw, vh, sade, rajat = PUTKI_RAJAT) => {
-    const f = rajaaFokus(fokus ? fokus.x : 20, fokus ? fokus.y : 30, rajat);
+  // Hiiri kääntää katsetta kulmina niin kuin oikeaa kiikaria. Tähtäin pysyy areenassa: kentällä tai sen seinillä,
+  // ei oman muurin takana eikä tyhjässä (omistaja 1.1.2027 03:46). Sivu- ja pystyraja ovat erilliset, joten reunaa pitkin liukuu.
+  // Seinillä maiseman yläreunaan asti, ylempänä on vain tyhjää taivasta. Nuken yläpuolella raja nousee loivasti ajastimeen.
+  const KATSE_YLIN = 5;
+  const katseenYlaraja = (x, z) => {
+    const ero = Math.hypot(x - 0.5 - KELLO_OLETUS_SIJAINTI.x, z - KENTTA_Y0) / 9;
+    return ero >= 1 ? KATSE_YLIN : KATSE_YLIN + (KELLO_OLETUS_SIJAINTI.z + 1 - KATSE_YLIN) * (0.5 + 0.5 * Math.cos(Math.PI * ero));
+  };
+  const rajaa = (v, a, b) => Math.max(a, Math.min(b, v));
+  // Etäisyydet, joilla säde kamerasta suuntaan sivu tulee areenaan ja lähtee siitä.
+  const areenanMatkat = (camPos, sivu) => {
+    let sisaan = 0;
+    let ulos = Infinity;
+    for (const [o, d, r0, r1] of [[camPos.x, Math.cos(sivu), KENTTA_X0, KENTTA_X1], [camPos.z, Math.sin(sivu), KENTTA_Y0, KENTTA_Y1]]) {
+      if (Math.abs(d) < 1e-9) continue;
+      const t0 = (r0 - o) / d;
+      const t1 = (r1 - o) / d;
+      sisaan = Math.max(sisaan, Math.min(t0, t1));
+      ulos = Math.min(ulos, Math.max(t0, t1));
+    }
+    return [sisaan, Math.max(ulos, sisaan + 0.1)];
+  };
+  const panoroiFokus = (fokus, dxPx, dyPx, camPos, m, vw, vh, sade) => {
+    const f = fokus || { x: 20, y: 30 };
     const dx = Number(dxPx) || 0;
     const dy = Number(dyPx) || 0;
     if ((dx === 0 && dy === 0) || !m) return f;
     const r = Number.isFinite(Number(sade)) && Number(sade) > 0 ? Number(sade) : Math.min(vw, vh) / 2;
-    const [fx, fy, fz] = maailmaan(f.x, f.y, 0);
-    const dist = Math.hypot(fx - camPos.x, fy - camPos.y, fz - camPos.z);
-    const tanHalf = Math.tan(((m.fovDeg || PUTKI_FOV) * Math.PI) / 360);
-    // Yksi ruutupikseli kaukoputken ympyrän tasolla maailmayksiköissä:
-    const perPx = (dist * tanHalf) / Math.max(1, r);
-
-    const rightXZ = norm3(m.right[0], 0, m.right[2]);
-    const fwdXZ = norm3(m.forward[0], 0, m.forward[2]);
-    // Pystysuora liike maatasolla kompensoituna katselukulmalla (sin pitch).
-    const pitchSin = Math.max(0.25, Math.abs(m.forward[1]));
-    const moveRight = dx * perPx;
-    const moveFwd = ((-dy * perPx) / pitchSin) * (f.y < 0 ? KATSEEN_NOUSU_VAUHTI : 1);
-
-    const nx = f.x + rightXZ[0] * moveRight + fwdXZ[0] * moveFwd;
-    const ny = f.y + rightXZ[2] * moveRight + fwdXZ[2] * moveFwd;
-    return rajaaFokus(nx, ny, rajat);
+    const k = katseenKohde(f);
+    const ex = k.x - camPos.x;
+    const ez = k.z - camPos.z;
+    const radPx = Math.tan(((m.fovDeg || PUTKI_FOV) * Math.PI) / 360) / Math.max(1, r);
+    const pysty0 = Math.atan2(k.y - camPos.y, Math.hypot(ex, ez));
+    let sivu = Math.atan2(ez, ex) + (dx * radPx) / Math.max(0.3, Math.cos(pysty0));
+    if (camPos.x < KENTTA_X0 || camPos.z < KENTTA_Y0) {
+      const keski = Math.atan2((KENTTA_Y0 + KENTTA_Y1) / 2 - camPos.z, (KENTTA_X0 + KENTTA_X1) / 2 - camPos.x);
+      const ero = (s) => Math.atan2(Math.sin(s - keski), Math.cos(s - keski));
+      const [x0, y0] = [KENTTA_X0 + 1, KENTTA_Y0 + 1]; // ruudun verran irti oman muurin pinnasta
+      const kulmat = [[x0, y0], [KENTTA_X1, y0], [x0, KENTTA_Y1], [KENTTA_X1, KENTTA_Y1]]
+        .map(([x, z]) => ero(Math.atan2(z - camPos.z, x - camPos.x)));
+      sivu = keski + rajaa(ero(sivu), Math.min(...kulmat) + 0.01, Math.max(...kulmat) - 0.01);
+    }
+    const [sisaan, ulos] = areenanMatkat(camPos, sivu);
+    const ylin = katseenYlaraja(camPos.x + Math.cos(sivu) * ulos, camPos.z + Math.sin(sivu) * ulos);
+    const pysty = rajaa(pysty0 - dy * radPx, -Math.atan2(camPos.y, sisaan + 0.2), Math.atan2(ylin - camPos.y, ulos));
+    const maahan = pysty < 0 ? camPos.y / Math.tan(-pysty) : Infinity;
+    const matka = Math.min(ulos, maahan);
+    return {
+      x: camPos.x + Math.cos(sivu) * matka - 0.5,
+      y: camPos.z + Math.sin(sivu) * matka - 0.5,
+      z: maahan <= ulos ? 0 : camPos.y + Math.tan(pysty) * matka,
+    };
   };
 
   // Laskee hahmon piirretyn billboard-suorakulmion ruudulle SAMASTA kamerasta kuin WebGL-piirto.
@@ -1781,7 +1807,7 @@
 
     const panoroi = (dxPx, dyPx) => {
       if (!auki || !viimMatriisit) return viimFokus;
-      viimFokus = panoroiFokus(viimFokus, dxPx, dyPx, viimCamPos, viimMatriisit, viimVw, viimVh, viimSade, rajatKameralle(viimCamPos));
+      viimFokus = panoroiFokus(viimFokus, dxPx, dyPx, viimCamPos, viimMatriisit, viimVw, viimVh, viimSade);
       return viimFokus;
     };
 
