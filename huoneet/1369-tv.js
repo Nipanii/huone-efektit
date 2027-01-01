@@ -72,7 +72,7 @@ return (function (root) {
   const KUVIA_PER_HAHMO = 12; // cached pictures and outlines per character
   const TOISTO_EDESSA_ALFA = 0.25; // others in front of the replayed player
   const LAITA_ALA_PX = 120; // background px below the picture in the doll's own view
-  const TOISTO_LYHYT_MATKA = 0.5; // a turn or a tiny shuffle: replayed twice so that it is noticed
+  const TOISTO_LYHYT_MATKA = 0.5; // a turn or a tiny shuffle: shorter bar
   const TOISTO_HAHMO_PX = 215; // standing height while a movement is replayed
   const TOISTO_JALKAVARA = 14; // canvas px between the feet and the bar
   const TOISTO_KAMERA_TIMEOUT_MS = 500; // start replay even if camera hasn't arrived
@@ -498,7 +498,7 @@ return (function (root) {
       }
     }
 
-    const finishMs = (!ruuhka && !eiKohdetta && onkoMaalinLahella(laukaus && laukaus.ky)) ? KC_MAALI_MS : 0;
+    const finishMs = (!ruuhka && !eiKohdetta && onkoMaalinLahella(laukaus && laukaus.ky) && maaliKameranKuvassa({ x: laukaus.kx, y: laukaus.ky })) ? KC_MAALI_MS : 0;
 
     let victimMs = 0;
     let osumaMs = 0;
@@ -673,11 +673,31 @@ return (function (root) {
     };
   };
 
+  // The side camera stands at the left end of the finish line: a player right at the lens fills the picture, and one
+  // beside it is outside the picture. Those are never the subject.
+  const MAALI_LAHIN = 4.5;
+  const maaliKameranKuvassa = (p) => {
+    const k = haeKamera('maali_sivu');
+    if (Math.hypot(Number(p.x) - k.pos[0], Number(p.y) - k.pos[1]) < MAALI_LAHIN) return false;
+    const r = kuvaan(k, p.x, p.y, 0);
+    return r.w > 0 && r.x > 0 && r.x < k.w;
+  };
+
+  // Finish-line side camera moves in on the players near the line (owner 1.1.2027 02:28: far runners were tiny).
+  // Those still running matter most: one who already stands in the goal next to the lens would keep the picture wide.
+  const laskeMaaliRajaus = (k, hahmot, nyky = null) => {
+    const lahella = (Array.isArray(hahmot) ? hahmot : []).filter((p) => p && onkoMaalinLahella(p.y) && Number(p.z || 0) < 7
+      && maaliKameranKuvassa(p) && !p.makaa && !(p.vis && p.vis._posture === 'lay'));
+    if (!lahella.length && nyky) return nyky; // everyone left the line: keep the picture until the next camera
+    const juoksijat = lahella.filter((p) => p.y >= 9.5);
+    return laskeNukkeRajaus(k, juoksijat.length ? juoksijat : lahella, nyky);
+  };
+
   const pelaajaMaalinLahella = (hahmot) => (Array.isArray(hahmot) ? hahmot : []).some((p) => {
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) return false;
     const makaa = p.makaa || (p.vis && p.vis._posture === 'lay');
     if (makaa) return false;
-    return p.x >= 4 && p.x <= 36 && onkoMaalinLahella(p.y);
+    return p.x >= 4 && p.x <= 36 && onkoMaalinLahella(p.y) && maaliKameranKuvassa(p);
   });
 
   // Standing players on the active field (excludes finish area y < 10, fallen, lounge, balcony guards).
@@ -1047,7 +1067,6 @@ return (function (root) {
           viimEle: p ? lueEleAvain(p) : '0|0|',
           tallennetaan: true,
           liikeLoppuMs: null,
-          toistoja: 0,
           ele: Boolean(p && onEleKesken(p)),
           elava: null, // what the player does right now, also after the clip has ended
           elavaMuuttuiMs: nyt,
@@ -1237,12 +1256,8 @@ return (function (root) {
       if (!clip.tallennetaan && perilla && toistoMs >= viimT) {
         if (pitoAlkuMs === null) pitoAlkuMs = nyt;
         const pitoKesto = Math.max(0, palkkiMs - (viimT - clip.muuttuiMs));
-        const uudelleen = clip.toistoja === 0 && jono.length <= 1 && onLyhytLiike(clip);
-        if (nyt - pitoAlkuMs >= pitoKesto && uudelleen) {
-          clip.toistoja++;
-          toistoMs = clip.alkuMs;
-          pitoAlkuMs = null;
-        } else if (nyt - pitoAlkuMs >= pitoKesto) {
+        // Once only: a turn shown twice looked like turning back and forth (owner 1.1.2027 02:38).
+        if (nyt - pitoAlkuMs >= pitoKesto) {
           edellinenId = aktiivinenId;
           edellinenAlkuMs = nyt;
           if (jono.length) {
@@ -1279,6 +1294,15 @@ return (function (root) {
     });
 
     return { syota, paivitaToisto, rakennaHahmot, haeKohde, keskeyta, nollaa, haeTila, haeHistoria: () => historia, haePatka: (id) => patkat.get(id) || null };
+  };
+
+  // The server judges a player by the tile, so the tail of a step that changed tile during the grace period is not
+  // movement (owner 1.1.2027 02:31: red on the TV but never shot). Leaving the tile is, from its first moment.
+  const vaihtoiPaikkaa = (p, base) => {
+    if (Math.hypot(p.x - base.x, p.y - base.y) <= NUKKE_SILMAT_LIIKE_RAJA) return false;
+    const rx = Math.round(p.x), ry = Math.round(p.y);
+    if (rx !== Math.round(base.x) || ry !== Math.round(base.y)) return true;
+    return Math.hypot(p.x - rx, p.y - ry) >= Math.hypot(base.x - rx, base.y - ry);
   };
 
   const luoNukkeSilmat = () => {
@@ -1339,7 +1363,7 @@ return (function (root) {
           const base = vertailu.get(p.id);
           if (!base) {
             vertailu.set(p.id, { x: p.x, y: p.y, d: lueVartalonSuunta(p) });
-          } else if (Math.hypot(p.x - base.x, p.y - base.y) > NUKKE_SILMAT_LIIKE_RAJA || lueVartalonSuunta(p) !== base.d) {
+          } else if (vaihtoiPaikkaa(p, base) || lueVartalonSuunta(p) !== base.d) {
             // Both ends of the step have to be hidden, otherwise the doll sees it.
             const nakyy = !onNukeltaSuojassa(p, p, kentalla) || !onNukeltaSuojassa(p, base, kentalla);
             base.x = p.x;
@@ -1349,6 +1373,9 @@ return (function (root) {
               liikkujat.push(p.id);
               liikkujatSet.add(p.id);
             }
+          } else if (Math.hypot(p.x - base.x, p.y - base.y) > NUKKE_SILMAT_LIIKE_RAJA) {
+            base.x = p.x; // arriving at the tile
+            base.y = p.y;
           }
         }
       }
@@ -2240,6 +2267,7 @@ return (function (root) {
     onkoMaalinLahella,
     pelaajaMaalinLahella,
     laskeNukkeRajaus,
+    laskeMaaliRajaus,
     valitseLiveKameraVaihe,
     kuvaan,
     isoKuvaan,
@@ -3225,6 +3253,7 @@ return (function (root) {
     for (const q of hahmot) {
       const r = kuvaan(k, q.x, q.y, q.z);
       if (r.w <= 0) continue;
+      if (k.nimi === 'maali_sivu' && Math.hypot(q.x - k.pos[0], q.y - k.pos[1]) < MAALI_LAHIN) continue; // would fill the picture
       const h = mallinKuva(q.m, q.vis, laskeKierto(k, q.x, q.y), q.vis._posture === 'lay');
       if (!h) continue;
       const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, jalkaZ(q), !k.taustaValmis);
@@ -3645,10 +3674,10 @@ return (function (root) {
     lataaKamera(k);
     tila.kamera = k.nimi;
     let rajaus = null;
-    if (k.nimi === 'nukke_etu' || k.nimi === 'nukke_taka') {
+    if (k.nimi === 'nukke_etu' || k.nimi === 'nukke_taka' || k.nimi === 'maali_sivu') {
       if (nukkeRajausKamera !== k.nimi) nukkeRajaus = null;
       nukkeRajausKamera = k.nimi;
-      nukkeRajaus = laskeNukkeRajaus(k, hahmot, nukkeRajaus);
+      nukkeRajaus = (k.nimi === 'maali_sivu' ? laskeMaaliRajaus : laskeNukkeRajaus)(k, hahmot, nukkeRajaus);
       rajaus = laskeRajaus(k, nukkeRajaus.fx, nukkeRajaus.fy, nukkeRajaus.zoom);
     }
     const avain = [
@@ -3746,7 +3775,10 @@ return (function (root) {
     if (info.vaihe === 'finish_side') {
       const k = haeKamera('maali_sivu');
       tila.kamera = k.nimi;
-      piirraKameraNakyma(k, hahmot);
+      // The victim is the subject here: frame him, not everyone at the line.
+      const uhrit = hahmot.filter((q) => q.id === kohdeId);
+      const mr = laskeMaaliRajaus(k, uhrit.length ? uhrit : hahmot);
+      piirraKameraNakyma(k, hahmot, laskeRajaus(k, mr.fx, mr.fy, mr.zoom));
       piirraYlarivi('KILL CAM', '#ff4040');
       piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
       return true;

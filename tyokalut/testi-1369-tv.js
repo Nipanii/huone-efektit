@@ -546,7 +546,7 @@ test('12. maaliviivan sivukamera: live-käyttö maalin lähellä ja tappokuvassa
   assert.strictEqual(live.kamera, 'maali_sivu');
 
   // Kill cam shot near finish line adds finishMs before victim close-up
-  const ajat = tv.laskeKillCamAjat({ ampuja: 'npc', kohdeId: 2, ky: 10 });
+  const ajat = tv.laskeKillCamAjat({ ampuja: 'npc', kohdeId: 2, kx: 18, ky: 10 });
   assert.strictEqual(ajat.finishMs, tv.KC_MAALI_MS);
   assert.strictEqual(tv.killCamVaihe(ajat.shooterMs + 50, ajat).vaihe, 'finish_side');
   assert.strictEqual(tv.killCamVaihe(ajat.shooterMs + ajat.finishMs + 50, ajat).vaihe, 'victim');
@@ -1692,6 +1692,32 @@ test('33d. nuken silmät: kaikki kuvassa liikkuvat ovat punaisia, paikallaan sei
   }
 });
 
+test('33i. ennen armoajan loppua vaihdetun ruudun liu\'un häntä ei ole liike, uusi askel on', () => {
+  const vis = { _posture: 'std', _expression: 0, _dance: 0, _sign: null, _avatarImage: { _actions: [], _mainDirection: 0 } };
+  const aja = (alku, askelia) => {
+    const s = tv.luoNukkeSilmat();
+    let r = null;
+    for (let t = 0; t <= 2500; t += 20) r = s.paivita([{ id: 1, x: 19, y: 30 - Math.max(0, Math.min(askelia, (t - alku) / 500)), z: 0, vis }], t, true);
+    return r.liikkujat.length;
+  };
+  assert.strictEqual(aja(200, 1), 0, 'ruutu vaihtui 450 ms kohdalla, palvelin ei merkitse');
+  assert.strictEqual(aja(200, 2), 1, 'seuraava askel on rike');
+  assert.strictEqual(aja(400, 1), 1, 'ruutu vaihtui vasta armoajan jälkeen');
+  assert.strictEqual(aja(900, 1), 1);
+});
+
+test('36. maalikamera tarkentaa maalin lähellä oleviin, kaukana kentällä oleva ei vaikuta', () => {
+  const k = tv.haeKamera ? tv.haeKamera('maali_sivu') : tv.KAMERAT.find((c) => c.nimi === 'maali_sivu');
+  const kaukana = { id: 1, x: 30, y: 10, z: 0 }, kentalla = { id: 2, x: 12, y: 40, z: 0 };
+  const perus = Math.max(tv.W / k.w, tv.H / k.h);
+  const r = tv.laskeMaaliRajaus(k, [kaukana]);
+  assert.ok(r.zoom > perus * 2, String(r.zoom));
+  assert.deepStrictEqual(tv.laskeMaaliRajaus(k, [kaukana, kentalla]), r);
+  assert.ok(tv.laskeMaaliRajaus(k, [kaukana, { id: 3, x: 14, y: 12, z: 0 }]).zoom < r.zoom, 'molemmat mahtuvat');
+  assert.deepStrictEqual(tv.laskeMaaliRajaus(k, [kaukana, { id: 4, x: 7, y: 9, z: 0 }]), r, 'maalissa linssin vieressä seisova ei pidä kuvaa laajana');
+  assert.strictEqual(tv.laskeMaaliRajaus(k, []).zoom, perus);
+});
+
 test('33h. uusinnan zoom tulee ampujan kiikarista', () => {
   const n = [{ t: 0, x: 1, y: 1, f: 10 }, { t: 100, x: 1, y: 1, f: 20 }];
   assert.strictEqual(tv.uusinnanKulma(n, 50), 15);
@@ -1750,7 +1776,7 @@ test('33e. kill cam: ei ilman osumaa, eikä poissa näkyvistä jääneitä osumi
   assert.strictEqual(j.hae(71000).kohdeId, 5);
 });
 
-test('34. liikkeentoisto: palkki vain liikkeen aikana ja hetken sen jälkeen, kääntyminen näytetään kahdesti', () => {
+test('34. liikkeentoisto: palkki vain liikkeen aikana ja hetken sen jälkeen, kääntyminen näytetään kerran', () => {
   const vis = (d) => ({
     _figure: 'hr-100', _gender: 'M', _data: null, _posture: 'std', _postureOffset: 0, _expression: 0, _dance: 0, _sign: null,
     _avatarImage: { _actions: [], _mainDirection: d, _headDirection: d, _frameCounter: 0, isPlaceholder: () => false },
@@ -1788,7 +1814,7 @@ test('34. liikkeentoisto: palkki vain liikkeen aikana ja hetken sen jälkeen, k�
     assert.ok(liikkuvia / j.paikat.length >= 0.75, kesto + ' ms askel: liikettä palkin ajasta ' + liikkuvia / j.paikat.length);
   }
   const kaanto = aja((t) => ({ id: 1, x: 19, y: 30, z: 0, o: { getDirection: () => ({ x: t < 700 ? 0 : 90 }) }, vis: vis(t < 700 ? 0 : 2) }));
-  assert.strictEqual(kaanto.length, 2, 'kääntyminen näkyy kahdesti');
+  assert.strictEqual(kaanto.length, 1, 'kääntyminen näkyy kerran, ei edestakaisin');
   for (const j of kaanto) assert.ok(j.loppu - j.alku <= tv.TOISTO_PALKKI_LYHYT_MS + 60 && j.loppu - j.alku >= 300);
 });
 

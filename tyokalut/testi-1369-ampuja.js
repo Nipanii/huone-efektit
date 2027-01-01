@@ -1268,7 +1268,7 @@ test('12. ennätykset ja kuolemalaskuri: vihreä aika ilman punaista, yksi kuole
     const kuolemat = new Map();
     const ydin = luoYdin({
       kello: kello.nyt,
-      arpa: () => 0.1,
+      botitAlussa: false, arpa: () => 0.1,
       ennatykset,
       kuolemat,
       tallenna: (t) => tallennaTulokset(tmpFile, t),
