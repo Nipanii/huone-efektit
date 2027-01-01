@@ -1770,7 +1770,8 @@
           y: b.y,
           w: b.w,
           h: b.h,
-          sk: b.sk,
+          sk: b.makaako ? Math.max(0.4, Math.min(2.5, b.w / 72)) : b.sk, // makaava on leveä: korkeudesta laskettu merkki jäisi liian pieneksi
+          makaako: Boolean(b.makaako),
           syvyys: b.syvyys,
           alfa: b.alfa,
         });

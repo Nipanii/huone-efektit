@@ -1874,3 +1874,17 @@ test('35. askelkuva tulee oikeasta liikkeestä ja kellosta, ei huoneen asennosta
   // A gesture is animated on the spot.
   assert.ok(new Set(aja(() => ({ x: 19, y: 50, vis: vis('std', { _expression: 1 }) }))).size > 3);
 });
+
+test('kiikarin uusinnassa hahmon kuvakulma on sama kuin ampujan kiikarissa', () => {
+  const putki = require('../huoneet/1369-putki3d.js');
+  for (const silma of [{ x: 0, y: 8 }, { x: 0, y: 28 }, { x: 20, y: 0 }]) {
+    for (const [x, y] of [[10, 20], [30, 12], [18, 45], [6, 50]]) {
+      for (let d = 0; d < 8; d++) {
+        const odotettu = putki.kuvanSuunta(d, silma.x, silma.y, x, y);
+        assert.strictEqual((d + tv.laskeUusinnanKierto(silma, x, y)) % 8, odotettu);
+        assert.strictEqual((2 + tv.laskeUusinnanKierto(silma, x, y, d, 2)) % 8, odotettu, 'kaatunut kääntyi, uusinta näyttää laukauksen hetken');
+      }
+    }
+  }
+  assert.deepStrictEqual([[0, -1], [1, 0], [0, 1], [-1, 0]].map(([x, y]) => tv.kulkuSuunta({ x: 0, y: 0 }, { x, y })), [0, 2, 4, 6]);
+});

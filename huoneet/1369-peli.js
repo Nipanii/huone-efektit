@@ -258,6 +258,7 @@ const ENGLANNIKSI = {
   'Pääse maaliin ennen kuin aika loppuu. Älä liiku, kun nukke katsoo.': 'Reach the finish before time runs out. Do not move when the doll is looking.',
   'Olit kentän puolella, sinut siirrettiin lähtöön.': 'You were on the field, so you were moved to the start.',
   'Olet mukana.': 'You are in.',
+  'Sinuun osui. Et voi enää jatkaa peliä.': 'You were hit. You can no longer continue.',
   'Aika loppui.': 'Time ran out.',
   'Liikuit punaisella. Olet pudonnut.': 'You moved on red. You are out.',
   'Väärä kohde, menetit vartijan paikan': 'Wrong target, you lost your guard spot',
@@ -661,6 +662,14 @@ const KALLO = [
   '..#o#o#o#..',
   '...#####...',
 ];
+// Mihin kohtaan hahmoa klikattiin: pää 42 % korkeudesta, jalat alin neljännes, kädet vartalon sivuilla.
+const klikkausKohta = (m, px, py) => {
+  if (!m || !(m.h > 0) || !(m.w > 0) || m.makaako) return 'vartalo';
+  const v = (py - m.y) / m.h;
+  if (v < 0.42) return 'paa';
+  if (v > 0.74) return 'jalka';
+  return Math.abs(px - m.x - m.w / 2) / m.h > 0.16 ? 'kasi' : 'vartalo';
+};
 const piirraKohdeMerkki = (ctx, m) => {
   if (!ctx || !m) return;
   const p = Math.max(1, Math.round(2 * (Number(m.sk) || 1)));
@@ -1153,6 +1162,8 @@ const laskeTauluSijainti = (leveys = 800, korkeus = 600) => {
 // Konevartijan laukauksessa ei ole tähtäystä: kohtaa ei keksitä.
 const AMPUJAN_SILMA_Z = 10; // muurin kävelytaso 8,5 + silmät 1,5 (sama kuin 1369-tv.js)
 const laskeOsumakohta = (m) => {
+  if (m && m.kohta) return m.kohta === 'paa' ? 'päähän' : '';
+  if (m && m.makasi) return '';
   const u = m && m.ampuja === 'pelaaja' ? m.uusinta : null;
   const aim = u && Array.isArray(u.tahtays) ? u.tahtays[u.tahtays.length - 1] : null;
   const polku = u && Array.isArray(u.kohdePolku) ? u.kohdePolku : [];
@@ -1321,6 +1332,7 @@ if (typeof module !== 'undefined' && module.exports) {
     laskeSivuNapitSijainti,
     laskeTauluSijainti,
     muotoileKuolemaTeksti,
+    klikkausKohta,
     laskeOsumakohta,
     suodataKuolemaIlmoitukset,
     luoViestiTila,
@@ -3004,9 +3016,9 @@ const aloitaTahtaysTallenne = () => {
   nollaaTahtaysTallenne();
   if (putkiCanvas) tallennaTahtaysNayte(Date.now(), true);
 };
-const rakennaAmmuViesti = (kohde) => {
+const rakennaAmmuViesti = (kohde, kohta = '') => {
   tallennaTahtaysNayte(Date.now(), true);
-  const viesti = { t: 'ammu', kohde: String(kohde) };
+  const viesti = { t: 'ammu', kohde: String(kohde), ...(kohta ? { kohta } : {}) };
   if (tahtaysTallenne.length > 0) viesti.tahtays = tahtaysTallenne.slice();
   aloitaTahtaysTallenne();
   return viesti;
@@ -3824,7 +3836,7 @@ const ammuPisteesta = (px, py, { kaukoputki = false } = {}) => {
   if (osuma && osuma.nimi) {
     const kohdeId = Number(osuma.id) || 0;
     const kohdeNimi = String(osuma.nimi);
-    lahetaPalvelimelle(rakennaAmmuViesti(kohdeNimi));
+    lahetaPalvelimelle(rakennaAmmuViesti(kohdeNimi, kaukoputki ? klikkausKohta(osuma, px, py) : ''));
     omatOdotettavatLaukaukset.push({ kohdeId, kohdeNimi });
     lisaaLaukausEfekti({ ampuja: 'pelaaja', ampujaId: omaPalvelinId, kohdeId, kohdeNimi, tahtays: { x: px, y: py } });
     omaLaukausTuntu();
@@ -4184,6 +4196,8 @@ const naytaKillCamLaukaus = (m) => {
     kx: Number(m.x) || 0,
     ky: Number(m.y) || 0,
     ohi: Boolean(m.ohi),
+    makasi: Boolean(m.makasi),
+    kd: Number.isFinite(Number(m.d)) ? Number(m.d) : null, // uhrin katse laukauksen hetkellä
     uusinta: m.uusinta && Array.isArray(m.uusinta.tahtays) ? m.uusinta : null,
   };
   // Ampuja on kiikarissa vuoronsa ajan eikä näe telkkaria: uusinnat alkavat vasta vuoron loputtua (omistaja 1.1.2027 03:24).
@@ -4925,6 +4939,24 @@ const kasittelePalvelinViesti = (m) => {
 
   if (m.t === 'veret') {
     if (window.squid1369 && typeof window.squid1369.veret === 'function') window.squid1369.veret(m);
+    return;
+  }
+
+  // Käsi- tai jalkaosuma: kaatuu maahan, mutta pysyy kohteena kunnes viimeistellään (omistaja 1.1.2027 03:26).
+  if (m.t === 'haavoittui') {
+    const oliOma = kulutaOmaLaukaus(m);
+    kaannaVartija(m);
+    if (!oliOma) {
+      lisaaLaukausEfekti(m);
+      soitaLaukaus();
+    }
+    if (m.kohdeId === omaPalvelinId) {
+      asetaViesti(viestiTila, 'Sinuun osui. Et voi enää jatkaa peliä.', nyt);
+      paivitaUi(nyt);
+    }
+    if (window.squid1369 && typeof window.squid1369.laukaus === 'function') window.squid1369.laukaus(m);
+    varmistaEfektiSilmukka();
+    loki.push({ haavoittui: m.kohdeId, kohta: m.kohta });
     return;
   }
 

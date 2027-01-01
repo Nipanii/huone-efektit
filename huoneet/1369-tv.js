@@ -272,6 +272,15 @@ return (function (root) {
     return (((7 - h) % 8) + 8) % 8;
   };
 
+  // Uusinnassa hahmo näkyy samasta kulmasta kuin ampujan kiikarissa: kierto ampujan paikasta, ei taustakuvan kamerasta.
+  // katse = uhrin suunta laukauksen hetkellä (makaavan hahmon suunta on jo toinen), nykyKatse = hahmon suunta nyt.
+  const laskeUusinnanKierto = (silma, x, y, katse = null, nykyKatse = 0) => {
+    const kierto = laskeKierto({ pos: [silma.x, silma.y] }, x, y);
+    return katse === null || !Number.isFinite(katse) ? kierto : (((kierto + katse - nykyKatse) % 8) + 8) % 8;
+  };
+  // Kulkusuunta kahdesta paikasta: 0 = -y, 2 = +x, 4 = +y, 6 = -x.
+  const kulkuSuunta = (a, b) => ((Math.round(Math.atan2(b.x - a.x, a.y - b.y) / (Math.PI / 4)) % 8) + 8) % 8;
+
   const haeKamera = (nimi) => KAMERAT.find((k) => k.nimi === nimi) || KAMERAT[0];
 
   // Derived projection helpers per camera
@@ -2273,6 +2282,8 @@ return (function (root) {
     nukkeKuvaKamerasta,
     uusinnanKulma,
     laskeKiikariRajaus,
+    laskeUusinnanKierto,
+    kulkuSuunta,
     kiikarinZoom,
     VARTIJA_YLA_PX,
     tappokuvanZoom,
@@ -3927,7 +3938,9 @@ return (function (root) {
       const pysty = onKohde || Boolean(tp);
       const r = kuvaan(k, paikka.x, paikka.y, pysty ? 0 : q.z);
       if (r.w <= 0) continue;
-      const h = mallinKuva(q.m, q.vis, laskeKierto(k, paikka.x, paikka.y), pysty ? (onKohde && kohdeLiikkuu ? 'mv' : 'std') : q.vis._posture === 'lay');
+      const katse = onKohde ? (kohdeLiikkuu ? kulkuSuunta(ennen, kohdePos) : laukaus.kd) : tuleva ? tuleva.kd : null;
+      const nykyKatse = (q.vis._avatarImage && q.vis._avatarImage._mainDirection) || 0;
+      const h = mallinKuva(q.m, q.vis, laskeUusinnanKierto(silma, paikka.x, paikka.y, Number.isFinite(katse) ? katse : null, nykyKatse), pysty ? (onKohde && (laukaus.makasi || info.osunut) ? true : onKohde && kohdeLiikkuu ? 'mv' : 'std') : q.vis._posture === 'lay');
       if (!h) continue;
       const pala = leikkaaEdesta(q.m, k, h.c, r, h, vasen, yla, s, pysty ? 0 : jalkaZ(q), pysty);
       if (pala) piirrettavat.push({ pala, etaisyys: r.etaisyys });
