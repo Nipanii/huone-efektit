@@ -42,6 +42,8 @@
   // Iso telkkari muurilla (omistaja 1.1.2027 05:22). Mitat kalusteen kuvasta (1369-tv.js ISO_RUUTU): ruutu 6 x 4,31, kehys sen ympärillä.
   const TV_RUUTU_W = 6, TV_RUUTU_H = 138 / 32, TV_KEHYS_W = 8.2, TV_KEHYS_H = 5.5;
   const TV_SEINASTA = 1.12;
+  // Kuvan vienti tekstuuriksi odottaa näytönohjainta: joka ruudulla vietynä kiikarin kuvataajuus puolittui (mitattu 60 -> 30).
+  const TV_VALI_MS = 50;
   // Huonekuvassa kaluste on irti seinästä mutta näyttää olevan siinä: sama kohta ruudulla on seinän pinnassa (x, y ja z vähenevät yhtä paljon).
   const laskeTvPaikka = (tv) => {
     const vasen = (((Number(tv.suunta) || 0) % 360) + 360) % 360 === 90;
@@ -502,7 +504,7 @@
     let nukkeTex = null;
     let puuMesh = null;
     let kelloMesh = null;
-    let tvMesh = null, tvTex = null, tvNro = -1;
+    let tvMesh = null, tvTex = null, tvNro = -1, tvVietyAt = -Infinity;
     let kelloTex = null;
     let kelloKanvas = null;
     let kelloViimTeksti = null;
@@ -1606,9 +1608,9 @@
         levy(TV_KEHYS_W, TV_KEHYS_H, { color: 0x2c2c28 }, 0);
         tvMesh = levy(TV_RUUTU_W, TV_RUUTU_H, { map: tvTex }, 0.06);
       }
-      if (tv && tv.kanvas && tvTex && (tvNro !== tv.nro || tvTex.image !== tv.kanvas)) {
+      if (tv && tv.kanvas && tvTex && tvNro !== tv.nro && t0 - tvVietyAt >= TV_VALI_MS) {
         tvNro = tv.nro;
-        tvTex.image = tv.kanvas;
+        tvVietyAt = t0;
         tvTex.needsUpdate = true;
       }
 

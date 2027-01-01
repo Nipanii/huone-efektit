@@ -546,7 +546,8 @@ return (function (root) {
       }
     }
 
-    const downMs = ruuhka ? KC_RUUHKA_DOWN_MS : (onSeuraava ? KC_DOWN_LYHYT_MS : KC_DOWN_MS);
+    // Ihmisen laukauksesta näytetään vain uusinta, lähikuvat kuuluvat konevartijoille (omistaja 1.1.2027 05:51).
+    const downMs = osumaNahty ? 0 : ruuhka ? KC_RUUHKA_DOWN_MS : (onSeuraava ? KC_DOWN_LYHYT_MS : KC_DOWN_MS);
     return {
       ampujaTyyppi,
       shooterMs,
@@ -4003,7 +4004,7 @@ return (function (root) {
     }
 
     if (piirraKiikariUusinta(laukaus, info, toistoT, polku, kohdePos, tulevat)) {
-      piirraYlarivi('KILL CAM', '#ff4040');
+      piirraYlarivi('REPLAY', '#ff4040');
       piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
       return true;
     }
@@ -4125,7 +4126,7 @@ return (function (root) {
       piirraVeriRoiske((osuma.x - vasen) * s, (osuma.y - yla) * s, Math.max(1.5, kohdeKuvassa.koko * s), info.ikaJalkeenMs);
     }
 
-    piirraYlarivi('KILL CAM', '#ff4040');
+    piirraYlarivi('REPLAY', '#ff4040');
     piirraTekstiLaatta(lyhytNimi(laukaus.kohdeNimi, 'Player'), W / 2, H - 30, 44, '#ffffff', 'center');
     return true;
   };
@@ -4387,16 +4388,12 @@ return (function (root) {
     if (window.tv1369 === api) delete window.tv1369;
   };
 
-  let viimePaivitys = 0;
   let uusinta3dValmis = false;
   let uusinta3dAt = 0;
   const silmukka = () => {
     if (!paalla) return;
-    // Kiikari peittää koko ruudun: TV päivittyy sen alla vain sen verran, että jono ja liikkeiden tallennus pysyvät ajan tasalla.
-    const nyt = Date.now();
-    // Telkkarin kuva näkyy kiikarin kulmassa: 10 kuvaa sekunnissa nyki (omistaja 1.1.2027 05:00).
-    const vali = 30;
-    if (window.hahmoPiilossa !== 'kiikari' || nyt - viimePaivitys >= vali) { viimePaivitys = nyt; paivita(); }
+    // Telkkari näkyy kiikarin kulmassa ja muurilla: sama kuvataajuus kuin huoneessa (omistaja 1.1.2027 05:48).
+    paivita();
     raf = requestAnimationFrame(silmukka);
   };
 

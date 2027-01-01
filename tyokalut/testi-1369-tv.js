@@ -1761,7 +1761,7 @@ test('33i. kiikarin uusinnassa tähtäin on aina kuvan keskellä, myös taustan 
   }
 });
 
-test('33g. saman pelaajan peräkkäiset tapot näkyvät samasta kiikarista, kaatunut vasta viimeisestä', () => {
+test('33g. saman pelaajan peräkkäiset tapot näkyvät samasta kiikarista, ilman lähikuvia', () => {
   const o = (id, a, b, ampuja = 'pelaaja') => ({ ampuja, ampujaId: 7, ampujaNimi: 'P', kohdeId: id, kohdeNimi: 'K' + id, kx: 19, ky: 30,
     uusinta: ampuja === 'pelaaja' ? { tahtays: [{ t: a, x: 1, y: 1 }, { t: b, x: 2, y: 2 }], kohdePolku: [{ t: a, x: 19, y: 30 }] } : null });
   const j = tv.luoKillCamJono();
@@ -1781,8 +1781,8 @@ test('33g. saman pelaajan peräkkäiset tapot näkyvät samasta kiikarista, kaat
   }
   // Yksi otos: nauhan kello kulkee samaa tahtia kuin katselukello viimeiseen tappoon (2400 ms) asti.
   for (const [nyt, hetki] of otos) assert.strictEqual(hetki, Math.min(nyt, 2400), 'otos pysähtyi tai hyppäsi kohdassa ' + nyt);
-  assert.deepStrictEqual(nahty.slice(0, 4), ['K1:replay', 'K2:replay', 'K3:replay', 'K3:down']); // osuma nähtiin jo: ei lähikuvaa samasta osumasta
-  assert.ok(nahty.slice(4).every((n) => n.startsWith('K9:')) && nahty.length > 4, String(nahty));
+  assert.deepStrictEqual(nahty.slice(0, 3), ['K1:replay', 'K2:replay', 'K3:replay']); // ihmisen laukauksesta vain uusinta
+  assert.ok(nahty.slice(3).every((n) => n.startsWith('K9:')) && nahty.length > 3, String(nahty));
 });
 
 test('33k. pitkäkin siirtymä seuraavaan kohteeseen näkyy leikkaamatta', () => {
