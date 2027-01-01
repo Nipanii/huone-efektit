@@ -881,6 +881,19 @@ const tee = (tag, cls, txt) => {
 
 // Muuttaa mahdolliset jäljellä olevat suhteelliset build-polut {{POHJA}}-paikkamerkin kautta testipalvelimelle.
 // Ei koske /api-, /avatarimage- tai muihin palvelupolkuihin eikä lisää <base>-elementtiä.
+// Testiversio vertaa itseään kupla.cc:n live-versioon ja vaihtaisi itsensä siihen (live swap).
+// Kehyksessä näille kahdelle tarkistukselle vastataan 404, jolloin päivitystä ei löydy. Muu liikenne ei muutu.
+const LIVE_TARKISTUS = /^https:\/\/kupla\.cc\/(index\.html\?_=|manifest\.json\?t=)\d+$/;
+const estaLiveVaihto = (cw) => {
+    if (!cw || typeof cw.fetch !== 'function') return;
+    const alkuperainen = cw.fetch;
+    cw.fetch = function (kohde, asetukset) {
+        const osoite = typeof kohde === 'string' ? kohde : String((kohde && (kohde.url || kohde.href)) || '');
+        if (LIVE_TARKISTUS.test(osoite)) return Promise.resolve(new cw.Response('', { status: 404 }));
+        return alkuperainen.call(cw, kohde, asetukset);
+    };
+};
+
 const korvaaPohja = (html, pohja) => {
     let out = String(html || '');
     out = out.replace(/\{\{POHJA\}\}/g, pohja);
@@ -1665,6 +1678,7 @@ const avaaVersio = async (avain, versio) => {
                 cw.__kuplaPrTestiVersio = { id: versio.id, nimi };
             }
             doc.open();
+            estaLiveVaihto(cw);
             doc.write(kasiteltyHtml);
             doc.close();
             if (latausEl && latausEl.remove) { latausEl.remove(); latausEl = null; }

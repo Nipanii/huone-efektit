@@ -2106,6 +2106,26 @@ const TESTIT = [
             assert.strictEqual(host.shadowRoot.querySelectorAll('.kortti').length, 0, 'poistetun kortin pitää kadota listasta');
             pura();
         }
+    },
+    {
+        nimi: 'Testiversio ei löydä live-versiota: index.html ja manifest.json vastaavat 404, muu liikenne menee läpi',
+        aja: async (koodi) => {
+            const alku = koodi.indexOf('const LIVE_TARKISTUS');
+            const loppu = koodi.indexOf('const korvaaPohja');
+            assert.ok(alku > 0 && loppu > alku);
+            const esta = new Function(koodi.slice(alku, loppu) + '; return estaLiveVaihto;')();
+            const menneet = [];
+            const cw = { Response: class { constructor(b, o) { this.status = o.status; this.ok = o.status < 400; } }, fetch: async (u) => { menneet.push(String(u)); return { ok: true, status: 200 }; } };
+            esta(cw);
+            for (const u of ['https://kupla.cc/index.html?_=1798781748032', 'https://kupla.cc/manifest.json?t=1798781748032']) {
+                assert.strictEqual((await cw.fetch(u, {})).status, 404);
+            }
+            for (const u of ['https://kupla.cc/api/user', 'https://49-12-45-218.sslip.io/pr/x/v/manifest.json?t=1', new URL('https://kupla.cc/gamedata/manifest.json')]) {
+                assert.strictEqual((await cw.fetch(u)).status, 200);
+            }
+            assert.strictEqual(menneet.length, 3);
+            assert.ok(/doc\.open\(\);\s+estaLiveVaihto\(cw\);/.test(koodi));
+        }
     }
 ];
 
@@ -2379,6 +2399,11 @@ const MUTAATIOT = [
         testiIndeksi: 28,
         kuvaus: 'V3 kortin Poista-nappi käyttää window.confirm',
         muuta: (k) => k.replace("versioPoistoVahvistusId = versioId;", "if (!window.confirm('Poista?')) return; versioPoistoVahvistusId = versioId;")
+    },
+    {
+        testiIndeksi: 29,
+        kuvaus: 'Live-version tarkistus päästetään läpi kehyksessä',
+        muuta: (k) => k.replace("if (LIVE_TARKISTUS.test(osoite))", "if (false)")
     }
 ];
 
