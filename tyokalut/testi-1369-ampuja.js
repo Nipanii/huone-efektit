@@ -2401,3 +2401,44 @@ test('kiikari aukeaa oikealla napilla myös ensimmäisen laukauksen jälkeen', (
   const avaus = lahde.slice(lahde.indexOf('const avaaPutkiKasin = '), lahde.indexOf('const vaihdaVapaaPutki = '));
   assert.ok(avaus.indexOf('putkiKasin = true;') > 0 && avaus.indexOf('putkiKasin = true;') < avaus.indexOf('avaaKaukoputki()'), 'lippu ennen avausta: ensimmäinen piirto sulkee muuten kiikarin');
 });
+
+const ajaViivekoe = (omaNimi, fn) => {
+  const g = luoHahmo(1, omaNimi, 20, 50, 0), p = luoHahmo(2, 'P', 15, 30, 0);
+  g._nimi = omaNimi; p._nimi = 'P';
+  const ymp = luoSelainYmp({ hahmot: [g, p], omaIdx: 1 });
+  return fn(ymp);
+};
+test('kiinni jääneen pelaajan liike ja puhe tulevat muille uusinnan viiveellä, oikeassa järjestyksessä', async () => {
+  await ajaViivekoe('Katsoja', async (ymp) => {
+    const nahty = [];
+    const tila = (ikkuna, vaihe = 3) => ymp.ws.viesti({ t: 'tila', vaihe, nukke: 1, jaljellaMs: 9000, sniperIkkuna: ikkuna, ikkunaMs: ikkuna ? 6000 : 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Katsoja', alue: 'kentta' }, { id: 2, nimi: 'P', alue: 'kentta' }] });
+    ymp.ws.viesti({ t: 'sinut', id: 1 });
+    tila(true);
+    const api = ymp.win.squid1369Peli._viive;
+    const nyt = Date.now;
+    let t = nyt();
+    Date.now = () => t;
+    try {
+      ymp.ws.viesti({ t: 'merkitty', nimi: 'P' });
+      assert.strictEqual(api.viivasta(2, () => nahty.push('askel0')), false, 'paljastanut askel näkyy heti');
+      t += 700;
+      assert.strictEqual(api.viivasta(2, () => nahty.push('a')), true);
+      t += 100;
+      assert.strictEqual(api.viivasta(2, () => nahty.push('b')), true);
+      assert.strictEqual(api.viivasta(1, () => {}), false, 'muita ei viivästetä');
+      assert.deepStrictEqual(nahty, []);
+      ymp.ws.viesti({ t: 'uusinnat', laukaukset: [], viiveet: { P: 5000 } });
+      tila(false, 1);
+      assert.deepStrictEqual(nahty, [], 'odottaa uusinnan kohtaa');
+      ymp.ws.viesti({ t: 'laukaus', kohdeId: 2, kohdeNimi: 'P', ampuja: 'pelaaja', ampujaId: 9, ampujaNimi: 'V', sniperit: [], x: 15, y: 30, d: 0, uusinnassa: true });
+      assert.deepStrictEqual(nahty, ['a', 'b'], 'viimeistään kaatuessa kaikki on näytetty');
+      assert.strictEqual(api.viivasta(2, () => {}), false, 'viive päättyi');
+      tila(true);
+      ymp.ws.viesti({ t: 'merkitty', nimi: 'P' });
+      t += 700;
+      api.viivasta(2, () => nahty.push('c'));
+      tila(false, 1);
+      assert.deepStrictEqual(nahty, ['a', 'b', 'c'], 'ampumatta jäänyt näkyy heti vuoron loputtua');
+    } finally { Date.now = nyt; ymp.pois(); }
+  });
+});
