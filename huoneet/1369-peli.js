@@ -5057,7 +5057,7 @@ const kasitteleOsoitinAlas = (ev) => {
   painallusKasitelty = true;
   if (!AMMU_ILMAN_KIIKARIA) {
     painallusTulos = 'lataa'; // sama klikkaus avaa vain kiikarin, se ei ammu
-    avaaPutkiKasin();
+    avaaPutkiKasin(klikatunKohta(ev.clientX, ev.clientY)); // klikattuun kohtaan niin kuin oikea nappi (omistaja 1.1.2027 06:19)
     return;
   }
   const tulos = ammuPisteesta(ev.clientX, ev.clientY, { kaukoputki: false });
