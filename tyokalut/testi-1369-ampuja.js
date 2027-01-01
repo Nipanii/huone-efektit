@@ -2549,6 +2549,29 @@ test('ennen paljastumista kävelemään lähtenyt botti kävelee uusinnassakin, 
     assert.strictEqual(naytetty.slice(-2).join(' '), 'mv 15,29', naytetty.join(' '));
   } finally { Date.now = nyt; ymp.pois(); }
 });
+test('kun oma pelaaja puuttuu palvelimen tilasta, klikkaukset, lukitus ja asento vapautuvat yhdessä', () => {
+  const g = luoHahmo(1, 'P', 15, 30, 0), b = luoHahmo(2, 'B', 16, 30, 0); g._nimi = 'P'; b._nimi = 'B';
+  const asennot = [], komennot = [];
+  const ymp = luoSelainYmp({ hahmot: [g, b], omaIdx: 1, moottori: { updateRoomObjectUserPosture: (rid, i, asento) => { if (i === 1) asennot.push(asento); return true; } } });
+  const sm = Object.getOwnPropertyDescriptor(ymp.engine, '_roomSessionManager').value, s = sm.getSession(1369);
+  s.sendChatMessage = (x) => { komennot.push(x); }; sm.getSession = () => s;
+  const klik = (category) => { let n = 0; ymp.events.dispatchEvent({ type: 'ROE_MOUSE_CLICK', category, objectId: 99, eventId: 1, stopPropagation: () => { n++; } }); return n; };
+  const tila = (pelaajat) => ymp.ws.viesti({ t: 'tila', vaihe: 1, nukke: 1, jaljellaMs: 9000, sniperIkkuna: false, sniperit: [], pelaajat });
+  const oma = (makaa) => ({ id: 1, nimi: 'P', x: 15, y: 30, alue: 'kentta', makaa }), toinen = { id: 2, nimi: 'B', x: 16, y: 30, alue: 'kentta', makaa: false };
+  try {
+    ymp.ws.viesti({ t: 'sinut', id: 1, nimi: 'P' });
+    ymp.ws.viesti({ t: 'kaadu' }); tila([oma(true), toinen]);
+    assert.ok(klik(0) && klik(10), 'kuolleena lattia ja tavara eivät toimi');
+    assert.strictEqual(asennot.at(-1), 'lay'); assert.strictEqual(komennot.at(-1), 'squid-kaadu');
+    tila([toinen]);
+    assert.strictEqual(klik(0) + klik(10), 0, 'tilasta puuttuva pelaaja saa klikata');
+    assert.strictEqual(asennot.at(-1), 'std'); assert.strictEqual(komennot.at(-1), 'squid-nouse', 'kävelylukko auki');
+    tila([oma(true), toinen]);
+    assert.ok(klik(0), 'makaavana palannut on taas lukossa'); assert.strictEqual(asennot.at(-1), 'lay'); assert.strictEqual(komennot.at(-1), 'squid-kaadu');
+    tila([oma(false), toinen]);
+    assert.strictEqual(klik(0), 0); assert.strictEqual(asennot.at(-1), 'std'); assert.strictEqual(komennot.at(-1), 'squid-nouse');
+  } finally { ymp.pois(); }
+});
 test('ampuja näkee kiinni jääneen livenä ja uusinnassa uudestaan alusta', async () => {
   const g = luoHahmo(1, 'Vartija', 14, 0, 0), p = luoHahmo(2, 'P', 15, 30, 0);
   g._nimi = 'Vartija'; p._nimi = 'P';
