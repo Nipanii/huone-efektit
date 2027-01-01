@@ -537,17 +537,19 @@ ok('vasen seinä on peilikuva takaseinästä (aukko, tausta ja piippu)', () => {
   p.pura();
 });
 
-ok('kulmaruutu 0,0 ja sillan pääruutu 31,0 jäävät ilman aukkoa', () => {
+ok('kulmaruutu 0,0 jää ilman aukkoa, muurin viimeinen ruutu 31,0 saa sen ja seinä loppuu kehykseen', () => {
   const hK = teeHahmo(0, 0, 8.5, 'std');
   const hP = teeHahmo(31, 0, 8.5, 'std');
   const p = teeTestiYmp(1, { hahmot: [hK, hP], lisaaPaa: true });
-  assert.strictEqual(p.muuri.pelaajia(), 0);
+  assert.strictEqual(p.muuri.pelaajia(), 1);
   const kulma = p.palikat[4];
   const paa = p.palikat[p.palikat.length - 1];
   assert.strictEqual(kulma.s0.texture.src.width, 32);
   assert.strictEqual(kulma.s1.visible, false);
-  assert.strictEqual(paa.s0.texture.src.width, 32);
-  assert.strictEqual(paa.s1.visible, false);
+  assert.strictEqual(paa.s0.texture.src.width, 96);
+  assert.strictEqual(luePikseli(paa.s0.texture.src, 16 + 53, 90)[3], 0, 'kehyksen oikealla puolella ei ole seinää');
+  assert.ok(luePikseli(paa.s0.texture.src, 16 + 52, 90)[3] > 0);
+  assert.strictEqual(paa.s1.visible, true);
   p.pura();
 });
 

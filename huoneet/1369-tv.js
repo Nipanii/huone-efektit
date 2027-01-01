@@ -4212,6 +4212,8 @@ return (function (root) {
       const piirretty = kc
         ? piirraKillCam(kc, nyt - kc.alku, hahmot, jono.haeAjat(), jono.ketju())
         : piirraLive(hahmot, nyt, nukkeKatsoo, silmaTila);
+      // Kiikari peittää ruudut: kopiointi niihin jää väliin, ja ne päivittyvät heti sen sulkeuduttua.
+      if (window.hahmoPiilossa === 'kiikari') { for (const slot of slotit) slot.synced = false; return naytaKerros(true); }
       for (const slot of slotit) if (piirretty || nukkeMuuttui || !slot.synced) { kopioiRuutuun(slot); slot.kuplaVanha = true; }
       for (const slot of [pieniSlot, isoSlot]) {
         if (slot.kuplaVanha || slot.c2.style.cssText !== slot.c.style.cssText) paivitaKuplaKuva(slot);
@@ -4301,7 +4303,9 @@ return (function (root) {
     if (!paalla) return;
     // Kiikari peittää koko ruudun: TV päivittyy sen alla vain sen verran, että jono ja liikkeiden tallennus pysyvät ajan tasalla.
     const nyt = Date.now();
-    if (window.hahmoPiilossa !== 'kiikari' || nyt - viimePaivitys >= 100) { viimePaivitys = nyt; paivita(); }
+    // Nuken silmien kuva näkyy kiikarin kulmassa: 10 kuvaa sekunnissa nyki (omistaja 1.1.2027 05:00).
+    const vali = tila.kamera === 'nukke_taka' || lueNukkeKatsoo() ? 30 : 100;
+    if (window.hahmoPiilossa !== 'kiikari' || nyt - viimePaivitys >= vali) { viimePaivitys = nyt; paivita(); }
     raf = requestAnimationFrame(silmukka);
   };
 

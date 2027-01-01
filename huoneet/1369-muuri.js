@@ -52,6 +52,7 @@ const REIKA_Y0 = 40;
 const REIKA_KUVA_Y0 = 36;
 const REIKA_KORK = 34;
 const REIKA_R = 5;
+const PAA_X = REIKA_X1 + REIKA_R + 1;  // takamuurin viimeinen ruutu (x = 31): seinä loppuu reiän kehykseen
 const SYVYYS_TAUSTA = 0;
 const SYVYYS_VARTIJA = -12;           // vartijan aukko viereisen pelaajan seinäpalan edessä, muuten pala leikkaa sen
 
@@ -410,7 +411,7 @@ function haePelaajaKangas(puoli, maski, ase) {
     // Rakennetaan ensin takaseinän (oikea) koordinaateissa; vasen on täydellinen peilikuva.
     const buf = puoli === 'vasen' ? new Uint8ClampedArray(PALA_LEVEYS * PALA_KORKEUS * 4) : d;
     const xAlku = (maski & 4) ? 0 : -PALA_MX;            // muurin pää: ei seinää pään yli
-    const xLoppu = (maski & 8) ? 64 : 64 + PALA_MX;
+    const xLoppu = (maski & 16) ? PAA_X : (maski & 8) ? 64 : 64 + PALA_MX;
     for (let x = xAlku; x < xLoppu; x++) {
       const nousu = 47 - x;             // sama vaihe kuin viipaleessa: tx_slice = x - 16, nousu = 31 - tx_slice
       const yla = x >> 1;               // seinän yläkaltevuus +1 px / 2 px oikealle
@@ -528,7 +529,7 @@ function paivitaSeisovat() {
     const asento = h.model && typeof h.model.getValue === 'function' ? h.model.getValue('figure_posture') : null;
     if (asento === 'mv' || asento === 'lay') continue;
     const luokka = luokittelePalikka(l);
-    if (luokka === 'oikea' || luokka === 'vasen') seuraava.add(rx + ',' + ry);
+    if (luokka === 'oikea' || luokka === 'vasen' || luokka === 'paa') seuraava.add(rx + ',' + ry);
   }
   seisovat = seuraava;
   const vaihe = w.squid1369Peli && typeof w.squid1369Peli.vaihe === 'function' ? w.squid1369Peli.vaihe() : 0;
@@ -537,9 +538,9 @@ function paivitaSeisovat() {
 
 // Muurilla kävelevä on seinän takana. Hahmo piirtyy aina seinätason päälle, joten se piilotetaan, kunnes
 // se pysähtyy ja seinään tulee reikä (omistaja 1.1.2027 03:04: "pelaaja näkyy seinän läpi").
-// Ruudusta x 31 alkaa silta, jossa hahmo on jo seinän reunan ulkopuolella.
+// Seinä loppuu ruudun x = 31 reunaan; sillalla (x 32) hahmo on jo sen ulkopuolella (omistaja 1.1.2027 05:04).
 const onSeinanTakana = (l) => Boolean(l) && Number(l.z) >= 7
-  && ((Math.abs(l.y) < 0.5 && l.x <= 30.5) || (Math.abs(l.x) < 0.5 && l.y <= 54.5));
+  && ((Math.abs(l.y) < 0.5 && l.x <= 31.5) || (Math.abs(l.x) < 0.5 && l.y <= 54.5));
 const hahmoKoukut = new Map();      // visualization -> { alku, oma, piilotetut, paikka }
 let paivitysTilattu = false;
 function tilaaPaivitys() {
@@ -590,14 +591,14 @@ function koukutaHahmot() {
 }
 
 function laskePalikanTila(tieto) {
-  if (tieto.luokka !== 'oikea' && tieto.luokka !== 'vasen') return { avain: 'viipale', reika: false, maski: 0, ase: false };
+  if (tieto.luokka === 'kulma') return { avain: 'viipale', reika: false, maski: 0, ase: false };
   const av = tieto.rx + ',' + tieto.ry;
   if (!seisovat.has(av)) return { avain: 'viipale', reika: false, maski: 0, ase: false };
-  const edel = tieto.luokka === 'oikea' ? (tieto.rx - 1) + ',' + tieto.ry : tieto.rx + ',' + (tieto.ry - 1);
-  const seur = tieto.luokka === 'oikea' ? (tieto.rx + 1) + ',' + tieto.ry : tieto.rx + ',' + (tieto.ry + 1);
-  const n = tieto.luokka === 'oikea' ? tieto.rx : tieto.ry;
+  const edel = tieto.luokka !== 'vasen' ? (tieto.rx - 1) + ',' + tieto.ry : tieto.rx + ',' + (tieto.ry - 1);
+  const seur = tieto.luokka !== 'vasen' ? (tieto.rx + 1) + ',' + tieto.ry : tieto.rx + ',' + (tieto.ry + 1);
+  const n = tieto.luokka !== 'vasen' ? tieto.rx : tieto.ry;
   const maski = (seisovat.has(edel) ? 1 : 0) | (seisovat.has(seur) ? 2 : 0)
-    | (n <= 1 ? 4 : 0) | (n >= (tieto.luokka === 'oikea' ? 30 : 54) ? 8 : 0);
+    | (n <= 1 ? 4 : 0) | (tieto.luokka === 'vasen' && n >= 54 ? 8 : 0) | (tieto.luokka === 'paa' ? 16 : tieto.luokka === 'oikea' && n === 30 ? 8 : 0);
   const ase = !!(ammunta && aseData);
   return { avain: `reika:${maski}:${ase ? 1 : 0}`, reika: true, maski, ase };
 }
@@ -610,7 +611,7 @@ function piirraPalikka(vis, scale, orig, tieto, k) {
   }
   const s0 = vis.sprites && vis.sprites[0];
   if (!s0) return false;
-  const kangas = haePelaajaKangas(tieto.luokka, tila.maski, tila.ase);
+  const kangas = haePelaajaKangas(tieto.luokka === 'vasen' ? 'vasen' : 'oikea', tila.maski, tila.ase);
   const t0 = tekstuuri(vis, kangas, scale);
   if (!t0) return false;
   talletaAlkup(orig, s0);
@@ -628,7 +629,7 @@ function piirraPalikka(vis, scale, orig, tieto, k) {
   }
   const s1 = vis.sprites && vis.sprites[1];
   if (s1) {
-    asetaSprite(vis, scale, s1, haeTaustaKangas(tieto.luokka), PALA_OX, PALA_OY, SYVYYS_TAUSTA, orig);
+    asetaSprite(vis, scale, s1, haeTaustaKangas(tieto.luokka === 'vasen' ? 'vasen' : 'oikea'), PALA_OX, PALA_OY, SYVYYS_TAUSTA, orig);
     if (k) k.taustaAktiivinen = true;
   } else if (k) {
     k.taustaAktiivinen = false;

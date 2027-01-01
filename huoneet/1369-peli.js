@@ -2733,6 +2733,22 @@ const nayttoKierto = (cv, V, x, y, z, piirretty = null) => {
   const oy = Number.isFinite(cv._screenOffsetY) ? cv._screenOffsetY : (cv.screenOffsetY || 0);
   return [(p.x + Math.trunc(w / 2)) * s + ox, (p.y + Math.trunc(h / 2)) * s + oy];
 };
+// Hiiren alla oleva kentän kohta: oikea nappi avaa kiikarin siihen (omistaja 1.1.2027 05:03). null = ei kenttää siinä kohdassa.
+const kentanKohta = (px, py) => {
+  const cv = haeKanvas();
+  const V = cv && cv.geometry.direction && cv.geometry.direction.constructor;
+  if (!V || !Number.isFinite(px) || !Number.isFinite(py)) return null;
+  try {
+    const nk = nakymaKerroin(cv);
+    const [o, a, b] = [[10, 20], [20, 20], [10, 30]].map(([x, y]) => nayttoKierto(cv, V, x, y, 0).map((v) => v * nk));
+    const ax = (a[0] - o[0]) / 10, ay = (a[1] - o[1]) / 10, bx = (b[0] - o[0]) / 10, by = (b[1] - o[1]) / 10;
+    const det = ax * by - ay * bx;
+    if (!(Math.abs(det) > 1e-6)) return null;
+    const dx = px - o[0], dy = py - o[1];
+    const x = 10 + (dx * by - dy * bx) / det, y = 20 + (ax * dy - ay * dx) / det;
+    return x >= 1 && x <= 36 && y >= 1 && y <= 56 ? { x, y, z: 0 } : null;
+  } catch (err) { return null; }
+};
 const haePutki3dOhjain = () => {
   if (putki3dOhjain) return putki3dOhjain;
   const mod = typeof window !== 'undefined' ? window.squid1369Putki3d : null;
@@ -3697,17 +3713,15 @@ const putkiPanoroi = () => {
 };
 const putkiLukittu = () => Boolean(putkiCanvas && typeof document !== 'undefined' && document.pointerLockElement === putkiCanvas);
 // Nuken silmien kuva telkkarista kiikarin kulmaan: ampuja näkee, kuka jäi kiinni (omistaja 1.1.2027 04:39).
-const NUKKERUUTU_VALI_MS = 100; // telkkari piirtää kiikarin aikana samaan tahtiin
 let nukkeRuutu = null;
-let nukkeRuutuAt = 0;
+let nukkeRuutuNro = -1;
 const poistaNukkeRuutu = () => {
   if (!nukkeRuutu) return;
   nukkeRuutu.remove();
   nukkeRuutu = null;
+  nukkeRuutuNro = -1;
 };
-const piirraNukkeRuutu = (w, h, nyt) => {
-  if (nyt - nukkeRuutuAt < NUKKERUUTU_VALI_MS && nyt >= nukkeRuutuAt) return;
-  nukkeRuutuAt = nyt;
+const piirraNukkeRuutu = (w, h) => {
   const tv = window.tv1369;
   const kuva = tv && typeof tv.nukenKuva === 'function' ? tv.nukenKuva() : null;
   if (!kuva) { poistaNukkeRuutu(); return; }
@@ -3721,6 +3735,10 @@ const piirraNukkeRuutu = (w, h, nyt) => {
   const lev = Math.round(Math.max(120, Math.min(360, h > w ? w * 0.4 : (w / 2 - laskeKaukoputkiSade(w, h)) - 40)));
   const tyyli = `position:fixed;right:16px;top:16px;width:${lev}px;z-index:99997;pointer-events:none;border:3px solid #e8303c;border-radius:6px;box-sizing:border-box;`;
   if (nukkeRuutu._tyyli !== tyyli) { nukkeRuutu._tyyli = tyyli; nukkeRuutu.style.cssText = tyyli; }
+  // Kopio vain, kun telkkari on piirtänyt uuden kuvan.
+  const nro = tv.tila ? tv.tila.piirrot : -1;
+  if (nro === nukkeRuutuNro && nro >= 0) return;
+  nukkeRuutuNro = nro;
   nukkeRuutu.getContext('2d').drawImage(kuva, 0, 0);
 };
 // Palvelimen tila tulee ammunnassa vain tapahtumista: sekunnit lasketaan itse, muuten ne seisoivat laukaukseen asti (omistaja 1.1.2027 04:44).
@@ -3754,7 +3772,7 @@ const piirraPutkiNyt = () => {
     piirraKaukoputki(ctx, w, h, jaljellaMs / 1000, vihje, esto);
     if (lisaajat.length || nyt < vuoroValmisAsti || skannaa) piirraVuoronTekstit(ctx, w, h, nyt, skannaa);
   }
-  piirraNukkeRuutu(w, h, nyt);
+  piirraNukkeRuutu(w, h);
   // Joka ruudulla: 200 ms:n tahdissa juokseva kohde oli kuvassa ja osumatarkistuksessa myöhässä.
   if (putki3dAuki) pyydaPutkiPiirto();
   // Kohdemerkit samasta kuvasta kuin hahmot: omassa silmukassaan ne jäivät käännöksessä ruudun jälkeen.
@@ -3768,6 +3786,17 @@ const pyydaPutkiPiirto = () => {
 let putkiOsoitinLiikkui = false;
 // Zoom on käsin; etäisyyden mukaan säätyvä automaatti on valinta ja muistetaan selaimessa.
 const AUTOZOOM_AVAIN = 'squid1369AutoZoom';
+// Auto-scope (omistaja 1.1.2027 05:02): päällä kiikari aukeaa nuken kääntyessä ja sulkeutuu vuoron lopussa,
+// pois päältä se on auki tai kiinni niin kuin ampuja sen jättää.
+const AUTOSCOPE_AVAIN = 'squid1369AutoScope';
+const autoScopePaalla = () => {
+  try { return window.localStorage.getItem(AUTOSCOPE_AVAIN) !== '0'; } catch (err) { return true; }
+};
+const vaihdaAutoScope = () => {
+  try { window.localStorage.setItem(AUTOSCOPE_AVAIN, autoScopePaalla() ? '0' : '1'); } catch (err) {}
+  if (autoScopePaalla()) { putkiSuljettuKasin = false; putkiEscSuljettu = false; }
+  paivitaKiikariNapit();
+};
 const autoZoomPaalla = () => {
   try { return window.localStorage.getItem(AUTOZOOM_AVAIN) === '1'; } catch (err) { return false; }
 };
@@ -3870,7 +3899,9 @@ const kasittelePutkiLukko = () => {
     putkiOliLukittu = true;
   } else if (putkiOliLukittu) {
     putkiOliLukittu = false;
-    if (putkiCanvas) {
+    // Lukitus irtoaa Esc-napista tai ikkunan vaihdosta: vain Esc on oma sulkeminen.
+    if (putkiCanvas && (typeof document.hasFocus !== 'function' || document.hasFocus())) suljePutkiItse();
+    else if (putkiCanvas) {
       putkiEscSuljettu = true;
       suljeKaukoputki();
     }
@@ -3911,6 +3942,14 @@ const laskeChatAlas = () => {
   if (typeof document === 'undefined' || typeof document.querySelectorAll !== 'function') return;
   document.querySelectorAll('[data-squid1369-chat]').forEach((el) => el.removeAttribute('data-squid1369-chat'));
 };
+// Itse suljettu kiikari ei aukea enää itsestään, ennen kuin sen avaa itse: Esc ja oikea nappi (omistaja 1.1.2027 05:04).
+const suljePutkiItse = () => {
+  putkiKasin = false;
+  putkiVapaa = false;
+  putkiEscSuljettu = true;
+  putkiSuljettuKasin = true;
+  suljeKaukoputki();
+};
 const kasittelePutkiNappain = (ev) => {
   if (!putkiCanvas || !ev) return;
   if (typeof ev.key === 'string' && ev.key.length === 1 && ev.key !== ' ' && !ev.ctrlKey && !ev.metaKey && !onTekstikentta(document.activeElement)) {
@@ -3918,8 +3957,7 @@ const kasittelePutkiNappain = (ev) => {
   }
   if (ev.key === 'Escape') {
     if (typeof ev.preventDefault === 'function') ev.preventDefault();
-    putkiEscSuljettu = true;
-    suljeKaukoputki();
+    suljePutkiItse();
   }
 };
 const onOmaLaukaus = (m) => Boolean(m && omaPalvelinId && Number(m.ampujaId) === Number(omaPalvelinId));
@@ -4140,12 +4178,12 @@ const poistaPutkiKuuntelijat = () => {
   napautus = null;
   putkiKuuntelijatAsennettu = false;
 };
-const avaaKaukoputki = () => {
+const avaaKaukoputki = (kohta = null) => {
   if (!paalla || putkiCanvas || putkiEscSuljettu) return false;
   if (typeof document === 'undefined' || !document.body) return false;
   const omaLoc = lueSijainti();
   if (!omaLoc) return false;
-  const ensi = merkitynViereen(omaLoc);
+  const ensi = kohta || merkitynViereen(omaLoc);
   const fokus = ensi || valitseAvauskohta(luePutki3dHahmot(), omaLoc) || KAUKOPUTKI_OLETUS_KOHDE;
   putkiKeskelleAlustettu = Boolean(ensi);
   const w = Math.max(1, Number(window.innerWidth) || 800);
@@ -4440,12 +4478,12 @@ let putkiKasin = false;
 let putkiVapaa = false;
 let putkiVapaaOdottaa = false; // 3D-näkymä latautuu: aukeaa heti kun se on valmis
 const putkiSallittu = () => vartijanaParvekkeella() || Boolean(putkiVapaa && paalla && !omaMakaa && lueSijainti());
-const avaaPutkiKasin = () => {
+const avaaPutkiKasin = (kohta = null) => {
   putkiSuljettuKasin = false;
   putkiEscSuljettu = false;
   // Ennen avausta: ensimmäinen piirto tarkistaa tämän ja sulki ammunnan jälkeen avatun kiikarin samalla hetkellä (1.1.2027).
   putkiKasin = true;
-  const auki = Boolean(avaaKaukoputki());
+  const auki = Boolean(avaaKaukoputki(kohta));
   putkiKasin = auki; // itse avattu pysyy auki, kunnes sen itse sulkee (omistaja 1.1.2027 04:39)
   if (auki) putkiKeskelleAlustettu = true;
   return auki;
@@ -4477,10 +4515,10 @@ const kasitteleOikeaNappi = (ev) => {
     suljeKaukoputki();
     return;
   }
-  avaaPutkiKasin();
+  avaaPutkiKasin(kentanKohta(Number(ev.clientX), Number(ev.clientY)));
 };
 
-// Kosketusnäytöllä ei ole oikeaa nappia: kiikari avataan ja suljetaan napista. Hiirellä näkyy vain automaattizoomin nappi muurilla,
+// Kosketusnäytöllä ei ole oikeaa nappia: kiikari avataan ja suljetaan napista. Hiirellä napit näkyvät muurilla,
 // kun kiikari on kiinni (auki ollessa osoitin on lukittu).
 let kiikariNapit = null;
 const paivitaKiikariNapit = () => {
@@ -4514,9 +4552,10 @@ const paivitaKiikariNapit = () => {
       }
       paivitaKiikariNapit();
     });
+    const scope = tee(vaihdaAutoScope);
     const auto = tee(vaihdaAutoZoom);
     document.body.appendChild(laatikko);
-    kiikariNapit = { laatikko, avaa, auto };
+    kiikariNapit = { laatikko, avaa, scope, auto };
   }
   // Pystyssä linssi täyttää leveyden: napit sen yläpuolelle. Vaakana ne mahtuvat linssin viereen.
   const ylos = putkiCanvas && window.innerHeight > window.innerWidth;
@@ -4525,7 +4564,8 @@ const paivitaKiikariNapit = () => {
     : { left: 'auto', right: '12px', top: '50%', transform: 'none', flexDirection: 'column' });
   kiikariNapit.avaa.textContent = putkiCanvas ? 'Close' : 'Scope';
   kiikariNapit.auto.textContent = `Auto zoom: ${autoZoomPaalla() ? 'on' : 'off'}`;
-  kiikariNapit.avaa.style.display = kosketus ? '' : 'none';
+  kiikariNapit.scope.textContent = `Auto-scope: ${autoScopePaalla() ? 'on' : 'off'}`;
+  kiikariNapit.scope.style.display = kosketus && putkiCanvas ? 'none' : '';
   kiikariNapit.auto.style.display = !kosketus || (putkiCanvas && putki3dAuki) ? '' : 'none';
 };
 
@@ -4586,7 +4626,7 @@ const synkronoiKaukoputkiTila = () => {
   if (putkiKasin && !sniperIkkunaAukiOma() && putkiSallittu()) {
     pyydaPutkiPiirto();
   } else if (sniperIkkunaAukiOma() && (putkiCanvas || !AMMU_ILMAN_KIIKARIA || !onKosketusnaytto())) {
-    if (!putkiCanvas && !putkiEscSuljettu) {
+    if (!putkiCanvas && !putkiEscSuljettu && autoScopePaalla()) {
       avaaKaukoputki();
     } else if (putkiCanvas) {
       if (!putkiKeskelleAlustettu && putki3dAuki && putki3dOhjain) {
@@ -4609,7 +4649,7 @@ const synkronoiKaukoputkiTila = () => {
   } else {
     if (!putkiSallittu()) putkiSuljettuKasin = false;
     putkiEscSuljettu = putkiSuljettuKasin;
-    if (putkiCanvas && putkiSallittu() && Date.now() < vuoroValmisAsti) pyydaPutkiPiirto();
+    if (putkiCanvas && putkiSallittu() && (!autoScopePaalla() || Date.now() < vuoroValmisAsti)) pyydaPutkiPiirto();
     else if (putkiCanvas) suljeKaukoputki();
   }
 };

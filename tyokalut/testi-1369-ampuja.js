@@ -935,7 +935,7 @@ test('8. kaukoputki: eri kuvakulma vasemmalla ja takaseinällä, suurennos ja t�
   // Yhteys katkeaa -> kaukoputki ei jää auki ja elementit siivoutuvat
   ymp.ws.viesti({
     t: 'tila', vaihe: 2, nukke: 0, sniperIkkuna: false, ikkunaMs: 0, sniperit: [],
-    pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }],
+    pelaajat: [{ id: 1, nimi: 'Vartija', vartija: false, alue: 'parveke' }], // muurilta pois: Esc-sulkeminen unohtuu
   });
   ymp.ws.viesti({
     t: 'tila', vaihe: 1, nukke: 1, sniperIkkuna: true, ikkunaMs: 4000, sniperit: [],
@@ -1602,7 +1602,7 @@ test('15. kaukoputken hiekkatäyttö: molemmat seinät, päällä putken ajan, t
       // Suljetaan ikkuna tilaviestillä ennen seuraavaa avausta.
       ymp.ws.viesti({
         t: 'tila', vaihe: 2, nukke: 0, sniperIkkuna: false, ikkunaMs: 0, sniperit: [],
-        pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }],
+        pelaajat: [{ id: 1, nimi: 'Vartija', vartija: false, alue: 'parveke' }],
       });
     };
 
@@ -2399,7 +2399,7 @@ test('uusinnat-viesti: salattu laukaus toistuu telkkarissa kerran, vaikka huonee
 test('kiikari aukeaa oikealla napilla myös ensimmäisen laukauksen jälkeen', () => {
   const lahde = require('fs').readFileSync(require('path').join(__dirname, '..', 'huoneet', '1369-peli.js'), 'utf8');
   const avaus = lahde.slice(lahde.indexOf('const avaaPutkiKasin = '), lahde.indexOf('const vaihdaVapaaPutki = '));
-  assert.ok(avaus.indexOf('putkiKasin = true;') > 0 && avaus.indexOf('putkiKasin = true;') < avaus.indexOf('avaaKaukoputki()'), 'lippu ennen avausta: ensimmäinen piirto sulkee muuten kiikarin');
+  assert.ok(avaus.indexOf('putkiKasin = true;') > 0 && avaus.indexOf('putkiKasin = true;') < avaus.indexOf('avaaKaukoputki('), 'lippu ennen avausta: ensimmäinen piirto sulkee muuten kiikarin');
 });
 
 const ajaViivekoe = (omaNimi, fn) => {
@@ -2441,4 +2441,53 @@ test('kiinni jääneen pelaajan liike ja puhe tulevat muille uusinnan viiveellä
       assert.deepStrictEqual(nahty, ['a', 'b', 'c'], 'ampumatta jäänyt näkyy heti vuoron loputtua');
     } finally { Date.now = nyt; ymp.pois(); }
   });
+});
+
+test('Auto-scope: päällä aukeaa ja sulkeutuu itse, pois päältä pysyy niin kuin ampuja jättää', () => {
+  const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+  g._nimi = 'Vartija';
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+  Object.assign(ymp.engine.getRoomInstanceRenderingCanvas(), { scale: 1, _scale: 1 });
+  let arvo = null;
+  ymp.win.localStorage = { getItem: (k) => (k === 'squid1369AutoScope' ? arvo : null), setItem: () => {} };
+  const putki = () => ymp.body.children.some((el) => el.getAttribute('data-squid1369') === 'kaukoputki');
+  const tila = (ikkuna, vaihe) => {
+    ymp.ws.viesti({ t: 'tila', vaihe, nukke: 1, jaljellaMs: 9000, sniperIkkuna: ikkuna, ikkunaMs: ikkuna ? 6000 : 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }] });
+    [...ymp.intervals.values()].forEach((f) => f());
+  };
+  ymp.ws.viesti({ t: 'sinut', id: 1 });
+  tila(true, 3);
+  assert.ok(putki(), 'aukeaa nuken kääntyessä');
+  arvo = '0';
+  tila(false, 2);
+  assert.ok(putki(), 'pois päältä: jää auki vihreälle');
+  arvo = null;
+  tila(false, 2);
+  assert.ok(!putki(), 'päällä: sulkeutuu');
+  arvo = '0';
+  tila(true, 3);
+  assert.ok(!putki(), 'pois päältä: ei aukea itse');
+  ymp.pois();
+});
+
+test('Esc sulkee kiikarin eikä se aukea itsestään seuraavallakaan vuorolla; Auto-scopen kytkentä palauttaa', () => {
+  const g = luoHahmo(1, 'Vartija', 0, 20, 0);
+  g._nimi = 'Vartija';
+  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
+  Object.assign(ymp.engine.getRoomInstanceRenderingCanvas(), { scale: 1, _scale: 1 });
+  const putki = () => ymp.body.children.some((el) => el.getAttribute('data-squid1369') === 'kaukoputki');
+  const tila = (ikkuna) => {
+    ymp.ws.viesti({ t: 'tila', vaihe: 1, nukke: 1, jaljellaMs: 9000, sniperIkkuna: ikkuna, ikkunaMs: ikkuna ? 8000 : 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Vartija', vartija: true, alue: 'parveke' }] });
+    [...ymp.intervals.values()].forEach((f) => f());
+  };
+  ymp.ws.viesti({ t: 'sinut', id: 1 });
+  tila(true);
+  assert.ok(putki());
+  ymp.document.dispatchEvent('keydown', { key: 'Escape', preventDefault: () => {} });
+  assert.ok(!putki());
+  tila(true); tila(false); tila(true);
+  assert.ok(!putki(), 'ei aukea uusiksi');
+  ymp.win.lahetaWinTapahtuma('mousedown', { type: 'mousedown', button: 2, clientX: 400, clientY: 300, preventDefault() {} });
+  assert.ok(putki());
+  ymp.pois();
 });
