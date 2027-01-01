@@ -1101,12 +1101,13 @@
     // Kävelyssä neljä kuvaa, muissa asennoissa yksi.
     const KAVELYKUVIA = 4;
     const KAVELYKUVA_MS = 90;
-    const hahmoAvain = (figure, sex, asento, suunta, vaihe) => [figure, sex || 'M', asento, suunta].join('|') + (vaihe ? '|' + vaihe : '');
+    const hahmoAvain = (figure, sex, asento, suunta, vaihe, numero = null) => [figure, sex || 'M', asento, suunta].join('|') + (vaihe ? '|' + vaihe : '') + (Number.isInteger(numero) ? '|n' + numero : '');
     // Yhden kuvan teko vie useita millisekunteja: kun kaikki lähtevät yhtä aikaa liikkeelle, ne jaetaan eri ruuduille.
     let kuviaJaljella = Infinity;
-    const pyydaHahmoKuva = (e, huone, figure, sex, asento, suunta, vaihe = 0) => {
+    const pyydaHahmoKuva = (e, huone, figure, sex, asento, suunta, vaihe = 0, numero = null, vartija = false) => {
       if (!figure) return null;
-      const avain = hahmoAvain(figure, sex, asento, suunta, vaihe);
+      const num = !vartija && Number.isInteger(numero) ? numero : null;
+      const avain = hahmoAvain(figure, sex, asento, suunta, vaihe, num);
       let q = hahmoKuvat.get(avain);
       if (q && (q.valmis || q.url || Date.now() < q.uusiAt)) return q;
       if (kuviaJaljella <= 0) return q || null;
@@ -1160,7 +1161,19 @@
               crop.height = ch;
               const cctx = crop.getContext('2d', { willReadFrequently: true });
               if (cctx) cctx.drawImage(c, minX, minY, cw, ch, 0, 0, cw, ch);
-              q.kanvas = crop;
+              let finalCanvas = crop;
+              const numApi = typeof window !== 'undefined' && window.squidNumerot;
+              if (numApi && typeof numApi.kuva === 'function' && num !== null) {
+                try {
+                  const numKangas = numApi.kuva(
+                    { figure, sex: sex || 'M', numero: num, vartija },
+                    crop,
+                    { numero: num, suunta, asento, vaihe, sukupuoli: sex || 'M', kuvaAvain: avain },
+                  );
+                  if (numKangas) finalCanvas = numKangas;
+                } catch (err) {}
+              }
+              q.kanvas = finalCanvas;
               q.w = cw;
               q.h = ch;
               q.valmis = true;
@@ -1708,10 +1721,10 @@
         const asento = makaako ? 'lay' : kavelee ? 'mv' : h.istuu ? 'sit' : 'std';
         const suoraDir = kuvanSuunta(Number(h.suunta) || 0, viimCamPos.x - 0.5, viimCamPos.z - 0.5, entry.sx, entry.sy);
         const dir = asento === 'sit' ? ISTU_SUUNTA[suoraDir] : suoraDir;
-        let imgQ = pyydaHahmoKuva(e, huone, h.figure, h.sex, asento, makaako ? 2 : dir, kavelee ? Math.floor(Date.now() / KAVELYKUVA_MS) % KAVELYKUVIA : 0);
+        let imgQ = pyydaHahmoKuva(e, huone, h.figure, h.sex, asento, makaako ? 2 : dir, kavelee ? Math.floor(Date.now() / KAVELYKUVA_MS) % KAVELYKUVIA : 0, h.numero, h.vartija);
         if (kavelee && !(imgQ && imgQ.valmis)) {
           // Askelkuva vielä latautumassa: näytetään seisova, ettei hahmo katoa hetkeksi.
-          const seisova = pyydaHahmoKuva(e, huone, h.figure, h.sex, 'std', dir);
+          const seisova = pyydaHahmoKuva(e, huone, h.figure, h.sex, 'std', dir, 0, h.numero, h.vartija);
           if (seisova && seisova.valmis) imgQ = seisova;
         }
         // Uusi suunta vielä latautumassa: edellinen kuva jää näkyviin, ettei hahmo vaihdu hetkeksi varakuvaan.
@@ -1820,9 +1833,10 @@
         const lista = [[asento, 0]];
         if (!h.makaako) for (let i = 0; i < KAVELYKUVIA; i++) lista.push(['mv', i]);
         for (const [as, vaihe] of lista) {
-          const ennen = hahmoKuvat.get(hahmoAvain(h.figure, h.sex, as, dir, vaihe));
+          const num = !h.vartija && Number.isInteger(h.numero) ? h.numero : null;
+          const ennen = hahmoKuvat.get(hahmoAvain(h.figure, h.sex, as, dir, vaihe, num));
           if (ennen && (ennen.valmis || ennen.url || nyt < ennen.uusiAt)) continue;
-          pyydaHahmoKuva(e, huone, h.figure, h.sex, as, dir, vaihe);
+          pyydaHahmoKuva(e, huone, h.figure, h.sex, as, dir, vaihe, h.numero, h.vartija);
           return;
         }
       }

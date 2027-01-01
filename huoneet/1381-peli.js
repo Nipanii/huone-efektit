@@ -3213,9 +3213,14 @@ const luePutki3dHahmot = (muuta = null) => {
   const oma = omaHahmo();
   const omaObjId = oma ? oma.id : -1;
   const nimiKartta = new Map();
+  const pelaajaInfoKartta = new Map();
   if (palvelinTila && Array.isArray(palvelinTila.pelaajat)) {
     for (const p of palvelinTila.pelaajat) {
-      if (p && p.nimi) nimiKartta.set(String(p.nimi), Number(p.id) || 0);
+      if (p && p.nimi) {
+        const av = String(p.nimi);
+        nimiKartta.set(av, Number(p.id) || 0);
+        pelaajaInfoKartta.set(av, p);
+      }
     }
   }
   for (const o of e.getRoomObjects(huone, KAT_HAHMOT) || []) {
@@ -3229,12 +3234,15 @@ const luePutki3dHahmot = (muuta = null) => {
     if (l.x < 4 || l.y < 4) continue; // muurin takana kulkeva vartija näkyi seinän läpi (omistaja 1.1.2027 03:44)
     const u = haeHahmoTieto(ud, o.id);
     const nimi = u && u.name ? String(u.name) : '';
+    const pInfo = pelaajaInfoKartta.get(nimi) || null;
     const d = typeof o.getDirection === 'function' ? o.getDirection() : null;
     const suunta = d && Number.isFinite(d.x) ? ((Math.round(d.x / 45) % 8) + 8) % 8 : 0;
     const posture = o.model && typeof o.model.getValue === 'function' ? String(o.model.getValue('figure_posture') || 'std') : 'std';
     ulos.push({
       objectId: o.id,
       id: nimiKartta.get(nimi) || 0,
+      numero: pInfo && Number.isInteger(pInfo.numero) ? pInfo.numero : null,
+      vartija: Boolean(pInfo && pInfo.vartija),
       nimi,
       x: Number(l.x),
       y: Number(l.y),
