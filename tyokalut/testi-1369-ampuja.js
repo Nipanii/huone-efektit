@@ -2528,6 +2528,27 @@ test('uusinta toistaa oikean kulun: mutka, käännös, tanssi, istuminen, makuul
     } finally { Date.now = nyt; ymp.pois(); }
   }
 });
+test('ennen paljastumista kävelemään lähtenyt botti kävelee uusinnassakin, ei liukua', () => {
+  const id = -13690001, g = luoHahmo(1, 'Katsoja', 14, 0, 0), b = luoHahmo(id, 'B', 15, 30, 0);
+  g._nimi = 'Katsoja'; b._nimi = 'B'; b.model.setValue('figure_posture', 'mv');
+  const naytetty = [];
+  const ymp = luoSelainYmp({ hahmot: [g, b], omaIdx: 1, moottori: {
+    updateRoomObjectUserLocation: (rid, i, l, q) => { if (i === id) naytetty.push(q.x + ',' + q.y); return true; },
+    updateRoomObjectUserPosture: (rid, i, asento) => { if (i === id) naytetty.push(asento); return true; },
+  } });
+  ymp.win.squid1369Testi = { tiedot: (q) => (q === id ? { name: 'B' } : null), tyhjenna() {} };
+  const nyt = Date.now; let t = nyt(); Date.now = () => t;
+  try {
+    const E = ymp.engine, V = b.getLocation().constructor, v = (x, y) => new V(x, y, 0);
+    ymp.ws.viesti({ t: 'tila', vaihe: 3, nukke: 1, jaljellaMs: 9000, sniperIkkuna: true, ikkunaMs: 6000, sniperit: [], pelaajat: [{ id: 1, nimi: 'Katsoja', x: 14, y: 0, alue: 'kentta' }, { id: 7, nimi: 'B', x: 15, y: 30, alue: 'kentta', mukana: true }] });
+    E.updateRoomObjectUserLocation(1369, id, v(15, 30), v(15, 29), false, 0, v(0, 0), 0); t += 100;
+    ymp.ws.viesti({ t: 'merkitty', nimi: 'B' });
+    naytetty.length = 0;
+    ymp.ws.viesti({ t: 'uusinnat', laukaukset: [], viiveet: { B: 5000 } });
+    ymp.ws.viesti({ t: 'laukaus', kohdeId: 7, kohdeNimi: 'B', ampuja: 'pelaaja', ampujaId: 9, ampujaNimi: 'V', sniperit: [], x: 15, y: 29, d: 0, uusinnassa: true });
+    assert.strictEqual(naytetty.slice(-2).join(' '), 'mv 15,29', naytetty.join(' '));
+  } finally { Date.now = nyt; ymp.pois(); }
+});
 test('kuolleen klikkaukset niellään vain omassa huoneessa ja vain käytössä olevasta kopiosta', () => {
   const g = luoHahmo(1, 'P', 15, 30, 0); g._nimi = 'P';
   const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
@@ -2549,7 +2570,7 @@ test('kuolleen klikkaukset niellään vain omassa huoneessa ja vain käytössä 
 test('ampuja näkee kiinni jääneen livenä ja uusinnassa uudestaan alusta', async () => {
   const g = luoHahmo(1, 'Vartija', 14, 0, 0), p = luoHahmo(2, 'P', 15, 30, 0);
   g._nimi = 'Vartija'; p._nimi = 'P';
-  const ymp = luoSelainYmp({ hahmot: [g, p], omaIdx: 1 });
+  const ymp = luoSelainYmp({ hahmot: [g, p], omaIdx: 1, moottori: { updateRoomObjectUserLocation: () => true } });
   const nahty = [], siirrot = [];
   const nyt = Date.now;
   let t = nyt();
