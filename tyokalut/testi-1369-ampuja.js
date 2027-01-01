@@ -1008,44 +1008,6 @@ test('9. kill cam TV: ei tee mitään ilman televisiota; TV:n kanssa välittää
   assert.strictEqual(poisKutsuja, 0, 'pelin pois() ei saa purkaa TV:tä');
 });
 
-test('10. äänenvoimakkuus pyydetään alussa GET_SOUND_SETTINGS-viestillä, kun soundManager puuttuu', () => {
-  const g = luoHahmo(1, 'Vartija', 1, 20, 0);
-  g._nimi = 'Vartija';
-  const sent = [];
-  class FakeGetSoundSettingsComposer {}
-  const conn = {
-    _cryptoState: {},
-    _messages: { _composers: new Map([[puhdas.GET_SOUND_SETTINGS_HEADER, FakeGetSoundSettingsComposer]]) },
-    send(msg) { sent.push(msg); },
-    handleMessages() {},
-  };
-  const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
-  ymp.engine._roomSessionManager.conn = conn;
-  ymp.pois();
-
-  // Ajetaan uudestaan ympäristössä, jossa conn on olemassa alussa
-  const ymp2 = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
-  ymp2.engine._roomSessionManager.conn = conn;
-  const ctx2 = vm.createContext({
-    window: ymp2.win,
-    document: ymp2.document,
-    kupla: { roomId: () => 1369 },
-    WebSocket: class { constructor() { this.readyState = 0; } close() {} send() {} },
-    setTimeout: ymp2.win.setTimeout,
-    clearTimeout: ymp2.win.clearTimeout,
-    setInterval: () => 1,
-    clearInterval: () => {},
-    requestAnimationFrame: ymp2.win.requestAnimationFrame,
-    cancelAnimationFrame: ymp2.win.cancelAnimationFrame,
-    console, Date, Math, JSON, Map, Set, WeakMap, Number, String, Array, Object, Boolean, RegExp, Float32Array,
-  });
-  const pois2 = vm.runInContext(`(function(){${KOODI}})()`, ctx2);
-  assert.strictEqual(sent.length, 1, 'GET_SOUND_SETTINGS pitää lähettää kerran alussa');
-  assert.ok(sent[0] instanceof FakeGetSoundSettingsComposer);
-  pois2();
-  ymp2.pois();
-});
-
 test('11. kill cam -uusinta: tähtäys huonekoordinaatteina, validointi, kohdePolku ja virheellinen tallenne ei estä laukausta', () => {
   const { tarkistaTahtaysTallenne, suurinViesti, TAHTAYS_MAX_NAYTE } = require(YDIN_POLKU);
   const kello = luoKello(1000);

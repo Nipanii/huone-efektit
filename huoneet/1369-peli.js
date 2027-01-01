@@ -127,7 +127,6 @@ const TAHTAYS_MAX_NAYTE = 200;      // tähtäysnäytteiden enimmäismäärä 8 
 const TAHTAYS_COORD_MIN = -10;       // samat rajat kuin kupla-squid.js
 const TAHTAYS_COORD_MAX = 80;
 const TAHTAYS_VALI_MS = 50;         // EHDOTUS (31.12.2026): tähtäyksen tallennusväli ms
-const GET_SOUND_SETTINGS_HEADER = 2388; // OutgoingHeader.GET_SOUND_SETTINGS (Nitro_Render_V3)
 const KOHDE_KEHYS_L = 44;           // EHDOTUS (30.12.2026): kohdemerkin kehyksen leveys px (skaalalla 1)
 const KOHDE_KEHYS_K = 74;           // EHDOTUS (30.12.2026): kohdemerkin kehyksen korkeus px (skaalalla 1)
 const HOTELLI_AANI_TAPAHTUMA = 'NSE_SETTINGS_UPDATED'; // NitroSettingsEvent.SETTINGS_UPDATED
@@ -1180,7 +1179,6 @@ if (typeof module !== 'undefined' && module.exports) {
     KILL_CAM_LAUKAUS_OSUUS,
     TAHTAYS_MAX_NAYTE,
     TAHTAYS_VALI_MS,
-    GET_SOUND_SETTINGS_HEADER,
     KOPPI_PUE_VIESTI,
     KOPPI_RIISU_VIESTI,
     AANI_KUVA_PAALLA,
@@ -5316,26 +5314,9 @@ let aaniNappi = null;
 let aaniNappiMykka = null;
 let hotelliAaniArvo = null;
 let aaniAsetusKuuntelijaAsennettu = false;
-let aaniAsetusPyydetty = false;
 
-const pyydaHotelliAaniAlkuun = () => {
-  if (aaniAsetusPyydetty || hotelliAaniArvo !== null) return false;
-  const sm = window.NitroDevTools && window.NitroDevTools.soundManager;
-  if (sm && (typeof sm.getVolumesSnapshot === 'function' || Number.isFinite(sm.furniVolume))) return false;
-  const c = yhteys();
-  if (!c || typeof c.send !== 'function') return false;
-  const Ctor = haeLahettavaLuokka(c, GET_SOUND_SETTINGS_HEADER);
-  if (typeof Ctor !== 'function') return false;
-  try {
-    aaniAsetusPyydetty = true;
-    c.send(new Ctor());
-    loki.push({ aaniAsetus: 'pyydetty' });
-    return true;
-  } catch (err) {
-    return false;
-  }
-};
-
+// Hotellin huonekaluäänen liukuria seurataan vasta, kun pelaaja siirtää sitä täällä. Alussa kysytty arvo mykisti nuken
+// laulun, vaikka äänet olivat päällä (omistaja 1.1.2027 02:43). Huoneen oma kaiutinnappi mykistää.
 const haeHotelliAani = () => {
   const sm = window.NitroDevTools && window.NitroDevTools.soundManager;
   return laskeHotelliAani(sm, hotelliAaniArvo);
@@ -5928,7 +5909,6 @@ asennaSniperKuuntelija();
 asennaEfektiKuuntelijat();
 asennaAaniAsetusKuuntelija();
 asennaUiResize();
-pyydaHotelliAaniAlkuun();
 luoAaniNappi();
 luoTauluUi();
 // Muurin kävelytason palikoiden piilotus ja reunaviipaleet ovat tiedostossa huoneet/1369-muuri.js.
