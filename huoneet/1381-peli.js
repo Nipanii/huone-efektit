@@ -403,7 +403,7 @@ const asetaViesti = (t, teksti, nyt) => {
   t.viestiAsti = nyt + VIESTI_MS;
 };
 
-const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true, sniperIkkuna = false, ikkunaMs = 0, vartija = false, voittaja = false, kopissa = false, perilla = false, salissa = false, vihjeAlueella = null, salasana = '' }) => {
+const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = null, alue = null, nyt = 0, yhteysAuki = true, sniperIkkuna = false, ikkunaMs = 0, vartija = false, voittaja = false, kopissa = false, perilla = false, salissa = false, vihjeAlueella = null, salasana = '', sivussa = false }) => {
   if (!yhteysAuki) {
     t.nakyva = '';
     t.seis = true;
@@ -496,7 +496,7 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
   if (!laskentaKaynnissa) {
     return '';
   }
-  if (alue === 'maali' || alue === 'lounge' || alue === 'parveke' || vartija) {
+  if (alue === 'maali' || alue === 'lounge' || alue === 'parveke' || vartija || sivussa) { // sivussa: palvelin ei laske mukaan (maaliviivan takana)
     return `Peli alkaa ${n} s`;
   }
   return `Olet mukana. Peli alkaa ${n} s`;
@@ -6132,6 +6132,7 @@ const paivitaUi = (nyt = Date.now()) => {
     ikkunaMs: ampumaAikaMs(nyt),
     vartija: Boolean(omaT && omaT.vartija),
     voittaja: Boolean(omaT && omaT.voittaja),
+    sivussa: Boolean(omaT && ['maali', 'lounge', 'parveke'].includes(omaT.alue)),
     kopissa: Boolean(l && onkoPukukoppi(l.x, l.y)),
     perilla: Boolean(l && ampujaPaikalla(l)),
     vihjeAlueella: AS.vihjeAlue ? Boolean(l && alueissa(Math.round(l.x), Math.round(l.y), AS.vihjeAlue)) : null,
