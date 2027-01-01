@@ -55,12 +55,12 @@
   const KELLO_ID = AS.kelloId || 1031920;
   const KELLO_TYYPPI = 'bb_counter';
   const KELLO_TAUSTA_TYYPPI = 'habbox_store_linette';
-  const KELLO_TAUSTA_Y = 9;
-  const KELLO_SIIRTO = { x: -4, y: -5, z: -3.4 };
+  const KELLO_TAUSTA_Y = 3;
+  const KELLO_SIIRTO = { x: 2, y: 1, z: 2.6 };
   const KELLO_OLETUS_SIJAINTI = {
-    x: 23 + KELLO_SIIRTO.x,
-    y: 9 + KELLO_SIIRTO.y,
-    z: 17.2 + KELLO_SIIRTO.z,
+    x: 17 + KELLO_SIIRTO.x,
+    y: 3 + KELLO_SIIRTO.y,
+    z: 11.2 + KELLO_SIIRTO.z,
   };
   const KELLO_LEVEYS = 3.2;
   const KELLO_KORKEUS = 1.5;

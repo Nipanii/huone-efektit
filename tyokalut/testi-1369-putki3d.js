@@ -562,8 +562,12 @@ test('doll angle hysteresis prevents flapping across boundaries', () => {
 test('position correction table places doll, tree, clock, and backing tiles correctly', () => {
   assert.deepEqual(p3d.oikaiseEsineSijainti({ id: 1031889, tyyppi: 'other', x: 22, y: 10, z: 3 }), { x: 19, y: 7, z: 0 });
   assert.deepEqual(p3d.oikaiseEsineSijainti({ id: 1, tyyppi: 'BW_PlatanoPicchiatore', x: 22, y: 7, z: 3 }), { x: 19, y: 4, z: 0 });
-  assert.deepEqual(p3d.oikaiseEsineSijainti({ id: 1031920, tyyppi: 'bb_counter', x: 23, y: 9, z: 17.2 }), { x: 19, y: 4, z: 17.2 - 3.4 });
-  assert.deepEqual(p3d.oikaiseEsineSijainti({ id: 2, tyyppi: 'habbox_store_linette', x: 23, y: 9, z: 16 }), { x: 19, y: 4, z: 16 - 3.4 });
+  // The clock stands at 19,4,13.8 in the scope, wherever the room keeps the furniture (the two rooms differ)
+  const k = p3d.KELLO_SIIRTO, kelloHuoneessa = { x: 19 - k.x, y: 4 - k.y };
+  assert.equal(kelloHuoneessa.y, p3d.KELLO_TAUSTA_Y);
+  assert.ok(Math.abs(p3d.KELLO_OLETUS_SIJAINTI.z - 13.8) < 1e-9);
+  assert.deepEqual(p3d.oikaiseEsineSijainti({ id: p3d.KELLO_ID, tyyppi: 'bb_counter', ...kelloHuoneessa, z: 17 }), { x: 19, y: 4, z: 17 + k.z });
+  assert.deepEqual(p3d.oikaiseEsineSijainti({ id: 2, tyyppi: 'habbox_store_linette', ...kelloHuoneessa, z: 16 }), { x: 19, y: 4, z: 16 + k.z });
   // Other tiles stay untouched
   assert.deepEqual(p3d.oikaiseEsineSijainti({ id: 3, tyyppi: 'habbox_store_linette', x: 23, y: 12, z: 2 }), { x: 23, y: 12, z: 2 });
   assert.deepEqual(p3d.oikaiseEsineSijainti({ id: 4, tyyppi: 'tuoli', x: 10, y: 20, z: 0 }), { x: 10, y: 20, z: 0 });

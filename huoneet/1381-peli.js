@@ -72,6 +72,7 @@ const PALUU = AS.paluu || { xMin: 49, xMax: 50, yMin: 11, yMax: 12 };
 const NUKKE_ID = AS.nukkeId || 1031889;     // ruutu 19,5 (tila 0 vihreä/lepo, 1 punainen)
 const KELLO_ID = AS.kelloId || 1031920;
 const KELLO_TYPE_ID = 3645;
+const KELLO_RIVI = 3;                // kello ja säleikkö muurin rivillä: viivan ruuduissa ne tukkivat juoksijan tien
 const KELLO_X = 19;
 const KELLO_Y = 4;
 const SNIPERIT = AS.sniperit || [1031897, 1031902, 1031904, 1031922, 1031896, 1033457, 1033461, 1033460, 1033459, 1031921];
@@ -304,6 +305,10 @@ const ENGLANNIKSI = {
   Tilastot: 'Stats',
   Sulje: 'Close',
   Kiikari: 'Scope',
+  'Kaikki kohteet kaatuivat': 'All targets down',
+  'Tähtää vetämällä · ammu napauttamalla · zoomaa nipistämällä': 'Drag to aim · tap to shoot · pinch to zoom',
+  'Ammu klikkaamalla · zoomaa rullalla · autozoom päällä · sulje oikealla napilla': 'Click to shoot · scroll to zoom · auto zoom on · right-click to close',
+  'Ammu klikkaamalla · zoomaa rullalla · autozoom pois · sulje oikealla napilla': 'Click to shoot · scroll to zoom · auto zoom off · right-click to close',
   'Autozoom: päällä': 'Auto zoom: on',
   'Autozoom: pois': 'Auto zoom: off',
   'Autokiikari: päällä': 'Auto-scope: on',
@@ -998,7 +1003,8 @@ const piirraKaukoputki = (ctx, leveys, korkeus, jaljellaS, vihje = 'Klikkaa ampu
   if (vihje) {
     ctx.font = '13px sans-serif';
     ctx.fillStyle = 'rgba(255,255,255,0.68)';
-    ctx.fillText(vihje, x, korkeus > leveys ? Math.max(14, y - R - 76) : korkeus - 18); // pystypuhelimessa alareuna on valikon alla
+    // Alareunassa ohje jäi chat-kentän alle (1.1.2027): vaakaruudulla se on ylhäällä, kehyksen ulkoreunan (1,11 R) ja ruudun reunan puolivälissä.
+    ctx.fillText(vihje, x, korkeus > leveys ? Math.max(14, y - R - 76) : Math.max(14, (y - R * 1.11) / 2 + 4));
   }
   ctx.restore();
 };
@@ -3062,7 +3068,7 @@ const lueKentanEsineet = (oma = null) => {
     if (!o || o.id === PUTKI3D_NUKKE_ID || typeof o.getLocation !== 'function' || PUTKI3D_POIS.test(String(o.type || ''))) continue;
     const l = o.getLocation();
     const tyyppi = String(o.type || '');
-    const onKelloTaiTausta = o.id === KELLO_ID || (tyyppi === 'habbox_store_linette' && l && Math.round(l.y) === 9);
+    const onKelloTaiTausta = o.id === KELLO_ID || (tyyppi === 'habbox_store_linette' && l && Math.round(l.y) === KELLO_RIVI);
     if (!l || l.x < 1 || l.x >= 36 || l.y < 1 || l.y > 56 || (l.z >= 7 && !onKelloTaiTausta)) continue;
     const d = typeof o.getDirection === 'function' ? o.getDirection() : null;
     const sallitut = o.model && typeof o.model.getValue === 'function' ? o.model.getValue('furniture_allowed_directions') : null;
@@ -4050,7 +4056,7 @@ const piirraPutkiNyt = () => {
   if (putki3dAuki && putki3dOhjain) {
     paivitaPutki3d();
   }
-  const vihje = kiikariVihjeAsti && nyt >= kiikariVihjeAsti ? '' : putki3dAuki ? (onKosketusnaytto() ? 'Drag to aim · tap to shoot · pinch to zoom' : `Click to shoot · scroll to zoom · auto zoom ${autoZoomPaalla() ? 'on' : 'off'} · right-click to toggle`) : undefined;
+  const vihje = kiikariVihjeAsti && nyt >= kiikariVihjeAsti ? '' : putki3dAuki ? kaanna(onKosketusnaytto() ? 'Tähtää vetämällä · ammu napauttamalla · zoomaa nipistämällä' : `Ammu klikkaamalla · zoomaa rullalla · autozoom ${autoZoomPaalla() ? 'päällä' : 'pois'} · sulje oikealla napilla`) : undefined;
   if (!kiikariVihjeAsti) kiikariVihjeAsti = nyt + VIHJE_MS;
   const esto = Boolean(vaaraKohdeKohdassa(w / 2, h / 2));
   // Kehys on koko ruudun kokoinen: se piirretään uudelleen vain, kun jokin siinä muuttuu.
@@ -4952,9 +4958,9 @@ const piirraVuoronTekstit = (ctx, w, h, nyt, skannaa = false) => {
     ctx.lineWidth = 5;
     ctx.strokeStyle = 'rgba(0,0,0,0.75)';
     const ty = h / 2 - laskeKaukoputkiSade(w, h) * 0.45;
-    if (typeof ctx.strokeText === 'function') ctx.strokeText('All targets down', w / 2, ty);
+    if (typeof ctx.strokeText === 'function') ctx.strokeText(kaanna('Kaikki kohteet kaatuivat'), w / 2, ty);
     ctx.fillStyle = '#5dff8f';
-    ctx.fillText('All targets down', w / 2, ty);
+    ctx.fillText(kaanna('Kaikki kohteet kaatuivat'), w / 2, ty);
   }
   ctx.restore();
 };
@@ -7130,8 +7136,11 @@ const paivitaAanet = () => {
 
 // ---- Piirtojärjestys: reunaportti vehnäseinän eteen, kello säleikön eteen (vain oma näkymä)
 const ETUALA_PORTTI = 0.01;         // seinäpala samassa ruudussa: syvyydet 0 … -0.002
-const ETUALA_KELLO = 5;             // säleikkö ulottuu kellosta 3 ruutua eteenpäin
-const ETUALA_SALE = 1;              // muurinpala kellon ruudussa peitti viereisen säleen reunan (0,66 syvyyttä)
+// Kello ja säleikkö ovat 6 ruutua takana ja 6 alempana kuin piirtopaikka (23,9,17.2): sama kohta ruudulla,
+// syvyyttä 8,53 enemmän. Nosto palauttaa järjestyksen puuhun ja muuriin.
+const ETUALA_KELLORIVI = 8.5277;
+const ETUALA_KELLO = 5 + ETUALA_KELLORIVI; // säleikkö ulottuu kellosta 3 ruutua eteenpäin
+const ETUALA_SALE = 1 + ETUALA_KELLORIVI; // muurinpala kellon ruudussa peitti viereisen säleen reunan (0,66 syvyyttä)
 const etualat = new Map();          // visualization -> { alku, oma }
 const nostaEteen = (o, maara) => {
   const vis = o && o.visualization;
