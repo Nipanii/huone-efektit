@@ -254,7 +254,8 @@ const ENGLANNIKSI = {
   'Vartijan asu ja sniperin paikka poistettu.': 'Guard outfit and sniper spot removed.',
   'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.': 'You made it! Wait for the round to end or go through the door in the wall.',
   'Palasit radalle. Olet taas pelissä ja sinuun voidaan osua.': 'You are back on the field. You are in the game again and can be shot.',
-  'Vasen pukukoppi, portaiden vieressä: vartijan asu ja sniperin paikka. Oikea: pelaajan verkkarit.': 'Left booth, next to the stairs: guard outfit and sniper spot. Right booth: player tracksuit.',
+  'Haluatko ampujaksi? Astu hohtavaan pukukoppiin, saat vartijan asun. Oikea koppi: pelaajan verkkarit.': 'Want to snipe? Step into the glowing booth for the guard outfit. Right booth: player tracksuit.',
+  'Mene hohtavasta oviaukosta portaat ylös muurille. Sieltä ammutaan.': 'Go through the glowing doorway and up the stairs. You shoot from the wall.',
   'Pääse maaliin ennen kuin aika loppuu. Älä liiku, kun nukke katsoo.': 'Reach the finish before time runs out. Do not move when the doll is looking.',
   'Olit kentän puolella, sinut siirrettiin lähtöön.': 'You were on the field, so you were moved to the start.',
   'Olet mukana.': 'You are in.',
@@ -284,6 +285,10 @@ const ENGLANNIKSI = {
   Tuntematon: 'Unknown',
   Tilastot: 'Stats',
   Sulje: 'Close',
+  Ohje: 'Help',
+  'Kuolemia yhteensä': 'Total deaths',
+  'Eniten kuolleet': 'Most deaths',
+  'Ei vielä kuolemia.': 'No deaths yet.',
 };
 const ENGLANTI_KAAVAT = [
   [/^Klikkaa hävinnyttä \((\d+) s\)$/, 'Click a loser ($1 s)'],
@@ -310,7 +315,8 @@ const kaanna = (teksti, suomi = onSuomi) => {
 
 const MAALI_VIESTI = 'Pääsit maaliin. Odota kierroksen loppua tai mene seinän ovesta.';
 const PALUU_RADALLE_VIESTI = 'Palasit radalle. Olet taas pelissä ja sinuun voidaan osua.';
-const LOUNGE_VIHJE = 'Vasen pukukoppi, portaiden vieressä: vartijan asu ja sniperin paikka. Oikea: pelaajan verkkarit.';
+const LOUNGE_VIHJE = 'Haluatko ampujaksi? Astu hohtavaan pukukoppiin, saat vartijan asun. Oikea koppi: pelaajan verkkarit.';
+const PORRAS_VIHJE = 'Mene hohtavasta oviaukosta portaat ylös muurille. Sieltä ammutaan.';
 const LAHTO_VIESTI = 'Pääse maaliin ennen kuin aika loppuu. Älä liiku, kun nukke katsoo.';
 const ETULAHTO_VIESTI = 'Olit kentän puolella, sinut siirrettiin lähtöön.';
 
@@ -323,6 +329,8 @@ const luoViestiTila = () => ({
   edVaihe: null,
   maaliVihje: false,
   loungeVihje: false,
+  porrasVihje: false,
+  edVartija: false,
 });
 
 const asetaViesti = (t, teksti, nyt) => {
@@ -336,6 +344,7 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
     t.alue = alue;
     t.maaliVihje = false;
     t.loungeVihje = false;
+    t.porrasVihje = false;
     return YHTEYS_KATKESI;
   }
 
@@ -362,8 +371,13 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
   }
   if (alue === 'lounge' && edAlue !== 'lounge' && edAlue !== 'parveke' && voittaja) {
     t.loungeVihje = true;
+    t.porrasVihje = vartija;
   }
-  if (alue !== 'lounge' || kopissa || !voittaja) {
+  // Asun saanut ohjataan portaisiin (omistaja 1.1.2027 06:26). Muurilta alas tullutta ei ohjata takaisin.
+  if (vartija && !t.edVartija) t.porrasVihje = true;
+  t.edVartija = vartija;
+  if (alue !== 'lounge' || !vartija) t.porrasVihje = false;
+  if (alue !== 'lounge' || kopissa || !voittaja || vartija) {
     t.loungeVihje = false;
   }
 
@@ -375,6 +389,7 @@ const paivitaViesti = (t, { vaihe = null, laskentaKaynnissa = false, kello = nul
     return s ? `Klikkaa hävinnyttä (${s} s)` : 'Klikkaa hävinnyttä';
   }
   if (t.viesti && nyt < t.viestiAsti) return t.viesti;
+  if (t.porrasVihje) return PORRAS_VIHJE;
   if (t.loungeVihje && alue === 'lounge' && voittaja) return LOUNGE_VIHJE;
   if (t.maaliVihje && !t.seis) return MAALI_VIESTI;
   if (!t.seis && alue === 'lahto') return LAHTO_VIESTI;
@@ -1156,13 +1171,14 @@ const laskeViestiriviSijainti = ({ leveys = 800, korkeus = 600, chattiRect = nul
 
 const laskeSivuNapitSijainti = (leveys = 800, korkeus = 600) => {
   const vh = Math.max(1, Number(korkeus) || 600);
-  const pinoK = NAPPI_KOKO_PX * 2 + NAPPI_VALI_PX;
+  const pinoK = NAPPI_KOKO_PX * 3 + NAPPI_VALI_PX * 2;
   const alkuTop = Math.max(12, Math.round(vh / 2 - pinoK / 2));
   return {
     left: NAPPI_VASEN_PX,
     koko: NAPPI_KOKO_PX,
     tauluTop: alkuTop,
     mykkaTop: alkuTop + NAPPI_KOKO_PX + NAPPI_VALI_PX,
+    ohjeTop: alkuTop + 2 * (NAPPI_KOKO_PX + NAPPI_VALI_PX),
     pinoYla: alkuTop,
     pinoAla: alkuTop + pinoK,
     oikeaReuna: NAPPI_VASEN_PX + NAPPI_KOKO_PX,
@@ -1740,6 +1756,11 @@ const sijoitaUi = () => {
     tauluNappi.style.top = `${napit.tauluTop}px`;
     tauluNappi.style.right = 'auto';
     tauluNappi.style.bottom = 'auto';
+  }
+  if (typeof ohjeNappi !== 'undefined' && ohjeNappi) {
+    const tp = laskeTauluSijainti(vw, vh);
+    ohjeNappi.style.top = `${laskeSivuNapitSijainti(vw, vh).ohjeTop}px`;
+    Object.assign(ohjePaneeli.style, { left: `${tp.left}px`, top: `${tp.top}px`, width: `${Math.max(tp.width, Math.min(330, vw - tp.left - 8))}px`, maxHeight: `${tp.maxHeight}px` });
   }
   if (typeof tauluPaneeli !== 'undefined' && tauluPaneeli && tauluPaneeli.style) {
     const tp = laskeTauluSijainti(vw, vh);
@@ -4077,7 +4098,7 @@ const onOmaUiKohde = (target) => {
   if (tagi && tagi !== 'CANVAS') return true;
   let el = target;
   while (el) {
-    if (el === aaniNappi || el === tauluNappi || el === tauluPaneeli) return true;
+    if (el === aaniNappi || el === tauluNappi || el === tauluPaneeli || el === ohjeNappi || el === ohjePaneeli) return true;
     el = el.parentNode || null;
   }
   return false;
@@ -5564,6 +5585,7 @@ const kasittelePalvelinViesti = (m) => {
     tilastotData = {
       ennatykset: Array.isArray(m.ennatykset) ? m.ennatykset : [],
       kuolemat: Array.isArray(m.kuolemat) ? m.kuolemat : [],
+      kuolemiaYht: Number.isFinite(m.kuolemiaYht) ? m.kuolemiaYht : null,
       ampumiset: Array.isArray(m.ampumiset) ? m.ampumiset : [],
       huone: m.huone && Number.isFinite(m.huone.lapi) && Number.isFinite(m.huone.yritykset) ? { lapi: m.huone.lapi, yritykset: m.huone.yritykset } : null,
       oma: m.oma && typeof m.oma === 'object' ? {
@@ -5621,6 +5643,7 @@ const yhteysKatkesi = () => {
   viimKopissa = false;
   viestiTila.maaliVihje = false;
   viestiTila.loungeVihje = false;
+  viestiTila.porrasVihje = false;
   asetaNukkeJaKello(0, null);
   asetaSniperit([]);
   palautaKaikkiEsineSuunnat();
@@ -5909,6 +5932,43 @@ const ruutuKohta = (pos) => {
   };
 };
 
+// ---- Vihjeen korostus: hohtava ääriviiva pukukopin tai portaiden oviaukon ympärillä (omistaja 1.1.2027 06:26)
+const KOROSTE_KOPPI = { x: 48, y: 4, h: 3 };
+const KOROSTE_PORTAAT = { x: 46, y: 3, h: 3 };
+let koroste = null;
+const poistaKoroste = () => {
+  if (koroste) koroste.el.remove();
+  koroste = null;
+};
+const paivitaKoroste = () => {
+  const kohde = !paalla || putkiCanvas ? null : viestiTila.porrasVihje ? KOROSTE_PORTAAT : viestiTila.loungeVihje ? KOROSTE_KOPPI : null;
+  if (!kohde || typeof document.createElementNS !== 'function') { poistaKoroste(); return; }
+  const a = 0.5;
+  const kulmat = [[-a, -a, kohde.h], [a, -a, kohde.h], [a, -a, 0], [a, a, 0], [-a, a, 0], [-a, a, kohde.h]]
+    .map(([dx, dy, z]) => ruutuKohta({ x: kohde.x + dx, y: kohde.y + dy, z }));
+  if (kulmat.some((k) => !k)) { poistaKoroste(); return; }
+  if (!koroste) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const el = document.createElementNS(NS, 'svg');
+    el.setAttribute('data-squid1369', 'koroste');
+    el.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:1;overflow:visible;filter:drop-shadow(0 0 6px #ffd84a) drop-shadow(0 0 14px #ffb000);';
+    const p = document.createElementNS(NS, 'polygon');
+    p.setAttribute('fill', 'rgba(255,216,74,0.16)');
+    p.setAttribute('stroke', '#ffe27a');
+    p.setAttribute('stroke-width', '2.5');
+    p.setAttribute('stroke-linejoin', 'round');
+    el.appendChild(p);
+    document.body.appendChild(el);
+    koroste = { el, p, pisteet: '' };
+  }
+  const pisteet = kulmat.map((k) => `${k.x.toFixed(1)},${k.y.toFixed(1)}`).join(' ');
+  if (pisteet !== koroste.pisteet) {
+    koroste.pisteet = pisteet;
+    koroste.p.setAttribute('points', pisteet);
+  }
+  koroste.p.style.opacity = (0.78 + 0.22 * Math.sin(Date.now() / 300)).toFixed(2);
+};
+
 let viimKameraSijainti = null;
 let kameraRaf = 0;
 
@@ -5942,6 +6002,7 @@ const kameraSilmukka = () => {
   kameraRaf = 0;
   if (!paalla) return;
   paivitaKamera();
+  paivitaKoroste();
   if (paalla && typeof requestAnimationFrame === 'function') {
     kameraRaf = requestAnimationFrame(kameraSilmukka);
   }
@@ -6161,6 +6222,14 @@ const paivitaTauluSisalto = () => {
     lisaaTauluTeksti(rivi, 'span', 'Läpi päässeet / yrittäneet', 'white-space:nowrap;');
     lisaaTauluTeksti(rivi, 'span', `${h.lapi} / ${h.yritykset}`, 'color:#a8e6c1;font-weight:700;white-space:nowrap;');
     tauluSisalto.appendChild(rivi);
+    if (Number.isFinite(tilastotData.kuolemiaYht)) {
+      rivi.style.cssText += 'margin-bottom:2px;padding-bottom:0;border-bottom:none;';
+      const k = document.createElement('div');
+      k.style.cssText = 'display:flex;justify-content:space-between;gap:6px;font-size:12px;color:#fff;margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,0.12);';
+      lisaaTauluTeksti(k, 'span', 'Kuolemia yhteensä', 'white-space:nowrap;');
+      lisaaTauluTeksti(k, 'span', String(tilastotData.kuolemiaYht), 'color:#ff8a8a;font-weight:700;white-space:nowrap;');
+      tauluSisalto.appendChild(k);
+    }
   }
   lisaaTauluTeksti(
     tauluSisalto,
@@ -6211,6 +6280,72 @@ const paivitaTauluSisalto = () => {
       tauluSisalto.appendChild(rivi);
     });
   }
+
+  lisaaTauluTeksti(tauluSisalto, 'div', 'Eniten kuolleet', 'font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:#ff8a8a;margin:10px 0 4px;');
+  if (!tilastotData.kuolemat.length) lisaaTauluTeksti(tauluSisalto, 'div', 'Ei vielä kuolemia.', 'font-size:12px;color:rgba(255,255,255,0.55);');
+  tilastotData.kuolemat.forEach((r, idx) => {
+    const rivi = document.createElement('div');
+    rivi.style.cssText = 'display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0;color:#fff;';
+    lisaaTauluTeksti(rivi, 'span', `${idx + 1}. ${String(r.nimi || '')}`, 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;');
+    lisaaTauluTeksti(rivi, 'span', String(Number(r.maara) || 0), 'color:#ffb3b3;white-space:nowrap;');
+    tauluSisalto.appendChild(rivi);
+  });
+};
+
+// Ohjenappi tilastojen ja äänen alla (omistaja 1.1.2027 06:24): säännöt ja ohjaimet.
+const OHJEET = onSuomi ? [
+  ['Pelaaja', ['Kävele, kun nukke katsoo poispäin. Pysähdy, kun se kääntyy.', 'Myös eleet ja tanssi lasketaan liikkeeksi.', 'Toisen pelaajan takana nukke ei näe sinua.', 'Ehdi maaliin ennen kuin aika loppuu.']],
+  ['Ampuja', ['Loungen vasen pukukoppi antaa vartijan asun. Kävele portaat ylös muurille.', 'Ammu vain pelaajia, joilla on punainen kallo.', 'Pää ja vartalo tappavat, käsi ja jalka vain haavoittavat.', 'Jokainen tappo antaa 1 s lisää.']],
+  ['Ohjaimet', ['Oikea klikkaus kenttään: kiikari siihen kohtaan. Omalla vuorolla myös vasen.', 'Vasen klikkaus kiikarissa: ammu', 'Rulla: zoom. Rullan painallus: automaattinen zoom', 'Oikea klikkaus tai §: sulje kiikari', 'Tab pohjassa: rundin ampujat']],
+] : [
+  ['Player', ['Walk while the doll looks away. Stop when it turns.', 'Emotes and dancing count as moving too.', 'The doll cannot see you behind another player.', 'Reach the finish before time runs out.']],
+  ['Sniper', ['The left booth in the lounge gives the guard outfit. Walk up the stairs to the wall.', 'Shoot only players with a red skull.', 'Head and body kill, arms and legs only wound.', 'Every kill adds 1 s.']],
+  ['Controls', ['Right click the field: scope to that spot. On your turn left click works too.', 'Left click in scope: shoot', 'Scroll: zoom. Middle click: auto zoom', 'Right click or §: close the scope', 'Hold Tab: round snipers']],
+];
+let ohjeNappi = null;
+let ohjePaneeli = null;
+const asetaOhjeAuki = (auki) => {
+  if (!ohjePaneeli) return;
+  if (auki) asetaTauluAuki(false);
+  ohjePaneeli.style.display = auki ? 'block' : 'none';
+  ohjeNappi.setAttribute('aria-expanded', auki ? 'true' : 'false');
+};
+const luoOhjeUi = () => {
+  if (ohjeNappi || !tauluNappi) return;
+  const nappi = document.createElement('button');
+  nappi.type = 'button';
+  nappi.className = 's1369-ohje-nappi';
+  nappi.textContent = '?';
+  nappi.title = kaanna('Ohje');
+  nappi.setAttribute('aria-label', kaanna('Ohje'));
+  nappi.setAttribute('aria-expanded', 'false');
+  nappi.style.cssText = tauluNappi.style.cssText + 'font:800 24px/1 Ubuntu,sans-serif;';
+  const paneeli = document.createElement('div');
+  paneeli.className = 's1369-ohje';
+  paneeli.setAttribute('data-squid1369', 'ohje');
+  paneeli.style.cssText = tauluPaneeli.style.cssText;
+  paneeli.style.display = 'none';
+  for (const t of ['pointerdown', 'mousedown', 'mouseup', 'click']) paneeli.addEventListener(t, estaaAaniKohdistus);
+  for (const t of ['pointerdown', 'mousedown', 'mouseup']) nappi.addEventListener(t, estaaAaniKohdistus);
+  nappi.addEventListener('click', (ev) => {
+    if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+    asetaOhjeAuki(paneeli.style.display === 'none');
+  });
+  OHJEET.forEach(([otsikko, rivit], i) => {
+    lisaaTauluTeksti(paneeli, 'div', otsikko, `font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.04em;color:${['#a8e6c1', '#f3a6d0', '#e0a856'][i]};margin:${i ? 12 : 0}px 0 4px;`);
+    for (const r of rivit) lisaaTauluTeksti(paneeli, 'div', r, 'font-size:12px;line-height:1.35;color:#fff;margin-bottom:5px;');
+  });
+  document.body.appendChild(nappi);
+  document.body.appendChild(paneeli);
+  ohjeNappi = nappi;
+  ohjePaneeli = paneeli;
+  sijoitaUi();
+};
+const poistaOhjeUi = () => {
+  if (ohjeNappi) ohjeNappi.remove();
+  if (ohjePaneeli) ohjePaneeli.remove();
+  ohjeNappi = null;
+  ohjePaneeli = null;
 };
 
 const asetaTauluAuki = (arvo) => {
@@ -6226,6 +6361,7 @@ const asetaTauluAuki = (arvo) => {
 
 const vaihdaTaulu = (ev) => {
   if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  asetaOhjeAuki(false);
   asetaTauluAuki(!tauluAuki);
 };
 
@@ -6590,6 +6726,7 @@ asennaEfektiKuuntelijat();
 asennaUiResize();
 luoAaniNappi();
 luoTauluUi();
+luoOhjeUi();
 // Muurin kävelytason palikoiden piilotus ja reunaviipaleet ovat tiedostossa huoneet/1369-muuri.js.
 const uiAjastin = setInterval(() => {
   if (!paalla) return;
@@ -6647,6 +6784,8 @@ const pois = () => {
   }
   nukkeAani = null;
   poistaAaniNappi();
+  poistaKoroste();
+  poistaOhjeUi();
   poistaTauluUi();
   suljeKaukoputki();
   if (uusinta3d) {

@@ -585,7 +585,7 @@ test('asun löytäminen loungessa: näkyy voittajalle kunnes menee koppiin tai l
   const v = c1.haeViestirivi().textContent;
   assert.match(v, /pukukop/i);
   assert.match(v, /vartijan asu/i);
-  assert.match(v, /sniper/i);
+  assert.match(v, /ampuja/i);
   assert.equal(/[-–—]/.test(v), false, 'ei ajatusviivoja tekstissä: ' + v);
 
   kello.advance(15000);
@@ -600,16 +600,21 @@ test('asun löytäminen loungessa: näkyy voittajalle kunnes menee koppiin tai l
   c1.omaHahmo.move(48, 4); c1.ajaIntervalit();
   assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false);
 
+  // Asun saatuaan vihje ohjaa portaisiin, kunnes hän on muurilla
+  kello.advance(6000); c1.ajaIntervalit();
+  assert.match(c1.haeViestirivi().textContent, /oviaukosta portaat/i);
+
   // Voittaja palaa loungesta pois -> ei näy muurilla
   c1.omaHahmo.move(36, 3); c1.ajaIntervalit();
   c1.omaHahmo.move(0, 12); c1.ajaIntervalit();
+  assert.equal(/portaat/i.test(c1.haeViestirivi().textContent), false, 'muurilla ei ohjata portaisiin');
   assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false);
 
   // Voittaja palaa pelialueelta uudelleen loungeen (pukukoppiohjeen näyttöajan jälkeen) -> näkyy taas kunnes lähtee loungesta
   kello.advance(6000);
   c1.omaHahmo.move(10, 54); c1.ajaIntervalit();
   c1.omaHahmo.move(46, 7); c1.ajaIntervalit();
-  assert.match(c1.haeViestirivi().textContent, /pukukop/i);
+  assert.match(c1.haeViestirivi().textContent, /oviaukosta portaat/i, 'asu on jo päällä: ohjataan portaisiin');
   c1.omaHahmo.move(10, 54); c1.ajaIntervalit();
   assert.equal(/pukukop/i.test(c1.haeViestirivi().textContent), false);
 

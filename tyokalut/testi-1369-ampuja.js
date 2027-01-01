@@ -1293,6 +1293,7 @@ test('12. ennätykset ja kuolemalaskuri: vihreä aika ilman punaista, yksi kuole
     assert.strictEqual(til.oma.kuolemat, 0);
     assert.strictEqual(til.ennatykset[0].nimi, 'A');
     assert.strictEqual(til.kuolemat[0].nimi, 'B');
+    assert.strictEqual(til.kuolemiaYht, 1);
   } finally {
     if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
   }
@@ -1313,6 +1314,7 @@ test('13. Tilastot-taulu: kuvake mykistyksen vieressä, oletuksena kiinni, avaus
     t: 'tilastot',
     ennatykset: [{ nimi: 'A', ms: 12340 }],
     kuolemat: [{ nimi: 'B', maara: 4 }],
+    kuolemiaYht: 31,
     huone: { yritykset: 87, lapi: 12 },
     oma: { ms: 12340, kuolemat: 1 },
   });
@@ -1331,8 +1333,19 @@ test('13. Tilastot-taulu: kuvake mykistyksen vieressä, oletuksena kiinni, avaus
   assert.strictEqual(nappi.title, 'Tilastot');
   assert.ok(tekstit.includes('Tilastot') && !tekstit.some((t) => /ennäty/i.test(t)), 'taulun nimi on Tilastot');
   assert.ok(tekstit.includes('Läpi päässeet / yrittäneet') && tekstit.includes('12 / 87'), 'koko huoneen luku puuttuu');
-  assert.ok(!tekstit.some((t) => /kuolem|kuolleet/i.test(t)), 'kuolemia ei näytetä taulussa');
-  assert.ok(!tekstit.some((t) => t.includes('B')), 'kuolleen nimi ei saa näkyä taulussa');
+  // Omistaja 1.1.2027 06:24: kuolemat takaisin tauluun, summa ja pelaajat.
+  assert.ok(tekstit.includes('Kuolemia yhteensä') && tekstit.includes('31'), 'kuolemien summa puuttuu');
+  assert.ok(tekstit.includes('1. B') && tekstit.includes('4'), 'kuolemat pelaajittain puuttuvat');
+
+  // Ohje avautuu omasta napista ja sulkee taulun, ja päinvastoin.
+  const ohjeNappi = ymp.body.children.find((el) => el.className === 's1369-ohje-nappi');
+  const ohje = ymp.body.children.find((el) => el.className === 's1369-ohje');
+  const paina = (n) => { for (const fn of n._listeners.get('click') || []) fn({ stopPropagation() {} }); };
+  assert.strictEqual(ohje.style.display, 'none');
+  paina(ohjeNappi);
+  assert.deepStrictEqual([ohje.style.display, paneeli.style.display], ['block', 'none']);
+  paina(nappi);
+  assert.deepStrictEqual([ohje.style.display, paneeli.style.display], ['none', 'block']);
 
   // Suljetaan napista.
   for (const fn of nappi._listeners.get('click') || []) fn({ stopPropagation() {} });
@@ -1341,6 +1354,7 @@ test('13. Tilastot-taulu: kuvake mykistyksen vieressä, oletuksena kiinni, avaus
   ymp.pois();
   assert.strictEqual(ymp.body.children.find((el) => el.className === 's1369-ennatykset-nappi'), undefined);
   assert.strictEqual(ymp.body.children.find((el) => el.className === 's1369-ennatykset'), undefined);
+  assert.strictEqual(ymp.body.children.find((el) => /s1369-ohje/.test(el.className)), undefined);
 });
 
 test('13b. komennot eivät mene huonechattiin: lähtevä viesti pysäytetään, komento toimii tasan kerran', () => {
