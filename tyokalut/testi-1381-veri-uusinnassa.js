@@ -19,3 +19,13 @@ test('kaatumispaikan tahra jää piirtämättä vain pyydettäessä, muut piirty
 test('uhrin lähikuva pyytää ohituksen', () => {
   assert.ok(l.includes('piirraIsoTausta(keski.fx, keski.fy, sr.zoom, viimPos);'));
 });
+
+test('nauhoitettu liike näkyy huoneen suunnassa, ei kameraan käännettynä', () => {
+  const m = l.match(/const kierto = (liikeNayte \? .*);/);
+  assert.ok(m);
+  const kierto = new Function('liikeNayte', 'nyk', 'return ' + m[1]);
+  for (let n = 0; n < 8; n++) {
+    assert.strictEqual((n + kierto({}, n)) % 8, n);
+    assert.strictEqual((n + kierto(null, n)) % 8, 3);
+  }
+});
