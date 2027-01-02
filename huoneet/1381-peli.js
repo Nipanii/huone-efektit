@@ -534,6 +534,10 @@ const estetaankoKuolleenKavely = (otsake, makaa) => Boolean(makaa) && otsake ===
 // Uusi klikkaussääntö huoneskriptiin = lisää esine myös asetuksiin. Kävely ja esineen käyttö ovat eri paketteja.
 const ESINEKLIKKAUS_OTSAKE = 443;
 const onkoTurhaKlikki = (otsake, arvot, klikit) => otsake === ESINEKLIKKAUS_OTSAKE && Array.isArray(arvot) && Boolean(klikit) && !Object.values(klikit).includes(Number(arvot[0]));
+// Hiekkalaatta vaihtaa ulkonäköä, kun sitä käyttää pelaaja, jolla on huoneen oikeudet: nopea klikkailu täytti kentän simpukoilla (mitattu 2.1.2027).
+const ESINEKAYTTO_OTSAKE = 99;
+const onkoHiekanKaytto = (otsake, arvot, haeTyyppi) => otsake === ESINEKAYTTO_OTSAKE && Array.isArray(arvot) && haeTyyppi(Number(arvot[0])) === 'xmas14_sand';
+const lattiaesineenTyyppi = (id) => { try { return e.getRoomObject(huone, id, KAT_LATTIA)?.type; } catch (err) { return null; } };
 // Kuollut saa klikata hahmoja (omistaja 1.1.2027 01:03), mutta ei lattiaa eikä esineitä.
 const estetaankoKuolleenKlikkaus = (kategoria, makaa) => Boolean(makaa) && kategoria !== KAT_HAHMOT;
 const tulkkaaLahtevaKomento = (otsake, arvot, puhujaId) => {
@@ -1544,6 +1548,7 @@ if (typeof module !== 'undefined' && module.exports) {
     onKuvaValmis,
     onSeinanKerros,
     onkoTurhaKlikki,
+    onkoHiekanKaytto,
     estetaankoKuolleenKlikkaus,
     onkoOmaPiiloKaiku,
     onkoTyonnosKaiku,
@@ -5630,7 +5635,7 @@ const kasittelePalvelinViesti = (m) => {
     const tvApi = typeof window !== 'undefined' ? window.tv1369 : null;
     const id = haeHahmonObjektiId(m.nimi);
     if (id) merkitytHahmot.add(id);
-    if (id && tvApi && typeof tvApi.merkitse === 'function') tvApi.merkitse(id);
+    if (id && tvApi && typeof tvApi.merkitse === 'function') tvApi.merkitse(id, m.katseita);
     return;
   }
 
@@ -5939,6 +5944,7 @@ const asennaLahtevaKoukku = (c) => {
     if (!p || p.direction !== 'OUT') return undefined;
     if (estetaankoKuolleenKaanto(p.header, omaMakaa) || estetaankoKuolleenKavely(p.header, omaMakaa)) return { blocked: true };
     if (onkoTurhaKlikki(p.header, p.arguments, ollaanHuoneessa() ? AS.klikit : null)) return { blocked: true };
+    if (p.header === ESINEKAYTTO_OTSAKE && ollaanHuoneessa() && onkoHiekanKaytto(p.header, p.arguments, lattiaesineenTyyppi)) return { blocked: true };
     const omaIdx = p.header === PUHE_OTSAKE || p.header === HUUTO_OTSAKE || p.header === KUISKAUS_OTSAKE ? omaIndeksi() : null;
     if (omaIdx == null) return undefined;
     if (onkoSalasana(p.header, p.arguments)) {

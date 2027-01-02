@@ -69,6 +69,17 @@ test('kuolleen kävelypyyntö pysähtyy, elävän ei', () => {
   assert.strictEqual(p.estetaankoKuolleenKavely(1314, true), false);
 });
 
+test('hiekkalaattaa ei voi käyttää, muita esineitä voi', () => {
+  const p = require('../huoneet/1381-peli.js'), tyypit = { 1: 'xmas14_sand', 2: 'kupla_poker_table', 3: 'wf_glassdoor' };
+  const estetaan = (otsake, arvot) => p.onkoHiekanKaytto(otsake, arvot, (id) => tyypit[id]);
+  assert.strictEqual(estetaan(99, [1, 0]), true);
+  assert.strictEqual(estetaan(99, [2, 0]), false);
+  assert.strictEqual(estetaan(99, [3, 0]), false);
+  assert.strictEqual(estetaan(99, [4, 0]), false); // tuntematon esine
+  assert.strictEqual(estetaan(99, undefined), false);
+  assert.strictEqual(estetaan(3320, [1, 0]), false);
+});
+
 test('hotellille lähtevät vain klikkaukset esineisiin, joilla on sääntö', () => {
   const p = require('../huoneet/1381-peli.js'), klikit = { kiinni: 928258, auki: 629662 };
   const turha = (otsake, arvot) => p.onkoTurhaKlikki(otsake, arvot, klikit);

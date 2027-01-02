@@ -686,9 +686,9 @@ test('16. taustat: luoTaustaAjastin viive, odotusehdot ja virheesto', () => {
   assert.strictEqual(aj.pitaisiTarkistaa(0), true);
   assert.strictEqual(aj.tarkista({ nytMs: 0, tiiviste: '', voiKuvata: true }).kuvaa, false);
 
-  // First capture runs immediately once unblocked
-  assert.strictEqual(aj.tarkista({ nytMs: 1000, tiiviste: 'd1', voiKuvata: false }).syy, 'estetty');
-  assert.strictEqual(aj.tarkista({ nytMs: 6000, tiiviste: 'd1', voiKuvata: true }).kuvaa, true);
+  // Ensimmäinen kuvaus: estettynä ei koskaan, ja viimeistään kun huone on pysynyt samana 8 s (1369 kuvaa heti, 1381 odottaa)
+  assert.strictEqual(aj.tarkista({ nytMs: 1000, tiiviste: 'd1', voiKuvata: false }).kuvaa, false);
+  assert.strictEqual(aj.tarkista({ nytMs: 9500, tiiviste: 'd1', voiKuvata: true }).kuvaa, true);
   aj.asetaKaynnissa(true);
   assert.strictEqual(aj.tarkista({ nytMs: 11000, tiiviste: 'd1', voiKuvata: true }).syy, 'kaynnissa');
   aj.merkitseKuvattu('d1');
@@ -714,6 +714,13 @@ test('17. taustat: onMobiiliLaite tunnistaa mobiilin ja kosketuksen', () => {
   assert.strictEqual(tv.onMobiiliLaite({ userAgent: 'Mozilla/5.0 Windows NT', maxTouchPoints: 5 }, {}), true);
   assert.strictEqual(tv.onMobiiliLaite({ userAgent: 'Mozilla/5.0', maxTouchPoints: 0 }, { matchMedia: (q) => ({ matches: q === '(pointer: coarse)' }) }), true);
 });
+
+// Kaksi päivitystä, välissä 10 s: huone on pysynyt samana, joten taustat saa kuvata.
+const paivitaAsettuneena = (s) => {
+  const nyt = Date.now;
+  s.win.tv1369.paivita();
+  try { Date.now = () => nyt() + 10000; s.win.tv1369.paivita(); } finally { Date.now = nyt; }
+};
 
 test('18. taustat: TV käyttää vain tarvittuja kameroita, jää webp:hen virheessä ja vapauttaa kankaat', async () => {
   assert.ok(!tv.KAYTETYT_KAMERAT.includes('juoksija_matala'));
@@ -748,7 +755,7 @@ test('18. taustat: TV käyttää vain tarvittuja kameroita, jää webp:hen virhe
     peli: { kaukoputki: false, putki3dOhjain: () => mockOhj, taustaKuvat: () => ({}) },
   });
   assert.strictEqual(s.win.tv1369.tila.taustat.lahde, 'webp');
-  s.win.tv1369.paivita();
+  paivitaAsettuneena(s);
   await new Promise((r) => setTimeout(r, 10));
   assert.strictEqual(kutsut, 1);
   assert.deepStrictEqual(Array.from(palautetutKamerat), tv.KAYTETYT_KAMERAT);
@@ -771,7 +778,7 @@ test('18. taustat: TV käyttää vain tarvittuja kameroita, jää webp:hen virhe
     kalusteet: [isoTv],
     peli: { kaukoputki: false, putki3dOhjain: () => failOhj, taustaKuvat: () => ({}) },
   });
-  sf.win.tv1369.paivita();
+  paivitaAsettuneena(sf);
   await new Promise((r) => setTimeout(r, 10));
   assert.strictEqual(sf.win.tv1369.tila.taustat.lahde, 'webp');
   assert.match(sf.win.tv1369.tila.taustat.virhe, /no webgl/);
@@ -1340,11 +1347,11 @@ test('25. liikkeentoisto: kolme liikkujaa samassa ruudussa järjestyksessä ja j
     const tr = toisto.paivitaToisto(h, t, true);
     if (tr.aktiivinenId !== null) {
       if (jarjestys[jarjestys.length - 1] !== tr.aktiivinenId) jarjestys.push(tr.aktiivinenId);
-      const p = toisto.rakennaHahmot(h).find((q) => q.id === tr.aktiivinenId);
-      yPerId[tr.aktiivinenId].push(p.y);
+      // 1381 näyttää samaan kuvaan mahtuvat yhtä aikaa (1 ja 2) ja liian kaukana olevan heti perään (3), 1369 yksi kerrallaan.
+      for (const p of toisto.rakennaHahmot(h)) if (toisto.haeRyhma || p.id === tr.aktiivinenId) yPerId[p.id].push(p.y);
     }
   }
-  assert.deepStrictEqual(jarjestys, [1, 2, 3]);
+  assert.deepStrictEqual(jarjestys, toisto.haeRyhma ? [1, 3] : [1, 2, 3]);
   for (const id of [1, 2, 3]) {
     assert.ok(yPerId[id].some((y) => y > 29.85), `id ${id} lähtöruutu`);
     assert.ok(yPerId[id].some((y) => y > 29.2 && y < 29.8), `id ${id} välipaikka`);
@@ -1373,8 +1380,11 @@ test('26. liikkeentoisto: 10 liikkujan jonossa jokaisen liike näkyy kokonaan', 
     toisto.syota(h, t, true, s.paivita(h, t, true).liikkujat);
     const tr = toisto.paivitaToisto(h, t, true);
     if (tr.aktiivinenId !== null) {
-      if (!nahty.has(tr.aktiivinenId)) nahty.set(tr.aktiivinenId, []);
-      nahty.get(tr.aktiivinenId).push(toisto.rakennaHahmot(h).find((q) => q.id === tr.aktiivinenId).y);
+      for (const q of toisto.rakennaHahmot(h)) {
+        if (!toisto.haeRyhma && q.id !== tr.aktiivinenId) continue;
+        if (!nahty.has(q.id)) nahty.set(q.id, []);
+        nahty.get(q.id).push(q.y);
+      }
       if (ekaLoppu === null && tr.aktiivinenId !== 1) ekaLoppu = t;
     }
   }
@@ -1898,7 +1908,8 @@ test('34. liikkeentoisto: palkki vain liikkeen aikana ja hetken sen jälkeen, k�
       const h = [tee(t)];
       toisto.syota(h, t, true, s.paivita(h, t, true).liikkujat);
       const tr = toisto.paivitaToisto(h, t, true);
-      assert.deepStrictEqual(tr.punaiset, tr.naytaPalkki ? [1] : []);
+      // 1381: kiinni jäänyt pysyy punaisena palkin jälkeenkin, 1369: punainen vain palkin aikana.
+      assert.deepStrictEqual(tr.punaiset, tr.naytaPalkki || (toisto.haeRyhma && jaksot.length) ? [1] : []);
       if (tr.naytaPalkki && !paalla) jaksot.push({ alku: t, paikat: [], suunnat: new Set() });
       paalla = tr.naytaPalkki;
       if (paalla) {

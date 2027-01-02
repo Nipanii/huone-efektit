@@ -19,15 +19,16 @@
 
   // Kestot ovat EHDOTUS: omistaja ei ole antanut lukuja.
   const KESTOT = {
-    alkuMs: 1200, // koko taulu näkyy ennen kuin mitään tapahtuu
-    nousuMs: 700,
-    isonaMs: 600, // isona väreissä: ehtii tunnistaa naaman ja numeron
-    harmaaMs: 1000,
-    harmaanaMs: 700, // isona harmaana
-    paluuMs: 700,
-    loppuMs: 1300, // lopputila
-    harmaaKaikkiMs: 1600, // 4+: kaikki yhtä aikaa taulussa
-    loppuKaikkiMs: 2000,
+    alkuMs: 400, // koko taulu näkyy ennen kuin mitään tapahtuu
+    alkuKaikkiMs: 800, // sama, kun 4+ harmaantuu yhtä aikaa: enemmän katsottavaa
+    nousuMs: 400,
+    isonaMs: 500, // isona väreissä: ehtii tunnistaa naaman ja numeron
+    harmaaMs: 600,
+    harmaanaMs: 400, // isona harmaana
+    paluuMs: 400,
+    loppuMs: 600, // lopputila
+    harmaaKaikkiMs: 1000, // 4+: kaikki yhtä aikaa taulussa
+    loppuKaikkiMs: 1000,
   };
 
   const ULKOASU = {
@@ -167,7 +168,7 @@
     const k = Object.assign({}, KESTOT, kestot);
     const tapa = valitseTapa(maara);
     if (tapa === 'taulu') return k.alkuMs + k.loppuMs;
-    if (tapa === 'kaikki') return k.alkuMs + k.harmaaKaikkiMs + k.loppuKaikkiMs;
+    if (tapa === 'kaikki') return k.alkuKaikkiMs + k.harmaaKaikkiMs + k.loppuKaikkiMs;
     return k.alkuMs + k.nousuMs + k.isonaMs + k.harmaaMs + k.harmaanaMs + k.paluuMs + k.loppuMs;
   };
 
@@ -180,8 +181,9 @@
     const tapa = valitseTapa(maara);
     let t = Math.max(0, Number(ms) || 0);
     if (tapa === 'taulu') return { tapa, nimi: 'taulu', nousu: 0, harmaa: 0 };
-    if (t < k.alkuMs) return { tapa, nimi: 'taulu', nousu: 0, harmaa: 0 };
-    t -= k.alkuMs;
+    const alku = tapa === 'kaikki' ? k.alkuKaikkiMs : k.alkuMs;
+    if (t < alku) return { tapa, nimi: 'taulu', nousu: 0, harmaa: 0 };
+    t -= alku;
     if (tapa === 'kaikki') {
       if (t < k.harmaaKaikkiMs) return { tapa, nimi: 'harmaantuu', nousu: 0, harmaa: pehmea(t / k.harmaaKaikkiMs) };
       return { tapa, nimi: 'loppu', nousu: 0, harmaa: 1 };

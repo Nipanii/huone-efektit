@@ -1212,8 +1212,9 @@ test('uusinta: nukke tuijottaa, kunnes koko kiikariotos on näytetty', () => {
   while (ydin.tila().vaihe === 1 && ms < 20000) { kello.etene(100, ydin); ms += 100; }
   // 2 s ennen ensimmäistä tappoa + 3 s tappojen väli + 1,5 s viimeinen osuma
   // Palvelin 1.1.2027 19:47: ennen otosta huoneessa näkyy uhrin liike alusta asti (esiMs).
-  if (!v.viim('uusinnat')) { // 1381: uusinta alkoi jo ensimmäisestä taposta, 3,5 s jäljellä + ruutu 6,2 + 0,3 s + nukke paikallaan
-    assert.ok(ms >= 3500 + 6500 + 1000 && ms <= 3500 + 6500 + 3000 + 300, 'nukke kääntyi ' + ms + ' ms kohdalla');
+  if (!v.viim('uusinnat')) { // 1381: uusinta alkoi jo ensimmäisestä taposta, 3,5 s jäljellä + ruutu varoineen palvelimen vakioista + nukke paikallaan
+    const ruutu = (VAKIOT.TAULU_MS || 6200) + (VAKIOT.TAULU_VARA_MS || 300);
+    assert.ok(ms >= 3500 + ruutu + 1000 && ms <= 3500 + ruutu + 3000 + 300, 'nukke kääntyi ' + ms + ' ms kohdalla');
     return;
   }
   const esiMs = v.viim('uusinnat').esiMs;

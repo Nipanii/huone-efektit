@@ -18,6 +18,7 @@
   const SEINA_KORKEUS = 8.5;           // muurin yläreuna (kamera 10.0 katsoo yli)
   const SEINA_PAKSUUS = 1.0;
   const SEINA_TAIVAS = 0xa7cccc;       // maalatun seinän taivaan väri
+  const SEINA_JATKO = 24;              // seinät ja hiekka jatkuvat ampujan muurin taakse näin monta ruutua: lähdön pää ei katkea tyhjään
   const KENTTA_X0 = 4;
   const KENTTA_X1 = 36;
   const KENTTA_Y0 = 4;
@@ -928,18 +929,23 @@
           t.generateMipmaps = false;
           if (T.LinearFilter) t.minFilter = T.LinearFilter;
           t.repeat.y = 1 - 4 / kanvas.height; // muurin yläreunan vaalea viiva pois
+          if (T.RepeatWrapping) t.wrapS = T.RepeatWrapping;
           tekstuurit.push(t);
           return new T.MeshBasicMaterial({ map: t, depthWrite: false }); // kameraan kääntyvä leveä puu ei saa leikkautua seinään
         };
         const mVasen = mat(seinat.vasen);
         const mTaka = mat(seinat.taka);
-        for (const [m, w, x, z, kierto] of [
-          [mVasen, wVasen, KENTTA_X0, ky, Math.PI / 2],
-          [mVasen, wVasen, KENTTA_X1, ky, -Math.PI / 2],
-          [mTaka, wTaka, kx, KENTTA_Y0, 0],
-          [mTaka, wTaka, kx, KENTTA_Y1, Math.PI],
+        // Jatko on aina ruutujen 0 puolella: kuvassa oikealla (vasen ja lähtöpää) tai vasemmalla (oikea ja takaseinä).
+        for (const [m, w, x, z, kierto, alku] of [
+          [mVasen, wVasen, KENTTA_X0, ky - SEINA_JATKO / 2, Math.PI / 2, 0],
+          [mVasen, wVasen, KENTTA_X1, ky - SEINA_JATKO / 2, -Math.PI / 2, -SEINA_JATKO / wVasen],
+          [mTaka, wTaka, kx - SEINA_JATKO / 2, KENTTA_Y0, 0, -SEINA_JATKO / wTaka],
+          [mTaka, wTaka, kx - SEINA_JATKO / 2, KENTTA_Y1, Math.PI, 0],
         ]) {
-          const seina = new T.Mesh(new T.PlaneGeometry(w, korkeus), m);
+          const taso = new T.PlaneGeometry(w + SEINA_JATKO, korkeus);
+          const uv = taso.attributes && taso.attributes.uv;
+          if (uv) for (let i = 0; i < uv.count; i++) uv.setX(i, alku + uv.getX(i) * (w + SEINA_JATKO) / w);
+          const seina = new T.Mesh(taso, m);
           seina.position.set(x, korkeus / 2, z);
           seina.rotation.y = kierto;
           // Seinät ensin, kaikki kentän esineet niiden päälle. Lähiseinä peittää kaukoseinän ruutuihin 0-3 jatkuvan osan.
@@ -949,9 +955,10 @@
         floor.renderOrder = -11; // ennen seiniä: seinä peittää takanaan olevan hiekan (ruudut 0-3)
         // Seinän yli näkyy vain samaa taivasta, ei ulkopuolen maata.
         floor.geometry.dispose();
-        floor.geometry = new T.PlaneGeometry(KENTTA_X1, KENTTA_Y1);
-        floor.position.set(KENTTA_X1 / 2, 0, KENTTA_Y1 / 2);
-        if (floorTex) floorTex.repeat.set(floorTex.repeat.x * KENTTA_X1 / wField, floorTex.repeat.y * KENTTA_Y1 / hField);
+        const wLattia = KENTTA_X1 + SEINA_JATKO, hLattia = KENTTA_Y1 + SEINA_JATKO;
+        floor.geometry = new T.PlaneGeometry(wLattia, hLattia);
+        floor.position.set(KENTTA_X1 - wLattia / 2, 0, KENTTA_Y1 - hLattia / 2);
+        if (floorTex) floorTex.repeat.set(floorTex.repeat.x * wLattia / wField, floorTex.repeat.y * hLattia / hField);
         for (const m of [apron, leftWall, backWall, rightRim, southRim, sideLeft, sideBack]) m.visible = false;
         if (kohde.scene) kohde.scene.background = new T.Color(SEINA_TAIVAS);
       }
