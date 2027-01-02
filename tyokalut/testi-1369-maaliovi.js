@@ -395,6 +395,7 @@ test('yksi pelaaja maaliin: jää maaliin, on turvassa, näkee viestin ja kierro
   c1.omaHahmo.move(11, 8);
   c1.ajaIntervalit();
   eteneKello(ydin, kello, VAKIOT.PUNAINEN_MIN_MS - VAKIOT.ARMO_MS);
+  if (VAKIOT.NUKKE_ENNEN_MIN_MS) eteneKello(ydin, kello, VAKIOT.NUKKE_ENNEN_MIN_MS); // 1381: nukke näkyy vielä ennen kääntymistä
   assert.equal(ydin.tila().pelaajat[0].makaa, false, 'voittajaa ei ammuta maalissa');
   assert.equal(ydin.tila().pelaajat[0].voittaja, true, 'säilyy voittajana');
   assert.equal(ydin.tila().vaihe, 2, 'kierros jatkuu seuraavaan vihreään');
@@ -459,7 +460,7 @@ test('voittaja + kentällä oleva ajan loppuessa: voittaja loungeen, kentällä 
   c2.omaHahmo.move(12, 25); c2.ajaIntervalit();
   assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 0, 'voittaja odottaa maalissa ennen ajan loppua');
 
-  for (let i = 0; i < 2000 && ydin.tila().aikaMs > 0 && ydin.tila().vaihe !== 1; i++) eteneKello(ydin, kello, 100);
+  for (let i = 0; i < 4000 && ydin.tila().aikaMs > 0; i++) eteneKello(ydin, kello, 100);
   assert.equal(c1.chatLahetetyt.filter((m) => m.teksti === 'squid-lounge').length, 1, 'voittaja siirtyy loungeen ajan loppuessa');
   assert.equal(ydin.tila().vaihe, 1, 'kentällä olevaa ammutaan');
 

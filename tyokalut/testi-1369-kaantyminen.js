@@ -267,6 +267,7 @@ test('vanha client ilman punaisella-tietoa sailyttaa armon', () => {
   laheta({ t: 'sijainti', x: 14, y: 25, d: 2 }); // ei punaisella-kenttaa
   laheta({ t: 'ele', ele: 'hyppy' });           // lyhyt ele (700 ms) loppuu ennen armon loppua, ei punaisella-kenttaa
   etene(VAKIOT.PUNAINEN_MIN_MS - 200);
+  if (VAKIOT.NUKKE_ENNEN_MIN_MS) etene(VAKIOT.NUKKE_ENNEN_MIN_MS); // 1381: nukke näkyy vielä ennen kääntymistä
   assert.equal(ydin.tila().vaihe, 2, 'vanha client sailyttaa armon');
 });
 
@@ -282,6 +283,7 @@ test('kavelyaskel ja askeleen paattyessa muuttuva suunta sailyttavat armon', () 
   a.ajaIntervalit();
 
   eteneKello(ydin, kello, VAKIOT.PUNAINEN_MIN_MS - 300);
+  if (VAKIOT.NUKKE_ENNEN_MIN_MS) eteneKello(ydin, kello, VAKIOT.NUKKE_ENNEN_MIN_MS);
   assert.equal(ydin.tila().vaihe, 2, 'kavelyaskel + suunta sailyttaa armon');
   a.cleanup();
 });

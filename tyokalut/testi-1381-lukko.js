@@ -61,3 +61,20 @@ test('porttikäsky pakettina, chat varareittinä', () => {
   assert.deepStrictEqual(aja(true), ['porttiAuki', 'porttiKiinni']);
   assert.deepStrictEqual(aja(false), ['squid-auki', 'squid-kiinni']);
 });
+
+test('kuolleen kävelypyyntö pysähtyy, elävän ei', () => {
+  const p = require('../huoneet/1381-peli.js');
+  assert.strictEqual(p.estetaankoKuolleenKavely(3320, true), true);
+  assert.strictEqual(p.estetaankoKuolleenKavely(3320, false), false);
+  assert.strictEqual(p.estetaankoKuolleenKavely(1314, true), false);
+});
+
+test('hotellille lähtevät vain klikkaukset esineisiin, joilla on sääntö', () => {
+  const p = require('../huoneet/1381-peli.js'), klikit = { kiinni: 928258, auki: 629662 };
+  const turha = (otsake, arvot) => p.onkoTurhaKlikki(otsake, arvot, klikit);
+  assert.strictEqual(turha(443, [1, 0]), true);
+  assert.strictEqual(turha(443, [-5, 0]), true);
+  assert.strictEqual(p.onkoTurhaKlikki(443, [1, 0], null), false); // ei asetuksia tai toinen huone: kaikki läpi
+  assert.strictEqual(turha(443, [928258, 0]), false);
+  assert.strictEqual(turha(3320, [1, 0]), false);
+});

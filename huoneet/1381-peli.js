@@ -522,6 +522,14 @@ const KUISKAUS_OTSAKE = 1543;
 // Hahmon klikkaus kääntää klikkaajan klikattua kohti (RoomUnitLook ja WiredClickUser). Kuollut ei saa kääntyä maassa.
 const KAANTO_OTSAKKEET = new Set([3301, 7004]);
 const estetaankoKuolleenKaanto = (otsake, makaa) => Boolean(makaa) && KAANTO_OTSAKKEET.has(otsake);
+// Nopea klikkailu samaan kohtaan on pelille kaksoisklikkaus, joka kiertää kuolleen klikkauseston: kävelypyyntö pysähtyy viimeistään lähtiessä.
+const KAVELY_OTSAKE = 3320; // UNIT_WALK
+const estetaankoKuolleenKavely = (otsake, makaa) => Boolean(makaa) && otsake === KAVELY_OTSAKE;
+// Hotelli laskee esineiden klikkaukset koko huoneelta yhteensä: yli 100 / 10 s sulkee huoneskriptin, ja kaatumislukko, portti ja siirrot
+// katoavat kaikilta (mitattu 2.1.2027). Hotellille lähtevät vain esineet, joilla on klikkaussääntö (asetusten klikit).
+// Uusi klikkaussääntö huoneskriptiin = lisää esine myös asetuksiin. Kävely ja esineen käyttö ovat eri paketteja.
+const ESINEKLIKKAUS_OTSAKE = 443;
+const onkoTurhaKlikki = (otsake, arvot, klikit) => otsake === ESINEKLIKKAUS_OTSAKE && Array.isArray(arvot) && Boolean(klikit) && !Object.values(klikit).includes(Number(arvot[0]));
 // Kuollut saa klikata hahmoja (omistaja 1.1.2027 01:03), mutta ei lattiaa eikä esineitä.
 const estetaankoKuolleenKlikkaus = (kategoria, makaa) => Boolean(makaa) && kategoria !== KAT_HAHMOT;
 const tulkkaaLahtevaKomento = (otsake, arvot, puhujaId) => {
@@ -1528,6 +1536,8 @@ if (typeof module !== 'undefined' && module.exports) {
     kohteenViereen,
     tulkkaaLahtevaKomento,
     estetaankoKuolleenKaanto,
+    estetaankoKuolleenKavely,
+    onkoTurhaKlikki,
     estetaankoKuolleenKlikkaus,
     onkoOmaPiiloKaiku,
     onkoTyonnosKaiku,
@@ -4492,7 +4502,6 @@ const avaaKaukoputki = (kohta = null) => {
   return true;
 };
 // Kiikarin avaus pysäyttää kävelyn (omistaja 1.1.2027 02:27): määränpääksi annetaan seuraava ruutu.
-const KAVELY_OTSAKE = 3320; // UNIT_WALK
 const PYSAYTYS_VALI_MS = 120;
 let pysaytysAjastin = 0;
 const askeleenRuutu = (ed, l) => {
@@ -5910,7 +5919,8 @@ const asennaLahtevaKoukku = (c) => {
   poistaLahtevaKoukku();
   lahtevaPurku = c.subscribePacketInterceptor((p) => {
     if (!p || p.direction !== 'OUT') return undefined;
-    if (estetaankoKuolleenKaanto(p.header, omaMakaa)) return { blocked: true };
+    if (estetaankoKuolleenKaanto(p.header, omaMakaa) || estetaankoKuolleenKavely(p.header, omaMakaa)) return { blocked: true };
+    if (onkoTurhaKlikki(p.header, p.arguments, ollaanHuoneessa() ? AS.klikit : null)) return { blocked: true };
     const omaIdx = p.header === PUHE_OTSAKE || p.header === HUUTO_OTSAKE || p.header === KUISKAUS_OTSAKE ? omaIndeksi() : null;
     if (omaIdx == null) return undefined;
     if (onkoSalasana(p.header, p.arguments)) {
