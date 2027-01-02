@@ -469,7 +469,7 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   for (const c of [c1, c2, c3]) c.ajaIntervalit();
 
   // Vihreä -> punainen (arpa = 0 => VIHREA_MIN_MS = LAULU_KESTO_MS + VIHREA_VIIVE_MIN_MS = 5083 ms)
-  kello.advance(ydin.tila().jaljellaMs);
+  kello.advance((ydin.vaiheMs ? ydin.vaiheMs() : ydin.tila().jaljellaMs));
   ydin.tikki();
   assert.equal(c1.window.squid1369Peli.vaihe(), 3);
   assert.equal(c1.furnit.get(peli.NUKKE_ID).getState(), 1);
@@ -497,6 +497,7 @@ test('integrointi: koko peli 3 clientilla (laskenta, vihreä, punainen, putoamin
   // Nukke tuijottaa hetken laukauksen jälkeen ennen kuin kääntyy pois.
   kello.advance(2500);
   ydin.tikki();
+  for (let i = 0; i < 300 && ydin.tila().vaihe === 1; i++) { kello.advance(100); ydin.tikki(); }
   assert.equal(c1.window.squid1369Peli.vaihe(), 2, 'Peli palasi vihreälle');
 
   // Aino ja Sara maaliin -> jäävät maaliin odottamaan (eivät teleporttaa heti loungeen)
@@ -592,7 +593,7 @@ test('integrointi: yhteyden katko ja paluu (teksti, nukke lepotilaan, kukaan ei 
   // Peli käyntiin ja punaiselle
   kello.advance(30000);
   ydin.tikki();
-  kello.advance(ydin.tila().jaljellaMs);
+  kello.advance((ydin.vaiheMs ? ydin.vaiheMs() : ydin.tila().jaljellaMs));
   ydin.tikki();
   assert.equal(c1.furnit.get(peli.NUKKE_ID).getState(), 1);
   assert.equal(c2.furnit.get(peli.NUKKE_ID).getState(), 1);

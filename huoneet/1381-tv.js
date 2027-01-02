@@ -62,8 +62,10 @@ return (function (root) {
   // Straight-on doll shot (composed picture, no 3D camera): pause, and the moment the doll turns.
   const LAHTO_Y = 52; // odottavat ovat riveillä 53-54
   const KOHTI_KAMERA = 'nukke_kohti';
-  const KOHTI_KAANTO_MS = 1300; // shown this long after the doll turned, then the doll's own view takes over
-  const KOHTI_SELKA_MS = 300; // the back of the head is seen first, so the turn itself is visible
+  const KOHTI_KAANTO_MS = 1300; // shown this long after the doll started to turn, in both directions
+  const KOHTI_ASKEL_MS = 60; // one head picture of the turn: the furni in the room turns in about 200 ms
+  const KOHTI_ASENNOT = ['s-000-kaannetty', 's-135-suora', 's-090-suora', 's-045-suora', 's-000-suora']; // back of the head -> face
+  const KOHTI_KAULA = 0.33; // head above, body below: the pictures in between take only the head
   const LIVE_LIIKE_IKKUNA_MS = 6000;
   const LIVE_PAIKALLAAN_MS = 1500;
   const LAAJA_HAHMO_MIN_PX = 62; // smallest standing player in wide shots, canvas px (about 25 px on the wall)
@@ -1359,22 +1361,6 @@ return (function (root) {
       };
     };
 
-    // Ammunta on ohi ja tappojen uusinta tulossa: kamera käy suoraan kiinni jääneiden liikkeissä, ei satunnaisissa pelaajissa
-    // (omistaja 1.1.2027 23:30: "doll goes directly to caught players").
-    const uudestaan = (ids) => {
-      const lista = (Array.isArray(ids) ? ids : []).filter((id) => patkat.has(id));
-      if (!lista.length) return false;
-      jono.length = 0;
-      jono.push(...lista);
-      if (aktiivinenId !== null && !lista.includes(aktiivinenId)) {
-        aktiivinenId = null;
-        toistoMs = null;
-        perilla = false;
-        pitoAlkuMs = null;
-      } else if (aktiivinenId !== null) jono.splice(jono.indexOf(aktiivinenId), 1);
-      return true;
-    };
-
     const haeTila = () => ({
       katsoo,
       aktiivinenId,
@@ -1385,7 +1371,7 @@ return (function (root) {
       historiaKoko: historia.koko(),
     });
 
-    return { syota, paivitaToisto, rakennaHahmot, haeKohde, keskeyta, nollaa, uudestaan, haeTila, haeHistoria: () => historia, haePatka: (id) => patkat.get(id) || null };
+    return { syota, paivitaToisto, rakennaHahmot, haeKohde, keskeyta, nollaa, haeTila, haeHistoria: () => historia, haePatka: (id) => patkat.get(id) || null };
   };
 
   // The server judges a player by the tile, so the tail of a step that changed tile during the grace period is not
@@ -1769,10 +1755,18 @@ return (function (root) {
     return Number.isInteger(laukaus.kohdeNumero) ? pelaajaSana() + ' ' + String(laukaus.kohdeNumero).padStart(3, '0') : pelaajaSana();
   };
 
-  // Straight-on shot right after the doll turned: null = not now, otherwise whether the face is already visible.
-  const kohtiKaannos = (kulunutMs) => {
+  // Straight-on shot while the doll turns: null = not now, otherwise the head picture (index in KOHTI_ASENNOT).
+  const kohtiKaannos = (kulunutMs, katsoo) => {
     if (!Number.isFinite(kulunutMs) || kulunutMs < 0 || kulunutMs >= KOHTI_KAANTO_MS) return null;
-    return { kasvot: kulunutMs >= KOHTI_SELKA_MS };
+    const viimeinen = KOHTI_ASENNOT.length - 1;
+    const i = Math.min(viimeinen, 1 + Math.floor(kulunutMs / KOHTI_ASKEL_MS));
+    return katsoo ? i : viimeinen - i;
+  };
+
+  // Eliminointiruudun vuoro palvelimen tilasta. Vanha palvelin ei lähetä kenttiä: ruutu näkyy silloin vihreällä.
+  const vuoroTauluSaa = (srv, vaihe) => {
+    const taulu = (srv && srv.taulu) || 'vihrealla';
+    return taulu === 'vihrealla' ? vaihe === 2 : taulu === 'punaisella' && Boolean(srv) && srv.esitys === 'taulu';
   };
 
   const valitseLiveKameraVaihe = ({
@@ -2433,7 +2427,9 @@ return (function (root) {
     kohtiKaannos,
     naytaKulmaruutu,
     KOHTI_KAANTO_MS,
-    KOHTI_SELKA_MS,
+    KOHTI_ASKEL_MS,
+    KOHTI_ASENNOT,
+    vuoroTauluSaa,
     laskeTahtaysKorkeus,
     interpoloiPolku,
     laskeRajaus,
@@ -2728,7 +2724,7 @@ return (function (root) {
     if (esiladattu) return;
     esiladattu = true;
     for (const k of haeKaytetytKamerat()) lataaKamera(k);
-    for (const nimi of ['tausta', 's-000-suora', 's-000-kaannetty']) haeKohtiKuva(nimi);
+    for (const nimi of ['tausta', ...KOHTI_ASENNOT]) haeKohtiKuva(nimi);
     lataaVerikuvat();
     lataaHiekka();
   };
@@ -3804,32 +3800,38 @@ return (function (root) {
     cx.fillRect(W / 2 - 3, y0 + 24, 5, 5);
     cx.fillRect(W / 2 - 3, y0 + 40, 5, 5);
   };
-  const piirraKohti = (kasvot) => {
+  const piirraKohti = (asento) => {
     const tausta = haeKohtiKuva('tausta');
-    const edesta = haeKohtiKuva('s-000-suora');
-    const selka = haeKohtiKuva('s-000-kaannetty');
-    if (!tausta || !edesta || !selka) return null; // not loaded yet: the caller keeps its normal shot
+    const asennot = KOHTI_ASENNOT.map(haeKohtiKuva);
+    if (!tausta || asennot.includes(null)) return null; // not loaded yet: the caller keeps its normal shot
     tila.kamera = KOHTI_KAMERA;
     const aikaS = lueAikaS();
-    const avain = [KOHTI_KAMERA, aikaS, kasvot ? 1 : 0].join('|');
+    const avain = [KOHTI_KAMERA, aikaS, asento].join('|');
     if (avain === viimePiirtoAvain) return false;
     viimePiirtoAvain = avain;
     tila.piirrot++;
     cx.imageSmoothingEnabled = true;
     cx.drawImage(tausta, 0, 0, W, H);
-    cx.drawImage(kasvot ? edesta : selka, W / 2 - 95.5, 108, 200, 200);
+    const nx = W / 2 - 95.5, ny = 108, koko = 200, im = asennot[asento];
+    if (asento === 0 || asento === asennot.length - 1) cx.drawImage(im, nx, ny, koko, koko);
+    else {
+      const vartalo = asennot[asennot.length - 1], kaula = vartalo.height * KOHTI_KAULA;
+      cx.drawImage(vartalo, 0, kaula, vartalo.width, vartalo.height - kaula, nx, ny + koko * KOHTI_KAULA, koko, koko * (1 - KOHTI_KAULA));
+      cx.drawImage(im, 0, 0, im.width, im.height * KOHTI_KAULA, nx, ny, koko, koko * KOHTI_KAULA);
+    }
+    tila.nukenAsento = asento;
     piirraKohtiKello(aikaS);
     piirraTekstiLaatta('LIVE', 12, 28, 34, '#5df08a', 'left');
     return true;
   };
 
-  let kohtiKatsoi = false;
+  let kohtiKatsoi = null; // ei vielä tiedossa: sivun avaus ei ole kääntyminen
   let kohtiAlkoiMs = -Infinity;
   let seurantaRajaus = null;
   let nukkeRajaus = null;
   let nukkeRajausKamera = null;
   // Returns true if big screen master canvas was redrawn
-  const piirraLive = (hahmot, nytMs, nukkeKatsooArg, silmaTilaArg) => {
+  const piirraLive = (hahmot, nytMs, nukkeKatsooArg, silmaTilaArg, nukkePaikallaan = false) => {
     const peliVaihe = luePeliVaihe();
     const nukkeKatsoo = nukkeKatsooArg !== undefined ? nukkeKatsooArg : lueNukkeKatsoo();
     const silmaTila = silmaTilaArg || nukkeSilmat.paivita(hahmot, nytMs, nukkeKatsoo);
@@ -3839,11 +3841,9 @@ return (function (root) {
     tila.kohdeId = valinta.kohde ? valinta.kohde.id : null;
     tila.seurattuId = valinta.kohde ? valinta.kohde.id : null;
 
-    if (nukkeKatsoo && !kohtiKatsoi) kohtiAlkoiMs = nytMs;
-    kohtiKatsoi = nukkeKatsoo;
-    const kaannos = nukkeKatsoo ? kohtiKaannos(nytMs - kohtiAlkoiMs) : null;
-    if (kaannos || valinta.kamera === KOHTI_KAMERA) {
-      const piirretty = piirraKohti(kaannos ? kaannos.kasvot : nukkeKatsoo);
+    const kaannos = kohtiKaannos(nytMs - kohtiAlkoiMs, nukkeKatsoo);
+    if (kaannos !== null || nukkePaikallaan || valinta.kamera === KOHTI_KAMERA) {
+      const piirretty = piirraKohti(kaannos !== null ? kaannos : (nukkeKatsoo ? KOHTI_ASENNOT.length - 1 : 0));
       if (piirretty !== null) {
         liikeToisto.keskeyta();
         nollaaNukkeSilmatKamera();
@@ -4438,6 +4438,7 @@ return (function (root) {
         tauluPelaajat.set(p.id, ent);
       } else if (!tauolla) {
         ent.numero = p.numero;
+        if (ent.elossa && p.makaa && !vuoroNaytetyt.has(p.id)) vuoronPudonneet.add(p.id);
         ent.elossa = !p.makaa;
       }
       if (!tauolla && p.makaa) tauluEliminoidut.add(p.id); // kesken pelin tullut ei nähnyt aiempia laukauksia
@@ -4481,17 +4482,22 @@ return (function (root) {
     return false;
   };
   const nollaaVuoroTaulu = () => { vuoronPudonneet.clear(); vuoroTaulu = null; };
-  // Alkaa vihreällä, kun uusinnat ovat ohi, ja loppuu, kun nukke kääntyy: punaisella telkkarissa on nuken katse.
-  const piirraVuoroTaulu = (nyt, vaihe) => {
-    if (!vuoroTaulu && vaihe === 2) {
+  // Palvelin päättää hetken (vuoroTauluSaa). Jos joku liikkuu kesken ruudun, hänet ammutaan ensin ja ruutu näytetään
+  // sen jälkeen kerran kokonaan, kaikki vuoron pudonneet mukana (omistaja 2.1.2027 03:46).
+  const merkitseNaytetyksi = (idt) => { for (const id of idt) { vuoroNaytetyt.add(id); vuoronPudonneet.delete(id); } };
+  const piirraVuoroTaulu = (nyt, vaihe, srv) => {
+    const vihrealla = vaihe === 2;
+    if (!vuoroTauluSaa(srv, vaihe)) {
+      if (vuoroTaulu && (vihrealla || (srv && srv.esitys === 'nukke'))) merkitseNaytetyksi(vuoroTaulu.idt);
+      vuoroTaulu = null;
+      return false;
+    }
+    if (!vuoroTaulu) {
       const idt = [...vuoronPudonneet].filter((id) => tauluPelaajat.has(id));
-      vuoronPudonneet.clear();
       if (!idt.length || !window.squidEliminointi) return false;
-      for (const id of idt) vuoroNaytetyt.add(id);
+      if (vihrealla) merkitseNaytetyksi(idt);
       vuoroTaulu = { alku: nyt, idt };
     }
-    if (vuoroTaulu && vaihe !== 2) vuoroTaulu = null;
-    if (!vuoroTaulu) return false;
     if (piirraTaulu(vuoroTaulu.idt, nyt - vuoroTaulu.alku, true)) return true;
     vuoroTaulu = null;
     return false;
@@ -4574,8 +4580,12 @@ return (function (root) {
       const nyt = Date.now();
       tarkistaTaustat(nyt);
       const nukkeKatsoo = lueNukkeKatsoo();
-      // Myös taulun ja uusinnan aikana: muuten nuken seuraava kääntyminen jää näyttämättä (omistaja 1.1.2027 23:41: "it must always show it happen").
-      if (!nukkeKatsoo) kohtiKatsoi = false;
+      // Kääntyminen näytetään aina, kumpaankin suuntaan (omistaja 1.1.2027 23:41: "it must always show it happen").
+      if (kohtiKatsoi !== null && nukkeKatsoo !== kohtiKatsoi) kohtiAlkoiMs = nyt;
+      kohtiKatsoi = nukkeKatsoo;
+      const kaantyy = nyt - kohtiAlkoiMs < KOHTI_KAANTO_MS;
+      const srv = window.squid1369Peli && typeof window.squid1369Peli.tila === 'function' ? window.squid1369Peli.tila() : null;
+      const nukkePaikallaan = Boolean(srv && srv.esitys === 'nukke');
       const silmaTila = nukkeSilmat.paivita(hahmot, nyt, nukkeKatsoo);
       liikeToisto.syota(hahmot, nyt, nukkeKatsoo, silmaTila.liikkujat);
       // A new round starts live: kill cams and elimination board left over from the previous round are dropped.
@@ -4601,18 +4611,22 @@ return (function (root) {
       }
       if (vaiheNyt === 0) nollaaVuoroTaulu();
       if (vaiheNyt === 0 && tauluKiireinen()) jono.tyhjenna();
+      if (kaantyy || nukkePaikallaan) jono.tyhjenna(); // palvelin on jo odottanut uusinnat loppuun
       const kc = jono.hae(nyt);
       tila.jonossa = jono.koko();
       if (kc) { liikeToisto.keskeyta(); vuoroTaulu = null; }
       let piirretty = false;
       if (kc) {
         piirretty = piirraKillCam(kc, nyt - kc.alku, hahmot, jono.haeAjat(), jono.ketju());
+      } else if (kaantyy) {
+        vuoroTaulu = null;
+        piirretty = piirraLive(hahmot, nyt, nukkeKatsoo, silmaTila, true);
       } else if (vaiheNyt === 0 && !tauluValmis && tauluEliminoidut.size > 0 && piirraEliminointiTaulu(nyt)) {
         piirretty = true;
-      } else if (vaiheNyt && piirraVuoroTaulu(nyt, vaiheNyt)) {
+      } else if (vaiheNyt && piirraVuoroTaulu(nyt, vaiheNyt, srv)) {
         piirretty = true;
       } else {
-        piirretty = piirraLive(hahmot, nyt, nukkeKatsoo, silmaTila);
+        piirretty = piirraLive(hahmot, nyt, nukkeKatsoo, silmaTila, nukkePaikallaan);
       }
       // Kiikari peittää ruudut: kopiointi niihin jää väliin, ja ne päivittyvät heti sen sulkeuduttua.
       if (window.hahmoPiilossa === 'kiikari') { for (const slot of slotit) slot.synced = false; return naytaKerros(true); }
@@ -4740,7 +4754,6 @@ return (function (root) {
     pois: () => {},
     tila,
     naytaLaukaus,
-    naytaKiinnijaaneet: (ids) => paalla && liikeToisto.uudestaan(ids),
     merkitse: (id) => nukkeSilmat.merkitse(id),
     asetaTv,
     nukenKuva: () => (tila.piirrot > 0 ? kuva : null), // koko telkkarin kuva kiikarin kulmaan (omistaja 1.1.2027 05:22)

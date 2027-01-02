@@ -465,6 +465,7 @@ test('voittaja + kentällä oleva ajan loppuessa: voittaja loungeen, kentällä 
 
   eteneKello(ydin, kello, VAKIOT.TAHTAYS_MIN_MS);
   assert.equal(c2.chatLahetetyt.some((m) => m.teksti === 'squid-kaadu'), true, 'kentällä oleva ammuttiin');
+  for (let i = 0; i < 200 && ydin.tila().vaihe === 1; i++) eteneKello(ydin, kello, 100);
   assert.equal(ydin.tila().vaihe, 0);
 
   c1.cleanup();
@@ -509,7 +510,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
 
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
     c1.omaHahmo.move(10, 9); c1.ajaIntervalit();
-    while (!(ydin.tila().vaihe === 2 && ydin.tila().aikaMs <= ydin.tila().jaljellaMs && ydin.tila().aikaMs <= VAKIOT.LAULU_KESTO_MS)) {
+    while (!(ydin.tila().vaihe === 2 && ydin.tila().aikaMs <= (ydin.vaiheMs ? ydin.vaiheMs() : ydin.tila().jaljellaMs) && ydin.tila().aikaMs <= VAKIOT.LAULU_KESTO_MS)) {
       eteneKello(ydin, kello, 100);
       if (ydin.tila().vaihe === 0) break;
     }
@@ -531,7 +532,7 @@ test('laulu soi loppuun kierroksen päättyessä eikä uusi ala päälle; katkea
 
     eteneKello(ydin, kello, VAKIOT.LASKENTA_MS);
     c1.omaHahmo.move(10, 20); c1.ajaIntervalit();
-    while (!(ydin.tila().vaihe === 2 && ydin.tila().aikaMs <= ydin.tila().jaljellaMs && ydin.tila().aikaMs <= VAKIOT.LAULU_KESTO_MS)) {
+    while (!(ydin.tila().vaihe === 2 && ydin.tila().aikaMs <= (ydin.vaiheMs ? ydin.vaiheMs() : ydin.tila().jaljellaMs) && ydin.tila().aikaMs <= VAKIOT.LAULU_KESTO_MS)) {
       eteneKello(ydin, kello, 100);
       if (ydin.tila().vaihe === 0) break;
     }

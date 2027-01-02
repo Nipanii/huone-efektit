@@ -485,6 +485,7 @@ test('kuollut makaa ruudussaan, lukitaan squid-kaadu:lla, klikkaus niellään, j
   assert.equal(c3.asennot.some((a) => a.objectId === 1 && a.posture === 'lay'), true);
 
   // Kierros päättyy (P2 maaliin ja ovesta [6,6]) -> P1 nousee, unfreeze ja siirtyy riville 43
+  for (let i = 0; i < 300 && ydin.tila().vaihe === 1; i++) { kello.advance(100); ydin.tikki(); }
   c2.omaHahmo.move(14, 8);
   c2.tikitaAjastimet();
   assert.equal(ydin.tila().vaihe, 2);
@@ -599,7 +600,7 @@ test('100 arvottua kierrosta: vihreä kestää aina vähintään laulu + alaraja
     y.vastaanota(JSON.stringify({ t: 'hei', nimi: 'A', x: 14, y: 53, d: 0 }));
     etene(kello, ydin, VAKIOT.LASKENTA_MS);
     assert.equal(ydin.tila().vaihe, 2);
-    const vihreaMs = ydin.tila().jaljellaMs;
+    const vihreaMs = (ydin.vaiheMs ? ydin.vaiheMs() : ydin.tila().jaljellaMs);
     if (vihreaMs < minVihrea) minVihrea = vihreaMs;
     if (vihreaMs > maxVihrea) maxVihrea = vihreaMs;
     assert.ok(

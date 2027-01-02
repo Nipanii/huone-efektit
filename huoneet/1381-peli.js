@@ -1399,13 +1399,6 @@ const valitseAvauskohta = (hahmot, omaLoc) => {
   return { x: omaLoc.x + ux * KAUKOPUTKI_AVAUS_MIN, y: omaLoc.y + uy * KAUKOPUTKI_AVAUS_MIN, z: paras.z };
 };
 
-// Eniten tappaneen otos ensin: nukke odottaa vain sen, muut näkyvät jos aikaa jää (omistaja 1.1.2027 03:59).
-const jarjestaUusinnat = (lista) => {
-  const tapot = new Map();
-  for (const q of lista) tapot.set(q.ampujaId, (tapot.get(q.ampujaId) || 0) + 1);
-  return lista.slice().sort((a, b) => tapot.get(b.ampujaId) - tapot.get(a.ampujaId));
-};
-
 // Node-testien vienti (selaimessa module ei ole määritelty)
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
@@ -1514,7 +1507,6 @@ if (typeof module !== 'undefined' && module.exports) {
     piirraLataus,
     LAUKAUS_VALI_MS,
     piirraKaukoputki,
-    jarjestaUusinnat,
     piirraKillCamKuva,
     piirraTahtain,
     interpoloiPolku,
@@ -2658,174 +2650,6 @@ const tarkistaVoittajaRuudut = (s) => {
   viimPaluu = paluulla && !kavelee;
 };
 
-// ---- Kiinni jääneen pelaajan viive (omistaja 1.1.2027 04:55): muut näkevät hänen liikkeensä, eleensä ja puheensa vasta
-// uusinnan tahdissa. Hän itse ja ampujat näkevät kaiken livenä.
-const VIIVE_ALKAA_MS = 600; // kiinni jäämisen paljastanut askel saa näkyä loppuun
-const VIIVE_METODIT = ['updateRoomObjectUserLocation', 'updateRoomObjectUserPosture', 'updateRoomObjectUserAction', 'updateRoomObjectUserGesture'];
-const viivastetyt = new Map(); // huoneen hahmo -> { alkaa, viive, jono }
-const viiveKoukut = [];
-// Hahmon viimeisin siirto ja asento: uusinta alkaa askeleesta, josta liike huomattiin (omistaja 1.1.2027 19:35).
-const viimeLiike = new Map(); // huoneen hahmo -> { metodi: { at, aja, alku } }
-const VIIME_LIIKE_MS = 1000;
-const viivasta = (roomIndex, aja) => {
-  const v = viivastetyt.get(roomIndex);
-  if (!v) return false;
-  if (Date.now() < v.alkaa && v.viive === null) { // näkyy nyt ja uusinnassa uudestaan
-    v.jono.push({ at: Date.now(), aja, ajastin: 0, nahty: true });
-    return false;
-  }
-  // Ampuja näkee liikkeen livenä ja uusinnassa uudestaan (omistaja 1.1.2027 05:57).
-  const q = { at: Date.now(), aja, ajastin: 0, nahty: v.elava && v.viive === null };
-  v.jono.push(q);
-  if (v.viive !== null) ajoitaViive(v, q);
-  return !(v.elava && v.viive === null);
-};
-const nakeeLivena = (roomIndex) => {
-  const v = viivastetyt.get(roomIndex);
-  return Boolean(v && v.viive === null && (v.elava || Date.now() < v.alkaa));
-};
-const ajaViive = (v, q) => {
-  const i = v.jono.indexOf(q);
-  if (i < 0) return;
-  // Myöhästynyt ajastin ei saa vaihtaa järjestystä.
-  for (const edellinen of v.jono.splice(0, i + 1)) {
-    clearTimeout(edellinen.ajastin);
-    try { edellinen.aja(); } catch (err) {}
-  }
-};
-const ajoitaViive = (v, q) => { q.ajastin = setTimeout(() => ajaViive(v, q), Math.max(0, q.at + v.viive - Date.now())); };
-const piilotaVeri = (veriId, piiloon) => {
-  if (window.squid1369 && typeof window.squid1369.piilotaVeri === 'function') window.squid1369.piilotaVeri(veriId, piiloon);
-};
-const vapautaViive = (roomIndex) => {
-  const v = viivastetyt.get(roomIndex);
-  if (!v) return;
-  viivastetyt.delete(roomIndex);
-  clearTimeout(v.ajastin);
-  if (v.veriId) piilotaVeri(v.veriId, false);
-  // Ilman uusintaa nähtyä ei toisteta, paitsi alkuun palautettu siirtyy sinne, missä hän oikeasti on.
-  if (v.viive === null && !v.palautettu) v.jono = v.jono.filter((q) => !q.nahty);
-  if (v.jono.length) ajaViive(v, v.jono[v.jono.length - 1]);
-};
-const vapautaViiveet = (vainOdottavat = false) => {
-  for (const [id, v] of [...viivastetyt]) if (!vainOdottavat || v.viive === null) vapautaViive(id);
-};
-// Kiinni jääneet näkevät toisensa livenä (omistaja 1.1.2027 05:09): oma kiinni jääminen purkaa viiveet omasta näkymästä.
-let omaKiinni = false;
-const hahmonPaikka = (roomIndex) => {
-  const o = e.getRoomObject(huone, roomIndex, KAT_HAHMOT);
-  const l = o && typeof o.getLocation === 'function' ? o.getLocation() : null;
-  const d = o && typeof o.getDirection === 'function' ? o.getDirection() : null;
-  if (!l || !d) return null;
-  return { l: new l.constructor(l.x, l.y, l.z), d: new d.constructor(d.x, d.y, d.z) };
-};
-const hahmonArvo = (roomIndex, avain) => {
-  const o = e.getRoomObject(huone, roomIndex, KAT_HAHMOT);
-  return o && o.model && typeof o.model.getValue === 'function' ? o.model.getValue(avain) : undefined;
-};
-// Istuva ja makaava palaa alkuun samassa asennossa; kesken askeleen ollut seisoo (omistaja 1.1.2027 19:41).
-const hahmonAsento = (roomIndex) => {
-  const nimi = hahmonArvo(roomIndex, 'figure_posture');
-  return nimi && nimi !== 'mv' ? { nimi, arvo: hahmonArvo(roomIndex, 'figure_posture_parameter') || '' } : { nimi: 'std', arvo: '' };
-};
-let viiveOhi = false;
-const ohiViiveen = (aja) => {
-  viiveOhi = true;
-  try { return aja(); } finally { viiveOhi = false; }
-};
-const aloitaViive = (roomIndex, nimi) => {
-  if (nimi === omaNimi()) {
-    omaKiinni = true;
-    vapautaViiveet();
-  }
-  if (omaKiinni) return;
-  if (!roomIndex || viivastetyt.has(roomIndex) || !palvelinTila || !palvelinTila.sniperIkkuna) return;
-  if (nimi === omaNimi()) return;
-  if (!(palvelinTila.pelaajat || []).some((q) => q && q.nimi === nimi)) return;
-  const nyt = Date.now();
-  const tuoreet = Object.values(viimeLiike.get(roomIndex) || {}).filter((q) => nyt - q.at <= VIIME_LIIKE_MS).sort((a, b) => a.at - b.at);
-  const siirto = tuoreet.find((q) => q.alku), asento = tuoreet.find((q) => q.asento), tanssi = tuoreet.find((q) => q.tanssi !== undefined);
-  viivastetyt.set(roomIndex, {
-    alkaa: nyt + VIIVE_ALKAA_MS, viive: null, elava: vartijanaParvekkeella(),
-    alku: siirto ? siirto.alku : hahmonPaikka(roomIndex),
-    asento: asento ? asento.asento : hahmonAsento(roomIndex), tanssi: tanssi ? tanssi.tanssi : hahmonArvo(roomIndex, 'figure_dance'),
-    jono: tuoreet.map((q) => ({ at: q.at, aja: q.aja, ajastin: 0, nahty: true })),
-  });
-  const v = viivastetyt.get(roomIndex);
-  // Botin kävelyasento tulee vain kävelyn alussa. Jos se oli ennen paljastumista, uusinnassa botti liukuisi seisten.
-  if (!asento && hahmonArvo(roomIndex, 'figure_posture') === 'mv') {
-    v.jono.unshift({ at: tuoreet.length ? tuoreet[0].at : nyt, aja: () => ohiViiveen(() => e.updateRoomObjectUserPosture(huone, roomIndex, 'mv', '')), ajastin: 0, nahty: true });
-  }
-  if (!v.elava) v.ajastin = setTimeout(() => { if (viivastetyt.get(roomIndex) === v) palautaAlkuun(roomIndex); }, VIIVE_ALKAA_MS);
-};
-// Uusintaa odottava näkyy huoneessa liikkeensä alussa: ampujalle osumasta, muille paljastaneen askeleen jälkeen
-// (omistaja 1.1.2027 19:46: "näkyy siinä kohtaa kaikille jossa se liike alko"). Kiikarissa hän makaa kaatumispaikassaan.
-const palautaAlkutila = (v, roomIndex) => ohiViiveen(() => {
-  e.updateRoomObjectUserLocation(huone, roomIndex, v.alku.l, v.alku.l, false, 0, v.alku.d, v.alku.d.x);
-  asetaHahmoAsento(roomIndex, v.asento.nimi, v.asento.arvo);
-  const tanssi = Number(v.tanssi || 0);
-  if (Number(hahmonArvo(roomIndex, 'figure_dance') || 0) !== tanssi && typeof e.updateRoomObjectUserAction === 'function') ohiViiveen(() => e.updateRoomObjectUserAction(huone, roomIndex, 'figure_dance', tanssi));
-});
-const palautaAlkuun = (roomIndex) => {
-  const v = viivastetyt.get(roomIndex);
-  if (!v || v.viive !== null) return;
-  v.elava = false;
-  v.alkaa = 0;
-  if (!v.alku || typeof e.updateRoomObjectUserLocation !== 'function') return;
-  v.palautettu = true;
-  palautaAlkutila(v, roomIndex);
-};
-const kaynnistaViiveet = (viiveet) => {
-  for (const [nimi, ms] of Object.entries(viiveet || {})) {
-    const v = viivastetyt.get(haeHahmonObjektiId(nimi));
-    if (!v || !Number.isFinite(Number(ms))) continue;
-    clearTimeout(v.ajastin);
-    v.viive = Math.max(0, Number(ms));
-    if (v.alku && v.jono.length && typeof e.updateRoomObjectUserLocation === 'function') palautaAlkutila(v, haeHahmonObjektiId(nimi));
-    for (const q of [...v.jono]) ajoitaViive(v, q);
-  }
-};
-const asennaViiveKoukut = () => {
-  const koukku = (olio, nimi, tee) => {
-    if (!olio || typeof olio[nimi] !== 'function') return;
-    const oma = Object.prototype.hasOwnProperty.call(olio, nimi);
-    const alku = olio[nimi];
-    const uusi = tee(alku);
-    olio[nimi] = uusi;
-    viiveKoukut.push(() => {
-      if (olio[nimi] !== uusi) return;
-      if (oma) olio[nimi] = alku; else delete olio[nimi];
-    });
-  };
-  for (const nimi of VIIVE_METODIT) {
-    koukku(e, nimi, (alku) => function viiveKoukku(rid, roomIndex, arvo) {
-      // Kaatuneen asento tulee pelistä, ei hotellista: se näytetään heti. Oma makuulle meno kuuluu uusintaan (omistaja 1.1.2027 19:41).
-      if (!viiveOhi && rid === huone && !(nimi === 'updateRoomObjectUserPosture' && arvo === 'lay' && (roomIndex < 0 || makaavatIndeksit.has(roomIndex)))) {
-        const a = [...arguments], aja = () => alku.apply(this, a);
-        const siirto = nimi === 'updateRoomObjectUserLocation';
-        // Botin siirto tulee joka kuvassa: sen alku on paikka, jossa se on liikkeen paljastuessa.
-        let m = viimeLiike.get(roomIndex);
-        if (!m) viimeLiike.set(roomIndex, m = {});
-        const toiminto = nimi === 'updateRoomObjectUserAction';
-        m[toiminto ? nimi + arvo : nimi] = { at: Date.now(), aja, alku: siirto && roomIndex >= 0 && a[2] && a[6] ? { l: a[2], d: a[6] } : null,
-          asento: nimi === 'updateRoomObjectUserPosture' ? hahmonAsento(roomIndex) : null, tanssi: toiminto && arvo === 'figure_dance' ? Number(hahmonArvo(roomIndex, arvo) || 0) : undefined };
-        if (viivastetyt.size && viivasta(roomIndex, aja)) return true;
-      }
-      return alku.apply(this, arguments);
-    });
-  }
-  koukku(e.events, 'dispatchEvent', (alku) => function viivePuhe(ev) {
-    if (viivastetyt.size && ev && ev.type === 'RSCE_CHAT_EVENT' && !nakeeLivena(ev.objectId) && viivasta(ev.objectId, () => alku.call(this, ev))) return true;
-    return alku.apply(this, arguments);
-  });
-};
-const poistaViiveKoukut = () => {
-  vapautaViiveet();
-  viimeLiike.clear();
-  for (const pura of viiveKoukut.splice(0).reverse()) pura();
-};
-asennaViiveKoukut(); // ensimmäisenä: muut koukut asettuvat tämän päälle
-
 // ---- Kuolleen makaaminen ja kävelyn esto (paikallinen asento + freeze/unfreeze + klikkauksen nieleminen)
 
 const makaavatIndeksit = new Set(); // roomIndex, joille asetettu 'lay'
@@ -2860,7 +2684,7 @@ const asetaHahmoAsento = (roomIndex, asento, arvo = '') => {
   const aseta = asentoAlku || e.updateRoomObjectUserPosture;
   if (typeof aseta !== 'function') return false;
   try {
-    ohiViiveen(() => aseta.call(e, huone, roomIndex, asento, arvo));
+    aseta.call(e, huone, roomIndex, asento, arvo);
     return true;
   } catch (err) {
     return false;
@@ -2949,8 +2773,7 @@ const paivitaMakaavat = (synkronoiOma = true) => {
     nakyvat.add(o.id);
     const u = haeHahmoTieto(ud, o.id);
     const nimi = u && u.name ? String(u.name) : '';
-    // Ampujan huonekuvassa uhri on pystyssä uusintaan asti, kiikarissa maassa (omistaja 1.1.2027 05:57 ja 19:45).
-    if (nimi && makaavatNimet.has(nimi) && !kiikarissaMaassa.has(o.id)) {
+    if (nimi && makaavatNimet.has(nimi)) {
       asennaAsentoKoukku();
       makaavatIndeksit.add(o.id);
       asetaHahmoAsento(o.id, 'lay');
@@ -3335,15 +3158,12 @@ const luePutki3dKuvat = () => {
   } catch (err) {}
   return kuvat;
 };
-// Kiikarissa ammuttu pysyy maassa myös uusinnan aikana. Vasta kiikarin sulkenut näkee hänet taas pystyssä ja
-// kaatumassa luotien kanssa (omistaja 1.1.2027 06:04). Huoneen hahmo -> paikka, jossa hän kaatui.
+// Ammuttu pysyy kiikarissa siinä, missä hän kaatui. Huoneen hahmo -> kaatumispaikka.
 const kiikarissaMaassa = new Map();
 const kirjaaKiikariosuma = (m) => {
   const id = haeHahmonObjektiId(m.kohdeNimi);
   if (!id) return;
-  if (m.uusinnassa) { kiikarissaMaassa.delete(id); return; }
-  // Uhri itse ja muut kiinni jääneet elävät livenä: heillä kaatunut jää heti maahan eikä odota uusintaa.
-  if (!m.heti || omaKiinni || !Number.isFinite(Number(m.x)) || !Number.isFinite(Number(m.y))) return;
+  if (!m.heti || !Number.isFinite(Number(m.x)) || !Number.isFinite(Number(m.y))) return;
   const o = e.getRoomObject(huone, id, KAT_HAHMOT);
   const l = o && typeof o.getLocation === 'function' ? o.getLocation() : null;
   kiikarissaMaassa.set(id, { x: Number(m.x), y: Number(m.y), z: l && Number.isFinite(l.z) ? l.z : 0 });
@@ -4779,8 +4599,8 @@ const haeHahmonObjektiId = (nimi) => {
   }
   return null;
 };
-const naytaKillCamLaukaus = (m, keraa = null) => {
-  if (!paalla || !m || m.ohi || m.heti || m.uusinnassa) return; // salatun laukauksen uusinta tulee 'uusinnat'-viestissä
+const naytaKillCamLaukaus = (m) => {
+  if (!paalla || !m || m.ohi || (m.heti && !m.tv)) return; // pelaajan laukauksesta uusinta vain, kun palvelin varasi sille telkkarin
   const onPieniTv = Boolean(haeKillCamTvObjekti());
   let onIsoTv = false;
   if (!onPieniTv && e && typeof e.getRoomObjects === 'function') {
@@ -4824,25 +4644,13 @@ const naytaKillCamLaukaus = (m, keraa = null) => {
     kohta: m.kohta || null, // paa, vartalo, kasi tai jalka
     kd: Number.isFinite(Number(m.d)) ? Number(m.d) : null, // uhrin katse laukauksen hetkellä
     uusinta: m.uusinta && Array.isArray(m.uusinta.tahtays) ? m.uusinta : null,
+    muut: Array.isArray(m.muut) ? m.muut.filter((q) => q && q.ampujaId === m.ampujaId) : [],
   };
   merkitytHahmot.delete(laukaus.kohdeId);
   laukaus.merkityt = [...merkitytHahmot]; // TV näyttää samat merkit kuin ampujan kiikari
-  if (keraa) {
-    keraa.push(laukaus);
-    return;
-  }
-  // Ampuja on kiikarissa vuoronsa ajan eikä näe telkkaria: uusinnat alkavat vasta vuoron loputtua (omistaja 1.1.2027 03:24).
-  if (m.ampuja === 'pelaaja' && palvelinTila && palvelinTila.sniperIkkuna) {
-    odottavatUusinnat.push(laukaus);
-    return;
-  }
   toistaLaukaus(laukaus);
 };
-const odottavatUusinnat = [];
 const merkitytHahmot = new Set(); // tällä punaisella liikkuneet, joita ei ole vielä ammuttu (huoneen hahmojen numerot)
-const toistaOdottavat = () => {
-  for (const laukaus of jarjestaUusinnat(odottavatUusinnat.splice(0))) toistaLaukaus(laukaus);
-};
 const toistaLaukaus = (laukaus) => {
   const tvApi = typeof window !== 'undefined' ? window.tv1369 : null;
   if (tvApi && typeof tvApi.naytaLaukaus === 'function') {
@@ -5001,7 +4809,6 @@ const lisaajat = []; // tappojen hetket
 const VUORO_VALMIS_MS = 1500;
 let vuoroValmisAsti = 0;
 let viimTappoAt = 0;
-const livenaNahdyt = new Set();
 let vuoroAlkoiAt = 0;
 // Kiinni jääneet, joita ei ole vielä ammuttu: kallo ja luku linssin yläosassa, vain ampujalle (omistaja 1.1.2027 05:55).
 const piirraKiinniLuku = (ctx, w, h, maara) => {
@@ -5671,13 +5478,8 @@ const kasittelePalvelinViesti = (m) => {
       }
     }
     asetaSniperit([...aktiivisetSniperit], sniperKohde, sniperKohteet);
-    if (!m.sniperIkkuna) {
-      toistaOdottavat();
-      if (m.vaihe !== 1) omaKiinni = false;
-      vapautaViiveet(m.vaihe === 1); // uusinnassa näkyvät jatkavat viiveellä kaatumiseensa asti
-    }
     if (m.vaihe === 2) merkitytHahmot.clear();
-    if (m.vaihe !== 1 && m.vaihe !== 3) { kiikarissaMaassa.clear(); livenaNahdyt.clear(); }
+    if (m.vaihe !== 1 && m.vaihe !== 3) kiikarissaMaassa.clear();
     paivitaPiiput();
     paivitaVartijaAsut();
     paivitaMakaavat();
@@ -5720,7 +5522,7 @@ const kasittelePalvelinViesti = (m) => {
   if (m.t === 'haavoittui') {
     const oliOma = kulutaOmaLaukaus(m);
     kaannaVartija(m);
-    if (!oliOma && !(m.uusinnassa && putkiCanvas)) {
+    if (!oliOma) {
       lisaaLaukausEfekti(m);
       soitaLaukaus();
     }
@@ -5735,43 +5537,14 @@ const kasittelePalvelinViesti = (m) => {
     return;
   }
 
-  // Pelaajien laukaukset vuoron lopussa: huone näkee kaatumiset samassa tahdissa kuin uusinta (omistaja 1.1.2027 04:36).
-  // Konevartija ampuu loput: heidän liikkeensä näkyy alusta kaatumispaikkaan (omistaja 1.1.2027 19:35 ja 19:41).
-  if (m.t === 'liikkeet' || m.t === 'uusinnat') {
-    const tvApi = window.tv1369;
-    if (tvApi && typeof tvApi.naytaKiinnijaaneet === 'function') tvApi.naytaKiinnijaaneet(Object.keys(m.viiveet || {}).map(haeHahmonObjektiId).filter((id) => id !== null));
-  }
-
-  if (m.t === 'liikkeet') {
-    for (const nimi of Object.keys(m.viiveet || {})) {
-      const id = haeHahmonObjektiId(nimi), v = viivastetyt.get(id);
-      if (v && v.elava) vapautaViive(id); // ampuja näki liikkeen jo livenä
-    }
-    kaynnistaViiveet(m.viiveet);
-    return;
-  }
-
-  if (m.t === 'uusinnat') {
-    kaynnistaViiveet(m.viiveet);
-    const otokset = [];
-    for (const l of Array.isArray(m.laukaukset) ? m.laukaukset : []) naytaKillCamLaukaus(l, otokset);
-    for (const l of otokset) l.muut = (Array.isArray(m.muut) ? m.muut : []).filter((q) => q && q.ampujaId === l.ampujaId);
-    // esiMs: uhrin liike alkaa huoneessa näin paljon ennen telkkarin uusintaa (omistaja 1.1.2027 19:47).
-    const toista = () => { if (paalla) for (const l of jarjestaUusinnat(otokset)) toistaLaukaus(l); };
-    if (Number(m.esiMs) > 0) setTimeout(toista, Number(m.esiMs)); else toista();
-    return;
-  }
-
   if (m.t === 'laukaus') {
     const oliOma = kulutaOmaLaukaus(m);
-    if (m.ampuja === 'pelaaja' && !m.uusinnassa && onOmaLaukaus(m)) lyhennaTahtaysTallenne(m.kohdeNimi);
-    if (m.ampuja === 'pelaaja' && !m.uusinnassa) {
+    if (m.ampuja === 'pelaaja' && onOmaLaukaus(m)) lyhennaTahtaysTallenne(m.kohdeNimi);
+    if (m.ampuja === 'pelaaja') {
       viimTappoAt = nyt;
       if (putkiCanvas) lisaajat.push(nyt);
     }
-    const osumaPaikka = m.heti ? haeKohteenSijainti(m) : null; // ennen kuin uhri palaa liikkeensä alkuun
-    if (m.uusinnassa || m.myohassa) vapautaViive(haeHahmonObjektiId(m.kohdeNimi));
-    else if (m.heti) palautaAlkuun(haeHahmonObjektiId(m.kohdeNimi));
+    const osumaPaikka = m.heti ? haeKohteenSijainti(m) : null;
     kohdeIdt.delete(Number(m.kohdeId));
     if (m.ampuja === 'pelaaja') {
       kaannaVartija(m);
@@ -5782,15 +5555,13 @@ const kasittelePalvelinViesti = (m) => {
       }
       asetaSniperit([...aktiivisetSniperit], sniperKohde, sniperKohteet);
     }
-    if (!oliOma && !(m.uusinnassa && putkiCanvas)) { // kiikarissa uusinta näkyy vain telkkarissa
+    if (!oliOma) {
       lisaaLaukausEfekti(m, osumaPaikka);
       soitaLaukaus();
     }
     kirjaaKiikariosuma(m);
-    if (m.heti || m.uusinnassa) paivitaMakaavat();
-    // Ampuja näki ilmoituksen jo osumasta: uusinta ei lisää sitä toista kertaa.
-    if (m.heti) livenaNahdyt.add(m.kohdeId);
-    if (!(m.uusinnassa && livenaNahdyt.delete(m.kohdeId))) lisaaKuolemaIlmoitus(m, nyt);
+    if (m.heti) paivitaMakaavat();
+    lisaaKuolemaIlmoitus(m, nyt);
     naytaKillCamLaukaus(m);
     if (m.kohdeId === omaPalvelinId) {
       suljeKaukoputki();
@@ -5801,12 +5572,6 @@ const kasittelePalvelinViesti = (m) => {
     if (window.squid1369 && typeof window.squid1369.laukaus === 'function') {
       window.squid1369.laukaus(m);
     }
-    // Ampujan huoneessa uhri palasi liikkeensä alkuun: veri tulee maahan vasta uusinnan laukauksesta.
-    const odottaa = m.heti && m.veriId ? viivastetyt.get(haeHahmonObjektiId(m.kohdeNimi)) : null;
-    if (odottaa && odottaa.palautettu) {
-      odottaa.veriId = m.veriId;
-      piilotaVeri(m.veriId, true);
-    }
     varmistaEfektiSilmukka();
     loki.push({ laukaus: m.kohdeId, ampuja: m.ampuja, sniperit: m.sniperit });
     return;
@@ -5815,7 +5580,7 @@ const kasittelePalvelinViesti = (m) => {
   if (m.t === 'ohilaukaus') {
     const x = Number(m.x);
     const y = Number(m.y);
-    if (!Number.isFinite(x) || !Number.isFinite(y) || (m.uusinnassa && putkiCanvas)) return;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     if (kulutaOmaOhilaukaus(m)) {
       loki.push({ ohilaukaus: m.ampujaId, x, y, oma: true });
       return;
@@ -5831,14 +5596,7 @@ const kasittelePalvelinViesti = (m) => {
     const tvApi = typeof window !== 'undefined' ? window.tv1369 : null;
     const id = haeHahmonObjektiId(m.nimi);
     if (id) merkitytHahmot.add(id);
-    aloitaViive(id, m.nimi);
     if (id && tvApi && typeof tvApi.merkitse === 'function') tvApi.merkitse(id);
-    return;
-  }
-
-  // Ajan loppuessa kentälle jäänyt: sama uusinta kuin liikkeestä kiinni jääneellä.
-  if (m.t === 'viive') {
-    aloitaViive(haeHahmonObjektiId(m.nimi), m.nimi);
     return;
   }
 
@@ -7448,7 +7206,6 @@ const pois = () => {
   poistaAsuKoukku();
   poistaSijaintiKoukku();
   palautaKaikkiMakaavat();
-  poistaViiveKoukut(); // viimeisenä: muut koukut ovat tämän päällä
   poistaKoukku();
   palautaKaikkiEsineSuunnat();
   palautaEsineTilat();
@@ -7462,7 +7219,6 @@ const pois = () => {
 const tila = window.squid1369Peli = {
   versio: 'huone-1369-peli',
   get yhteysAuki() { return yhteysAuki; },
-  _viive: { viivasta, jono: (id) => { const v = viivastetyt.get(id); return v ? { maara: v.jono.length, alku: v.alku && v.alku.l, asento: v.asento, valit: v.jono.slice(1).map((q, i) => q.at - v.jono[i].at) } : null; } },
   _kiikarissaMaassa: kiikarissaMaassa,
   _juovat: aktiivisetJuovat,
   get kaukoputki() { return Boolean(putkiKierto || putki3dAuki); },

@@ -582,6 +582,7 @@ test('voittajan polku: maali -> lounge -> pukukoppi -> portaat -> muuri -> oikea
   // Nukke tuijottaa hetken laukauksen jälkeen ennen kuin kääntyy pois.
   kello.advance(2500);
   ydin.tikki();
+  for (let i = 0; i < 300 && ydin.tila().vaihe === 1; i++) { kello.advance(100); ydin.tikki(); }
   assert.equal(ydin.tila().vaihe, 2, 'peli palasi vihreälle');
 
   // Roolista luopuminen koppiin astumalla palauttaa hotellin päivittämän uuden asun

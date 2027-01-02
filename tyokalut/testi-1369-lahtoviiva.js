@@ -327,6 +327,7 @@ test('edellisen kierroksen voittaja maalissa siirtyy loungeen, ei lähtöön', (
     eteneKello(ydin, kello, 100);
   }
   eteneKello(ydin, kello, VAKIOT.TAHTAYS_MAX_MS + 1000);
+  for (let i = 0; i < 200 && ydin.tila().vaihe === 1; i++) eteneKello(ydin, kello, 100); // telkkarin uusinta ja nuken kääntyminen
   assert.equal(ydin.tila().vaihe, 0);
 
   a.saadut.length = 0;

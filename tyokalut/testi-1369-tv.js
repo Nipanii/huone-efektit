@@ -631,8 +631,14 @@ test('14. vaihe-pohjainen live-ohjaus: nuken esineen tila, vuorottelu ja kuvakoo
     assert.notStrictEqual(tv.valitseLiveKameraVaihe({ vaihe: 2, hahmot: odottavat }).kamera, 'lahto_etu');
   }
   assert.strictEqual(tv.valitseLiveKameraVaihe({ vaihe: 0, hahmot: pelaajat, edellinen: 'nukke_kohti', edellinenKoko: 'wide', kierrosIdx: 1 }).kamera, 'iso-follow');
-  assert.deepStrictEqual(tv.kohtiKaannos(0), { kasvot: false });
-  assert.deepStrictEqual(tv.kohtiKaannos(tv.KOHTI_SELKA_MS), { kasvot: true });
+  if (tv.KOHTI_ASENNOT) { // 1381: pää kääntyy välikuvien kautta kumpaankin suuntaan
+    const kulku = (katsoo) => [...new Set(Array.from({ length: 65 }, (_, i) => tv.kohtiKaannos(i * 20, katsoo)))];
+    assert.deepStrictEqual(kulku(true), [1, 2, 3, 4]);
+    assert.deepStrictEqual(kulku(false), [3, 2, 1, 0]);
+  } else {
+    assert.deepStrictEqual(tv.kohtiKaannos(0), { kasvot: false });
+    assert.deepStrictEqual(tv.kohtiKaannos(tv.KOHTI_SELKA_MS), { kasvot: true });
+  }
   assert.strictEqual(tv.kohtiKaannos(tv.KOHTI_KAANTO_MS), null);
   assert.strictEqual(tv.kohtiKaannos(Infinity), null);
   // The corner doll is hidden when the big picture already shows the doll or her own view.
@@ -1232,7 +1238,7 @@ test('23. liikkeentoisto: yksi askel toistetaan lähtöruudun, välipaikan ja ko
 
 test('liikkeentoisto: uusinnan lähestyessä kamera palaa suoraan kiinni jääneisiin', () => {
   const t = tv.luoLiikeToisto(), silmat = tv.luoNukkeSilmat();
-  if (typeof t.uudestaan !== 'function') return; // 1369:n TV
+  if (typeof t.uudestaan !== 'function') return; // 1381: uusinta alkaa heti taposta, kamera ei palaa liikkeisiin
   const vis = { _figure: 'hr-100', _gender: 'M', _posture: 'std', _dance: 0, _expression: 0, _sign: null, _avatarImage: { _actions: [], _mainDirection: 0, _headDirection: 0, _frameCounter: 0, isPlaceholder: () => false } };
   const hahmot = (ms) => [1, 2, 3].map((id) => ({ id, x: 10 + id * 4, y: id < 3 && ms > 600 ? 29 : 30, z: 0, vis }));
   let viim = null, nyt = 0;

@@ -155,7 +155,7 @@ test('nuken tahti kiihtyy suoraviivaisesti 1.0 -> 1.6 ja laulu ei katkea millaan
     assert.equal(typeof t.nopeusKerroin, 'number');
     kertoimet.push(t.nopeusKerroin);
     const lauluMs = VAKIOT.LAULU_KESTO_MS / t.nopeusKerroin;
-    assert.ok(t.jaljellaMs >= lauluMs - 1, `laulu ei saa katketa: ${t.jaljellaMs} < ${lauluMs}`);
+    assert.ok((ydin.vaiheMs ? ydin.vaiheMs() : ydin.tila().jaljellaMs) >= lauluMs - 1, `laulu ei saa katketa: ${(ydin.vaiheMs ? ydin.vaiheMs() : ydin.tila().jaljellaMs)} < ${lauluMs}`);
     etenePunaiseen(ydin, kello);
     if (ydin.tila().aikaMs <= 0) break;
     eteneSeuraavaanVihreaan(ydin, kello);

@@ -512,7 +512,7 @@ test('1. ase pysyy ylhäällä laukauksen jälkeen, ja punaisella kaikki vartija
   assert.ok(ydin.tila().sniperKohteet && ydin.tila().sniperKohteet[nostettu], 'tila.sniperKohteet puuttuu');
 
   // Seuraavalla punaisella kaikki nostavat kiväärin ilman vanhaa kohdetta
-  while (ydin.tila().vaihe === 2) k.etene(100, ydin);
+  while (ydin.tila().vaihe !== 3) k.etene(100, ydin);
   assert.strictEqual(ydin.tila().vaihe, 3);
   assert.strictEqual(katsoja.kaikki('sniperit').filter((m) => m.tila === 'lepo').length, 0);
   assert.strictEqual(ydin.tila().sniperit.length, 10);
@@ -1051,7 +1051,7 @@ test('11. kill cam -uusinta: tähtäys huonekoordinaatteina, validointi, kohdePo
   v.tyhjenna();
   k.tyhjenna();
   v.laheta({ t: 'ammu', kohde: 'K', tahtays: nauhoite });
-  const laukaus = k.viim('uusinnat').laukaukset[0]; // muut saavat laukauksen vasta vuoron lopussa
+  const laukaus = k.viim('uusinnat') ? k.viim('uusinnat').laukaukset[0] : k.viim('laukaus'); // 1381: kaikki saavat laukauksen heti
   assert.ok(laukaus.uusinta, 'uusinta puuttuu');
   assert.deepStrictEqual(laukaus.uusinta.tahtays.map(({ x, y }) => ({ x, y })), nauhoite.map(({ x, y }) => ({ x, y })));
   assert.ok(Array.isArray(laukaus.uusinta.kohdePolku) && laukaus.uusinta.kohdePolku.length >= 2, 'kohdePolku puuttuu');
@@ -1212,6 +1212,10 @@ test('uusinta: nukke tuijottaa, kunnes koko kiikariotos on näytetty', () => {
   while (ydin.tila().vaihe === 1 && ms < 20000) { kello.etene(100, ydin); ms += 100; }
   // 2 s ennen ensimmäistä tappoa + 3 s tappojen väli + 1,5 s viimeinen osuma
   // Palvelin 1.1.2027 19:47: ennen otosta huoneessa näkyy uhrin liike alusta asti (esiMs).
+  if (!v.viim('uusinnat')) { // 1381: uusinta alkoi jo ensimmäisestä taposta, 3,5 s jäljellä + ruutu 6,2 + 0,3 s + nukke paikallaan
+    assert.ok(ms >= 3500 + 6500 + 1000 && ms <= 3500 + 6500 + 3000 + 300, 'nukke kääntyi ' + ms + ' ms kohdalla');
+    return;
+  }
   const esiMs = v.viim('uusinnat').esiMs;
   assert.ok(esiMs > 0, 'liike kesti kauemmin kuin otos näyttää');
   assert.ok(ms - esiMs >= 6400 && ms - esiMs <= 6700, 'nukke kääntyi ' + ms + ' ms kohdalla, josta liikettä ' + esiMs);
@@ -2381,7 +2385,8 @@ test('itsestään auennut kiikari sulkeutuu vuoron lopussa, itse avattu jää au
   ymp.pois();
 });
 
-test('pelaajan tappo uusitaan telkkarissa vasta ampumavuoron loputtua', () => {
+// 1381: uusinta alkaa heti taposta, testi 'laukaus: kaatuminen, veri, luotiviiva ja uusinta heti'
+if (require('fs').readFileSync(require('path').join(__dirname, '../huoneet/1369-peli.js'), 'utf8').includes('const viivastetyt = ')) test('pelaajan tappo uusitaan telkkarissa vasta ampumavuoron loputtua', () => {
   const g = luoHahmo(1, 'Vartija', 0, 20, 0);
   g._nimi = 'Vartija';
   const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
@@ -2403,7 +2408,72 @@ test('pelaajan tappo uusitaan telkkarissa vasta ampumavuoron loputtua', () => {
   ymp.pois();
 });
 
-test('uusinnat-viesti: salattu laukaus toistuu telkkarissa kerran, vaikka huoneen kaatuminen tulee erikseen', () => {
+// 1369 viivästää kiinni jääneet uusintaan, 1381 näyttää kaiken heti (omistaja 2.1.2027 03:39: "ampumiset näkyy vaan heti").
+const PELI_LAHDE = require('fs').readFileSync(require('path').join(__dirname, '../huoneet/1369-peli.js'), 'utf8');
+const VIIVE = PELI_LAHDE.includes('const viivastetyt = ');
+const ajaHetikoe = (omaNimi, fn) => {
+  const g = luoHahmo(1, omaNimi, 14, omaNimi === 'Vartija' ? 0 : 50, 0), h = luoHahmo(3, 'Toinen', 20, 0, 0), p = luoHahmo(2, 'P', 15, 30, 0);
+  g._nimi = omaNimi; h._nimi = 'Toinen'; p._nimi = 'P';
+  const o = { siirrot: [], asennot: [], toiminnot: [], puheet: 0, tv: [], veri: [] };
+  const ymp = luoSelainYmp({ hahmot: [g, h, p], omaIdx: 1, moottori: {
+    updateRoomObjectUserLocation: (rid, i, l, k) => { if (i === 2) o.siirrot.push(k.y); return true; },
+    updateRoomObjectUserPosture: (rid, i, a) => { if (i === 2) o.asennot.push(a); return true; },
+    updateRoomObjectUserAction: (rid, i, nimi, arvo) => { if (i === 2) o.toiminnot.push(nimi + arvo); return true; },
+  } });
+  ymp.win.tv1369 = { naytaLaukaus: (m) => o.tv.push(m), asetaTv: () => {}, pois: () => {} };
+  ymp.win.S1369_KILL_CAM_TV_ID = 777;
+  ymp.engine.getRoomObject = ((alku) => (r, id, kat) => (id === 777 ? { id: 777 } : alku.call(ymp.engine, r, id, kat)))(ymp.engine.getRoomObject);
+  ymp.win.squid1369 = { laukaus: (m) => o.veri.push(m.veriId), piilotaVeri: () => o.veri.push('piilo') };
+  const tila = (makaa, muuta = {}) => ymp.ws.viesti({ t: 'tila', vaihe: 1, nukke: 1, jaljellaMs: 0, sniperIkkuna: true, ikkunaMs: 6000, sniperit: [], pelaajat: [
+    { id: 1, nimi: omaNimi, vartija: omaNimi === 'Vartija', alue: omaNimi === 'Vartija' ? 'parveke' : 'kentta' }, { id: 3, nimi: 'Toinen', vartija: true, alue: 'parveke' }, { id: 2, nimi: 'P', alue: 'kentta', makaa }], ...muuta });
+  const V = p.getLocation().constructor;
+  const askel = (y) => ymp.engine.updateRoomObjectUserLocation(1369, 2, new V(15, y, 0), new V(15, y - 1, 0), false, 0, new V(0, 0, 0), 0);
+  const laukaus = (muuta = {}) => ymp.ws.viesti({ t: 'laukaus', heti: true, kohdeId: 2, kohdeNimi: 'P', ampuja: 'pelaaja', ampujaId: 3, ampujaNimi: 'Toinen', sniperit: [], x: 15, y: 30, d: 0, veriId: 7, ...muuta });
+  try {
+    ymp.ws.viesti({ t: 'sinut', id: 1 });
+    tila(false);
+    fn({ ymp, o, tila, askel, laukaus });
+  } finally { ymp.pois(); }
+};
+if (!VIIVE) test('kiinni jääneen liike, ele ja asento näkyvät kaikille heti', () => {
+  for (const nimi of ['Katsoja', 'Vartija']) ajaHetikoe(nimi, ({ ymp, o, askel }) => {
+    ymp.ws.viesti({ t: 'merkitty', nimi: 'P' });
+    askel(30); askel(29);
+    ymp.engine.updateRoomObjectUserAction(1369, 2, 'figure_dance', 2);
+    ymp.engine.updateRoomObjectUserPosture(1369, 2, 'sit', '');
+    assert.deepStrictEqual([o.siirrot, o.toiminnot, o.asennot], [[29, 28], ['figure_dance2'], ['sit']], nimi);
+  });
+});
+if (!VIIVE) test('laukaus: kaatuminen, veri, luotiviiva ja uusinta heti ja kerran, kukaan ei siirry', () => {
+  for (const nimi of ['Katsoja', 'Vartija']) ajaHetikoe(nimi, ({ ymp, o, tila, laukaus }) => {
+    ymp.ws.viesti({ t: 'merkitty', nimi: 'P' });
+    const muut = [{ ampujaId: 3, t: 100 }, { ampujaId: 9, t: 200 }];
+    laukaus({ tv: true, muut, uusinta: { tahtays: [{ t: 0, x: 15, y: 30 }], kohdePolku: [] } });
+    tila(true);
+    assert.strictEqual(o.asennot.at(-1), 'lay', nimi + ': makaa heti');
+    assert.deepStrictEqual(o.siirrot, [], nimi + ': huoneen hahmoa ei siirretä');
+    assert.deepStrictEqual(o.veri, [7], nimi + ': veri heti, ei piiloteta');
+    assert.strictEqual(ymp.win.squid1369Peli._juovat.at(-1).kohdePos.y, 30, 'luotiviiva kaatumispaikkaan');
+    assert.strictEqual(o.tv.length, 1, nimi + ': uusinta alkaa jo ampumisen aikana');
+    assert.deepStrictEqual(o.tv[0].muut, [muut[0]], 'vain saman ampujan luodit');
+    tila(true, { sniperIkkuna: false });
+    tila(true, { sniperIkkuna: false, vaihe: 2 });
+    assert.strictEqual(o.tv.length, 1, 'vuoron loppu ei toista uusintaa');
+    assert.deepStrictEqual(o.siirrot, []);
+  });
+});
+if (!VIIVE) test('vanha palvelin ja uusi sivu: viivästetyt viestit eivät lukitse eivätkä siirrä ketään', () => ajaHetikoe('Katsoja', ({ ymp, o, tila, askel, laukaus }) => {
+  for (const m of [{ t: 'merkitty', nimi: 'P' }, { t: 'viive', nimi: 'P' }, { t: 'liikkeet', viiveet: { P: 4000 } }, { t: 'uusinnat', laukaukset: [], muut: [], viiveet: { P: 5000 }, esiMs: 900 }]) ymp.ws.viesti(m);
+  askel(30);
+  assert.deepStrictEqual(o.siirrot, [29], 'liike näkyy');
+  laukaus({ heti: undefined, uusinnassa: true });
+  tila(true, { sniperIkkuna: false });
+  assert.strictEqual(o.asennot.at(-1), 'lay');
+  tila(false, { sniperIkkuna: false, vaihe: 2 });
+  assert.strictEqual(o.asennot.at(-1), 'std', 'nousee uudella kierroksella');
+}));
+
+if (VIIVE) test('uusinnat-viesti: salattu laukaus toistuu telkkarissa kerran, vaikka huoneen kaatuminen tulee erikseen', () => {
   const g = luoHahmo(1, 'Vartija', 0, 20, 0);
   g._nimi = 'Vartija';
   const ymp = luoSelainYmp({ hahmot: [g], omaIdx: 1 });
@@ -2434,8 +2504,8 @@ const ajaViivekoe = (omaNimi, fn) => {
   return fn(ymp);
 };
 // 1381: uusinta alkaa askeleesta, josta liike huomattiin (omistaja 1.1.2027 19:35). 1369 alkaa 0,6 s myöhemmin.
-const ALUSTA_ASTI = require('fs').readFileSync(require('path').join(__dirname, '../huoneet/1369-peli.js'), 'utf8').includes('const viimeLiike = ');
-if (ALUSTA_ASTI) test('ammuttu kaatuu omalla ruudullaan heti, ampujan huonekuvassa vasta uusinnassa', () => {
+const ALUSTA_ASTI = !VIIVE || PELI_LAHDE.includes('const viimeLiike = ');
+if (VIIVE && ALUSTA_ASTI) test('ammuttu kaatuu omalla ruudullaan heti, ampujan huonekuvassa vasta uusinnassa', () => {
   for (const [omaNimi, asento] of [['P', 'lay'], ['Vartija', 'std']]) {
     const g = luoHahmo(1, 'Vartija', 14, 0, 0), p = luoHahmo(2, 'P', 15, 28, 0);
     g._nimi = 'Vartija'; p._nimi = 'P';
@@ -2452,7 +2522,7 @@ if (ALUSTA_ASTI) test('ammuttu kaatuu omalla ruudullaan heti, ampujan huonekuvas
     } finally { ymp.pois(); }
   }
 });
-if (ALUSTA_ASTI) test('uusinta toistaa myös paljastaneen askeleen ja alkaa sen lähtöruudusta', async () => {
+if (VIIVE && ALUSTA_ASTI) test('uusinta toistaa myös paljastaneen askeleen ja alkaa sen lähtöruudusta', async () => {
   for (const omaNimi of ['Vartija', 'Katsoja']) {
     const g = luoHahmo(1, omaNimi, 14, 0, 0), p = luoHahmo(2, 'P', 15, 28, 0);
     g._nimi = omaNimi; p._nimi = 'P';
@@ -2487,7 +2557,7 @@ if (ALUSTA_ASTI) test('uusinta toistaa myös paljastaneen askeleen ja alkaa sen 
     } finally { Date.now = nyt; ymp.pois(); }
   }
 });
-test('uusinta toistaa oikean kulun: mutka, käännös, tanssi, istuminen, makuulle meno ja samat välit, myös botille', () => {
+if (VIIVE) test('uusinta toistaa oikean kulun: mutka, käännös, tanssi, istuminen, makuulle meno ja samat välit, myös botille', () => {
   for (const id of [2, -13690001]) {
     const g = luoHahmo(1, 'Katsoja', 14, 0, 0), p = luoHahmo(id, 'P', 15, 30, 0);
     g._nimi = 'Katsoja'; p._nimi = 'P';
@@ -2528,7 +2598,7 @@ test('uusinta toistaa oikean kulun: mutka, käännös, tanssi, istuminen, makuul
     } finally { Date.now = nyt; ymp.pois(); }
   }
 });
-test('ennen paljastumista kävelemään lähtenyt botti kävelee uusinnassakin, ei liukua', () => {
+if (VIIVE) test('ennen paljastumista kävelemään lähtenyt botti kävelee uusinnassakin, ei liukua', () => {
   const id = -13690001, g = luoHahmo(1, 'Katsoja', 14, 0, 0), b = luoHahmo(id, 'B', 15, 30, 0);
   g._nimi = 'Katsoja'; b._nimi = 'B'; b.model.setValue('figure_posture', 'mv');
   const naytetty = [];
@@ -2576,7 +2646,7 @@ test('kun oma pelaaja puuttuu palvelimen tilasta, klikkaukset, lukitus ja asento
     assert.strictEqual(klik(0), 0); assert.strictEqual(asennot.at(-1), 'std'); assert.strictEqual(komennot.at(-1), 'squid-nouse');
   } finally { ymp.pois(); }
 });
-test('toisen vartijan laukaus piirtyy kaatumispaikkaan, ei alkuun palautetun uhrin päälle', () => {
+if (VIIVE) test('toisen vartijan laukaus piirtyy kaatumispaikkaan, ei alkuun palautetun uhrin päälle', () => {
   const g = luoHahmo(1, 'Vartija', 14, 0, 0), h = luoHahmo(3, 'Toinen', 20, 0, 0), p = luoHahmo(2, 'P', 15, 30, 0);
   g._nimi = 'Vartija'; h._nimi = 'Toinen'; p._nimi = 'P';
   const V = p.getLocation().constructor; let paikka = new V(15, 30, 0); p.getLocation = () => paikka;
@@ -2594,7 +2664,7 @@ test('toisen vartijan laukaus piirtyy kaatumispaikkaan, ei alkuun palautetun uhr
     assert.strictEqual(j.kohdePos.y, 28, 'luotiviiva ja roiske kaatumispaikassa');
   } finally { ymp.pois(); }
 });
-test('ampuja näkee kiinni jääneen livenä ja uusinnassa uudestaan alusta', async () => {
+if (VIIVE) test('ampuja näkee kiinni jääneen livenä ja uusinnassa uudestaan alusta', async () => {
   const g = luoHahmo(1, 'Vartija', 14, 0, 0), p = luoHahmo(2, 'P', 15, 30, 0);
   g._nimi = 'Vartija'; p._nimi = 'P';
   const ymp = luoSelainYmp({ hahmot: [g, p], omaIdx: 1, moottori: { updateRoomObjectUserLocation: () => true } });
@@ -2635,7 +2705,7 @@ test('ampuja näkee kiinni jääneen livenä ja uusinnassa uudestaan alusta', as
     assert.strictEqual(maassa.size, 0);
   } finally { Date.now = nyt; ymp.pois(); }
 });
-test('kiinni jääneen pelaajan liike ja puhe tulevat muille uusinnan viiveellä, oikeassa järjestyksessä', async () => {
+if (VIIVE) test('kiinni jääneen pelaajan liike ja puhe tulevat muille uusinnan viiveellä, oikeassa järjestyksessä', async () => {
   await ajaViivekoe('Katsoja', async (ymp) => {
     const nahty = [];
     const tila = (ikkuna, vaihe = 3) => ymp.ws.viesti({ t: 'tila', vaihe, nukke: 1, jaljellaMs: 9000, sniperIkkuna: ikkuna, ikkunaMs: ikkuna ? 6000 : 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Katsoja', alue: 'kentta' }, { id: 2, nimi: 'P', alue: 'kentta' }] });
@@ -2720,7 +2790,7 @@ test('Esc sulkee kiikarin eikä se aukea itsestään seuraavallakaan vuorolla; A
   ymp.pois();
 });
 
-test('kiinni jääneet näkevät toisensa livenä, seuraavalla kierroksella viive palaa', () => ajaViivekoe('Katsoja', (ymp) => {
+if (VIIVE) test('kiinni jääneet näkevät toisensa livenä, seuraavalla kierroksella viive palaa', () => ajaViivekoe('Katsoja', (ymp) => {
   const nahty = [];
   const tila = (ikkuna, vaihe = 3) => ymp.ws.viesti({ t: 'tila', vaihe, nukke: 1, jaljellaMs: 9000, sniperIkkuna: ikkuna, ikkunaMs: ikkuna ? 6000 : 0, sniperit: [], pelaajat: [{ id: 1, nimi: 'Katsoja', alue: 'kentta' }, { id: 2, nimi: 'P', alue: 'kentta' }] });
   ymp.ws.viesti({ t: 'sinut', id: 1 });
