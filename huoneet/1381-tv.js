@@ -2498,6 +2498,8 @@ return (function (root) {
     ruudut: { pieni: false, iso: false },
     seurattuId: null,
     piirrot: 0,
+    odotti: 0, // ruutuja, joilla edellinen kuva pidettiin, koska kameran tausta latautui
+    odottiKamera: null,
     nukkePiirrot: 0,
     luettu: 0,
     muistista: 0,
@@ -2711,6 +2713,24 @@ return (function (root) {
   const lataaKamera = (k) => {
     haeKuva(k, 'bg');
     haeKuva(k, 'syv');
+  };
+  // Taustan latautuessa edellinen kuva jää ruudulle: puolivalmis kamera näytti pelkkää hiekkaa.
+  const kameraValmis = (k) => {
+    lataaKamera(k);
+    if (k.taustaValmis && k.savy) return true;
+    tila.odotti++;
+    tila.odottiKamera = k.nimi;
+    return false;
+  };
+  // Kaikki kuvat haetaan heti huoneeseen tultaessa, ei vasta kameran ensimmäisellä vuorolla.
+  let esiladattu = false;
+  const esilataa = () => {
+    if (esiladattu) return;
+    esiladattu = true;
+    for (const k of haeKaytetytKamerat()) lataaKamera(k);
+    for (const nimi of ['tausta', 's-000-suora', 's-000-kaannetty']) haeKohtiKuva(nimi);
+    lataaVerikuvat();
+    lataaHiekka();
   };
 
   // Lazy-load seamless sand tile for crisp isometric close-ups
@@ -3633,7 +3653,7 @@ return (function (root) {
   };
   const piirraDollEyes = (hahmot, nytMs, silmaTila) => {
     const k = haeKamera('nukke_taka');
-    lataaKamera(k);
+    if (!kameraValmis(k)) return false;
     tila.kamera = k.nimi;
     const esi = liikeToisto.haeKohde(hahmot);
     const lukkoEsi = (esi.aktiivinenId !== null && laskeToistoKamera(k, liikeToisto.haePatka(esi.aktiivinenId))) || laskeNukkeSilmatLukko(k, esi.hahmot, esi.aktiivinenId);
@@ -3838,6 +3858,9 @@ return (function (root) {
         tila.liikkujat = [];
         return piirretty;
       }
+      tila.odotti++;
+      tila.odottiKamera = KOHTI_KAMERA;
+      return false;
     }
 
     if (valinta.tila === 'doll_eyes') {
@@ -3857,6 +3880,7 @@ return (function (root) {
       const kq = valinta.kohde;
       const katse = (kq.vis._avatarImage && kq.vis._avatarImage._mainDirection) || 0;
       const hKuva = mallinKuva(kq.m, kq.vis, 0);
+      if (!kameraValmis(ISO_KAMERA)) return false;
       const r = hahmonRajat(kq, false, hKuva) || RAJAT_OLETUS;
       const uusiRajaus = valinta.paikallaanMs > LIVE_PAIKALLAAN_MS
         ? sovitaPuolikuva(r)
@@ -3887,7 +3911,7 @@ return (function (root) {
     }
 
     const k = valinta.kamera ? haeKamera(valinta.kamera) : valitseLiveKamera(hahmot);
-    lataaKamera(k);
+    if (!kameraValmis(k)) return false;
     tila.kamera = k.nimi;
     let rajaus = null;
     if (k.nimi === 'nukke_etu' || k.nimi === 'nukke_taka' || k.nimi === 'maali_sivu' || k.nimi === 'lahto_etu') {
@@ -4002,6 +4026,8 @@ return (function (root) {
   const piirraKillCam = (laukaus, ikaMs, hahmot, ajat, tulevat = []) => {
     const info = killCamVaihe(ikaMs, ajat);
     lataaVerikuvat();
+    const vaiheenKamera = ['shooter', 'victim', 'down'].includes(info.vaihe) ? ISO_KAMERA : info.vaihe === 'finish_side' ? haeKamera('maali_sivu') : null;
+    if (vaiheenKamera && !kameraValmis(vaiheenKamera)) return false;
     const kohdeId = Number(laukaus.kohdeId) || 0;
     tila.tila = 'killcam';
     tila.vaihe = info.vaihe;
@@ -4152,14 +4178,8 @@ return (function (root) {
     // Koko otos samalla kameralla: kameran vaihto näyttäisi leikkaukselta.
     const k = edK || valitseOtosKamera(laukaus.ax, laukaus.ay, [{ x: loppuPos.x, y: loppuPos.y }, ...tulevat.map((m) => ({ x: Number(m.kx), y: Number(m.ky) }))]);
     laukaus.kuvattu = k;
-    lataaKamera(k);
+    if (!kameraValmis(k)) return false;
     tila.kamera = k.nimi;
-    if (!k.taustaValmis) {
-      cx.fillStyle = '#0e1116';
-      cx.fillRect(0, 0, W, H);
-      piirraYlarivi('KILL CAM', '#ff4040');
-      return true;
-    }
 
     // Kamera seuraa ampujan tähtäintä: kohde tulee ristikkoon samalla tavalla kuin ampujalle.
     const silma = { x: Number(laukaus.ax) || 0, y: Number(laukaus.ay) || 0, z: AMPUJAN_SILMA_Z };
@@ -4507,6 +4527,7 @@ return (function (root) {
         tila.ruudut.iso = false;
         return naytaKerros(false);
       }
+      esilataa();
       const pieniTv = haePieniTvObjekti();
       const isoTv = haeIsoTvObjekti();
       const cv = kanvas();

@@ -24,6 +24,7 @@ function luoSelainMock(opts = {}) {
     measureText: (t) => ({ width: String(t).length * 8 }),
     fillText() {}, save() {}, restore() {}, setTransform() {}, translate() {},
     createPattern: () => null,
+      getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }), createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {},
   };
   const makeEl = (tag) => {
     const children = [];
@@ -36,6 +37,7 @@ function luoSelainMock(opts = {}) {
       measureText: (t) => ({ width: String(t).length * 8 }),
       fillText() {}, save() {}, restore() {}, setTransform() {}, translate() {},
       createPattern: () => null,
+      getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).fill(255) }), createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {},
       createLinearGradient: () => ({ addColorStop() {} }),
       createRadialGradient: () => ({ addColorStop() {} }),
     };
@@ -75,7 +77,12 @@ function luoSelainMock(opts = {}) {
     squid1369Peli: opts.peli || undefined,
     requestAnimationFrame: (fn) => { const id = rafId++; rafs.push({ id, fn }); return id; },
     cancelAnimationFrame: (id) => { const i = rafs.findIndex((r) => r.id === id); if (i >= 0) rafs.splice(i, 1); },
-    Image: class { constructor() { this.onload = null; this.onerror = null; this.src = ''; createdImages.push(this); } },
+    // Kuva latautuu heti: telkkari ei piirrä kameraa, jonka tausta puuttuu (latauksen odotus: testi-1381-taustat.js).
+    Image: class {
+      constructor() { this.onload = null; this.onerror = null; this.osoite = ''; createdImages.push(this); }
+      get src() { return this.osoite; }
+      set src(v) { this.osoite = v; if (v && this.onload) { this.width = this.naturalWidth = 8; this.height = this.naturalHeight = 8; this.onload(); } }
+    },
   };
   win.window = win;
 
@@ -416,7 +423,7 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   assert.strictEqual(bigOnlyEnv.win.tv1369.tila.ruudut.iso, true);
   assert.strictEqual(bigOnlyEnv.bodyChildren[0].children[0].drawCalls.length, 0);
   assert.strictEqual(bigOnlyEnv.bodyChildren[0].children[1].drawCalls.length, 1);
-  assert.strictEqual(bigOnlyEnv.drawCalls.length, 3, 'halved via intermediate canvas when >2x downscale, plus the copy above the speech bubbles');
+  assert.strictEqual(bigOnlyEnv.drawCalls.filter((q) => !(q[0] instanceof bigOnlyEnv.win.Image)).length, 3, 'halved via intermediate canvas when >2x downscale, plus the copy above the speech bubbles');
   const kupla = bigOnlyEnv.bodyChildren[1];
   assert.match(kupla.style.cssText, /z-index:21;opacity:0\.5/);
   assert.strictEqual(kupla.children[1].drawCalls.length, 1);
@@ -443,8 +450,9 @@ test('8. kaksi näyttöä samasta kankaasta, yksin toimiminen, cine_screen tyypi
   offEnv.win.tv1369.paivita();
   assert.strictEqual(offEnv.win.tv1369.tila.ruudut.pieni, false);
   assert.strictEqual(offEnv.win.tv1369.tila.ruudut.iso, false);
-  assert.strictEqual(offEnv.drawCalls.length, 0);
-  assert.strictEqual(offEnv.createdImages.length, 0);
+  assert.strictEqual(offEnv.drawCalls.filter((q) => !(q[0] instanceof offEnv.win.Image)).length, 0);
+  // Esilataava versio (1381) hakee taustat jo huoneeseen tultaessa, vaikka telkkari ei näy.
+  if (!TV_KOODI.includes('const esilataa = ')) assert.strictEqual(offEnv.createdImages.length, 0);
   offEnv.stop();
 });
 
