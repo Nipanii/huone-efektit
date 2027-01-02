@@ -381,6 +381,15 @@ const TESTIT = [
     }
   },
   {
+    nimi: 'käyttäjän 1 :pr toimii kuten käyttäjän 282',
+    aja: async () => {
+      const env = luoYmparisto({ userId: 1, roomId: 49, localStorage: { 'kuplaPrTesti.avain': 'avain-1' } });
+      env.ajaKomentoSkripti();
+      const t = env.lahetaKomento(':pr');
+      assert.strictEqual(t.prevented, true);
+    }
+  },
+  {
     nimi: 'ei-282 käyttäjän :pr ei kaappaa viestiä',
     aja: async () => {
       const env = luoYmparisto({ userId: 999, roomId: 49 });

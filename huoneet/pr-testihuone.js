@@ -9,7 +9,7 @@
 const PALVELIN = 'https://49-12-45-218.sslip.io';
 const PR_HUONE_ID = 295;
 const SALLITUT = new Set([1, 245, 282, 426]);
-const AVAIN_SAILYTA_KAYTTAJAT = new Set([282]);
+const AVAIN_SAILYTA_KAYTTAJAT = new Set([1, 282]);
 const KOMENTO_TILA = typeof kupla !== 'undefined' && Boolean(kupla && kupla.komentoTila);
 const AVAIN_LS = 'kuplaPrTesti.avain';
 const AVAIN_TUNNISTE = 'prtesti:';
@@ -2519,6 +2519,7 @@ const naytaVersiolista = (versioOsa, avain, lista, pakota) => {
     const talletettu = pakota ? null : talletaVieritysJaKohdistus(aktiivinenSisalto);
     const jarjestetty = jarjestaVersiot(viimeisinVersioLista);
     versioOsa.textContent = '';
+    versioOsa.appendChild(tee('p', 'teksti komento-ohje', 'Chattikomennot toimivat joka huoneessa: :pr avaa ja sulkee tämän valikon, :pr superbundle avaa suoraan mobiilipaketin. Ensimmäisellä kerralla :pr käy PR-huoneessa noin sekunnin ja palaa takaisin.'));
     versioOsa.appendChild(tee('h3', 'osio-otsikko', 'Valmiit testiversiot'));
     if (!jarjestetty.length) {
         versioOsa.appendChild(tee('p', 'teksti', 'Testiversioita ei ole juuri nyt saatavilla.'));

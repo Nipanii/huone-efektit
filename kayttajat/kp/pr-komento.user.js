@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         :pr -komennot (kp)
+// @name         :pr -komennot
 // @namespace    https://re-lab.local/kupla
 // @match        https://kupla.cc/*
 // @run-at       document-idle
@@ -9,7 +9,7 @@
 // @author       re-lab
 // ==/UserScript==
 //
-// Käyttö (vain käyttäjä 282):
+// Käyttö (vain käyttäjät 1 ja 282):
 //   :pr                 avaa tai sulkee PR-testivalikon missä huoneessa tahansa
 //   :pr superbundle     avaa suoraan version mobiilipaketti (myös :pr super bundle, :pr bundle)
 // Ei sisällä avaimia, pelaajien nimiä eikä paikallisia polkuja.
@@ -17,7 +17,7 @@
   'use strict';
 
   const VERSIO = '1.0.0';
-  const SALLITTU_ID = 282;
+  const SALLITUT_ID = new Set([1, 282]);
   const PR_HUONE_ID = 295;
   const SUPERBUNDLE_ID = 'mobiilipaketti';
   const SKRIPTI = 'huoneet/pr-testihuone.js';
@@ -271,7 +271,7 @@
 
   const suorita = async (komento) => {
     if (purettu || !komento) return;
-    if (kayttajaId() !== SALLITTU_ID) return;
+    if (!SALLITUT_ID.has(kayttajaId())) return;
     let ohjain;
     try {
       ohjain = await varmistaOhjain();
@@ -315,7 +315,7 @@
     if (!el || el.tagName !== 'INPUT' || (el.matches && !el.matches(KENTTA))) return;
     const komento = tulkitseKomento(el.value);
     if (!komento) return;
-    if (kayttajaId() !== SALLITTU_ID) return;
+    if (!SALLITUT_ID.has(kayttajaId())) return;
     ev.preventDefault();
     ev.stopImmediatePropagation();
     if (ev.repeat) return;
