@@ -3118,12 +3118,13 @@ return (function (root) {
   };
 
   // Room blood stains (1369-veri.js) on the sand, same images and spots as in the room
-  const piirraTahrat = (fx, fy, zoom) => {
+  const piirraTahrat = (fx, fy, zoom, ohita = null) => {
     const sv = window.squidVeri;
     if (!sv || typeof sv.tahrat !== 'function') return;
     cx.save();
     cx.imageSmoothingEnabled = false;
     for (const t of sv.tahrat()) {
+      if (ohita && Math.hypot(t.x - ohita.x, t.y - ohita.y) < 1.2) continue;
       const p = isoKuvaan(t.x, t.y, t.z, fx, fy, zoom);
       cx.drawImage(t.kanvas, p.x + t.ox * zoom, p.y + t.oy * zoom, t.kanvas.width * zoom, t.kanvas.height * zoom);
     }
@@ -3155,7 +3156,7 @@ return (function (root) {
   };
 
   // Draws isometric close-up background (3D pre-rendered ISO_KAMERA with coffins, or sand fallback)
-  const piirraIsoTausta = (fx, fy, zoom) => {
+  const piirraIsoTausta = (fx, fy, zoom, ohita = null) => {
     const k = ISO_KAMERA;
     lataaKamera(k);
     const keskus = kuvaan(k, fx, fy, 0);
@@ -3167,7 +3168,7 @@ return (function (root) {
       cx.fillRect(0, 0, W, H);
       cx.imageSmoothingEnabled = true;
       cx.drawImage(k.taustaValmis, vasen, yla, W / zoom, H / zoom, 0, 0, W, H);
-      piirraTahrat(fx, fy, zoom);
+      piirraTahrat(fx, fy, zoom, ohita);
       if (nukkeKuva) {
         const np = isoKuvaan(NUKKE_PAIKKA.x, NUKKE_PAIKKA.y, NUKKE_PAIKKA.z, fx, fy, zoom);
         const kv = nukkeKuva.kanvas;
@@ -3178,7 +3179,7 @@ return (function (root) {
       return { k, vasen, yla, on3d: true };
     }
     piirraHiekkaLattia(fx, fy, zoom);
-    piirraTahrat(fx, fy, zoom);
+    piirraTahrat(fx, fy, zoom, ohita);
     return { k, vasen, yla, on3d: false };
   };
 
@@ -4098,7 +4099,7 @@ return (function (root) {
         if (koko) sr.paaYla = sr.jalkaY - ur.yla * sr.zoom;
         const paikka = liikeNayte || viimPos;
         const keski = lahikuvanKeski(paikka.x, paikka.y, liikeNayte ? liikeNayte.z : uhri.z, sr);
-        piirraIsoTausta(keski.fx, keski.fy, sr.zoom);
+        piirraIsoTausta(keski.fx, keski.fy, sr.zoom, viimPos); // uhrin oma lammikko vasta kaatumisen jälkeen
         if (h) {
           cx.imageSmoothingEnabled = false;
           cx.drawImage(h.c, Math.round(sr.jalkaX - h.x * sr.zoom), Math.round(sr.jalkaY - h.y * sr.zoom + rekY), Math.round((h.w || h.c.width) * sr.zoom), Math.round((h.h || h.c.height) * sr.zoom));
@@ -4110,7 +4111,7 @@ return (function (root) {
           piirraVeriRoiske((koko ? sr.jalkaX : W / 2) + dx * sr.zoom, sr.paaYla + Math.min(makaa ? ur.yla * 0.6 : ur.yla, dy) * sr.zoom + rekY, Math.max(2, sr.zoom * 1.1), info.ikaJalkeenMs);
         }
       } else {
-        piirraIsoTausta(viimPos.x, viimPos.y, 3);
+        piirraIsoTausta(viimPos.x, viimPos.y, 3, viimPos);
       }
       piirraYlarivi('KILL CAM', '#ff4040');
       piirraTekstiLaatta(naytaPelaajaTeksti(laukaus, false), W / 2, H - 30, 44, '#ffffff', 'center');
