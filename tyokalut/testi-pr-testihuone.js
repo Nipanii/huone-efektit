@@ -784,7 +784,7 @@ const TESTIT = [
         aja: async (koodi) => {
             const salaisuus = 'huone-heti-avain';
             const env = luoYmparisto({
-                userId: 1,
+                userId: 245,
                 localStorage: { 'kuplaPrTesti.avain': 'vanha-poistettava' },
                 floorObjects: [luoAvainKaluste('prtesti:' + salaisuus)],
                 fetchHandler: async () => ({

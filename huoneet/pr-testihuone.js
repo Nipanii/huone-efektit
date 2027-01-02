@@ -252,6 +252,7 @@ const CSS = `
     flex-direction: column;
     gap: 10px;
   }
+  .komento-ohje { margin: 0 0 14px; padding-left: 20px; }
   .teksti {
     margin: 0;
     font-size: 14px;
@@ -2519,14 +2520,24 @@ const naytaVersiolista = (versioOsa, avain, lista, pakota) => {
     const talletettu = pakota ? null : talletaVieritysJaKohdistus(aktiivinenSisalto);
     const jarjestetty = jarjestaVersiot(viimeisinVersioLista);
     versioOsa.textContent = '';
-    versioOsa.appendChild(tee('p', 'teksti komento-ohje', 'Chattikomennot toimivat joka huoneessa: :pr avaa ja sulkee tämän valikon, :pr superbundle avaa suoraan mobiilipaketin. Ensimmäisellä kerralla :pr käy PR-huoneessa noin sekunnin ja palaa takaisin.'));
+    versioOsa.appendChild(tee('h3', 'osio-otsikko', 'Ohje'));
+    const ohje = tee('ul', 'komento-ohje');
+    for (const rivi of [
+        'Kirjoita chattiin :pr missä huoneessa tahansa: valikko aukeaa, ja toinen :pr sulkee sen.',
+        ':pr superbundle avaa suoraan mobiilipaketin.',
+        'Ensimmäisellä kerralla :pr käy PR-huoneessa noin sekunnin ja palaa itse takaisin.',
+        'Avaa tämä versio käynnistää pelin testiversiona. Muut pelaajat eivät näe eroa.',
+        'Testiversiossa PR-nappi avaa valikon ja Takaisin palaa tavalliseen peliin. Sivun päivitys tekee saman.',
+        'Vanhentunut tarkoittaa, että pelistä on tullut uudempi versio. Testiversion voi silti avata.'
+    ]) ohje.appendChild(tee('li', 'teksti', rivi));
+    versioOsa.appendChild(ohje);
     versioOsa.appendChild(tee('h3', 'osio-otsikko', 'Valmiit testiversiot'));
     if (!jarjestetty.length) {
         versioOsa.appendChild(tee('p', 'teksti', 'Testiversioita ei ole juuri nyt saatavilla.'));
         if (talletettu) palautaVieritysJaKohdistus(aktiivinenSisalto, talletettu);
         return;
     }
-    versioOsa.appendChild(tee('p', 'teksti', 'Valitse testiversio. Sivun päivitys palauttaa tavallisen version.'));
+    versioOsa.appendChild(tee('p', 'teksti', 'Valitse testiversio.'));
     const k = tee('div', 'lista');
     for (const v of jarjestetty) {
         k.appendChild(piirraVersioKortti(v, avain, false));
