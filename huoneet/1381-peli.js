@@ -149,6 +149,27 @@ const CHAT_VALI_PX = 10;              // EHDOTUS (31.12.2026): rako chattikentä
 const NAPPI_KOKO_PX = 44;             // EHDOTUS (31.12.2026): kosketusnäytölle helppo napin koko
 const NAPPI_VALI_PX = 10;             // EHDOTUS (31.12.2026): väli vasemman reunan nappien välissä
 const NAPPI_VASEN_PX = 12;            // EHDOTUS (31.12.2026): vasemman reunan marginaali
+const ILMOITUS_YLA = 72;              // naytaIlmoitus() yläreuna tietokoneen leveydellä (px)
+const MOBIILI_LEVEYS_PX = 768;        // sama raja kuin RoomEngine.ts isMobileViewport (rivi 6110)
+// UI-kerrokset (mitattu hotellin sivulta 2.1.2027 412x860: chat 20, alapalkki 70, pelikangas 90,
+// oikean yläkulman kolikko-/ilmoitusrivit 100, vedettävät ikkunat 401+).
+// Ei-kiikarielementit välillä 91-99, nykyinen keskinäinen järjestys säilytetty.
+const KERROKSET = {
+  vinkki: 95,             // zoomvinkki (ennen 99997)
+  napit: 95,              // tulosnappi, kiikarinapit kiikari kiinni (ennen 99997)
+  viesti: 96,             // viestirivi (ennen 99998)
+  sivuNappi: 96,          // s1369-mykka, s1369-ennatykset-nappi, s1369-ohje-nappi (ennen 99998)
+  paneeli: 96,            // s1369-ennatykset, s1369-ohje (ennen 99998)
+  ilmoitus: 97,           // tappolista, ilmoitus, runditaulu (ennen 99999)
+  // Kiikari pysyy koko ruudun päällimmäisenä kuten ennen.
+  kiikariKanvas: 99994,
+  kiikariChat: 99995,
+  kiikariTahtain: 99996,
+  kiikariNukke: 99997,
+  kiikariNapit: 99997,
+  kiikariViesti: 99998,   // viestirivi kiikarin aikana
+  kiikariIlmoitus: 99999, // tappolista, ilmoitus, runditaulu ja FPS-laskuri kiikarin aikana
+};
 const KUOLEMA_ILMOITUS_MS = 7000;     // EHDOTUS (31.12.2026): yksittäisen kuolemailmoituksen näyttöaika ms
 const KUOLEMA_HAIPYMA_MS = 800;       // EHDOTUS (31.12.2026): tasaisen loppuhäivytysvaiheen kesto ms
 const KUOLEMA_MAX_NAKYVAT = 5;        // EHDOTUS (31.12.2026): enintään 5 riviä (+ N muuta), mahtuu matalallekin näytölle nappien yläpuolelle
@@ -1348,6 +1369,34 @@ const laskeTauluSijainti = (leveys = 800, korkeus = 600) => {
   return { left, top, width, maxHeight };
 };
 
+const laskeKerros = (normaali, kiikari, putkiAuki) => (putkiAuki ? kiikari : normaali);
+
+// .nitro-right-side sisältää kolikkorivin ja sen alla huoneen tiedot (.nitro-right-side-below): väistetään vain kolikkoriviä.
+const kolikkoriviRect = (oikea, alla) => {
+  if (!oikea) return null;
+  const top = Number(oikea.top);
+  const raja = alla ? Number(alla.top) : NaN;
+  const bottom = raja > top ? raja : top + Number(oikea.height);
+  return { left: oikea.left, right: oikea.right, width: oikea.width, top, bottom, height: bottom - top };
+};
+
+// Puhelinleveydellä yläilmoitus väistää oikean yläkulman .nitro-right-side-rivin alle,
+// jos niiden vaakasuorat alueet leikkaavat. Tietokoneen leveydellä paikka ei muutu.
+const laskeYlaIlmoitusTop = ({ perusTop = 0, leveys = 800, elVasen = 0, elOikea = 0, oikeaRiviRect = null } = {}) => {
+  const top = Number(perusTop) || 0;
+  const vw = Number(leveys) || 0;
+  if (vw > MOBIILI_LEVEYS_PX || !oikeaRiviRect) return top;
+  const rl = Number(oikeaRiviRect.left);
+  const rt = Number(oikeaRiviRect.top);
+  const rw = Number(oikeaRiviRect.width);
+  const rh = Number(oikeaRiviRect.height);
+  if (!Number.isFinite(rl) || !Number.isFinite(rt) || !(rw > 0) || !(rh > 0)) return top;
+  const rr = Number.isFinite(Number(oikeaRiviRect.right)) ? Number(oikeaRiviRect.right) : rl + rw;
+  const rb = Number.isFinite(Number(oikeaRiviRect.bottom)) ? Number(oikeaRiviRect.bottom) : rt + rh;
+  if (!(Number(elOikea) > rl && Number(elVasen) < rr)) return top;
+  return Math.max(top, Math.ceil(rb) + 8);
+};
+
 // Mihin laukaus osui: ampujan viimeinen tähtäyslinja uhrin kohdalla. Hahmo on noin 2,1 ruutua korkea, siitä pää 40 %.
 // Konevartijan laukauksessa ei ole tähtäystä: kohtaa ei keksitä.
 const AMPUJAN_SILMA_Z = 10; // muurin kävelytaso 8,5 + silmät 1,5 (sama kuin 1369-tv.js)
@@ -1487,6 +1536,9 @@ if (typeof module !== 'undefined' && module.exports) {
     NAPPI_KOKO_PX,
     NAPPI_VALI_PX,
     NAPPI_VASEN_PX,
+    ILMOITUS_YLA,
+    MOBIILI_LEVEYS_PX,
+    KERROKSET,
     KUOLEMA_ILMOITUS_MS,
     KUOLEMA_HAIPYMA_MS,
     KUOLEMA_MAX_NAKYVAT,
@@ -1530,6 +1582,9 @@ if (typeof module !== 'undefined' && module.exports) {
     laskeViestiriviSijainti,
     laskeSivuNapitSijainti,
     laskeTauluSijainti,
+    laskeKerros,
+    laskeYlaIlmoitusTop,
+    kolikkoriviRect,
     muotoileKuolemaTeksti,
     klikkausKohta,
     laskeOsumakohta,
@@ -1889,6 +1944,8 @@ const haeElementtiRect = (valitsin) => {
 const sijoitaUi = () => {
   const vw = Math.max(1, Number(typeof window !== 'undefined' && window.innerWidth) || 800);
   const vh = Math.max(1, Number(typeof window !== 'undefined' && window.innerHeight) || 600);
+  const putkiAuki = Boolean(typeof putkiCanvas !== 'undefined' && putkiCanvas);
+  const oikeaRiviRect = vw <= MOBIILI_LEVEYS_PX ? kolikkoriviRect(haeElementtiRect('.nitro-right-side'), haeElementtiRect('.nitro-right-side-below')) : null;
   if (ui && ui.style) {
     const chattiRect = haeElementtiRect('input#darkui-chat-input') || haeElementtiRect('.nitro-chat-input-container');
     const palkkiRect = haeElementtiRect('.nitro-toolbar');
@@ -1897,19 +1954,40 @@ const sijoitaUi = () => {
       korkeus: vh,
       chattiRect,
       palkkiRect,
-      putkiAuki: Boolean(typeof putkiCanvas !== 'undefined' && putkiCanvas),
+      putkiAuki,
     });
     ui.style.left = `${sij.left}px`;
     ui.style.bottom = `${sij.bottom}px`;
     ui.style.top = 'auto';
     ui.style.maxWidth = `${sij.maxWidth}px`;
     ui.style.fontSize = `${sij.fontSize}px`;
+    ui.style.zIndex = String(laskeKerros(KERROKSET.viesti, KERROKSET.kiikariViesti, putkiAuki));
   }
   if (kuolemaEl && kuolemaEl.style) {
     const napit = laskeSivuNapitSijainti(vw, vh);
-    const maxH = Math.max(32, napit.pinoYla - TAPPOLISTA_YLA - 8);
+    const maxW = Math.max(140, Math.min(420, vw - 24));
+    const top = laskeYlaIlmoitusTop({ perusTop: TAPPOLISTA_YLA, leveys: vw, elVasen: 12, elOikea: 12 + maxW, oikeaRiviRect });
+    const maxH = Math.max(32, napit.pinoYla - top - 8);
+    kuolemaEl.style.top = `${top}px`;
     kuolemaEl.style.maxHeight = `${maxH}px`;
-    kuolemaEl.style.maxWidth = `${Math.max(140, Math.min(420, vw - 24))}px`;
+    kuolemaEl.style.maxWidth = `${maxW}px`;
+    kuolemaEl.style.zIndex = String(laskeKerros(KERROKSET.ilmoitus, KERROKSET.kiikariIlmoitus, putkiAuki));
+  }
+  if (typeof ilmoitusEl !== 'undefined' && ilmoitusEl && ilmoitusEl.style) {
+    const maxW = Math.max(0, vw - 24);
+    const top = laskeYlaIlmoitusTop({ perusTop: ILMOITUS_YLA, leveys: vw, elVasen: (vw - maxW) / 2, elOikea: (vw + maxW) / 2, oikeaRiviRect });
+    ilmoitusEl.style.top = `${top}px`;
+    ilmoitusEl.style.zIndex = String(laskeKerros(KERROKSET.ilmoitus, KERROKSET.kiikariIlmoitus, putkiAuki));
+  }
+  if (typeof rundiTaulu !== 'undefined' && rundiTaulu && rundiTaulu.style) {
+    const rundiW = Math.min(620, vw * 0.94);
+    const perusRundiTop = Math.round(vh * 0.18);
+    const top = laskeYlaIlmoitusTop({ perusTop: perusRundiTop, leveys: vw, elVasen: (vw - rundiW) / 2, elOikea: (vw + rundiW) / 2, oikeaRiviRect });
+    rundiTaulu.style.top = top > perusRundiTop ? `${top}px` : '18%';
+    rundiTaulu.style.zIndex = String(laskeKerros(KERROKSET.ilmoitus, KERROKSET.kiikariIlmoitus, putkiAuki));
+  }
+  if (typeof kiikariNapit !== 'undefined' && kiikariNapit && kiikariNapit.laatikko && kiikariNapit.laatikko.style) {
+    kiikariNapit.laatikko.style.zIndex = String(laskeKerros(KERROKSET.napit, KERROKSET.kiikariNapit, putkiAuki));
   }
   if (typeof aaniNappi !== 'undefined' && aaniNappi && aaniNappi.style) {
     const napit = laskeSivuNapitSijainti(vw, vh);
@@ -1980,7 +2058,7 @@ const luoUi = () => {
   if (ui || typeof document === 'undefined' || !document.body) return ui;
   const d = document.createElement('div');
   d.setAttribute('data-squid1369', 'viestirivi');
-  d.style.cssText = 'position:fixed;bottom:84px;left:50%;transform:translateX(-50%);z-index:99998;pointer-events:none;'
+  d.style.cssText = `position:fixed;bottom:84px;left:50%;transform:translateX(-50%);z-index:${laskeKerros(KERROKSET.viesti, KERROKSET.kiikariViesti, Boolean(putkiCanvas))};pointer-events:none;`
     + 'box-sizing:border-box;max-width:min(520px,calc(100vw - 24px));padding:9px 16px;border-radius:10px;'
     + 'border:1.5px solid rgba(255,255,255,0.28);background:rgba(14,16,22,0.88);color:#fff;'
     + 'font:700 18px/1.35 sans-serif;text-align:center;white-space:normal;overflow-wrap:anywhere;'
@@ -2042,7 +2120,7 @@ const paivitaZoomVinkki = () => {
   if (!vinkkiEl) {
     vinkkiEl = document.createElement('div');
     vinkkiEl.setAttribute('data-squid1369', 'zoomvinkki');
-    vinkkiEl.style.cssText = 'position:fixed;transform:translateX(-50%);z-index:99997;pointer-events:none;box-sizing:border-box;'
+    vinkkiEl.style.cssText = `position:fixed;transform:translateX(-50%);z-index:${KERROKSET.vinkki};pointer-events:none;box-sizing:border-box;`
       + 'width:max-content;padding:7px 14px;border-radius:10px;border:1.5px solid rgba(255,255,255,0.2);background:rgba(14,16,22,0.82);'
       + 'color:#dfe7f0;font:600 14px/1.35 sans-serif;text-align:center;overflow-wrap:anywhere;box-shadow:0 4px 16px rgba(0,0,0,0.45);';
     vinkkiEl.textContent = kaanna((window.innerWidth >= ZOOMVINKKI_KOKO_KENTTA_PX ? 'Näe koko kenttä: ' : 'Näe pidemmälle: ') + (onKosketusnaytto() ? ZOOMVINKKI_PUHELIN : ZOOMVINKKI_TIETOKONE));
@@ -2073,7 +2151,7 @@ const luoKuolemaEl = () => {
   if (kuolemaEl || typeof document === 'undefined' || !document.body) return kuolemaEl;
   const d = document.createElement('div');
   d.setAttribute('data-squid1369', 'kuolemat');
-  d.style.cssText = `position:fixed;top:${TAPPOLISTA_YLA}px;left:12px;z-index:99999;`
+  d.style.cssText = `position:fixed;top:${TAPPOLISTA_YLA}px;left:12px;z-index:${laskeKerros(KERROKSET.ilmoitus, KERROKSET.kiikariIlmoitus, Boolean(putkiCanvas))};`
     + 'pointer-events:none;'
     + 'display:none;flex-direction:column;gap:6px;align-items:flex-start;overflow:hidden;'
     + 'max-width:min(420px,calc(100vw - 24px));box-sizing:border-box;';
@@ -3993,7 +4071,7 @@ const piirraNukkeRuutu = (w, h) => {
     document.body.appendChild(nukkeRuutu);
   }
   const lev = Math.round(Math.max(120, Math.min(360, h > w ? w * 0.4 : (w / 2 - laskeKaukoputkiSade(w, h)) - 40)));
-  const tyyli = `position:fixed;right:16px;top:16px;width:${lev}px;z-index:99997;pointer-events:none;border:3px solid ${typeof tv.nukkeKatsoo === 'function' && !tv.nukkeKatsoo() ? '#3ad17a' : '#e8303c'};border-radius:6px;box-sizing:border-box;`;
+  const tyyli = `position:fixed;right:16px;top:16px;width:${lev}px;z-index:${KERROKSET.kiikariNukke};pointer-events:none;border:3px solid ${typeof tv.nukkeKatsoo === 'function' && !tv.nukkeKatsoo() ? '#3ad17a' : '#e8303c'};border-radius:6px;box-sizing:border-box;`;
   if (nukkeRuutu._tyyli !== tyyli) { nukkeRuutu._tyyli = tyyli; nukkeRuutu.style.cssText = tyyli; }
   // Kopio vain, kun telkkari on piirtänyt uuden kuvan.
   const nro = tv.tila ? tv.tila.piirrot : -1;
@@ -4493,7 +4571,7 @@ const avaaKaukoputki = (kohta = null) => {
 
   const c = document.createElement('canvas');
   c.setAttribute('data-squid1369', 'kaukoputki');
-  c.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:99994;pointer-events:auto;cursor:none;touch-action:none;';
+  c.style.cssText = `position:fixed;left:0;top:0;width:100vw;height:100vh;z-index:${KERROKSET.kiikariKanvas};pointer-events:auto;cursor:none;touch-action:none;`;
   if (typeof c.addEventListener === 'function') {
     c.addEventListener('pointerdown', kasittelePutkiKlikki);
     c.addEventListener('mousedown', kasittelePutkiKlikki);
@@ -4505,14 +4583,15 @@ const avaaKaukoputki = (kohta = null) => {
   if (document.head && typeof document.head.appendChild === 'function') {
     const st = document.createElement('style');
     st.setAttribute('data-squid1369', 'kaukoputki-tyyli');
-    st.textContent = '.kupla-fps-counter{z-index:99999!important}.bubble-container,.nitro-infostand-container,.nitro-infostand{visibility:hidden!important}canvas{cursor:none!important}'
-      + '[data-squid1369-chat]{z-index:99995!important;visibility:hidden!important;pointer-events:none!important}'
+    st.textContent = `.kupla-fps-counter{z-index:${KERROKSET.kiikariIlmoitus}!important}.bubble-container,.nitro-infostand-container,.nitro-infostand{visibility:hidden!important}canvas{cursor:none!important}`
+      + `[data-squid1369-chat]{z-index:${KERROKSET.kiikariChat}!important;visibility:hidden!important;pointer-events:none!important}`
       + '[data-squid1369-chat] .nitro-chat-input-container,[data-squid1369-chat] .nitro-chat-input-container *{visibility:visible!important;pointer-events:auto!important}';
     document.head.appendChild(st);
     putkiTyyli = st;
   }
 
   nostaChatPutkenPaalle();
+  sijoitaUi();
   putkiOmaPiiloon(true);
   asennaPutkiKuuntelijat();
   putkiPanoroi();
@@ -4591,6 +4670,7 @@ const suljeKaukoputki = () => {
     else if (c.parentNode && typeof c.parentNode.removeChild === 'function') c.parentNode.removeChild(c);
   }
   laskeChatAlas();
+  sijoitaUi();
   putkiOliLukittu = false;
   putkiPainallusOsui = false;
   putkiPainallusValitetty = false;
@@ -4806,7 +4886,7 @@ const paivitaKiikariNapit = () => {
   if (!kiikariNapit) {
     const laatikko = document.createElement('div');
     laatikko.setAttribute('data-squid1369', 'kiikarinapit');
-    laatikko.style.cssText = 'position:fixed;right:12px;top:50%;z-index:99997;display:flex;flex-direction:column;gap:10px;';
+    laatikko.style.cssText = `position:fixed;right:12px;top:50%;z-index:${laskeKerros(KERROKSET.napit, KERROKSET.kiikariNapit, Boolean(putkiCanvas))};display:flex;flex-direction:column;gap:10px;`;
     const tee = (fn) => {
       const n = document.createElement('button');
       n.type = 'button';
@@ -4834,8 +4914,8 @@ const paivitaKiikariNapit = () => {
   // Pystyssä linssi täyttää leveyden: napit sen yläpuolelle. Vaakana ne mahtuvat linssin viereen.
   const ylos = putkiCanvas && window.innerHeight > window.innerWidth;
   Object.assign(kiikariNapit.laatikko.style, ylos
-    ? { left: '50%', right: 'auto', top: `${Math.max(8, Math.round(window.innerHeight / 2 - laskeKaukoputkiSade(window.innerWidth, window.innerHeight) - 62))}px`, transform: 'translateX(-50%)', flexDirection: 'row' }
-    : { left: 'auto', right: '12px', top: '50%', transform: 'none', flexDirection: 'column' });
+    ? { left: '50%', right: 'auto', top: `${Math.max(8, Math.round(window.innerHeight / 2 - laskeKaukoputkiSade(window.innerWidth, window.innerHeight) - 62))}px`, transform: 'translateX(-50%)', flexDirection: 'row', zIndex: String(laskeKerros(KERROKSET.napit, KERROKSET.kiikariNapit, Boolean(putkiCanvas))) }
+    : { left: 'auto', right: '12px', top: '50%', transform: 'none', flexDirection: 'column', zIndex: String(laskeKerros(KERROKSET.napit, KERROKSET.kiikariNapit, Boolean(putkiCanvas))) });
   kiikariNapit.avaa.textContent = putkiCanvas ? kaanna('Sulje') : kaanna('Kiikari') + (kosketus ? '' : ' (M2)');
   kiikariNapit.auto.textContent = kaanna(autoZoomPaalla() ? 'Autozoom: päällä' : 'Autozoom: pois');
   kiikariNapit.auto.style.display = !kosketus || (putkiCanvas && putki3dAuki) ? '' : 'none';
@@ -5093,7 +5173,7 @@ const luoEfektiCanvas = () => {
   if (efektiCanvas || typeof document === 'undefined' || !document.body) return efektiCanvas;
   const c = document.createElement('canvas');
   c.setAttribute('data-squid1369', 'tahtain');
-  c.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;z-index:99996;pointer-events:none;display:none;';
+  c.style.cssText = `position:fixed;left:0;top:0;width:100%;height:100%;z-index:${KERROKSET.kiikariTahtain};pointer-events:none;display:none;`;
   document.body.appendChild(c);
   efektiCanvas = c;
   return efektiCanvas;
@@ -5915,13 +5995,14 @@ const naytaIlmoitus = (teksti) => {
   poistaIlmoitus();
   const el = document.createElement('div');
   el.setAttribute('data-squid1369', 'ilmoitus');
-  el.style.cssText = 'position:fixed;left:50%;top:72px;transform:translateX(-50%);z-index:99999;pointer-events:none;box-sizing:border-box;'
+  el.style.cssText = `position:fixed;left:50%;top:${ILMOITUS_YLA}px;transform:translateX(-50%);z-index:${laskeKerros(KERROKSET.ilmoitus, KERROKSET.kiikariIlmoitus, Boolean(putkiCanvas))};pointer-events:none;box-sizing:border-box;`
     + 'max-width:calc(100vw - 24px);padding:8px 14px;border-radius:8px;background:rgba(16,18,24,.96);color:#fff;font:13px sans-serif;text-align:center;';
   el.textContent = kaanna(teksti);
   asetaSuljettavaksi(el, true);
   kuunteleSulkemista(el, poistaIlmoitus);
   document.body.appendChild(el);
   ilmoitusEl = el;
+  sijoitaUi();
   ilmoitusAjastin = setTimeout(poistaIlmoitus, 4000);
 };
 const suoritaKomento = (nimi) => {
@@ -6527,7 +6608,7 @@ const luoAaniNappi = () => {
   const vw = Math.max(1, Number(typeof window !== 'undefined' && window.innerWidth) || 800);
   const vh = Math.max(1, Number(typeof window !== 'undefined' && window.innerHeight) || 600);
   const napit = laskeSivuNapitSijainti(vw, vh);
-  nappi.style.cssText = `position:fixed;left:${napit.left}px;top:${napit.mykkaTop}px;z-index:99998;pointer-events:auto;box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:${NAPPI_KOKO_PX}px;height:${NAPPI_KOKO_PX}px;padding:0;border:2px solid #9aa4b2;border-radius:50%;background:rgba(16,18,24,.96);color:#fff;box-shadow:0 3px 12px rgba(0,0,0,.65);cursor:pointer;touch-action:manipulation;`;
+  nappi.style.cssText = `position:fixed;left:${napit.left}px;top:${napit.mykkaTop}px;z-index:${KERROKSET.sivuNappi};pointer-events:auto;box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:${NAPPI_KOKO_PX}px;height:${NAPPI_KOKO_PX}px;padding:0;border:2px solid #9aa4b2;border-radius:50%;background:rgba(16,18,24,.96);color:#fff;box-shadow:0 3px 12px rgba(0,0,0,.65);cursor:pointer;touch-action:manipulation;`;
   if (typeof nappi.addEventListener === 'function') {
     for (const t of ['pointerdown', 'mousedown', 'mouseup']) nappi.addEventListener(t, estaaAaniKohdistus);
     nappi.addEventListener('click', vaihdaMykka);
@@ -6565,7 +6646,7 @@ const naytaRundi = () => {
   piilotaRundi();
   const t = document.createElement('div');
   t.setAttribute('data-squid1369', 'rundi');
-  t.style.cssText = 'position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:99999;pointer-events:none;width:min(620px,94vw);box-sizing:border-box;padding:14px 18px 16px;border-radius:8px;background:rgba(12,14,20,.96);border:2px solid #e8308a;color:#fff;font-family:sans-serif;';
+  t.style.cssText = `position:fixed;left:50%;top:18%;transform:translateX(-50%);z-index:${laskeKerros(KERROKSET.ilmoitus, KERROKSET.kiikariIlmoitus, Boolean(putkiCanvas))};pointer-events:none;width:min(620px,94vw);box-sizing:border-box;padding:14px 18px 16px;border-radius:8px;background:rgba(12,14,20,.96);border:2px solid #e8308a;color:#fff;font-family:sans-serif;`;
   lisaaTauluTeksti(t, 'div', 'Rundin ampujat', 'font-size:18px;font-weight:800;margin-bottom:10px;');
   if (!rundiRivit.length) {
     lisaaTauluTeksti(t, 'div', 'Kukaan ei ole vielä ampunut.', 'font-size:14px;color:#c3cad6;');
@@ -6586,6 +6667,7 @@ const naytaRundi = () => {
   }
   document.body.appendChild(t);
   rundiTaulu = t;
+  sijoitaUi();
 };
 // Sama taulu napista oikeassa reunassa, kaikille (omistaja 1.1.2027 06:43). Kiikarin ollessa auki nappi on piilossa.
 let tulosNappi = null;
@@ -6595,7 +6677,7 @@ const paivitaTulosNappi = () => {
     n.type = 'button';
     n.setAttribute('data-squid1369', 'tulosnappi');
     n.textContent = kaanna(onKosketusnaytto() ? 'Tulokset' : 'Tulokset (Tab)');
-    n.style.cssText = 'position:fixed;right:12px;top:calc(50% - 58px);z-index:99997;min-width:' + (onKosketusnaytto() ? 76 : 131) + 'px;height:48px;padding:0 12px;border:2px solid #9aa4b2;border-radius:10px;background:rgba(16,18,24,.96);color:#fff;font:700 14px sans-serif;touch-action:manipulation;';
+    n.style.cssText = `position:fixed;right:12px;top:calc(50% - 58px);z-index:${KERROKSET.napit};min-width:` + (onKosketusnaytto() ? 76 : 131) + 'px;height:48px;padding:0 12px;border:2px solid #9aa4b2;border-radius:10px;background:rgba(16,18,24,.96);color:#fff;font:700 14px sans-serif;touch-action:manipulation;';
     for (const t of ['pointerdown', 'mousedown', 'mouseup']) n.addEventListener(t, estaaAaniKohdistus);
     n.addEventListener('click', (ev) => {
       if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
@@ -6807,7 +6889,7 @@ const luoTauluUi = () => {
   const vh = Math.max(1, Number(typeof window !== 'undefined' && window.innerHeight) || 600);
   const napit = laskeSivuNapitSijainti(vw, vh);
   const tp = laskeTauluSijainti(vw, vh);
-  nappi.style.cssText = `position:fixed;left:${napit.left}px;top:${napit.tauluTop}px;z-index:99998;pointer-events:auto;box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:${NAPPI_KOKO_PX}px;height:${NAPPI_KOKO_PX}px;padding:0;border:2px solid #f3c669;border-radius:50%;background:rgba(16,18,24,.96);color:#f3c669;box-shadow:0 3px 12px rgba(0,0,0,.65);cursor:pointer;touch-action:manipulation;`;
+  nappi.style.cssText = `position:fixed;left:${napit.left}px;top:${napit.tauluTop}px;z-index:${KERROKSET.sivuNappi};pointer-events:auto;box-sizing:border-box;display:flex;align-items:center;justify-content:center;width:${NAPPI_KOKO_PX}px;height:${NAPPI_KOKO_PX}px;padding:0;border:2px solid #f3c669;border-radius:50%;background:rgba(16,18,24,.96);color:#f3c669;box-shadow:0 3px 12px rgba(0,0,0,.65);cursor:pointer;touch-action:manipulation;`;
   if (typeof nappi.addEventListener === 'function') {
     for (const t of ['pointerdown', 'mousedown', 'mouseup']) nappi.addEventListener(t, estaaAaniKohdistus);
     nappi.addEventListener('click', vaihdaTaulu);
@@ -6818,7 +6900,7 @@ const luoTauluUi = () => {
   const paneeli = document.createElement('div');
   paneeli.className = 's1369-ennatykset';
   if (typeof paneeli.setAttribute === 'function') paneeli.setAttribute('data-squid1369', 'ennatykset');
-  paneeli.style.cssText = `position:fixed;left:${tp.left}px;top:${tp.top}px;z-index:99998;pointer-events:auto;box-sizing:border-box;width:${tp.width}px;max-height:${tp.maxHeight}px;overflow-y:auto;padding:12px 14px;border:1.5px solid #666;border-radius:10px;background:rgba(16,18,24,.96);color:#fff;font-family:sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.6);display:none;`;
+  paneeli.style.cssText = `position:fixed;left:${tp.left}px;top:${tp.top}px;z-index:${KERROKSET.paneeli};pointer-events:auto;box-sizing:border-box;width:${tp.width}px;max-height:${tp.maxHeight}px;overflow-y:auto;padding:12px 14px;border:1.5px solid #666;border-radius:10px;background:rgba(16,18,24,.96);color:#fff;font-family:sans-serif;box-shadow:0 6px 20px rgba(0,0,0,.6);display:none;`;
   if (paneeli.style) paneeli.style.display = 'none';
   if (typeof paneeli.addEventListener === 'function') {
     for (const t of ['pointerdown', 'mousedown', 'mouseup', 'click']) paneeli.addEventListener(t, estaaAaniKohdistus);
