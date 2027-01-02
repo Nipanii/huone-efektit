@@ -114,7 +114,7 @@ return (function (root) {
   const ISO_RUUTU_H = 16;
   const VERI_KUVAPOLKU_OLETUS = 'https://nipanii.github.io/huone-efektit/kuvat/1369/';
   const VALMIS_TIIVISTE = '1238:56d94a8c'; // huone, josta valmiit taustakuvat on otettu: samassa huoneessa selain ei kuvaa niitä itse (kuvaus nykäisee yli 0,5 s)
-  const TAUSTA_VERSIO = 6; // bump when the background images are rendered again, browsers cache them
+  const TAUSTA_VERSIO = 7; // bump when the background images are rendered again, browsers cache them
   const KUVAT_OLETUS = 'https://nipanii.github.io/huone-efektit/kuvat/1381-tv-';
   const TAUSTA_TARKISTUS_MS = 5000;
   const TAUSTA_VIIVE_MS = 8000;
@@ -234,7 +234,7 @@ return (function (root) {
       fov: 46,
       pos: [20, 23, 5.5],
       look: [20, 53.5, 1.1],
-      syvyys: [4.5, 40],
+      syvyys: [28, 63],
       pv: [-1.711674, 0, 0, 0, 0, 1.9038365, -0.1166761, -0.1165828, 0, 0.3363784, 0.990546, 0.9897538, 35.0893167, -18.3759933, -23.0362719, -22.6180102],
     },
     {
