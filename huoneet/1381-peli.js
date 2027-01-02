@@ -3061,6 +3061,10 @@ const suoristaHiekka = (h) => {
 const SEINA_TYYPPI = 'SG_Hohenheim_MurBle';
 const SEINA_PX_W = 128;
 const SEINA_PX_H = 284;
+// Maalatun taivaan pistekuvio aaltoili kiikarissa ja erottui taustasta: kummankin värin tilalle taustan taivas (1381-putki3d.js SEINA_TAIVAS).
+const SEINA_TAIVAAN_VARIT = [[161, 199, 199], [179, 209, 209]];
+const onSeinanTaivas = (r, g, b) => SEINA_TAIVAAN_VARIT.some((v) => Math.abs(r - v[0]) + Math.abs(g - v[1]) + Math.abs(b - v[2]) <= 24); // viljan yllä on hieman tummempia sävyjä
+const SEINA_TAIVAS = [0xa7, 0xcc, 0xcc, 255];
 const suoristaSeina = (o) => {
   const q = kokoaKalusteKuva(o);
   if (!q) return null;
@@ -3080,7 +3084,10 @@ const suoristaSeina = (o) => {
       for (let y = 0; y < SEINA_PX_H; y++) {
         const i = (Math.min(h - 1, y0 + 2 + y) * w + sx) * 4;
         const j = (y * SEINA_PX_W + x) * 4;
-        for (let k = 0; k < 4; k++) b.data[j + k] = a.data[i + k];
+        const taivas = onSeinanTaivas(a.data[i], a.data[i + 1], a.data[i + 2]);
+        // Palan alareunan musta viiva tai tyhjä näkyi täplinä hiekan rajassa: tilalle yläpuolen vilja.
+        const reuna = y > SEINA_PX_H - 4 && (a.data[i + 3] < 200 || a.data[i] + a.data[i + 1] + a.data[i + 2] === 0);
+        for (let k = 0; k < 4; k++) b.data[j + k] = taivas ? SEINA_TAIVAS[k] : (reuna ? b.data[j + k - SEINA_PX_W * 4] : a.data[i + k]);
       }
     }
     uctx.putImageData(b, 0, 0);
