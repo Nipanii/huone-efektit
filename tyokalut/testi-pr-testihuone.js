@@ -784,7 +784,7 @@ const TESTIT = [
         aja: async (koodi) => {
             const salaisuus = 'huone-heti-avain';
             const env = luoYmparisto({
-                userId: 282,
+                userId: 1,
                 localStorage: { 'kuplaPrTesti.avain': 'vanha-poistettava' },
                 floorObjects: [luoAvainKaluste('prtesti:' + salaisuus)],
                 fetchHandler: async () => ({
@@ -2138,7 +2138,7 @@ const MUTAATIOT = [
     {
         testiIndeksi: 1,
         kuvaus: '404-tarkistus poistettu',
-        muuta: (k) => k.replace('    if (!res.ok) {\n        naytaListaVirhe(versioOsa);', '    if (false) {\n        naytaListaVirhe(versioOsa);')
+        muuta: (k) => k.replace('    if (!res.ok) {\n        kasittele404Avain(res);\n        naytaListaVirhe(versioOsa);', '    if (false) {\n        naytaListaVirhe(versioOsa);')
     },
     {
         testiIndeksi: 2,
@@ -2168,7 +2168,7 @@ const MUTAATIOT = [
     {
         testiIndeksi: 6,
         kuvaus: 'avattu-suoja poistettu purkufunktiosta',
-        muuta: (k) => k.replace('if (purettu || avattu) return;', 'if (purettu) return;')
+        muuta: (k) => k.replace('if (purettu || avattu || (pysyva && !pakota)) return;', 'if (purettu || (pysyva && !pakota)) return;')
     },
     {
         testiIndeksi: 6,
@@ -2199,7 +2199,7 @@ const MUTAATIOT = [
     {
         testiIndeksi: 9,
         kuvaus: 'vanhan localStorage-avaimen poisto poistettu',
-        muuta: (k) => k.replace('lsDel(AVAIN_LS);', '// poistettu')
+        muuta: (k) => k.replace('if (!sailytaAvain) {\n    lsDel(AVAIN_LS);\n}', '// poistettu')
     },
     {
         testiIndeksi: 10,
@@ -2209,7 +2209,7 @@ const MUTAATIOT = [
     {
         testiIndeksi: 11,
         kuvaus: 'paneeli avautuu itsestään myös ilman avainta',
-        muuta: (k) => k.replace('if (etsiAvainHuoneesta()) {', 'if (true || etsiAvainHuoneesta()) {')
+        muuta: (k) => k.replace('if (etsiAvainHuoneesta(sailytaAvain)) {', 'if (true || etsiAvainHuoneesta(sailytaAvain)) {')
     },
     {
         testiIndeksi: 13,

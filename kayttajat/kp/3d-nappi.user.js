@@ -17,9 +17,12 @@
 (() => {
   'use strict';
   const VAIN = typeof vainHuone === 'number' ? vainHuone : 0, NIMI = VAIN ? 'kupla3dHuone' : 'kupla3d', TOINEN = VAIN ? 'kupla3d' : 'kupla3dHuone';
-  const VERSIO = '0.2.0', PELI = 1167, ESIKATSELU = 0x7FFF0000;   // ESIKATSELU: katalogin ja inventaarion esikatseluhuoneet (moottori.js)
+  const VERSIO = '0.3.0', PELI = 1167, ESIKATSELU = 0x7FFF0000;   // ESIKATSELU: katalogin ja inventaarion esikatseluhuoneet (moottori.js)
+  const NAYTA_LS = 'kupla3d.nayta', KENTTA = 'input.nitro-chat-input-control';
   const POHJA = window.__mc3dPohja || 'https://nipanii.github.io/huone-efektit/';   // testisivu vaihtaa paikalliseksi
   if (window[NIMI] && typeof window[NIMI].pois === 'function') window[NIMI].pois();
+  const lueNayta = () => { try { return window.localStorage.getItem(NAYTA_LS) === '1'; } catch { return false; } };
+  let nakyvissa = VAIN ? true : lueNayta();
 
   const moottori = () => window.NitroDevTools && window.NitroDevTools.roomEngine;
   const huone = () => { const e = moottori(), r = e ? Number(e.activeRoomId) : 0; return r > 0 && r !== PELI && r < ESIKATSELU && (!VAIN || r === VAIN) ? r : 0; };
@@ -62,15 +65,31 @@
   const paivita = () => {
     const n = api.nakyma;
     if (n && !n.ohjaus.elementti.isConnected) { n.sulje(); return; }   // client rakensi huonenäkymän uudestaan
-    const nayta = huone() && !vaistaa() ? 'flex' : 'none'; if (rivi.style.display !== nayta) rivi.style.display = nayta;
+    const nayta = huone() && nakyvissa && !vaistaa() ? 'flex' : 'none'; if (rivi.style.display !== nayta) rivi.style.display = nayta;
     const teksti = n ? '2D' : api.haetaan ? '…' : api.virhe ? '3D !' : '3D', ohje = n ? 'Takaisin tavalliseen näkymään (Esc)' : api.virhe ? '3D ei auennut: ' + api.virhe.split('\n')[0] + '. Yritä uudestaan' : 'Katso huonetta 3D:nä';
     if (avaus.textContent !== teksti) avaus.textContent = teksti; if (avaus.title !== ohje) { avaus.title = ohje; avaus.setAttribute('aria-label', ohje); }
     const k = n && n.cam.silmat ? 'Kierto' : 'Silmistä'; if (katselu.textContent !== k) katselu.textContent = k;
     const kn = n ? '' : 'none'; if (katselu.style.display !== kn) katselu.style.display = kn;
   };
 
+  const ilmoita = teksti => {
+    const d = document.createElement('div'); d.textContent = teksti;
+    d.style.cssText = 'position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:99999;background:rgba(20,25,30,.95);color:#fff;padding:6px 12px;border-radius:6px;font:13px sans-serif;pointer-events:none';
+    document.body.appendChild(d); setTimeout(() => d.remove(), 2500);
+  };
+
   const api = window[NIMI] = {
     versio: VERSIO, nakyma: null, virhe: null, haetaan: false,
+    nakyy() { return nakyvissa; },
+    asetaNayta(tila) {
+      if (VAIN) return true;
+      nakyvissa = Boolean(tila);
+      try { window.localStorage.setItem(NAYTA_LS, nakyvissa ? '1' : '0'); } catch {}
+      if (!nakyvissa) api.sulje();
+      paivita();
+      return nakyvissa;
+    },
+    vaihda() { return api.asetaNayta(!nakyvissa); },
     async avaa() {
       const r = huone(); if (pysaytetty || api.nakyma || api.haetaan || !r || vaistaa()) return api.nakyma;
       api.haetaan = true; api.virhe = null; paivita();
@@ -93,10 +112,27 @@
     sulje() { if (api.nakyma) api.nakyma.sulje(); },
     pois() {
       if (pysaytetty) return;
+      if (!VAIN) removeEventListener('keydown', kuule, true);
       api.sulje(); pysaytetty = true; clearInterval(ajastin); rivi.remove();
       if (window[NIMI] === api) delete window[NIMI];
     },
   };
+  const kuule = ev => {
+    if (ev.key !== 'Enter' && ev.key !== 'NumpadEnter' && ev.keyCode !== 13) return;
+    if (ev.isComposing) return;
+    const el = ev.target;
+    if (!el || el.tagName !== 'INPUT' || (el.matches && !el.matches(KENTTA))) return;
+    if (String(el.value || '').trim().toLowerCase() !== ':3d') return;
+    ev.preventDefault(); ev.stopImmediatePropagation();
+    if (ev.repeat) return;
+    const proto = window.HTMLInputElement && window.HTMLInputElement.prototype;
+    const desc = proto && Object.getOwnPropertyDescriptor(proto, 'value');
+    if (desc && desc.set) desc.set.call(el, ''); else el.value = '';
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    const uusi = api.vaihda();
+    ilmoita(uusi ? '3D-nappi näkyvissä.' : '3D-nappi piilotettu.');
+  };
+  if (!VAIN) addEventListener('keydown', kuule, true);
   const ajastin = setInterval(paivita, 250);   // sama tahti kuin näkymän huoneluku (1167-3d-nakyma.js LUKU_MS)
   paivita();
 })();

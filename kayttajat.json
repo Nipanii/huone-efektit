@@ -152,6 +152,18 @@
           "globaali": "__kuplaHidechat"
         }
       ]
+    },
+    {
+      "nimi": "kp-pr-komento",
+      "kayttajat": [
+        282
+      ],
+      "skriptit": [
+        {
+          "polku": "kayttajat/kp/pr-komento.user.js",
+          "globaali": "__kuplaPrKomento"
+        }
+      ]
     }
   ]
 }

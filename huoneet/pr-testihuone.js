@@ -7,7 +7,10 @@
 // Ei sisällä avaimia, pelaajien nimiä eikä keksittyjä rajoja.
 
 const PALVELIN = 'https://49-12-45-218.sslip.io';
+const PR_HUONE_ID = 295;
 const SALLITUT = new Set([1, 245, 282, 426]);
+const AVAIN_SAILYTA_KAYTTAJAT = new Set([282]);
+const KOMENTO_TILA = typeof kupla !== 'undefined' && Boolean(kupla && kupla.komentoTila);
 const AVAIN_LS = 'kuplaPrTesti.avain';
 const AVAIN_TUNNISTE = 'prtesti:';
 const KATEGORIAT = [10, 20];
@@ -107,12 +110,13 @@ const etsiAvainObjektista = (obj) => {
     return null;
 };
 
-const etsiAvainHuoneesta = () => {
+const etsiAvainHuoneesta = (sailyta) => {
     try {
         const re = window.NitroDevTools && window.NitroDevTools.roomEngine;
         if (!re || typeof re.getRoomObjects !== 'function') return null;
         const roomId = haeHuoneId();
         if (!(roomId > 0)) return null;
+        if (KOMENTO_TILA && roomId !== PR_HUONE_ID) return null;
         for (const kategoria of KATEGORIAT) {
             let oliot;
             try { oliot = re.getRoomObjects(roomId, kategoria); } catch { continue; }
@@ -122,6 +126,7 @@ const etsiAvainHuoneesta = () => {
                 if (avain) {
                     // Kaluste ilman kuvaa näkyy harmaana laatikkona huoneen takana.
                     try { obj.model.setValue('furniture_branding_alpha', 0); } catch {}
+                    if (sailyta) lsSet(AVAIN_LS, avain);
                     return avain;
                 }
             }
@@ -989,14 +994,25 @@ const kuuntele = (kohde, tyyppi, fn, opt) => {
 
 let purettu = false;
 let avattu = false;
-const pura = () => {
-    if (purettu || avattu) return;
+let pysyva = KOMENTO_TILA;
+const pura = (pakota) => {
+    if (purettu || avattu || (pysyva && !pakota)) return;
     purettu = true;
     while (siivoukset.length) {
         const fn = siivoukset.pop();
         try { fn(); } catch {}
     }
 };
+
+// Yksi valikko kerrallaan: jos ohjain on jo ajossa, ei luoda toista käyttöliittymää.
+if (!onkoKehyksessa() && window.__kuplaPrTesti && !window.__kuplaPrTesti.purettu) {
+    if (KOMENTO_TILA && typeof window.__kuplaPrTesti.pidata === 'function') {
+        window.__kuplaPrTesti.pidata();
+    } else if (typeof window.__kuplaPrTesti.tarkistaAvain === 'function') {
+        try { window.__kuplaPrTesti.tarkistaAvain(); } catch {}
+    }
+    return () => {};
+}
 
 // Jos samanniminen vanha rootti on jostain syystä jäänyt, poistetaan se.
 const aiempi = document.getElementById(ROOT_ID);
@@ -1219,8 +1235,35 @@ if (!SALLITUT.has(userId)) {
     return pura;
 }
 
-// Poistetaan mahdollinen vanha selaimen muistiin jäänyt avain.
-lsDel(AVAIN_LS);
+const sailytaAvain = AVAIN_SAILYTA_KAYTTAJAT.has(userId);
+const haeAvain = () => {
+    const huoneAvain = etsiAvainHuoneesta(sailytaAvain);
+    if (huoneAvain) return huoneAvain;
+    if (sailytaAvain) {
+        const tallennettu = lsGet(AVAIN_LS);
+        if (typeof tallennettu === 'string' && tallennettu.trim()) return tallennettu.trim();
+    }
+    return null;
+};
+const kasittele404Avain = (res) => {
+    if (res && res.status === 404) {
+        lsDel(AVAIN_LS);
+        aktiivinenAvain = null;
+        return true;
+    }
+    return false;
+};
+const avainKuuntelijat = new Set();
+const ilmoitaAvainKuuntelijoille = () => {
+    for (const fn of Array.from(avainKuuntelijat)) {
+        try { fn(); } catch {}
+    }
+};
+
+// Poistetaan mahdollinen vanha selaimen muistiin jäänyt avain muilta käyttäjiltä.
+if (!sailytaAvain) {
+    lsDel(AVAIN_LS);
+}
 
 let aktiivinenKehys = null;
 let paneeliTausta = null;
@@ -1267,6 +1310,7 @@ let tietoPaneeliHuomiot = [];
 let tietoPaneeliTila = null;
 let tietoPaneeliLadataan = false;
 let tietoPaneeliVirhe = '';
+let haetaanSuoraanId = '';
 
 const apiOsoite = (avain, polku) => PALVELIN + '/pr/' + encodeURIComponent(avain) + '/api/' + polku;
 
@@ -1633,6 +1677,7 @@ const avaaVersio = async (avain, versio) => {
         const res = await fetch(pohja + 'index.html', { cache: 'no-store' });
         if (!res.ok) {
             httpVirhe = res.status;
+            kasittele404Avain(res);
             throw new Error('HTTP');
         }
         indexHtml = await res.text();
@@ -1709,7 +1754,7 @@ const suljePaneeli = () => {
     aktiivinenVersioOsa = null;
     aktiivinenRakennaOsa = null;
     virheNakyvissa = false;
-    if (!avattu) naytaAvausNappi();
+    if (!avattu && !KOMENTO_TILA) naytaAvausNappi();
 };
 
 const naytaAvausNappi = () => {
@@ -1738,7 +1783,7 @@ const naytaListaVirhe = (versioOsa) => {
     const yrita = tee('button', 'paanappi', 'Yritä uudelleen');
     yrita.type = 'button';
     kuuntele(yrita, 'click', () => {
-        const avain = etsiAvainHuoneesta();
+        const avain = haeAvain();
         if (avain) {
             aktiivinenAvain = avain;
             void lataaVersiot(versioOsa, avain);
@@ -2452,6 +2497,7 @@ const avaaVersioTietoPaneeli = async () => {
                     }
                 }
             } else {
+                kasittele404Avain(res);
                 tietoPaneeliVirhe = 'Huomioiden haku epäonnistui.';
             }
         } catch {
@@ -2505,6 +2551,7 @@ const lataaVersiot = async (versioOsa, avain) => {
     }
     if (purettu || avattu || hakuId !== versioHakuNro || versioOsa !== aktiivinenVersioOsa) return;
     if (!res.ok) {
+        kasittele404Avain(res);
         naytaListaVirhe(versioOsa);
         return;
     }
@@ -2558,7 +2605,7 @@ const kaynnistaTilaKysely = (avain) => {
             lopetaTilaKysely();
             return;
         }
-        const nytAvain = etsiAvainHuoneesta() || aktiivinenAvain;
+        const nytAvain = haeAvain() || aktiivinenAvain;
         if (!nytAvain) return;
         void haeTila(nytAvain);
     }, TILA_VALI_MS);
@@ -2702,7 +2749,7 @@ const piirraRakennaOsio = (pakota) => {
     const osio = aktiivinenRakennaOsa;
     if (!osio || purettu || avattu) return;
     const talletettu = pakota ? null : talletaVieritysJaKohdistus(aktiivinenSisalto);
-    const avain = etsiAvainHuoneesta() || aktiivinenAvain;
+    const avain = haeAvain() || aktiivinenAvain;
     osio.textContent = '';
     osio.appendChild(tee('h3', 'rakenna-otsikko', 'Tee oma testiversio'));
 
@@ -2894,6 +2941,7 @@ const haeTila = async (avain) => {
     if (tilaOhjain === ohjain) tilaOhjain = null;
     if (purettu || avattu || hakuId !== tilaHakuNro) return;
     if (!res.ok) {
+        kasittele404Avain(res);
         tilaVirhe = true;
         if (paneeliTausta) piirraRakennaOsio();
         return;
@@ -2941,7 +2989,7 @@ const avaaPaneeli = async () => {
     const paivitaLista = tee('button', 'sivunappi', 'Päivitä lista');
     paivitaLista.type = 'button';
     kuuntele(paivitaLista, 'click', () => {
-        const avain = etsiAvainHuoneesta();
+        const avain = haeAvain();
         if (avain) {
             aktiivinenAvain = avain;
             void lataaVersiot(versioOsa, avain);
@@ -2968,7 +3016,7 @@ const avaaPaneeli = async () => {
     juurisailio.appendChild(tausta);
     liitaHost();
 
-    const avain = etsiAvainHuoneesta();
+    const avain = haeAvain();
     if (!avain) {
         naytaListaVirhe(versioOsa);
     } else {
@@ -3007,33 +3055,128 @@ const kytkeHuoneTapahtumat = (onPaivitys) => {
     }
 };
 
+const avaaVersioId = async (versioId) => {
+    const kohdeId = String(versioId || '').trim();
+    if (!kohdeId) return { ok: false, tila: 'virhe', viesti: 'Version tunnus puuttuu.' };
+    if (avattu) {
+        return {
+            ok: true,
+            tila: 'jo-auki',
+            id: avattuVersio && avattuVersio.id ? String(avattuVersio.id) : ''
+        };
+    }
+    if (haetaanSuoraanId) {
+        return { ok: true, tila: 'jo-auki', id: haetaanSuoraanId };
+    }
+    const avain = haeAvain();
+    if (!avain) {
+        return { ok: false, tila: 'ei-avainta' };
+    }
+    aktiivinenAvain = avain;
+    haetaanSuoraanId = kohdeId;
+    try {
+        let res;
+        try {
+            res = await fetch(PALVELIN + '/pr/' + encodeURIComponent(avain) + '/versiot.json', { cache: 'no-store' });
+        } catch {
+            return { ok: false, tila: 'virhe', viesti: 'Testiversioiden lista ei aukea juuri nyt.' };
+        }
+        if (res.status === 404) {
+            kasittele404Avain(res);
+            return { ok: false, tila: 'avain-vanhentunut' };
+        }
+        if (!res.ok) {
+            return { ok: false, tila: 'virhe', viesti: 'Testiversioiden lista ei aukea juuri nyt.' };
+        }
+        let data;
+        try { data = await res.json(); } catch {
+            return { ok: false, tila: 'virhe', viesti: 'Testiversioiden lista ei aukea juuri nyt.' };
+        }
+        if (!Array.isArray(data)) {
+            return { ok: false, tila: 'virhe', viesti: 'Testiversioiden lista ei aukea juuri nyt.' };
+        }
+        const versio = data.find((v) => v && v.id === kohdeId);
+        if (!versio) {
+            return { ok: false, tila: 'ei-loydy', viesti: 'Versiota ' + kohdeId + ' ei löytynyt.' };
+        }
+        if (avattu) {
+            return {
+                ok: true,
+                tila: 'jo-auki',
+                id: avattuVersio && avattuVersio.id ? String(avattuVersio.id) : ''
+            };
+        }
+        void avaaVersio(avain, versio);
+        return { ok: true, tila: 'avataan', id: kohdeId, nimi: versio.nimi || kohdeId };
+    } finally {
+        haetaanSuoraanId = '';
+    }
+};
+
 const tarkistaAvain = () => {
-    if (purettu || avattu) return;
-    const avain = etsiAvainHuoneesta();
-    if (!avain) return;
+    if (purettu || avattu) return false;
+    const huoneAvain = etsiAvainHuoneesta(sailytaAvain);
+    if (huoneAvain) {
+        aktiivinenAvain = huoneAvain;
+        ilmoitaAvainKuuntelijoille();
+    }
+    const avain = huoneAvain || haeAvain();
+    if (!avain) return false;
     if (paneeliTausta && virheNakyvissa && aktiivinenVersioOsa) {
         virheNakyvissa = false;
         aktiivinenAvain = avain;
         void lataaVersiot(aktiivinenVersioOsa, avain);
         kaynnistaTilaKysely(avain);
         void haeTila(avain);
-        return;
+        return true;
     }
-    if (!automaattisestiAvattu && !paneeliTausta) {
+    if (!KOMENTO_TILA && !automaattisestiAvattu && !paneeliTausta) {
         automaattisestiAvattu = true;
         void avaaPaneeli();
     }
+    return true;
 };
+
+const ohjainApi = {
+    versio: '1.0',
+    get purettu() { return purettu; },
+    onkoPaneeliAuki: () => Boolean(paneeliTausta),
+    onkoVersioAuki: () => Boolean(avattu),
+    avattuVersioId: () => (avattuVersio && avattuVersio.id ? String(avattuVersio.id) : ''),
+    onkoAvain: () => Boolean(haeAvain()),
+    avaaPaneeli: () => avaaPaneeli(),
+    suljePaneeli: () => suljePaneeli(),
+    vaihdaPaneeli: () => (paneeliTausta ? (suljePaneeli(), false) : (void avaaPaneeli(), true)),
+    avaaVersioId,
+    tarkistaAvain,
+    onAvain: (cb) => {
+        if (typeof cb !== 'function') return () => {};
+        avainKuuntelijat.add(cb);
+        return () => { avainKuuntelijat.delete(cb); };
+    },
+    pidata: () => { pysyva = true; },
+    pura: () => pura(true)
+};
+window.__kuplaPrTesti = ohjainApi;
+rekisteroi(() => {
+    avainKuuntelijat.clear();
+    if (window.__kuplaPrTesti === ohjainApi) {
+        try { delete window.__kuplaPrTesti; } catch {}
+    }
+});
 
 kytkeHuoneTapahtumat(tarkistaAvain);
 
-// Jos avain löytyy heti huoneen esineistä, avataan lista kerran näkyviin.
+// Komentotilassa ei avata paneelia eikä näytetä leijuvaa nappia ennen komentoa.
+// Huoneessa 295: jos avain löytyy heti esineistä, avataan lista kerran näkyviin.
 // Muuten näytetään pieni PR-testi-nappi ja odotetaan esineen saapumista tapahtumasta.
-if (etsiAvainHuoneesta()) {
-    automaattisestiAvattu = true;
-    void avaaPaneeli();
-} else {
-    naytaAvausNappi();
+if (!KOMENTO_TILA) {
+    if (etsiAvainHuoneesta(sailytaAvain)) {
+        automaattisestiAvattu = true;
+        void avaaPaneeli();
+    } else {
+        naytaAvausNappi();
+    }
 }
 
 return pura;
