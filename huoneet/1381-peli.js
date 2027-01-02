@@ -524,6 +524,10 @@ const KAANTO_OTSAKKEET = new Set([3301, 7004]);
 const estetaankoKuolleenKaanto = (otsake, makaa) => Boolean(makaa) && KAANTO_OTSAKKEET.has(otsake);
 // Nopea klikkailu samaan kohtaan on pelille kaksoisklikkaus, joka kiertää kuolleen klikkauseston: kävelypyyntö pysähtyy viimeistään lähtiessä.
 const KAVELY_OTSAKE = 3320; // UNIT_WALK
+// Esineen kuva on valmis, kun jokaisella nimetyllä kerroksella on tekstuuri. Latauksen aikana hotelli näyttää paikkamerkkiä tai ei mitään.
+const onKuvaValmis = (kerrokset) => kerrokset.some((s) => s && s.name) && kerrokset.every((s) => !s || !s.name || (Boolean(s.texture) && !/^place_holder/.test(s.name)));
+// Muuripalan omat kuvat. Nimetön kerros on 1381-muuri.js:n sauman peite: näytönohjaimelta se luetaan mustana tai tyhjänä, ja seinästä tuli sahalaita.
+const onSeinanKerros = (nimi) => /^SG_Hohenheim_MurBle_/.test(String(nimi || ''));
 const estetaankoKuolleenKavely = (otsake, makaa) => Boolean(makaa) && otsake === KAVELY_OTSAKE;
 // Hotelli laskee esineiden klikkaukset koko huoneelta yhteensä: yli 100 / 10 s sulkee huoneskriptin, ja kaatumislukko, portti ja siirrot
 // katoavat kaikilta (mitattu 2.1.2027). Hotellille lähtevät vain esineet, joilla on klikkaussääntö (asetusten klikit).
@@ -1537,6 +1541,8 @@ if (typeof module !== 'undefined' && module.exports) {
     tulkkaaLahtevaKomento,
     estetaankoKuolleenKaanto,
     estetaankoKuolleenKavely,
+    onKuvaValmis,
+    onSeinanKerros,
     onkoTurhaKlikki,
     estetaankoKuolleenKlikkaus,
     onkoOmaPiiloKaiku,
@@ -2937,7 +2943,7 @@ const haePutki3dOhjain = () => {
   }
 };
 // Kalusteen kuva pelin omista kerroksista koottuna yhdelle kankaalle (nukke 3D-putkeen).
-const kokoaKalusteKuva = (o) => {
+const kokoaKalusteKuva = (o, kelpaa = null) => {
   const vis = o && o.visualization;
   if (!vis || typeof vis.getSprite !== 'function' || typeof document === 'undefined') return null;
   const osat = [];
@@ -2945,6 +2951,7 @@ const kokoaKalusteKuva = (o) => {
     for (let i = 0; i < (Number(vis.totalSprites) || 0); i++) {
       const sp = vis.getSprite(i);
       if (!sp || sp.visible === false || !sp.texture || sp.alpha === 0 || /shadow|_sd_/.test(String(sp.name || ''))) continue;
+      if (kelpaa && !kelpaa(sp.name)) continue;
       const c = lueTekstuuriKankaaksi(sp.texture);
       if (c && c.width > 0 && c.height > 0) osat.push({ c, x: Number(sp.offsetX) || 0, y: Number(sp.offsetY) || 0, z: Number(sp.relativeDepth) || 0, peili: Boolean(sp.flipH) });
     }
@@ -2972,6 +2979,16 @@ const kokoaKalusteKuva = (o) => {
   }
 };
 const PUTKI3D_NUKKE_ID = AS.nukkeId || 1031889;
+// Huone täyttyy paloittain: peli pitää itse jonoa esineistä, joita se ei ole vielä lisännyt (RoomInstanceData.pendingFurnitureCount).
+const onKenttaKesken = () => {
+  try { if (Number(e.getRoomInstanceData(huone).pendingFurnitureCount) > 0) return true; } catch (err) {}
+  return (e.getRoomObjects(huone, KAT_LATTIA) || []).some((o) => {
+    const l = o && typeof o.getLocation === 'function' ? o.getLocation() : null;
+    const vis = o && o.visualization;
+    if (!l || l.x < 1 || l.x >= 36 || l.y < 1 || l.y > 56 || !vis || typeof vis.getSprite !== 'function') return false;
+    return !onKuvaValmis(Array.from({ length: Number(vis.totalSprites) || 0 }, (_, i) => vis.getSprite(i)));
+  });
+};
 const PUTKI3D_POIS = /^(xmas14_sand|Yvess5_MKart_Border|bc_block|SG_Hohenheim_MurBle|cine_screen|tv_flat|wf_|tile_|invisible)/;
 let putki3dVarasto = null; // hiekka ja kentän kalusteiden kuvat, kootaan kerran vartijalle
 // Litteä kaluste näytetään katsojan suunnasta, jos sillä on kaikki neljä suuntaa (vartijafiguurit, vehnä).
@@ -3076,7 +3093,7 @@ const SEINA_TAIVAAN_VARIT = [[161, 199, 199], [179, 209, 209]];
 const onSeinanTaivas = (r, g, b) => SEINA_TAIVAAN_VARIT.some((v) => Math.abs(r - v[0]) + Math.abs(g - v[1]) + Math.abs(b - v[2]) <= 24); // viljan yllä on hieman tummempia sävyjä
 const SEINA_TAIVAS = [0xa7, 0xcc, 0xcc, 255];
 const suoristaSeina = (o) => {
-  const q = kokoaKalusteKuva(o);
+  const q = kokoaKalusteKuva(o, onSeinanKerros);
   if (!q) return null;
   try {
     const a = luePikselit(q.kanvas);
@@ -3152,7 +3169,7 @@ const lueSeinaKuvat = (oma = null) => {
   }
 };
 const luePutki3dKuvat = () => {
-  const kuvat = { hiekka: null, nukke: null, esineet: [], seinat: null };
+  const kuvat = { hiekka: null, nukke: null, esineet: [], seinat: null, kesken: false };
   const oma = lueSijainti();
   const paikka = oma ? `${Math.round(oma.x)},${Math.round(oma.y)}` : '';
   if (putki3dVarasto && putki3dVarasto.paikka !== paikka) vapautaPutki3dVarasto(); // toinen paikka muurilla = toiset suunnat
@@ -3168,9 +3185,10 @@ const luePutki3dKuvat = () => {
       if (h.luettu) { h.luettu.width = 0; h.luettu.height = 0; }
     }
     kuvat.esineet = lueKentanEsineet(oma);
+    kuvat.kesken = onKenttaKesken();
     kuvat.seinat = lueSeinaKuvat(oma);
     // Seinän kuva voi vielä latautua: puuttuvaa seinää ei jätetä talteen, muuten viljaseinä puuttuisi kiikarista ja telkkarista.
-    if (kuvat.hiekka && kuvat.esineet.length && kuvat.seinat) putki3dVarasto = { hiekka: kuvat.hiekka, esineet: kuvat.esineet, seinat: kuvat.seinat, paikka };
+    if (kuvat.hiekka && kuvat.esineet.length && kuvat.seinat && !kuvat.kesken) putki3dVarasto = { hiekka: kuvat.hiekka, esineet: kuvat.esineet, seinat: kuvat.seinat, paikka };
     kuvat.nukke = kokoaKalusteKuva(e.getRoomObject(huone, PUTKI3D_NUKKE_ID, KAT_LATTIA));
   } catch (err) {}
   return kuvat;

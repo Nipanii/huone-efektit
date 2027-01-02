@@ -2616,7 +2616,7 @@ return (function (root) {
     const kamerat = haeKaytetytKamerat();
     const kartta = new Map(kamerat.map((k) => [k.nimi, k]));
     const kuvat = apiPeli.taustaKuvat(tila.taustat.lahde === 'huone');
-    if (kuvat && kuvat.seinat === null) { taustaAjastin.asetaKaynnissa(false); return; } // seinän kuva latautuu vielä: uusi yritys seuraavalla tarkistuksella
+    if (kuvat && (kuvat.seinat === null || kuvat.kesken)) { taustaAjastin.asetaKaynnissa(false); return; } // huone täyttyy tai kuva latautuu vielä: uusi yritys seuraavalla tarkistuksella
     Promise.resolve(ohj.kuvaaTaustat(kamerat, {
       kuvat,
       peruttu: () => !paalla || kuvausAbort || document.hidden || jono.onAktiivinen() || Boolean(apiPeli.kaukoputki) || (typeof ohj.onAuki === 'function' && ohj.onAuki()),

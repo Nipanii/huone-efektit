@@ -46,3 +46,41 @@ test('kamera piirtyy vasta, kun tausta on latautunut, sitä ennen edellinen kuva
   assert.ok(t.tila.piirrot > 0);
   env.stop();
 });
+
+test('taustaa ei kuvata, kun huone täyttyy tai jokin kuva latautuu vielä, ja se kuvataan heti kun kaikki on valmista', async () => {
+  let kuvat = { seinat: {}, kesken: true }, kuvauksia = 0;
+  const env = luoSelainMock({
+    kalusteet: [TV],
+    peli: { kaukoputki: false, taustaKuvat: () => kuvat, putki3dOhjain: () => ({
+      onValmis: () => true, onAuki: () => false, esikata: () => {},
+      kuvaaTaustat: async (kamerat, opt) => { kuvauksia++; return kamerat.map((k) => { const r = { nimi: k.nimi, kanvas: { width: 8, height: 6 } }; opt.onKuva(r); return r; }); },
+    }) },
+  });
+  const nyt = Date.now; let eteen = 0;
+  const kierros = async () => { eteen += 6000; Date.now = () => nyt() + eteen; try { env.win.tv1369.paivita(); } finally { Date.now = nyt; } await new Promise((r) => setTimeout(r, 10)); };
+  await kierros(); await kierros();
+  assert.strictEqual(kuvauksia, 0);
+  kuvat = { seinat: null, kesken: false }; // seinän pala puuttuu
+  await kierros();
+  assert.strictEqual(kuvauksia, 0);
+  kuvat = { seinat: {}, kesken: false };
+  await kierros();
+  assert.strictEqual(kuvauksia, 1);
+  assert.strictEqual(env.win.tv1369.tila.taustat.lahde, 'huone');
+  env.stop();
+});
+
+test('seinä luetaan vain palan omista kerroksista, ei sauman peitteestä eikä paikkamerkistä', () => {
+  const p = require('../huoneet/1381-peli.js');
+  assert.strictEqual(p.onSeinanKerros('SG_Hohenheim_MurBle_64_a_2_0'), true);
+  assert.strictEqual(p.onSeinanKerros(''), false); // sauman peite
+  assert.strictEqual(p.onSeinanKerros('place_holder_64_a_0_0'), false);
+});
+
+test('esineen kuva on valmis vasta, kun jokainen nimetty kerros on latautunut', () => {
+  const { onKuvaValmis } = require('../huoneet/1381-peli.js'), texture = {};
+  assert.strictEqual(onKuvaValmis([]), false);
+  assert.strictEqual(onKuvaValmis([{ name: 'place_holder_64_a_0_0', texture }, { name: '', texture: null }]), false);
+  assert.strictEqual(onKuvaValmis([{ name: 'puu_64_a_0_0', texture }, { name: 'puu_64_b_0_0', texture: null }]), false);
+  assert.strictEqual(onKuvaValmis([{ name: 'puu_64_a_0_0', texture }, { name: '', texture: null }, null]), true);
+});
